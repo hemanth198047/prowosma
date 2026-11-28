@@ -45,7 +45,8 @@ public final class AttendanceRules {
         }
 
         boolean offDay = "WEEKEND".equals(log.getDayType()) || "HOLIDAY".equals(log.getDayType());
-        long overtime = offDay && s.isWeekendHolidayOvertime() ? worked : Math.max(0, worked - s.getOvertimeAfterMinutes());
+        long overtime = !s.isOvertimeEnabled() ? 0
+                : offDay && s.isWeekendHolidayOvertime() ? worked : Math.max(0, worked - s.getOvertimeAfterMinutes());
         log.setOvertimeMinutes(overtime);
         if (overtime == 0 && "PENDING".equals(log.getOvertimeStatus())) log.setOvertimeStatus("NONE");
         log.setUpdatedAt(now);
@@ -54,7 +55,7 @@ public final class AttendanceRules {
     /** Comp-off earned by approved off-day work: a full day for 6 hours or more, half a day for 3 hours or more. */
     public static double compOffFor(AttendanceLog log, AttendanceSettings s) {
         boolean offDay = "WEEKEND".equals(log.getDayType()) || "HOLIDAY".equals(log.getDayType());
-        if (!offDay || !s.isCompOffEnabled()) return 0;
+        if (!offDay || !s.isOvertimeEnabled() || !s.isCompOffEnabled()) return 0;
         if (log.getWorkedMinutes() >= 360) return 1;
         if (log.getWorkedMinutes() >= 180) return 0.5;
         return 0;

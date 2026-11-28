@@ -38,6 +38,13 @@ describe("isOverdue / dueLabel", () => {
     expect(isOverdue({ status: "DONE", dueDate: day(-5) }, NOW)).toBe(false);
     expect(isOverdue({ status: "ACTIVE" }, NOW)).toBe(false);
   });
+  it("never calls a project with no tasks overdue, but still does when it has tasks or the count is unknown", () => {
+    expect(isOverdue({ status: "ACTIVE", dueDate: day(-3), taskCount: 0 }, NOW)).toBe(false);
+    expect(isOverdue({ status: "ACTIVE", dueDate: day(-3), taskCount: 2 }, NOW)).toBe(true);
+    expect(isOverdue({ status: "ACTIVE", dueDate: day(-3) }, NOW)).toBe(true);
+    expect(dueLabel({ status: "ACTIVE", dueDate: day(-3), taskCount: 0 }, NOW, "en-GB")).toBe("Due 9 Nov");
+    expect(projectSummary([{ status: "ACTIVE", dueDate: day(-3), taskCount: 0 }, { status: "ACTIVE", dueDate: day(-3), taskCount: 1 }], NOW).overdue).toBe(1);
+  });
   it("reads naturally", () => {
     expect(dueLabel({ status: "ACTIVE", dueDate: day(-2) }, NOW)).toBe("2 days overdue");
     expect(dueLabel({ status: "ACTIVE", dueDate: day(-1) }, NOW)).toBe("1 day overdue");

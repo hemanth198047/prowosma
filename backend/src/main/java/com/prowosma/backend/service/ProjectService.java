@@ -44,6 +44,21 @@ public class ProjectService {
         return visibility.pageOf(mine, pr);
     }
 
+    /** Fills in {@link Project#getTaskCount()} (own tasks plus sub-projects') so clients can tell an empty project from a late one. */
+    public <C extends java.util.Collection<Project>> C withTaskCounts(C projects) {
+        for (Project p : projects) {
+            long n = taskRepository.countByProjectId(p.getId());
+            for (Project sub : projectRepository.findByParentProjectId(p.getId())) n += taskRepository.countByProjectId(sub.getId());
+            p.setTaskCount((int) Math.min(n, Integer.MAX_VALUE));
+        }
+        return projects;
+    }
+
+    public Project withTaskCount(Project p) {
+        if (p != null) withTaskCounts(List.of(p));
+        return p;
+    }
+
     public Project getById(String id) {
         Project p = projectRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Project not found"));

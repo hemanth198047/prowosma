@@ -197,8 +197,8 @@ export function ClockInForm({ data, busy, act, onDone }) {
 
   return (
     <div className="att-form">
-      {today?.holidayName && <p className="att-note">Today is a holiday ({today.holidayName}). Time you clock counts as overtime.</p>}
-      {today?.dayType === "WEEKEND" && !today?.holidayName && <p className="att-note">Today isn't one of your shift days. Time you clock counts as overtime.</p>}
+      {today?.holidayName && <p className="att-note">Today is a holiday ({today.holidayName}).{rules?.overtimeEnabled ? " Time you clock counts as overtime." : ""}</p>}
+      {today?.dayType === "WEEKEND" && !today?.holidayName && <p className="att-note">Today isn't one of your shift days.{rules?.overtimeEnabled ? " Time you clock counts as overtime." : ""}</p>}
       {today?.onLeave && <p className="att-note att-note--warn">You're on approved leave today.</p>}
       {today?.callTime && <p className="att-note"><MapPin size={13} aria-hidden="true" /> Call time {timeIn(today.callTime.callAt, tz)}{today.callTime.projectName ? ` · ${today.callTime.projectName}` : ""}{today.callTime.location ? ` · ${today.callTime.location}` : ""}</p>}
       {!today?.callTime && today?.dayType === "WORKDAY" && <p className="att-sub">Your shift: {data.shift?.start}–{data.shift?.end} ({data.shift?.graceMinutes} min grace)</p>}

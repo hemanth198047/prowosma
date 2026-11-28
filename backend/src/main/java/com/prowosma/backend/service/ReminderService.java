@@ -67,7 +67,8 @@ public class ReminderService {
         List<Project> overdueProjects = projectRepository.findByOrganizationId(workspaceContext.getWorkspaceId()).stream()
                 .filter(p -> p.getDueDate() != null
                         && p.getDueDate().isBefore(now)
-                        && !com.prowosma.backend.model.Task.isFinished(p.getStatus()))
+                        && !com.prowosma.backend.model.Task.isFinished(p.getStatus())
+                        && taskRepository.countByProjectId(p.getId()) > 0)   // a project with no tasks isn't late
                 .collect(Collectors.toList());
 
         // Overdue goals

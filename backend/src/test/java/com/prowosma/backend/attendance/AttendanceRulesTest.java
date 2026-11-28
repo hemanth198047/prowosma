@@ -59,10 +59,11 @@ class AttendanceRulesTest {
     void breaksAreNotWork_andOvertimeStartsAfterNineWorkedHours() {
         AttendanceLog l = day(wed, shift("10:00", "19:00", 15), null);
         session(l, at(wed, "09:00"), at(wed, "20:00"));             // 11 h on the clock
+        AttendanceSettings on = new AttendanceSettings(); on.setOvertimeEnabled(true);
         AttendanceLog.Break lunch = new AttendanceLog.Break();
         lunch.setType("LUNCH"); lunch.setStart(at(wed, "13:00")); lunch.setEnd(at(wed, "14:00"));
         l.getBreaks().add(lunch);
-        AttendanceRules.recompute(l, new AttendanceSettings(), Instant.now());
+        AttendanceRules.recompute(l, on, Instant.now());
         assertThat(l.getBreakMinutes()).isEqualTo(60);
         assertThat(l.getWorkedMinutes()).isEqualTo(600);
         assertThat(l.getOvertimeMinutes()).isEqualTo(60);
@@ -73,6 +74,7 @@ class AttendanceRulesTest {
         AttendanceLog l = day(sun, shift("10:00", "19:00", 15), null);      // default days MON-SAT
         session(l, at(sun, "12:00"), at(sun, "18:30"));
         AttendanceSettings s = new AttendanceSettings();
+        s.setOvertimeEnabled(true);
         AttendanceRules.recompute(l, s, Instant.now());
         assertThat(l.getDayType()).isEqualTo("WEEKEND");
         assertThat(l.isLate()).isFalse();
@@ -80,6 +82,34 @@ class AttendanceRulesTest {
         assertThat(AttendanceRules.compOffFor(l, s)).isEqualTo(1.0);
         s.setCompOffEnabled(false);
         assertThat(AttendanceRules.compOffFor(l, s)).isZero();
+    }
+
+    @Test
+    void companyWithoutOvertime_hasNoOvertimeOrCompOff_evenOnDaysOffAndLongDays() {
+        AttendanceSettings s = new AttendanceSettings();                     // overtime is off by default
+        assertThat(s.isOvertimeEnabled()).isFalse();
+        AttendanceLog off = day(sun, shift("10:00", "19:00", 15), null);
+        session(off, at(sun, "10:00"), at(sun, "18:30"));
+        AttendanceRules.recompute(off, s, Instant.now());
+        assertThat(off.getOvertimeMinutes()).isZero();
+        assertThat(AttendanceRules.compOffFor(off, s)).isZero();
+        AttendanceLog longDay = day(wed, shift("10:00", "19:00", 15), null);
+        session(longDay, at(wed, "08:00"), at(wed, "21:00"));
+        AttendanceRules.recompute(longDay, s, Instant.now());
+        assertThat(longDay.getOvertimeMinutes()).isZero();
+        assertThat(longDay.getWorkedMinutes()).isEqualTo(780);              // the hours are still recorded
+    }
+
+    @Test
+    void saturdayIsAnOrdinaryWorkdayWhenTheShiftIncludesIt() {
+        LocalDate sat = wed.with(java.time.temporal.TemporalAdjusters.next(DayOfWeek.SATURDAY));
+        AttendanceShift monSat = shift("10:00", "19:00", 15);
+        monSat.setDays(List.of("MON", "TUE", "WED", "THU", "FRI", "SAT"));
+        AttendanceLog l = day(sat, monSat, null);
+        assertThat(l.getDayType()).isEqualTo("WORKDAY");
+        session(l, at(sat, "10:00"), at(sat, "19:30"));
+        AttendanceRules.recompute(l, new AttendanceSettings(), Instant.now());
+        assertThat(l.getOvertimeMinutes()).isZero();
     }
 
     @Test

@@ -104,6 +104,21 @@ describe("top-bar clock", () => {
     await waitFor(() => expect(api.endBreak).toHaveBeenCalledWith(false));
   });
 
+  it("doesn't mention overtime on a day off for a company that has none", async () => {
+    api.getMyAttendance.mockResolvedValue({ data: me({ today: { dayType: "WEEKEND", onLeave: false }, rules: { ...rules, overtimeEnabled: false } }) });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Clock in" }));
+    expect(await screen.findByText(/isn't one of your shift days/)).toBeInTheDocument();
+    expect(screen.queryByText(/overtime/i)).not.toBeInTheDocument();
+  });
+
+  it("still warns that off-day time counts as overtime where the company tracks it", async () => {
+    api.getMyAttendance.mockResolvedValue({ data: me({ today: { dayType: "WEEKEND", onLeave: false }, rules: { ...rules, overtimeEnabled: true } }) });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Clock in" }));
+    expect(await screen.findByText(/counts as overtime/)).toBeInTheDocument();
+  });
+
   it("shows the server's refusal in plain words", async () => {
     api.getMyAttendance.mockResolvedValue({ data: me({ rules: { ...rules, askWorkMode: false } }) });
     api.clockIn.mockRejectedValue({ response: { status: 409, data: { code: "ALREADY_CLOCKED_IN", message: "You're already clocked in. Clock out first." } } });

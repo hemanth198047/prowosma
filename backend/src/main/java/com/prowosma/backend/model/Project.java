@@ -78,6 +78,10 @@ public class Project {
         private String addedBy;
     }
 
+    /** Tasks in this project and its sub-projects. Computed when projects are listed, never stored; null when not computed. */
+    @org.springframework.data.annotation.Transient
+    private Integer taskCount;
+
     private String createdBy;   // email of user who created this project
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();

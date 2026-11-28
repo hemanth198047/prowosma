@@ -139,6 +139,7 @@ function MyTime({ me }) {
   const [dialog, setDialog] = useState(null);
   const [err, setErr] = useState("");
   const tz = me?.timezone;
+  const ot = !!me?.rules?.overtimeEnabled;
 
   const load = useCallback(() => Promise.all([getMyLogs(range.from, range.to), getMyRequests(), getBalances(), getMyCallTimes()])
     .then(([l, r, b, c]) => { setLogs(l.data); setRequests(r.data); setBalances(b.data); setCalls(c.data); setErr(""); })
@@ -161,7 +162,7 @@ function MyTime({ me }) {
       {err && <p className="att-error" role="alert">{err}</p>}
       <div className="pg-summary att-stats">
         <div className="pg-stat"><span className="pg-stat-num">{hm(totals.worked)}</span><span className="pg-stat-label">Worked in this range</span></div>
-        <div className="pg-stat"><span className="pg-stat-num">{hm(totals.ot)}</span><span className="pg-stat-label">Overtime</span></div>
+        {ot && <div className="pg-stat"><span className="pg-stat-num">{hm(totals.ot)}</span><span className="pg-stat-label">Overtime</span></div>}
         <div className={`pg-stat${totals.late ? " pg-stat--late" : ""}`}><span className="pg-stat-num">{totals.late}</span><span className="pg-stat-label">Late days</span></div>
         {balances && ["CASUAL", "SICK", "EARNED", "COMP_OFF"].map((t) => balances[t] && (
           <div key={t} className="pg-stat"><span className="pg-stat-num">{balances[t].left}</span><span className="pg-stat-label">{LEAVE_LABEL[t]} leave left</span></div>
@@ -189,7 +190,7 @@ function MyTime({ me }) {
         {!logs ? <p className="att-sub">Loading…</p> : logs.length === 0 ? <p className="att-sub">No punches in this range.</p> : (
           <div className="att-table-wrap">
             <table className="att-table">
-              <thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Breaks</th><th>Where</th><th>Status</th><th>Overtime</th><th /></tr></thead>
+              <thead><tr><th>Date</th><th>In</th><th>Out</th><th>Worked</th><th>Breaks</th><th>Where</th><th>Status</th>{ot && <th>Overtime</th>}<th /></tr></thead>
               <tbody>
                 {logs.map((l) => {
                   const first = l.sessions?.[0];
@@ -207,9 +208,9 @@ function MyTime({ me }) {
                         {l.autoClosed && <div><Pill status="REJECTED" label="Clock-out missed" /></div>}
                         {l.sessions?.some((s) => s.source === "REGULARIZED") && <div className="att-sub">Corrected</div>}
                       </td>
-                      <td>{l.overtimeMinutes > 0 ? <>{hm(l.overtimeMinutes)} {l.overtimeStatus !== "NONE" && <Pill status={l.overtimeStatus} label={l.overtimeStatus === "PENDING" ? "Claimed" : undefined} />}{l.compOffEarned > 0 && <div className="att-sub">+{l.compOffEarned} comp-off</div>}</> : "—"}</td>
+                      {ot && <td>{l.overtimeMinutes > 0 ? <>{hm(l.overtimeMinutes)} {l.overtimeStatus !== "NONE" && <Pill status={l.overtimeStatus} label={l.overtimeStatus === "PENDING" ? "Claimed" : undefined} />}{l.compOffEarned > 0 && <div className="att-sub">+{l.compOffEarned} comp-off</div>}</> : "—"}</td>}
                       <td className="att-cell-actions">
-                        {l.state === "OFF" && l.overtimeMinutes > 0 && ["NONE", "REJECTED"].includes(l.overtimeStatus) && <button type="button" className="att-link" onClick={() => claim(l)}>Claim overtime</button>}
+                        {ot && l.state === "OFF" && l.overtimeMinutes > 0 && ["NONE", "REJECTED"].includes(l.overtimeStatus) && <button type="button" className="att-link" onClick={() => claim(l)}>Claim overtime</button>}
                         <button type="button" className="att-link" onClick={() => setDialog({ kind: "correction", initial: { date: l.date } })}>{l.autoClosed ? "Fix clock-out" : "Correct"}</button>
                       </td>
                     </tr>
@@ -369,7 +370,7 @@ const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMo
  * work mode, project, late / overtime / missed clock-out, and a name search. Export uses the same filters.
  * What people can see follows each workspace's rules (admin/HR everyone, managers their team) - the server decides.
  */
-function Reports({ canExport, tz }) {
+function Reports({ canExport, tz, overtimeEnabled }) {
   const { show: toast } = useToast();
   const [range, setRange] = useState({ from: firstOfMonth(), to: todayIso() });
   const [f, setF] = useState(NO_FILTERS);
@@ -462,7 +463,7 @@ function Reports({ canExport, tz }) {
         <MultiPick label="Project" selected={f.projects} onChange={set("projects")} emptyText="No project was chosen at clock-in in this range."
           options={projectsSeen.map((p) => ({ value: p, label: p }))} />
         <button type="button" className={"att-toggle" + (f.late ? " on" : "")} aria-pressed={f.late} onClick={() => flag("late")}>Late</button>
-        <button type="button" className={"att-toggle" + (f.overtime ? " on" : "")} aria-pressed={f.overtime} onClick={() => flag("overtime")}>Overtime</button>
+        {overtimeEnabled && <button type="button" className={"att-toggle" + (f.overtime ? " on" : "")} aria-pressed={f.overtime} onClick={() => flag("overtime")}>Overtime</button>}
         <button type="button" className={"att-toggle" + (f.missedClockOut ? " on" : "")} aria-pressed={f.missedClockOut} onClick={() => flag("missedClockOut")}>Missed clock-out</button>
         {active && <button type="button" className="att-clear" onClick={clear}>Clear filters</button>}
       </div>
@@ -477,7 +478,7 @@ function Reports({ canExport, tz }) {
       {!rows ? <p className="att-sub">Loading…</p> : rows.length > 0 && (
         <div className="att-table-wrap">
           <table className="att-table">
-            <thead><tr><th>Date</th><th>Person</th>{multiWs && <th>Workspace</th>}<th>Department</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>Overtime</th><th>Where</th></tr></thead>
+            <thead><tr><th>Date</th><th>Person</th>{multiWs && <th>Workspace</th>}<th>Department</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th>{overtimeEnabled && <th>Overtime</th>}<th>Where</th></tr></thead>
             <tbody>
               {rows.slice(0, 1000).map((r) => (
                 <tr key={`${r.workspaceId}|${r.email}|${r.date}`}>
@@ -490,7 +491,7 @@ function Reports({ canExport, tz }) {
                   <td>{r.state && r.state !== "OFF" ? "Still in" : timeIn(r.lastOut, tz)}</td>
                   <td>{r.workedMinutes != null ? hm(r.workedMinutes) : "—"}</td>
                   <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
-                  <td>{r.overtimeMinutes ? `${hm(r.overtimeMinutes)}${r.overtimeStatus && r.overtimeStatus !== "NONE" ? ` (${STATUS[r.overtimeStatus][0].toLowerCase()})` : ""}` : "—"}</td>
+                  {overtimeEnabled && <td>{r.overtimeMinutes ? `${hm(r.overtimeMinutes)}${r.overtimeStatus && r.overtimeStatus !== "NONE" ? ` (${STATUS[r.overtimeStatus][0].toLowerCase()})` : ""}` : "—"}</td>}
                   <td>{MODE_LABEL[r.workMode] || "—"}{r.project ? <div className="att-sub">{r.project}</div> : null}</td>
                 </tr>
               ))}
@@ -672,12 +673,16 @@ function Rules() {
           </Field>
           <Field label="End-of-day reminder" hint="(minutes after the shift; 0 = off)"><input type="number" min={0} max={600} value={s.endOfDayReminderMinutes} onChange={set("endOfDayReminderMinutes")} /></Field>
           <Field label="Close a forgotten clock-out after" hint="(hours)"><input type="number" min={4} max={24} value={s.autoClockOutHours} onChange={set("autoClockOutHours")} /></Field>
-          <Field label="Overtime after" hint="(worked minutes a day; 540 = 9 hours)"><input type="number" min={60} max={1440} value={s.overtimeAfterMinutes} onChange={set("overtimeAfterMinutes")} /></Field>
+          {s.overtimeEnabled && <Field label="Overtime after" hint="(worked minutes a day; 540 = 9 hours)"><input type="number" min={60} max={1440} value={s.overtimeAfterMinutes} onChange={set("overtimeAfterMinutes")} /></Field>}
           <Field label="HR" hint="(emails; they can approve, see everyone, change rules and export)"><input value={s.hrText} onChange={set("hrText")} placeholder="hr@company.com" /></Field>
         </div>
         <label className="att-check"><input type="checkbox" checked={s.askWorkMode} onChange={set("askWorkMode")} /> Ask where people work (office / remote / on location) when they clock in</label>
-        <label className="att-check"><input type="checkbox" checked={s.weekendHolidayOvertime} onChange={set("weekendHolidayOvertime")} /> All work on days off and holidays is overtime</label>
-        <label className="att-check"><input type="checkbox" checked={s.compOffEnabled} onChange={set("compOffEnabled")} /> Approved day-off overtime earns comp-off (a full day for 6+ hours, half for 3+)</label>
+        <label className="att-check"><input type="checkbox" checked={!!s.overtimeEnabled} onChange={set("overtimeEnabled")} /> This company tracks overtime</label>
+        <p className="att-sub">Leave this off if you have no overtime: nothing is called overtime, claimed or turned into comp-off. Which days are working days (Saturday included) is set per shift above and in Workspace settings.</p>
+        {s.overtimeEnabled && <>
+          <label className="att-check"><input type="checkbox" checked={s.weekendHolidayOvertime} onChange={set("weekendHolidayOvertime")} /> All work on days off and holidays is overtime</label>
+          <label className="att-check"><input type="checkbox" checked={s.compOffEnabled} onChange={set("compOffEnabled")} /> Approved day-off overtime earns comp-off (a full day for 6+ hours, half for 3+)</label>
+        </>}
         <h3 className="att-h3">Leave per year</h3>
         <div className="att-grid3">
           {["CASUAL", "SICK", "EARNED"].map((t) => (
@@ -720,7 +725,7 @@ export default function Attendance() {
       {tab === "me" && <MyTime me={me} />}
       {tab === "approvals" && <Approvals tz={me.timezone} onChange={() => refreshMyAttendance().catch(() => {})} />}
       {tab === "floor" && <Floor tz={me.timezone} />}
-      {tab === "reports" && <Reports canExport={admin} tz={me.timezone} />}
+      {tab === "reports" && <Reports canExport={admin} tz={me.timezone} overtimeEnabled={!!me.rules?.overtimeEnabled} />}
       {tab === "calls" && <CallTimes tz={me.timezone} />}
       {tab === "rules" && <Rules />}
     </div>
