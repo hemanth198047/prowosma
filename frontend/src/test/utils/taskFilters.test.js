@@ -80,3 +80,18 @@ describe("dueBucket / groupTasks", () => {
     expect(g.map(x => [x.label, x.tasks.map(t => t.id)])).toEqual([["ops", ["6"]], ["web", ["1", "6"]], ["No tag", ["3", "2", "4", "5"]]]);
   });
 });
+
+describe("multi-select status and priority", () => {
+  it("matches any of the chosen statuses (To do + In progress, not Done)", () => {
+    const ids = T.filter(t => taskMatches(t, { ...none, status: ["TODO", "IN_PROGRESS"] }, ctx)).map(t => t.id);
+    expect(ids).toEqual(["1", "2", "4", "5", "6"]);
+  });
+  it("matches any of the chosen priorities, and combines with status", () => {
+    expect(T.filter(t => taskMatches(t, { ...none, priority: ["HIGH", "LOW"] }, ctx)).map(t => t.id)).toEqual(["1", "3", "4", "5"]);
+    expect(T.filter(t => taskMatches(t, { ...none, status: ["TODO", "IN_PROGRESS"], priority: ["HIGH", "LOW"] }, ctx)).map(t => t.id)).toEqual(["1", "4", "5"]);
+  });
+  it("an empty selection means any, and a single string still works", () => {
+    expect(T.filter(t => taskMatches(t, { ...none, status: [] }, ctx))).toHaveLength(T.length);
+    expect(T.filter(t => taskMatches(t, { ...none, status: "DONE" }, ctx)).map(t => t.id)).toEqual(["3"]);
+  });
+});

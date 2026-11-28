@@ -5,9 +5,13 @@
  * DONE; "this week" runs through Saturday).
  *
  * f = { status, priority, project, assignee, due, search }   ("" = any)
+ * status and priority may also be arrays of values (any of them matches); [] = any.
  * ctx = { now, projectIds(projectId) -> [ids incl. sub-projects] }
  */
 import { isFinishedStatus } from "./overdue";
+
+/** "" / null / [] -> []; "TODO" -> ["TODO"]; arrays kept (empty entries dropped). */
+export const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter(Boolean);
 
 export function dueWindows(now = new Date()) {
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -35,8 +39,10 @@ export function matchesDue(t, due, now = new Date()) {
 export function taskMatches(t, f, ctx = {}) {
   const now = ctx.now || new Date();
   if (!matchesDue(t, f.due, now)) return false;
-  if (f.status && t.status !== f.status) return false;
-  if (f.priority && t.priority !== f.priority) return false;
+  const st = asList(f.status);
+  if (st.length && !st.includes(t.status)) return false;
+  const pr = asList(f.priority);
+  if (pr.length && !pr.includes(t.priority)) return false;
   if (f.project) {
     const ids = ctx.projectIds ? ctx.projectIds(f.project) : [f.project];
     if (!ids.includes(t.projectId)) return false;
@@ -54,7 +60,7 @@ export function taskMatches(t, f, ctx = {}) {
 
 /** How many tasks would match if `key` were set to `value` (other filters kept). */
 export function facetCount(tasks, f, key, value, ctx) {
-  const g = { ...f, [key]: value };
+  const g = { ...f, [key]: (key === "status" || key === "priority") ? asList(value) : value };
   let n = 0;
   for (const t of tasks || []) if (taskMatches(t, g, ctx)) n += 1;
   return n;

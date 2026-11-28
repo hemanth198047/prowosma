@@ -500,10 +500,11 @@ export default function Tasks() {
   const [editingStep, setEditingStep] = useState(null);
   const [editStepTitle, setEditStepTitle] = useState("");
   const [projects, setProjects] = useState([]);
+  // Status and priority are multi-select (e.g. To do + In progress together); the ?status= link may list several, comma-separated.
   const [filterStatus, setFilterStatus] = useState(
-    searchParams.get("status") || "",
+    () => (searchParams.get("status") || "").split(",").map((x) => x.trim()).filter(Boolean),
   );
-  const [filterPriority, setFilterPriority] = useState("");
+  const [filterPriority, setFilterPriority] = useState([]);
   const [filterProject, setFilterProject] = useState(
     searchParams.get("projectId") || "",
   );
@@ -748,10 +749,10 @@ export default function Tasks() {
   const filterCtx = { now, projectIds: getProjectAndSubIds };
   const filtered = tasks.filter((t) => taskMatches(t, filters, filterCtx));
   const countFor = (key, value) => facetCount(tasks, filters, key, value, filterCtx);
-  const activeFilterCount = [filterStatus, filterPriority, filterProject, filterAssignee, filterSpecial].filter(Boolean).length;
+  const activeFilterCount = [filterStatus.length, filterPriority.length, filterProject, filterAssignee, filterSpecial].filter(Boolean).length;
   const anyFilter = activeFilterCount > 0 || !!search;
   const clearFilters = () => {
-    setFilterStatus(""); setFilterPriority(""); setFilterProject("");
+    setFilterStatus([]); setFilterPriority([]); setFilterProject("");
     setFilterAssignee(""); setFilterSpecial(""); setSearch("");
   };
   const openCount = tasks.filter((t) => t.status !== "DONE").length;
@@ -892,15 +893,15 @@ export default function Tasks() {
   const STATUS_FACET = [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]];
   const DUE_FACET = [["overdue", "Overdue"], ["today", "Due today"], ["week", "This week"], ["month", "This month"], ["nodate", "No due date"]];
   const PRIORITY_FACET = [["HIGH", "High"], ["MEDIUM", "Medium"], ["LOW", "Low"]];
-  const renderFacet = (legend, fkey, value, setValue, options) => (
+  const renderFacet = (legend, fkey, value, setValue, options, multi = false) => (
     <fieldset className="tk-facet">
       <legend>{legend}</legend>
       {options.map(([v, label]) => {
-        const on = value === v;
+        const on = multi ? value.includes(v) : value === v;
         const n = countFor(fkey, v);
         return (
           <button key={v} type="button" className={"tk-facet-opt" + (on ? " on" : "")} aria-pressed={on}
-            onClick={() => setValue(on ? "" : v)} disabled={!on && n === 0}>
+            onClick={() => setValue(multi ? (on ? value.filter((x) => x !== v) : [...value, v]) : (on ? "" : v))} disabled={!on && n === 0}>
             <span className="tk-facet-box" aria-hidden="true">{on && <Check size={12} strokeWidth={3} />}</span>
             <span className="tk-facet-label">{label}</span>
             <span className="tk-facet-n">{n}</span>
@@ -955,9 +956,9 @@ export default function Tasks() {
             <Search size={14} aria-hidden="true" />
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find a task" placeholder="Find a task" />
           </label>
-          {renderFacet("Status", "status", filterStatus, setFilterStatus, STATUS_FACET)}
+          {renderFacet("Status", "status", filterStatus, setFilterStatus, STATUS_FACET, true)}
           {renderFacet("Due", "due", filterSpecial, setFilterSpecial, DUE_FACET)}
-          {renderFacet("Priority", "priority", filterPriority, setFilterPriority, PRIORITY_FACET)}
+          {renderFacet("Priority", "priority", filterPriority, setFilterPriority, PRIORITY_FACET, true)}
           <fieldset className="tk-facet">
             <legend>Project</legend>
             <select className="pg-select" aria-label="Filter by project" value={filterProject} onChange={(e) => setFilterProject(e.target.value)}>
