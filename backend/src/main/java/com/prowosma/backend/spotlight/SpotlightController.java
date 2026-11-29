@@ -1,5 +1,6 @@
 package com.prowosma.backend.spotlight;
 
+import com.prowosma.backend.service.AiProblem;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +24,7 @@ public class SpotlightController {
 
     private static <T> T run(Supplier<T> s) {
         try { return s.get(); }
+        catch (AiProblem e) { throw new ResponseStatusException("FAILED".equals(e.getKind()) ? HttpStatus.BAD_GATEWAY : HttpStatus.SERVICE_UNAVAILABLE, e.getMessage() + (e.getHint() == null ? "" : " " + e.getHint())); }
         catch (SpotlightService.TooManyException e) { throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, e.getMessage()); }
         catch (SecurityException e) { throw new ResponseStatusException(HttpStatus.FORBIDDEN, e.getMessage()); }
         catch (IllegalStateException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage()); }
@@ -31,6 +33,7 @@ public class SpotlightController {
     }
 
     public record GiveRequest(String toEmail, String value, String message, String taskId, String projectId) {}
+    public record PolishRequest(String draft, String value) {}
     public record Flag(boolean value) {}
     public record Reaction(String emoji) {}
 
@@ -42,6 +45,8 @@ public class SpotlightController {
     @PostMapping("/kudos") public Map<String, Object> give(Authentication a, @RequestBody GiveRequest r) {
         return run(() -> service.give(me(a), r.toEmail(), r.value(), r.message(), r.taskId(), r.projectId()));
     }
+    /** AI help with the wording of the message. Returns {text}; nothing is saved. */
+    @PostMapping("/polish") public Map<String, Object> polish(Authentication a, @RequestBody PolishRequest r) { return run(() -> Map.of("text", service.polish(me(a), r.draft(), r.value()))); }
     @DeleteMapping("/kudos/{id}") public void delete(Authentication a, @PathVariable String id) { run(() -> { service.delete(me(a), id); return null; }); }
     @PostMapping("/kudos/{id}/react") public Map<String, Object> react(Authentication a, @PathVariable String id, @RequestBody Reaction r) { return run(() -> service.react(me(a), id, r.emoji())); }
     @GetMapping("/settings") public Map<String, Object> settings(Authentication a) { return run(() -> service.settings(me(a))); }

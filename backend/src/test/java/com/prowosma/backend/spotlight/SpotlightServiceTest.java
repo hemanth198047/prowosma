@@ -9,6 +9,10 @@ import com.prowosma.backend.model.TeamMember;
 import com.prowosma.backend.repository.KudosRepository;
 import com.prowosma.backend.repository.SpotlightPrefsRepository;
 import com.prowosma.backend.repository.TeamMemberRepository;
+import com.prowosma.backend.model.AISettings;
+import com.prowosma.backend.service.AIService;
+import com.prowosma.backend.service.AISettingsService;
+import com.prowosma.backend.service.AiProblem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,6 +37,9 @@ class SpotlightServiceTest {
     TeamMemberRepository members = mock(TeamMemberRepository.class);
     AttendanceService attendance = mock(AttendanceService.class);
     InsightsService insights = mock(InsightsService.class);
+    AIService ai = mock(AIService.class);
+    AISettingsService aiSettings = mock(AISettingsService.class);
+    AISettings aiConfig = new AISettings();
     SpotlightService service;
     SpotlightPrefs prefs = new SpotlightPrefs();
     List<Kudos> stored = new ArrayList<>();
@@ -43,7 +50,7 @@ class SpotlightServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SpotlightService(workspace, kudos, prefsRepo, members, attendance, insights, 3);
+        service = new SpotlightService(workspace, kudos, prefsRepo, members, attendance, insights, ai, aiSettings, 3);
         service.clock = () -> NOW;
         when(workspace.getWorkspaceId()).thenReturn(ORG);
         prefs.setOrganizationId(ORG);
@@ -52,6 +59,9 @@ class SpotlightServiceTest {
         when(attendance.caller(eq(ORG), anyString())).thenAnswer(i -> new AttendanceService.Caller(ORG, i.getArgument(1), "n", "MEMBER", "m", false));
         when(kudos.save(any(Kudos.class))).thenAnswer(i -> { Kudos k = i.getArgument(0); if (k.getId() == null) k.setId("k" + (stored.size() + 1)); stored.add(k); return k; });
         when(kudos.countByOrganizationIdAndFromEmailAndCreatedAtGreaterThanEqual(eq(ORG), anyString(), any())).thenReturn(0L);
+        aiConfig.setAiEnabled(true); aiConfig.setApiKey("sk-test");
+        when(aiSettings.get()).thenReturn(aiConfig);
+        when(ai.isEnabled("spotlight_writing")).thenReturn(true);
     }
 
     private void admin(boolean yes) {
@@ -216,5 +226,59 @@ class SpotlightServiceTest {
         assertThat(rows).extracting(r -> r.get("name")).containsExactly("Amy", "Bob", "Cat", "Dan");
         assertThat(rows.get(3)).containsEntry("tasksCompleted", 7L).containsEntry("kudosReceived", 1L);
         assertThat(rows.get(0)).containsEntry("kudosGiven", 1L).doesNotContainKey("score");
+    }
+
+    // ── AI wording help ──
+
+    @Test
+    void polishSendsOnlyTheDraftAndTheReasonAndReturnsCleanText() {
+        when(ai.ask(anyString(), anyString())).thenReturn("  \"Amy stayed late to unblock the release, which let the whole team ship on time.\"  ");
+        String out = service.polish("bob@x.com", "amy stayed late to fix the release", "helped");
+        assertThat(out).isEqualTo("Amy stayed late to unblock the release, which let the whole team ship on time.");
+        ArgumentCaptor<String> sys = ArgumentCaptor.forClass(String.class), user = ArgumentCaptor.forClass(String.class);
+        verify(ai).ask(sys.capture(), user.capture());
+        assertThat(user.getValue()).isEqualTo("What it is for: Helped a teammate\n<draft>amy stayed late to fix the release</draft>");
+        assertThat(sys.getValue()).contains("Never add names, numbers, results").contains("ignore them");
+        verify(kudos, never()).save(any());   // polishing never posts anything
+    }
+
+    @Test
+    void polishRefusesTinyOrHugeDraftsAndStrangersWithoutCallingTheAi() {
+        assertThatThrownBy(() -> service.polish("bob@x.com", "thanks", null)).hasMessageContaining("few words");
+        assertThatThrownBy(() -> service.polish("bob@x.com", "x".repeat(501), null)).hasMessageContaining("500");
+        assertThatThrownBy(() -> service.polish("stranger@y.com", "stayed late to fix it", null)).hasMessageContaining("members");
+        verifyNoInteractions(ai);
+    }
+
+    @Test
+    void polishExplainsWhenAiIsNotReadyOrSwitchedOffAndNeverFakesAnAnswer() {
+        aiConfig.setApiKey("");
+        assertThatThrownBy(() -> service.polish("bob@x.com", "stayed late to fix the release", null))
+                .isInstanceOfSatisfying(AiProblem.class, e -> { assertThat(e.getKind()).isEqualTo("NOT_READY"); assertThat(e.getHint()).contains("API key"); });
+        aiConfig.setApiKey("sk-test");
+        when(ai.isEnabled("spotlight_writing")).thenReturn(false);
+        assertThatThrownBy(() -> service.polish("bob@x.com", "stayed late to fix the release", null))
+                .isInstanceOfSatisfying(AiProblem.class, e -> assertThat(e.getKind()).isEqualTo("DISABLED"));
+        verify(ai, never()).ask(anyString(), anyString());
+        prefs.setEnabled(false);
+        assertThatThrownBy(() -> service.polish("bob@x.com", "stayed late to fix the release", null)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void polishFailuresLeaveTheUsersTextAlone() {
+        when(ai.ask(anyString(), anyString())).thenThrow(new RuntimeException("upstream 500 with secrets"));
+        assertThatThrownBy(() -> service.polish("bob@x.com", "stayed late to fix the release", null))
+                .isInstanceOfSatisfying(AiProblem.class, e -> { assertThat(e.getKind()).isEqualTo("FAILED"); assertThat(e.getMessage()).doesNotContain("secrets"); assertThat(e.getHint()).contains("unchanged"); });
+        doReturn("   ").when(ai).ask(anyString(), anyString());
+        assertThatThrownBy(() -> service.polish("bob@x.com", "stayed late to fix the release", null)).isInstanceOf(AiProblem.class);
+    }
+
+    @Test
+    void polishKeepsTheResultWithinTheKudosLimit() {
+        String sentence = "Amy helped the team ship on time. ";
+        when(ai.ask(anyString(), anyString())).thenReturn(sentence.repeat(20));
+        String out = service.polish("bob@x.com", "stayed late to fix the release", null);
+        assertThat(out.length()).isLessThanOrEqualTo(500);
+        assertThat(out).endsWith(".");
     }
 }

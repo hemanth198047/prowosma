@@ -11,3 +11,4 @@ export const getSpotlightSettings = () => client.get("/spotlight/settings");
 export const setSpotlightEnabled = (value) => client.put("/spotlight/settings", { value });
 export const setSpotlightOptOut = (value) => client.put("/spotlight/me/opt-out", { value });
 export const getContributions = (params) => client.get("/spotlight/contributions", { params });
+export const polishKudos = (draft, value) => client.post("/spotlight/polish", { draft, value: value || undefined });

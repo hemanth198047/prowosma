@@ -4,11 +4,13 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
+  getAIStatus: vi.fn(), polishKudos: vi.fn(),
   getSpotlightSummary: vi.fn(), getSpotlightFeed: vi.fn(), getSpotlightStar: vi.fn(), getSpotlightPeople: vi.fn(), giveKudos: vi.fn(),
   deleteKudos: vi.fn(), reactToKudos: vi.fn(), getSpotlightSettings: vi.fn(), setSpotlightEnabled: vi.fn(), setSpotlightOptOut: vi.fn(), getContributions: vi.fn(),
   role: { isAdmin: false }, toast: vi.fn(),
 }));
 vi.mock("../../api/spotlight", () => ({ ...api }));
+vi.mock("../../api/ai", () => ({ getAIStatus: api.getAIStatus }));
 vi.mock("../../hooks/useRole", () => ({ useRole: () => api.role }));
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: api.toast }) }));
 
@@ -27,6 +29,7 @@ beforeEach(() => {
   api.getSpotlightStar.mockResolvedValue({ data: star });
   api.getSpotlightSettings.mockResolvedValue({ data: settings });
   api.getSpotlightPeople.mockResolvedValue({ data: [{ email: "bob@x.com", name: "Bob", title: "Engineer" }, { email: "cat@x.com", name: "Cat" }] });
+  api.getAIStatus.mockResolvedValue({ data: { state: "OFF" } });
   api.reactToKudos.mockResolvedValue({ data: kudos });
   api.giveKudos.mockResolvedValue({ data: kudos });
   api.getSpotlightSummary.mockResolvedValue({ data: { enabled: true, month: "2026-11", star: star.stars, recent: [kudos], receivedThisWeek: 2, canGive: true, dailyLimit: 5 } });
@@ -165,5 +168,65 @@ describe("Dashboard card", () => {
     wrap(<SpotlightCard />);
     expect(await screen.findByText(/No star yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Give kudos" })).toBeNull();
+  });
+});
+
+describe("AI help with the wording", () => {
+  const open = async () => {
+    wrap(<Spotlight />);
+    fireEvent.click(await screen.findByRole("button", { name: "Give kudos" }));
+    return await screen.findByRole("dialog");
+  };
+  const write = (dlg, text) => fireEvent.change(within(dlg).getByLabelText(/What did they do/), { target: { value: text } });
+
+  it("has no AI button when AI is off or not set up", async () => {
+    const dlg = await open();
+    await within(dlg).findByRole("option", { name: "Cat" });
+    expect(within(dlg).queryByRole("button", { name: /Improve with AI/ })).toBeNull();
+  });
+
+  it("needs a few words first, then shows a suggestion you can accept without sending anything", async () => {
+    api.getAIStatus.mockResolvedValue({ data: { state: "ON" } });
+    api.polishKudos.mockResolvedValue({ data: { text: "Amy stayed late to unblock the release, which let the team ship on time." } });
+    const dlg = await open();
+    const btn = await within(dlg).findByRole("button", { name: /Improve with AI/ });
+    expect(btn).toBeDisabled();
+    write(dlg, "amy stayed late fixing the release");
+    fireEvent.click(btn);
+    expect(await within(dlg).findByText("Amy stayed late to unblock the release, which let the team ship on time.")).toBeInTheDocument();
+    expect(api.polishKudos).toHaveBeenCalledWith("amy stayed late fixing the release", "");
+    expect(within(dlg).getByLabelText(/What did they do/)).toHaveValue("amy stayed late fixing the release");   // not replaced until you choose
+    fireEvent.click(within(dlg).getByRole("button", { name: "Use this" }));
+    expect(within(dlg).getByLabelText(/What did they do/)).toHaveValue("Amy stayed late to unblock the release, which let the team ship on time.");
+    expect(within(dlg).queryByText("Suggested wording")).toBeNull();
+    expect(api.giveKudos).not.toHaveBeenCalled();
+  });
+
+  it("keeps the person's text on 'Keep mine', and sends the chosen reason as context", async () => {
+    api.getAIStatus.mockResolvedValue({ data: { state: "ON" } });
+    api.polishKudos.mockResolvedValue({ data: { text: "Better wording." } });
+    const dlg = await open();
+    fireEvent.click(within(dlg).getByLabelText("Shipped it"));
+    write(dlg, "shipped the whole launch alone");
+    fireEvent.click(await within(dlg).findByRole("button", { name: /Improve with AI/ }));
+    await within(dlg).findByText("Better wording.");
+    expect(api.polishKudos).toHaveBeenCalledWith("shipped the whole launch alone", "SHIPPED");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Keep mine" }));
+    expect(within(dlg).getByLabelText(/What did they do/)).toHaveValue("shipped the whole launch alone");
+  });
+
+  it("explains a failure and leaves the text alone; editing clears an old suggestion", async () => {
+    api.getAIStatus.mockResolvedValue({ data: { state: "ON" } });
+    api.polishKudos.mockRejectedValueOnce({ response: { status: 502, data: { message: "The AI couldn't help with this right now. Your text is unchanged." } } });
+    const dlg = await open();
+    write(dlg, "great job on the migration");
+    fireEvent.click(await within(dlg).findByRole("button", { name: /Improve with AI/ }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("Your text is unchanged");
+    expect(within(dlg).getByLabelText(/What did they do/)).toHaveValue("great job on the migration");
+    api.polishKudos.mockResolvedValueOnce({ data: { text: "Nice wording." } });
+    fireEvent.click(within(dlg).getByRole("button", { name: /Improve with AI/ }));
+    await within(dlg).findByText("Nice wording.");
+    write(dlg, "great job on the migration!");
+    expect(within(dlg).queryByText("Nice wording.")).toBeNull();
   });
 });
