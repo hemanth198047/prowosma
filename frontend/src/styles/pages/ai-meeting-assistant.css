@@ -282,3 +282,21 @@
 .uma-recovery-opt strong { font-size: 13.5px; white-space: normal; }
 .uma-recovery-opt span { white-space: normal; overflow-wrap: anywhere; font-size: 12.5px; color: var(--text-secondary); }
 .uma-quickfixes { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -6px 0 16px; font-size: 13px; }
+
+/* Before your next meeting */
+.mft-next { margin: 4px 0 6px; font-size: 13.5px; color: var(--text-secondary); }
+.mft-next a { color: var(--text-primary); }
+.mft-headline { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.mft-headline.is-urgent { color: var(--danger, #b42318); }
+.mft-sub { font-size: 13px; margin: 12px 0 6px; color: var(--text-secondary); font-weight: 600; }
+.mft-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mft-points li { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-card); min-width: 0; }
+.mft-points li.is-urgent { border-color: var(--danger-border, #f4b4ae); }
+.mft-kind { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; padding: 2px 7px; border-radius: 999px; background: var(--bg-muted, #eef0f4); color: var(--text-secondary); }
+.mft-kind--overdue, .mft-kind--blocker { background: var(--danger-bg, #fde8e6); color: var(--danger, #b42318); }
+.mft-kind--review, .mft-kind--decision { background: var(--warn-bg, #fef3d7); color: var(--warn, #8a5b00); }
+.mft-point-text { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; }
+.mft-point-text small { color: var(--text-secondary); font-size: 12px; }
+.mft-last p { margin: 0 0 6px; font-size: 13.5px; }
+.mft-decided { margin: 0; padding-left: 18px; font-size: 13px; }
+.mft-brief-actions { margin-top: 12px; }

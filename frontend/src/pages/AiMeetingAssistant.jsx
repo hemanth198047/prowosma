@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   NotesDialog, SummaryEditor, DecisionLogButton, RaidLogButton, LinkTaskControl,
-  MeetingContinuity, WhereWeStand, OpenActionsList, MeetingTrends, meetingTypeLabel,
+  MeetingContinuity, OpenActionsList, MeetingTrends, meetingTypeLabel,
 } from "../components/meetings/MeetingFollowThrough";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -25,6 +25,7 @@ import {
   getUmaMicrosoft, getUmaAutomationSettings, saveUmaWorkspaceAutomation, saveUmaMyPreferences, decideUmaProject,
   deleteUmaMeetings, previewUmaCleanup, clearUmaOldMeetings, resendUmaInvites,
 } from "../api/aiMeetingAssistant";
+import NextMeetingBrief from "../components/meetings/NextMeetingBrief";
 import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
 import { closedNote } from "../utils/meetingRecovery";
 import { REPEAT_OPTIONS, MAX_REPEATS, seriesText, repeatPayload } from "../utils/meetingRepeat";
@@ -976,7 +977,7 @@ function Dashboard({ openDialog, projects = [] }) {
         </div>
       )}
       <div className="mft-home-grid">
-        <WhereWeStand projects={projects.filter(OPEN_PROJECT)} />
+        <NextMeetingBrief />
         <MeetingTrends />
       </div>
     </>

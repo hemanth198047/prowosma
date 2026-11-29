@@ -346,6 +346,52 @@ public class UmaFollowThrough {
         return continuityFor(c, m.getProjectId(), m.getId(), when(m));
     }
 
+    /**
+     * The brief for the next meeting, ready to read: what was decided last time, what is overdue or unconfirmed, what is blocked, and what to raise.
+     * Picks the soonest upcoming meeting unless one is named. Its history is the earlier meetings of the same series, or else of the same project.
+     */
+    public Map<String, Object> brief(UmaService.Ctx c, String meetingId) {
+        Instant now = Instant.now();
+        List<UmaMeeting> visible = store.meetings(c.org(), 300).stream()
+                .filter(m -> m.getStatus() != UmaStatus.CANCELLED && access.canRead(m, c.caller())).toList();
+        List<UmaMeeting> upcoming = visible.stream()
+                .filter(m -> m.getStatus() == UmaStatus.CREATED && m.getMeetingAt() != null && m.getMeetingAt().isAfter(now.minusSeconds(2 * 3600L)))
+                .sorted(Comparator.comparing(UmaFollowThrough::when)).toList();
+        UmaMeeting next = blank(meetingId) != null ? readable(c, meetingId) : upcoming.isEmpty() ? null : upcoming.get(0);
+
+        List<UmaMeeting> history;
+        boolean hasContext;
+        if (next == null) {
+            history = visible.stream().filter(m -> m.getStatus() != UmaStatus.CREATED).toList();
+            hasContext = true;
+        } else if (next.getSeriesId() != null) {
+            history = visible.stream().filter(m -> next.getSeriesId().equals(m.getSeriesId()) && !m.getId().equals(next.getId()) && when(m).isBefore(when(next))).toList();
+            hasContext = true;
+        } else if (next.getProjectId() != null) {
+            history = visible.stream().filter(m -> next.getProjectId().equals(m.getProjectId()) && !m.getId().equals(next.getId()) && when(m).isBefore(when(next))).toList();
+            hasContext = true;
+        } else {
+            history = List.of();
+            hasContext = false;
+        }
+        history = history.stream().filter(m -> store.insights(c.org(), m.getId()).isPresent()).toList();
+        UmaMeeting last = history.stream().max(Comparator.comparing(UmaFollowThrough::when)).orElse(null);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        history.forEach(m -> ids.add(m.getId()));
+        List<Map<String, Object>> actions = openActions(c, null, 300).stream().filter(r -> ids.contains(String.valueOf(r.get("meetingId")))).toList();
+
+        String projectId = next != null ? next.getProjectId() : null;
+        List<RaidEntry> openRaid = projectId == null ? List.<RaidEntry>of()
+                : raid.findByOrganizationIdAndProjectIdInAndStatusIn(c.org(), List.of(projectId), RAID_OPEN);
+        List<Decision> openDecisions = projectId == null ? List.<Decision>of()
+                : decisions.findByOrganizationIdAndStatusAndLinkedProjectIdsIn(c.org(), "OPEN", List.of(projectId));
+        return UmaBriefing.build(new UmaBriefing.Input(now, next, upcoming, hasContext, last,
+                last == null ? null : store.insights(c.org(), last.getId()).orElse(null), actions,
+                openRaid.stream().filter(r -> "ISSUE".equals(r.getType())).map(UmaFollowThrough::raidRow).limit(5).toList(),
+                openRaid.stream().filter(r -> !"ISSUE".equals(r.getType())).map(UmaFollowThrough::raidRow).limit(5).toList(),
+                openDecisions.stream().map(UmaFollowThrough::decisionRow).limit(5).toList()));
+    }
+
     /** "Where do we stand" before a meeting: the same picture for a project, without a meeting yet. */
     public Map<String, Object> prepare(UmaService.Ctx c, String projectId) {
         return continuityFor(c, blank(projectId), null, Instant.now());

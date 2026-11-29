@@ -130,6 +130,7 @@ export const logUmaRisk            = (id, findingId, body)   => client.post(`${B
 export const getUmaSimilarTasks    = (id, actionId)          => client.get(`${BASE}/meetings/${id}/actions/${actionId}/similar`, fresh);
 export const linkUmaActionToTask   = (id, actionId, taskId)  => client.post(`${BASE}/meetings/${id}/actions/${actionId}/link`, { taskId });
 export const getUmaContinuity      = (id)                    => client.get(`${BASE}/meetings/${id}/continuity`, fresh);
+export const getUmaBrief           = (meetingId)             => client.get(`${BASE}/brief`, { params: { meetingId: meetingId || undefined }, ...fresh });
 export const getUmaPrepare         = (projectId)             => client.get(`${BASE}/prepare`, { params: { projectId: projectId || undefined }, ...fresh });
 export const getUmaOpenActions     = (projectId, limit = 100) => client.get(`${BASE}/actions`, { params: { projectId: projectId || undefined, limit }, ...fresh });
 export const getUmaTrends          = (days = 30)             => client.get(`${BASE}/trends`, { params: { days }, ...fresh });

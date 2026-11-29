@@ -36,6 +36,7 @@ vi.mock("../../api/aiMeetingAssistant", () => ({
   getUmaOpenActions: vi.fn(() => Promise.resolve({ data: [] })),
   getUmaTrends: vi.fn(() => Promise.resolve({ data: [] })),
   getUmaPrepare: vi.fn(() => Promise.resolve({ data: {} })),
+  getUmaBrief: vi.fn(() => Promise.resolve({ data: {} })),
   getUmaContinuity: vi.fn(() => Promise.resolve({ data: {} })),
   ...api,
 }));

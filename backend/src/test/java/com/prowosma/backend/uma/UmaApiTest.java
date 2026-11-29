@@ -916,6 +916,17 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         assertThat(json(r).get("code").asText()).isEqualTo("WEEKDAY_START");
     }
 
+    @Test
+    void theBriefForTheNextMeeting_picksTheSoonestUpcomingMeetingByItself_andSaysWhenThereIsNoHistory() throws Exception {
+        String id = waitingMeetLink("Planning call");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"start\":\"" + java.time.Instant.now().plusSeconds(3600) + "\"}")).andExpect(status().isOk());
+        JsonNode b = json(mvc.perform(as(get(BASE + "/brief"), ownerToken(), workspaceId)).andReturn());
+        assertThat(b.at("/next/id").asText()).isEqualTo(id);
+        assertThat(b.get("reason").asText()).isEqualTo("NO_CONTEXT");   // no project and no series: nothing earlier to compare with
+        assertThat(b.get("headline").asText()).contains("Planning call");
+    }
+
     private String waitingMeetLink(String title) throws Exception {
         enable(ownerToken(), workspaceId);
         connectGoogle();

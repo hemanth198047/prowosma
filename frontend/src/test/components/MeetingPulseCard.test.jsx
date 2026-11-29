@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 
 const dashboard = vi.fn();
 const prepare = vi.fn();
-vi.mock("../../api/aiMeetingAssistant", () => ({ getUmaDashboard: () => dashboard(), getUmaPrepare: () => prepare() }));
+vi.mock("../../api/aiMeetingAssistant", () => ({ getUmaDashboard: () => dashboard(), getUmaBrief: () => prepare() }));
 import MeetingPulseCard from "../../components/MeetingPulseCard";
 
 const renderCard = () => render(<MemoryRouter><MeetingPulseCard /></MemoryRouter>);
@@ -15,7 +15,7 @@ describe("MeetingPulseCard (from Meetings)", () => {
 
   it("says so when there are no meetings today, and shows the open count", async () => {
     dashboard.mockResolvedValue({ data: empty });
-    prepare.mockResolvedValue({ data: { counts: { openActionItems: 0 } } });
+    prepare.mockResolvedValue({ data: { counts: {} } });
     renderCard();
     expect(await screen.findByText("No meetings today.")).toBeInTheDocument();
     expect(screen.getByText("open actions")).toBeInTheDocument();
@@ -24,7 +24,7 @@ describe("MeetingPulseCard (from Meetings)", () => {
 
   it("shows overdue items and blockers only when there are some", async () => {
     dashboard.mockResolvedValue({ data: { ...empty, awaitingReview: [{ id: "r1" }] } });
-    prepare.mockResolvedValue({ data: { counts: { openActionItems: 3, overdueActionItems: 1, activeBlockers: 0 } } });
+    prepare.mockResolvedValue({ data: { counts: { inProgress: 2, overdue: 1, blockers: 0 } } });
     renderCard();
     expect(await screen.findByText("overdue")).toBeInTheDocument();
     expect(screen.getByText("to review")).toBeInTheDocument();
@@ -38,6 +38,13 @@ describe("MeetingPulseCard (from Meetings)", () => {
     prepare.mockResolvedValue({ data: { counts: {} } });
     renderCard();
     expect(await screen.findAllByText("Weekly sync")).toHaveLength(1);
+  });
+
+  it("says what to look at before the next meeting", async () => {
+    dashboard.mockResolvedValue({ data: empty });
+    prepare.mockResolvedValue({ data: { next: { id: "n" }, headline: "2 things need attention before Weekly sync", counts: { overdue: 2 } } });
+    renderCard();
+    expect(await screen.findByText("2 things need attention before Weekly sync")).toBeInTheDocument();
   });
 
   it("explains when meetings can't be loaded", async () => {

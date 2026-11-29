@@ -455,6 +455,9 @@ public class UmaController {
     public Map<String, Object> continuity(@PathVariable String id, Authentication auth) { return follow.continuity(ctx(auth), id); }
 
     /** "Where do we stand" for a project before a meeting. */
+    /** The ready-made brief for the next meeting (or the named one). */
+    @GetMapping("/brief")
+    public Map<String, Object> brief(@RequestParam(required = false) String meetingId, Authentication auth) { return follow.brief(ctx(auth), meetingId); }
     @GetMapping("/prepare")
     public Map<String, Object> prepare(@RequestParam(required = false) String projectId, Authentication auth) { return follow.prepare(ctx(auth), projectId); }
 
