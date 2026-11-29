@@ -23,6 +23,9 @@ import { exportToCSV, exportToPDF } from "../utils/exportUtils";
 import TaskComments from "../components/TaskComments";
 import TimeTracker from "../components/TimeTracker";
 import { getTeamMembers } from "../api/team";
+import { getAIStatus, suggestTask } from "../api/ai";
+import { applySuggestion, tabsWithValues, tabsOf, FIELD_LABEL } from "../utils/taskAutofill";
+import "../styles/pages/task-form.css";
 import FileAttachments from "../components/FileAttachments";
 import TaskDependencies from "../components/TaskDependencies";
 import CustomFieldValues from "../components/CustomFieldValues";
@@ -39,6 +42,7 @@ import {
   PanelRight, Pencil, Plus, Search, SlidersHorizontal, Table2, Trash2,
 } from "lucide-react";
 import { isTaskOverdue } from "../utils/overdue";
+import { Sparkles } from "lucide-react";
 import { FileText as IcFileText, Hourglass as IcHourglass, Link as IcLink, MessageSquare as IcMessageSquare, Paperclip as IcPaperclip, Pencil as IcPencil, Target as IcTarget, Trash2 as IcTrash2 } from "lucide-react";
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"];
 const STATUSES = ["TODO", "IN_PROGRESS", "DONE"];
@@ -88,26 +92,80 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
       customFieldValues: {},
     },
   );
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const toggleAssignee = (id) => setForm((f) => {
+  // Fields the AI filled in stay marked "AI suggested" until the person changes them.
+  const [suggested, setSuggested] = useState([]);
+  const unmark = (k) => setSuggested((s) => (s.includes(k) ? s.filter((x) => x !== k) : s));
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); unmark(k); };
+  const toggleAssignee = (id) => { unmark("assigneeIds"); setForm((f) => {
     const cur = f.assigneeIds || [];
     return { ...f, assigneeIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
-  });
+  }); };
+  const [tab, setTab] = useState("basics");
+  const dots = tabsWithValues(form);
+  const [aiOn, setAiOn] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState(null);       // { kind: "ok" | "none" | "error", text, undo? }
+  useEffect(() => {
+    let live = true;
+    getAIStatus().then((r) => { if (live) setAiOn(r?.data?.state === "ON"); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const fillWithAI = async () => {
+    if (aiBusy || (form.title || "").trim().length < 4) return;
+    setAiBusy(true); setAiNote(null);
+    try {
+      const r = await suggestTask({ text: form.title, description: form.description || undefined });
+      const before = form;
+      const { form: next, filled } = applySuggestion(form, r.data?.fields);
+      if (!filled.length) { setAiNote({ kind: "none", text: "AI didn't find anything more to fill in from that. Add a few more details and try again." }); return; }
+      setForm(next);
+      setSuggested(filled);
+      const where = tabsOf(filled).filter((t) => t !== "basics");
+      setAiNote({ kind: "ok", undo: before, text: `Filled in ${filled.map((k) => FIELD_LABEL[k]).join(", ")}${where.length ? ` (also on the ${where.map((t) => t[0].toUpperCase() + t.slice(1)).join(" and ")} tab)` : ""}. Check them; nothing is saved until you press Save.` });
+    } catch (err) {
+      setAiNote({ kind: "error", text: apiErrorMessage(err, "AI couldn't fill this in right now. You can fill the form in yourself.") });
+    } finally { setAiBusy(false); }
+  };
+  const chip = (k) => (suggested.includes(k) ? <span className="tf-chip">AI suggested</span> : null);
+  const TABS = [["basics", "Basics"], ["planning", "Planning"], ["tracking", "Tracking"]];
 
   return (
     <div className="modal-overlay">
-      <div className="modal">
+      <div className="modal tf-modal" role="dialog" aria-modal="true" aria-label={initial ? "Edit Task" : "New Task"}>
         <h2>{initial ? "Edit Task" : "New Task"}</h2>
+        <div className="tf-tabs" role="tablist" aria-label="Task details">
+          {TABS.map(([k, l]) => (
+            <button key={k} type="button" role="tab" id={`tf-tab-${k}`} aria-selected={tab === k} aria-controls={`tf-panel-${k}`} className={"tf-tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
+              {l}{dots[k] ? <span className="tf-dot" title="Has values" aria-label="has values" /> : null}
+            </button>
+          ))}
+        </div>
+        <div className="tf-body">
+          <div id="tf-panel-basics" role="tabpanel" aria-labelledby="tf-tab-basics" hidden={tab !== "basics"}>
         <div className="form-group">
-          <label htmlFor={"tasks-title"}>Title *</label>
+          <label htmlFor={"tasks-title"}>Title * {chip("title")}</label>
           <input
             value={form.title}
             onChange={(e) => set("title", e.target.value)}
             placeholder="Task title" id={"tasks-title"}
           />
         </div>
+        {aiOn && (
+          <div className="tf-ai">
+            <button type="button" className="btn-secondary tf-ai-btn" onClick={fillWithAI} disabled={aiBusy || (form.title || "").trim().length < 4}>
+              <Sparkles size={13} aria-hidden="true" /> {aiBusy ? "Thinking…" : "Fill with AI"}
+            </button>
+            <span className="tf-ai-hint">Type the title or a sentence, and AI suggests the rest. You review it before saving.</span>
+          </div>
+        )}
+        {aiNote && (
+          <p className={`tf-ai-note tf-ai-note--${aiNote.kind}`} role={aiNote.kind === "error" ? "alert" : "status"}>
+            {aiNote.text}
+            {aiNote.undo && <> <button type="button" className="tf-undo" onClick={() => { setForm(aiNote.undo); setSuggested([]); setAiNote(null); }}>Undo</button></>}
+          </p>
+        )}
         <div className="form-group">
-          <label htmlFor={"tasks-description"}>Description</label>
+          <label htmlFor={"tasks-description"}>Description {chip("description")}</label>
           <textarea
             value={form.description}
             onChange={(e) => set("description", e.target.value)}
@@ -116,7 +174,7 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
           />
         </div>
         <div className="form-group">
-          <label htmlFor={"tasks-project"}>Project</label>
+          <label htmlFor={"tasks-project"}>Project {chip("projectId")}</label>
           <select
             value={form.projectId}
             onChange={(e) => set("projectId", e.target.value)} id={"tasks-project"}
@@ -140,7 +198,7 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
         </div>
         <div className="form-group">
           <fieldset style={{ border: "none", margin: 0, padding: 0 }}>
-            <legend style={{ padding: 0 }} className="field-label">Assignees</legend>
+            <legend style={{ padding: 0 }} className="field-label">Assignees {chip("assigneeIds")}</legend>
             {teamMembers.length === 0 ? (
               <p className="field-hint" style={{ margin: 0 }}>No team members yet. Invite people from the Team page first.</p>
             ) : (
@@ -157,18 +215,7 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
         </div>
         <div className="form-row">
           <div className="form-group">
-            <label htmlFor={"tasks-status"}>Status</label>
-            <select
-              value={form.status}
-              onChange={(e) => set("status", e.target.value)} id={"tasks-status"}
-            >
-              {STATUSES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor={"tasks-priority"}>Priority</label>
+            <label htmlFor={"tasks-priority"}>Priority {chip("priority")}</label>
             <select
               value={form.priority}
               onChange={(e) => set("priority", e.target.value)} id={"tasks-priority"}
@@ -181,12 +228,27 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
         </div>
         <div className="form-group">
           <fieldset style={{ border: "none", margin: 0, padding: 0 }}>
-            <legend style={{ padding: 0 }} className="field-label">Due Date</legend>
+            <legend style={{ padding: 0 }} className="field-label">Due Date {chip("dueDate")}</legend>
             <DateTimePicker value={form.dueDate} onChange={(val) => set("dueDate", val)} label="Due date" />
           </fieldset>
         </div>
+          </div>
+          <div id="tf-panel-planning" role="tabpanel" aria-labelledby="tf-tab-planning" hidden={tab !== "planning"}>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor={"tasks-status"}>Status</label>
+            <select
+              value={form.status}
+              onChange={(e) => set("status", e.target.value)} id={"tasks-status"}
+            >
+              {STATUSES.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        </div>
         <div className="form-group">
-          <label htmlFor={"tasks-tags-comma-separated"}>Tags (comma separated)</label>
+          <label htmlFor={"tasks-tags-comma-separated"}>Tags (comma separated) {chip("tags")}</label>
           <input
             value={form.tags}
             onChange={(e) => set("tags", e.target.value)}
@@ -205,24 +267,30 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
             <option value="MONTHLY">Monthly</option>
           </select>
         </div>
-        <CustomFieldValues
-          entityType="TASK"
-          values={form.customFieldValues || {}}
-          onChange={(vals) => set("customFieldValues", vals)}
-        />
-
         {/* ── Task type + severity ── */}
         <div className="form-row">
           <div className="form-group">
-            <label htmlFor={"tasks-type"}>Type</label>
+            <label htmlFor={"tasks-type"}>Type {chip("type")}</label>
             <select value={form.type||"TASK"} onChange={e=>set("type",e.target.value)} id={"tasks-type"}>
               {["TASK","BUG","STORY","FEATURE","IMPROVEMENT","EPIC"].map(t=>(
                 <option key={t}>{t}</option>
               ))}
             </select>
           </div>
+        </div>
+        {/* ── Watchers ── */}
+        <div className="form-group">
+          <label htmlFor={"tasks-watchers-emails-comma-separated"}>Watchers (emails, comma-separated)</label>
+          <input value={(form.watcherIds||[]).join(",")}
+            onChange={e=>set("watcherIds",e.target.value.split(",").map(x=>x.trim()).filter(Boolean))}
+            placeholder="alice@co.com, bob@co.com" id={"tasks-watchers-emails-comma-separated"} />
+        </div>
+
+          </div>
+          <div id="tf-panel-tracking" role="tabpanel" aria-labelledby="tf-tab-tracking" hidden={tab !== "tracking"}>
+        <div className="form-row">
           <div className="form-group">
-            <label htmlFor={"tasks-severity"}>Severity</label>
+            <label htmlFor={"tasks-severity"}>Severity {chip("severity")}</label>
             <select value={form.severity||"NONE"} onChange={e=>set("severity",e.target.value)} id={"tasks-severity"}>
               {["NONE","LOW","MEDIUM","HIGH","CRITICAL"].map(s=>(
                 <option key={s}>{s}</option>
@@ -237,19 +305,19 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
           </div>
         </div>
 
-        {/* ── Watchers ── */}
-        <div className="form-group">
-          <label htmlFor={"tasks-watchers-emails-comma-separated"}>Watchers (emails, comma-separated)</label>
-          <input value={(form.watcherIds||[]).join(",")}
-            onChange={e=>set("watcherIds",e.target.value.split(",").map(x=>x.trim()).filter(Boolean))}
-            placeholder="alice@co.com, bob@co.com" id={"tasks-watchers-emails-comma-separated"} />
-        </div>
+        <CustomFieldValues
+          entityType="TASK"
+          values={form.customFieldValues || {}}
+          onChange={(vals) => set("customFieldValues", vals)}
+        />
 
         {/* Integration panel — Confluence & Slack links */}
         {initial?.id && (
           <IntegrationPanel entity={{ type:"task", id:initial.id, title:initial.title }} />
         )}
 
+          </div>
+        </div>
         <div className="form-actions">
           <button className="btn-secondary" onClick={onCancel}>
             Cancel
