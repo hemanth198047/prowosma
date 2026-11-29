@@ -89,17 +89,17 @@ describe("Dashboard", () => {
     expect(within(charts).getByText("Ship 10 films")).toBeInTheDocument();
   });
 
-  it("adds an 'Impact of Overdue tasks' tab next to Tasks only when the person has late work", async () => {
+  it("adds an 'Impact of Overdue tasks' tab right after Tasks in the work card only when the person has late work", async () => {
     const none = { data: { total: 0, items: [], projects: [] } };
     impact.mockResolvedValue(none);
     const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByRole("heading", { name: "Today" });
-    expect(within(screen.getByRole("region", { name: "Charts" })).queryByRole("tab", { name: /Impact of Overdue/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Work overview" })).queryByRole("tab", { name: /Impact of Overdue/ })).not.toBeInTheDocument();
     unmount();
     impact.mockResolvedValue({ data: { scope: "mine", canSeeTeam: false, total: 2, counts: {}, projects: [], pendingExplanations: 0, ai: { available: false },
       items: [{ taskId: "t9", title: "Ship invoices", daysLate: 3, level: "HIGH", facts: [{ kind: "LATE", text: "Due" }], impactRecorded: false, raiseIn: null, assignees: [] }] } });
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    const charts = await screen.findByRole("region", { name: "Charts" });
+    const charts = await screen.findByRole("region", { name: "Work overview" });
     const tab = await within(charts).findByRole("tab", { name: /Impact of Overdue tasks/ });
     expect(tab).toHaveTextContent("2");
     fireEvent.click(tab);

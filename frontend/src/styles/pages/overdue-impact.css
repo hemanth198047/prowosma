@@ -31,8 +31,9 @@ html[data-design="classic"] .odi { border-radius: 6px; }
 .odi--tab .odi-head { justify-content: flex-end; margin: 0; }
 .odi--tab .odi-head:empty { display: none; }
 .odi--tab .odi-sub { margin: 0 0 8px; }
-.odi--tab .odi-list { max-height: 300px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; scrollbar-gutter: stable; }
-.odi--tab .odi-projects { max-height: 120px; overflow-y: auto; }
+.dz-work-panel:has(.odi--tab) { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.odi--tab .odi-list { padding-right: 4px; }
+.dz-tab-n--alert { background: #dc2626 !important; color: #fff !important; }
 .dz-tab-badge { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 600; line-height: 16px; display: inline-block; }
 .dz-charts .dz-card-head { flex-wrap: wrap; gap: 8px; }
 .odi--meetings .odi-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; scrollbar-gutter: stable; }
