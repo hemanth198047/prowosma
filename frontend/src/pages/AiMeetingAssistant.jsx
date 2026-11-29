@@ -27,6 +27,7 @@ import {
 } from "../api/aiMeetingAssistant";
 import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
 import { closedNote } from "../utils/meetingRecovery";
+import { REPEAT_OPTIONS, MAX_REPEATS, seriesText, repeatPayload } from "../utils/meetingRepeat";
 import AiMeetingRecorder from "../components/AiMeetingRecorder";
 import AiMeetingConnections from "../components/AiMeetingConnections";
 import "../styles/pages/ai-meeting-assistant.css";
@@ -438,8 +439,11 @@ function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
   const [description, setDescription] = useState("");
   const [projectId, setProjectId] = useState("");
   const [autoFf, setAutoFf] = useState(true);
+  const [repeat, setRepeat] = useState("NONE");
+  const [repeatCount, setRepeatCount] = useState(4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canRepeat = pf.platform !== "MS_TEAMS";
   const submit = async (e) => {
     e.preventDefault();
     setError("");
@@ -448,9 +452,11 @@ function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
     try {
       const attendees = people.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
       const r = await scheduleUmaMeeting({ title: title.trim(), start: new Date(at).toISOString(), durationMinutes: Number(minutes), timezone: tz(),
-        attendees, description: description.trim() || undefined, projectId: projectId || undefined, autoFireflies: !!ff?.connected && autoFf, platform: pf.platform });
+        attendees, description: description.trim() || undefined, projectId: projectId || undefined, autoFireflies: !!ff?.connected && autoFf, platform: pf.platform,
+        ...(canRepeat ? repeatPayload(repeat, repeatCount) : {}) });
       const cal = CALENDAR_NAME[pf.platform];
-      toast(attendees.length ? `Meeting created in ${cal} and ${attendees.length} invitation${attendees.length === 1 ? "" : "s"} sent.` : `Meeting created in ${cal}.`, "success");
+      const series = canRepeat && repeat !== "NONE" ? ` (${repeatPayload(repeat, repeatCount).occurrences} meetings)` : "";
+      toast(attendees.length ? `Meeting${series} created in ${cal} and ${attendees.length} invitation${attendees.length === 1 ? "" : "s"} sent.` : `Meeting created in ${cal}.`, "success");
       onDone(r.data);
     } catch (err) {
       setError(apiErrorMessage(err, "The meeting couldn't be created."));
@@ -484,6 +490,21 @@ function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
               </select>
             </label>
           </div>
+          {canRepeat ? (
+            <div className="uma-row2">
+              <label className="uma-field"><span>Repeat</span>
+                <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+                  {REPEAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
+              {repeat !== "NONE" && (
+                <label className="uma-field"><span>Number of meetings <em>(including the first)</em></span>
+                  <input type="number" min={2} max={MAX_REPEATS} value={repeatCount} onChange={(e) => setRepeatCount(e.target.value)} />
+                </label>
+              )}
+            </div>
+          ) : <p className="uma-fine">Repeating meetings are available for Google Meet. For Teams, schedule each meeting separately.</p>}
+          {canRepeat && repeat !== "NONE" && <p className="uma-fine">One repeating event is created in your calendar with one meeting link. Each meeting gets its own notetaker, transcript and summary.</p>}
           <label className="uma-field"><span>Invite <em>(email addresses, separated by commas or spaces)</em></span>
             <textarea rows={2} value={people} onChange={(e) => setPeople(e.target.value)} placeholder="priya@company.com, ravi@company.com" />
           </label>
@@ -714,7 +735,7 @@ function MeetingRow({ m, select }) {
       {pickable && <input type="checkbox" className="uma-mrow-check" checked={select.selected.has(m.id)} onChange={() => select.toggle(m.id)} aria-label={`Select ${m.title}`} />}
       <Link to={`/meetings/${m.id}`} className="uma-mrow-title">{m.title}</Link>
       <span className="uma-mrow-meta">
-        {SOURCE[m.source] || m.source}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{m.durationMs ? ` · ${minutes(m.durationMs)}` : ""}
+        {SOURCE[m.source] || m.source}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{m.durationMs ? ` · ${minutes(m.durationMs)}` : ""}{seriesText(m) ? ` · ${seriesText(m)}` : ""}
       </span>
       {m.joinable && m.meetingUrl && (
         <a className="btn-primary pg-btn uma-mrow-join" href={m.meetingUrl} target="_blank" rel="noreferrer noopener" aria-label={`Join ${m.title}`}>
@@ -1423,7 +1444,7 @@ function Detail({ id, team, projects }) {
           <h1>{m.title}</h1>
           <p>
             <Pill status={m.status} label={d.statusLabel} />
-            <span className="uma-sub">{SOURCE[m.source] || m.source}{m.provider && m.provider !== "OTHER" && d.provider ? ` · ${d.provider.name}` : ""}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}</span>
+            <span className="uma-sub">{SOURCE[m.source] || m.source}{m.provider && m.provider !== "OTHER" && d.provider ? ` · ${d.provider.name}` : ""}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{seriesText(m) ? ` · ${seriesText(m)}` : ""}</span>
           </p>
         </div>
         <div className="pg-title-actions">

@@ -162,6 +162,10 @@ public class UmaService {
         r.put("meetingAt", m.getMeetingAt());
         r.put("meetingEndAt", m.getMeetingEndAt());
         r.put("calendarEventId", m.getCalendarEventId());
+        r.put("seriesId", m.getSeriesId());
+        r.put("repeats", com.prowosma.backend.uma.core.UmaRecurrence.label(m.getSeriesFrequency()));
+        r.put("seriesIndex", m.getSeriesIndex());
+        r.put("seriesSize", m.getSeriesSize());
         r.put("createdAt", m.getCreatedAt());
         r.put("createdBy", m.getCreatedBy());
         r.put("durationMs", m.getRecording() == null ? null : m.getRecording().getDurationMs());
@@ -640,6 +644,15 @@ public class UmaService {
 
     public UmaMeeting scheduleMeeting(Ctx c, String title, Instant start, Integer durationMinutes, String timezone, List<String> attendees,
                                       String description, String projectId, boolean autoFireflies, String platform) {
+        return scheduleMeeting(c, title, start, durationMinutes, timezone, attendees, description, projectId, autoFireflies, platform, null, null);
+    }
+
+    /**
+     * As above; with a repeat pattern it creates ONE repeating Google Calendar event (one Meet link, one invitation) and a meeting here for
+     * every occurrence, so each one gets its own checks, notetaker and summary. Teams meetings can't repeat yet.
+     */
+    public UmaMeeting scheduleMeeting(Ctx c, String title, Instant start, Integer durationMinutes, String timezone, List<String> attendees,
+                                      String description, String projectId, boolean autoFireflies, String platform, String repeat, Integer occurrences) {
         String provider = platformFor(c, platform);
         access.requireCanCreate(c.caller());
         String t = cleanTitle(title);
@@ -658,6 +671,10 @@ public class UmaService {
         if (autoFireflies && fireflies.key(c.org()).isEmpty())
             throw new UmaException(HttpStatus.CONFLICT, "NO_FIREFLIES", "Fireflies isn't connected for this workspace.", "An admin connects it under Connections, or untick Fireflies.");
         Instant end = start.plusSeconds(minutes * 60L);
+        com.prowosma.backend.uma.core.UmaRecurrence.Spec rep = com.prowosma.backend.uma.core.UmaRecurrence.parse(repeat, occurrences, start, timezone);
+        if (rep != null && "MS_TEAMS".equals(provider))
+            throw new UmaException(HttpStatus.BAD_REQUEST, "NO_TEAMS_REPEAT", "Repeating meetings are available for Google Meet. For Teams, schedule each meeting separately.");
+        String seriesEventId = null;
         UmaMeeting m = newMeeting(c, t, "MEETING_LINK", projectId, start, timezone);
         if ("MS_TEAMS".equals(provider)) {
             com.prowosma.backend.uma.core.UmaTeams.Created ev = teams.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description);
@@ -666,17 +683,22 @@ public class UmaService {
             m.setCalendarEventId("ms:" + ev.eventId());
             m.setCalendarLink(ev.webLink());
         } else {
-            com.prowosma.backend.uma.core.UmaCalendar.Event ev = calendar.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description);
+            com.prowosma.backend.uma.core.UmaCalendar.Event ev = calendar.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description,
+                    rep == null ? null : com.prowosma.backend.uma.core.UmaRecurrence.rrule(rep));
             m.setProvider("GOOGLE_MEET");
             m.setMeetingUrl(ev.meetUrl());
-            m.setCalendarEventId(ev.id());
+            if (rep == null) m.setCalendarEventId(ev.id());
+            else { seriesEventId = ev.id(); m.setCalendarEventId(com.prowosma.backend.uma.core.UmaRecurrence.instanceId(ev.id(), start)); }
             m.setCalendarLink(ev.htmlLink());
         }
         m.setMeetingEndAt(end);
         m.setAttendees(people);
         m.setAutoFireflies(autoFireflies);
+        if (rep != null) {
+            m.setSeriesId(seriesEventId); m.setSeriesFrequency(rep.frequency()); m.setSeriesIndex(1); m.setSeriesSize(rep.occurrences());
+        }
         m = store.save(m);
-        store.audit(c.org(), m.getId(), c.caller().email(), "MEETING_SCHEDULED", people.size() + " invited");
+        store.audit(c.org(), m.getId(), c.caller().email(), "MEETING_SCHEDULED", people.size() + " invited" + (rep == null ? "" : ", repeats " + rep.frequency() + " x" + rep.occurrences()));
         // The calendar sends its own invitation, but company mail servers (Titan / GoDaddy...) can drop it: also e-mail the guests ourselves.
         // Guests on gmail.com are skipped for Google meetings: Google's own invitation always reaches them, and they would get it twice.
         boolean google = !"MS_TEAMS".equals(provider);
@@ -684,7 +706,45 @@ public class UmaService {
         try { notifier.inviteScheduled(t, start, end, timezone, m.getMeetingUrl(), "/meetings/" + m.getId(), guests, c.caller().email()); }
         catch (RuntimeException ignored) { /* best effort: the calendar's own invitation still goes out */ }
         automation.plan(m);
+        if (rep != null) createLaterOccurrences(c, m, rep, seriesEventId, minutes);
         return store.meeting(c.org(), m.getId()).orElse(m);
+    }
+
+    /** The second and later meetings of a repeating series: same link, same people, each with its own start and its own automatic steps. */
+    private void createLaterOccurrences(Ctx c, UmaMeeting first, com.prowosma.backend.uma.core.UmaRecurrence.Spec rep, String seriesEventId, int minutes) {
+        List<Instant> starts = com.prowosma.backend.uma.core.UmaRecurrence.starts(rep, first.getMeetingAt(), first.getTimezone());
+        for (int i = 1; i < starts.size(); i++) {
+            Instant at = starts.get(i);
+            UmaMeeting o = newMeeting(c, first.getTitle(), "MEETING_LINK", first.getProjectId(), at, first.getTimezone());
+            o.setProvider(first.getProvider());
+            o.setMeetingUrl(first.getMeetingUrl());
+            o.setCalendarEventId(com.prowosma.backend.uma.core.UmaRecurrence.instanceId(seriesEventId, at));
+            o.setCalendarLink(first.getCalendarLink());
+            o.setMeetingEndAt(at.plusSeconds(minutes * 60L));
+            o.setAttendees(first.getAttendees());
+            o.setAutoFireflies(first.isAutoFireflies());
+            o.setSeriesId(seriesEventId); o.setSeriesFrequency(rep.frequency()); o.setSeriesIndex(i + 1); o.setSeriesSize(rep.occurrences());
+            o = store.save(o);
+            store.audit(c.org(), o.getId(), c.caller().email(), "MEETING_SCHEDULED", "occurrence " + (i + 1) + " of " + rep.occurrences());
+            automation.plan(o);
+        }
+    }
+
+    /**
+     * "Cancel this and the rest of the series" in Prowosma: this meeting and every later one that is still waiting. Meetings that already
+     * happened are untouched. The Google Calendar event is NOT deleted: the person does that in their calendar.
+     */
+    public int cancelSeries(Ctx c, String id) {
+        UmaMeeting m = manageable(c, id);
+        if (m.getSeriesId() == null) throw new UmaException(HttpStatus.BAD_REQUEST, "NOT_IN_SERIES", "This meeting isn't part of a repeating series.");
+        int n = 0;
+        for (UmaMeeting o : store.series(c.org(), m.getSeriesId())) {
+            if (o.getStatus() != UmaStatus.CREATED) continue;
+            if (o.getMeetingAt() != null && m.getMeetingAt() != null && o.getMeetingAt().isBefore(m.getMeetingAt())) continue;
+            cancel(c, o.getId());
+            n++;
+        }
+        return n;
     }
 
     /**

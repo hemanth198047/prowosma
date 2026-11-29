@@ -30,6 +30,11 @@ public class UmaStore {
         return Optional.ofNullable(mongo.findOne(new Query(Criteria.where("organizationId").is(org).and("_id").is(id)), UmaMeeting.class));
     }
 
+    /** The meetings of one repeating series, earliest first. */
+    public List<UmaMeeting> series(String org, String seriesId) {
+        return mongo.find(new Query(Criteria.where("organizationId").is(org).and("seriesId").is(seriesId)).with(Sort.by(Sort.Direction.ASC, "meetingAt")), UmaMeeting.class);
+    }
+
     public List<UmaMeeting> meetings(String org, int limit) {
         return mongo.find(org(org).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(limit), UmaMeeting.class);
     }

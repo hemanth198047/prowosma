@@ -42,6 +42,10 @@ public class UmaMeeting {
     private Recording recording;
     private FirefliesLink fireflies;
     private Instant meetingEndAt;             // when it is planned to end (scheduled / calendar meetings)
+    private String seriesId;                     // set on every meeting of a repeating series
+    private String seriesFrequency;               // WEEKDAYS | WEEKLY | BIWEEKLY | MONTHLY
+    private Integer seriesIndex;                  // 1-based position in the series
+    private Integer seriesSize;                   // number of meetings the series was created with
     private String calendarEventId;           // Google Calendar event this meeting came from or created
     private Instant invitesResentAt;         // last time someone pressed "Resend invites" (limits how often)
     private String calendarLink;              // the event in Google Calendar

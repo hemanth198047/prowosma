@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
   getUmaFireflies: vi.fn(), sendUmaNotetaker: vi.fn(), fetchUmaGoogle: vi.fn(),
   getUmaGoogle: vi.fn(), checkUmaMeeting: vi.fn(), startUmaInstantMeeting: vi.fn(), detectUmaLink: vi.fn(), registerUmaLink: vi.fn(), scheduleUmaMeeting: vi.fn(), setUmaAutoFireflies: vi.fn(),
   getUmaMicrosoft: vi.fn(), getUmaAutomationSettings: vi.fn(), saveUmaMyPreferences: vi.fn(), saveUmaWorkspaceAutomation: vi.fn(), decideUmaProject: vi.fn(),
-  changeUmaMeetingDetails: vi.fn(), closeUmaMeeting: vi.fn(), reopenUmaMeeting: vi.fn(), attachUmaTranscriptText: vi.fn(),
+  cancelUmaSeries: vi.fn(), changeUmaMeetingDetails: vi.fn(), closeUmaMeeting: vi.fn(), reopenUmaMeeting: vi.fn(), attachUmaTranscriptText: vi.fn(),
   deleteUmaMeetings: vi.fn(), previewUmaCleanup: vi.fn(), clearUmaOldMeetings: vi.fn(), startedUmaMeeting: vi.fn(), resendUmaInvites: vi.fn(),
 }));
 vi.mock("../../api/aiMeetingAssistant", () => ({
@@ -473,6 +473,15 @@ describe("AI Meeting Assistant (simulated API)", () => {
     at("/ai-meeting-assistant/x1");
     expect(await screen.findByRole("button", { name: /Wrong time or link\? Change it/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /This meeting didn't take place/ })).toBeInTheDocument();
+  });
+
+  it("a repeating series shows where this meeting is in it, and can be cancelled from here on", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace({ status: "CREATED", errorCode: null, seriesId: "s1", seriesFrequency: "WEEKLY", seriesIndex: 3, seriesSize: 8 }));
+    api.cancelUmaSeries.mockResolvedValue({ data: { cancelled: 6 } });
+    at("/ai-meeting-assistant/x1");
+    expect(await screen.findByText(/Repeats weekly · 3 of 8/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Cancel this and the rest of the series/ }));
+    await waitFor(() => expect(api.cancelUmaSeries).toHaveBeenCalledWith("x1"));
   });
 
   it("shows when an answer isn't in the transcript", async () => {

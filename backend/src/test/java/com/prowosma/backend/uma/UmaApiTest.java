@@ -31,6 +31,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Universal Meeting Assistant, end to end through the HTTP API with an embedded database.
@@ -879,6 +881,39 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         JsonNode d = detail(id);
         assertThat(d.get("statusLabel").asText()).isEqualTo("Nobody has joined yet");
         assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
+    }
+
+    @Test
+    void scheduleARepeatingMeeting_makesOneCalendarSeries_andAMeetingForEveryOccurrence() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant start = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+        MvcResult r = mvc.perform(as(post(BASE + "/meetings/schedule"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("title", "Weekly sync", "start", start.toString(), "durationMinutes", 30,
+                        "timezone", "Asia/Kolkata", "repeat", "WEEKLY", "occurrences", 3)))).andReturn();
+        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(201);
+        JsonNode first = json(r);
+        assertThat(first.get("seriesId").asText()).isEqualTo("ev-new");
+        assertThat(first.get("seriesIndex").asInt()).isEqualTo(1);
+        UmaGoogleHttpFake.Req created = cal().requests.stream().filter(q -> "POST".equals(q.method()) && q.url().contains("/events")).findFirst().orElseThrow();
+        assertThat(created.body()).contains("RRULE:FREQ=WEEKLY;COUNT=3");
+        long inSeries = json(mvc.perform(as(get(BASE + "/dashboard"), ownerToken(), workspaceId)).andReturn()).findValues("seriesId").stream()
+                .filter(n -> "ev-new".equals(n.asText())).count();
+        assertThat(inSeries).as("one meeting for every occurrence").isGreaterThanOrEqualTo(3);
+
+        mvc.perform(as(post(BASE + "/meetings/" + first.get("id").asText() + "/series/cancel"), ownerToken(), workspaceId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cancelled").value(3));
+    }
+
+    @Test
+    void scheduleARepeatingMeeting_refusesAWeekdayPatternStartingOnAWeekend() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant sat = java.time.ZonedDateTime.now(java.time.ZoneId.of("UTC")).plusDays(14)
+                .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY)).toInstant();
+        MvcResult r = mvc.perform(as(post(BASE + "/meetings/schedule"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("title", "Standup", "start", sat.toString(), "timezone", "UTC", "repeat", "WEEKDAYS", "occurrences", 5)))).andReturn();
+        assertThat(json(r).get("code").asText()).isEqualTo("WEEKDAY_START");
     }
 
     private String waitingMeetLink(String title) throws Exception {

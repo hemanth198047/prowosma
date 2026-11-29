@@ -5,7 +5,7 @@ import { useToast } from "../ToastContext";
 import { useConfirm } from "../../hooks/useConfirm";
 import { apiErrorMessage } from "../../utils/apiError";
 import {
-  attachUmaTranscriptText, changeUmaMeetingDetails, closeUmaMeeting, fetchUmaGoogle, reopenUmaMeeting,
+  attachUmaTranscriptText, changeUmaMeetingDetails, cancelUmaSeries, closeUmaMeeting, fetchUmaGoogle, reopenUmaMeeting,
 } from "../../api/aiMeetingAssistant";
 import { recoveryOptions, possibleCauses } from "../../utils/meetingRecovery";
 
@@ -211,6 +211,15 @@ export function MeetingQuickFixes({ meeting, canManage, onChanged }) {
       <button type="button" className="uma-link" onClick={() => setDialog("details")}>Wrong time or link? Change it</button>
       <button type="button" className="uma-link" onClick={() => setDialog("notes")}>Write notes by hand</button>
       <button type="button" className="uma-link" disabled={busy} onClick={notHeld}>This meeting didn't take place</button>
+      {meeting.seriesId && (
+        <button type="button" className="uma-link" disabled={busy} onClick={async () => {
+          const ok = await confirm({ title: "Cancel the rest of the series?", message: "This meeting and every later one in the series that hasn't happened are cancelled here. Your calendar event isn't deleted: remove it in your calendar too.", confirmText: "Cancel the series" });
+          if (!ok) return;
+          setBusy(true);
+          try { const r = await cancelUmaSeries(meeting.id); toast(`Cancelled ${r?.data?.cancelled ?? 0} meeting(s).`, "success"); onChanged(); }
+          catch (e) { toast(apiErrorMessage(e, "That didn't work. Please try again."), "error"); setBusy(false); }
+        }}>Cancel this and the rest of the series</button>
+      )}
       {dialog === "details" && <ChangeDetailsDialog meeting={meeting} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); toast("Saved. Checking again.", "success"); onChanged(); }} />}
       {dialog === "notes" && <WriteNotesDialog meeting={meeting} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); toast("Writing the summary…", "success"); onChanged(); }} />}
     </div>

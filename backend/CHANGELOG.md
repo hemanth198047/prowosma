@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Meetings: schedule a repeating Google Meet (every weekday, weekly, every two weeks or monthly; 2 to 26 meetings). One repeating calendar event with one Meet link is created, and a meeting is tracked here for each occurrence, each with its own checks, notetaker and summary. Shown as "Repeats weekly · 3 of 8"; "Cancel this and the rest of the series" cancels the waiting ones here (the calendar event is left for you to remove). Teams meetings can't repeat yet. Also: added the missing test imports in UmaApiTest.
+
 - Meetings: a meeting with nothing to process no longer leaves one dead end. It offers: check Google again, change the time/length/link and look again, add a recording or transcript, paste your own notes, close it as "Closed without notes", or mark it "Didn't take place". Closed meetings can be reopened. Waiting meetings get the same quick fixes.
 
 - Meetings: a meeting now counts as started only once a person has been seen in it. Otherwise it says "Nobody has joined yet", "Notetaker in the call" or "Start not confirmed" (when the platform cannot show who is in the call). A notetaker alone no longer marks a meeting in progress.

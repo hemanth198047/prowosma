@@ -127,13 +127,13 @@ public class UmaController {
     }
 
     public record ScheduleBody(String title, String start, Integer durationMinutes, String timezone, List<String> attendees, String description,
-                               String projectId, Boolean autoFireflies, String platform) {}
+                               String projectId, Boolean autoFireflies, String platform, String repeat, Integer occurrences) {}
 
     /** Creates a Google Meet (Google Calendar) or Teams (Outlook) meeting and invites the attendees. */
     @PostMapping("/meetings/schedule")
     public ResponseEntity<UmaMeeting> schedule(@RequestBody ScheduleBody b, Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.scheduleMeeting(ctx(auth), b.title(), instant(b.start()), b.durationMinutes(),
-                b.timezone(), b.attendees(), b.description(), b.projectId(), Boolean.TRUE.equals(b.autoFireflies()), b.platform()));
+                b.timezone(), b.attendees(), b.description(), b.projectId(), Boolean.TRUE.equals(b.autoFireflies()), b.platform(), b.repeat(), b.occurrences()));
     }
 
     /** What is on the caller's Google Calendar between from and to (ISO instants). */
@@ -301,6 +301,9 @@ public class UmaController {
     /** Close a meeting by hand: NOT_HELD (didn't take place) or NO_RECORD (took place, nothing to process). */
     @PostMapping("/meetings/{id}/close")
     public UmaMeeting close(@PathVariable String id, @RequestBody CloseBody b, Authentication auth) { return service.close(ctx(auth), id, b.reason()); }
+    /** Cancels this meeting and every later one of its repeating series that is still waiting (Google Calendar is left alone). */
+    @PostMapping("/meetings/{id}/series/cancel")
+    public java.util.Map<String, Object> cancelSeries(@PathVariable String id, Authentication auth) { return java.util.Map.of("cancelled", service.cancelSeries(ctx(auth), id)); }
     @PostMapping("/meetings/{id}/reopen") public UmaMeeting reopen(@PathVariable String id, Authentication auth) { return service.reopen(ctx(auth), id); }
     @PostMapping("/meetings/{id}/complete") public UmaMeeting complete(@PathVariable String id, Authentication auth) { return service.complete(ctx(auth), id); }
 
