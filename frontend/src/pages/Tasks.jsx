@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { getTasks, createTask, updateTask, patchTask, deleteTask } from "../api/tasks";
 import { unwrapList } from "../api/client";
 import { getDocs } from "../api/docs";
@@ -931,6 +931,7 @@ export default function Tasks() {
             <button type="button" role="tab" aria-selected={mainTab === "projects"} onClick={() => setMainTab("projects")}>Project tasks</button>
             <button type="button" role="tab" aria-selected={mainTab === "goals"} onClick={() => setMainTab("goals")}>Goal steps</button>
           </div>
+          {mainTab === "projects" && <Link to="/reports" className="btn-secondary pg-btn">Status report</Link>}
           {mainTab === "projects" && (
             <ActionMenu label="Export" className="btn-secondary pg-btn" items={[
               { label: "CSV spreadsheet", icon: FileSpreadsheet, onSelect: handleExportCSV },

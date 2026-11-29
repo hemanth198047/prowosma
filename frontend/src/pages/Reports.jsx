@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
+import StatusOverviewTab from "../components/reports/StatusOverviewTab";
 import { getSummaryReport } from "../api/reports";
 import { exportToPDF, exportToCSV } from "../utils/exportUtils";
 import PageHeader from "../components/PageHeader";
@@ -113,7 +115,11 @@ export default function Reports() {
   const [period,     setPeriod]     = useState("month");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo,   setCustomTo]   = useState("");
-  const [tab,        setTab]        = useState("summary");
+  // The tab lives in the URL (?tab=status|summary|builder) so it can be linked to; "Status Overview" is the default.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const tab = ["status", "summary", "builder"].includes(requestedTab) ? requestedTab : "status";
+  const setTab = (t) => setSearchParams(t === "status" ? {} : { tab: t }, { replace: true });
 
   const getPeriodDates = useCallback(() => {
     const now = new Date();
@@ -152,8 +158,8 @@ export default function Reports() {
   return (
     <div>
       <PageHeader icon={<IcTrendingUp size={16} strokeWidth={1.5} aria-hidden="true" />} title="Reports"
-        description="Operational reports, analytics, and scheduled delivery"
-        action={
+        description={tab === "status" ? "Where every project and task stands, by status" : "Operational reports, analytics, and scheduled delivery"}
+        action={tab === "status" ? null : (
           <div style={{ display:"flex", gap:"8px" }}>
             <button className="btn-secondary" style={{ fontSize:"12px" }}
               onClick={() => report && exportToPDF("reports-content","Prowosma Report")}>
@@ -164,15 +170,19 @@ export default function Reports() {
               ⬇️ CSV
             </button>
           </div>
-        }
+        )}
       />
 
       <div className="admin-tab-bar" style={{ marginBottom:"16px" }}>
+        <button className={`admin-tab-btn${tab==="status"?" active":""}`}
+          onClick={() => setTab("status")}>Status Overview</button>
         <button className={`admin-tab-btn${tab==="summary"?" active":""}`}
           onClick={() => setTab("summary")}>Summary Report</button>
         <button className={`admin-tab-btn${tab==="builder"?" active":""}`}
           onClick={() => setTab("builder")}>Report Builder</button>
       </div>
+
+      {tab === "status" && <StatusOverviewTab />}
 
       {tab === "builder" && <ReportBuilder report={report} />}
 

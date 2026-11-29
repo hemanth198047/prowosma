@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { unwrapList } from "../api/client";
 import IntegrationPanel from "../components/IntegrationPanel";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import PeoplePicker from "../components/PeoplePicker";
 import { ProjectWorkButton, ProjectTimePanel } from "../components/WorkTimer";
 import { updateProjectTeam } from "../api/org";
@@ -23,6 +23,7 @@ import {
 import { getCategories, createCategory } from "../api/categories";
 import ActionMenu from "../components/ui/ActionMenu";
 import StatusPill from "../components/ui/StatusPill";
+import { statusText } from "../utils/statusText";
 import { usePeople } from "../context/PeopleContext";
 import { groupProjects, projectSummary, isOverdue, dueLabel } from "../utils/projectGroups";
 import "../styles/pages/projects.css";
@@ -54,6 +55,9 @@ const COLORS = [
   "#ec4899",
 ];
 const STATUS = ["ACTIVE", "PAUSED", "DONE"];
+// "IN PROGRESS", "in_progress" and "In progress" are one status (the Status Overview report links with the underscore form).
+const normStatus = (s) => String(s || "ACTIVE").trim().toUpperCase().replace(/[\s-]+/g, "_");
+const sameStatus = (a, b) => normStatus(a) === normStatus(b);
 
 function ProjectForm({
   initial,
@@ -975,6 +979,10 @@ export default function Projects() {
   const [filterCategory, setFilterCategory] = useState(
     searchParams.get("categoryId") || "",
   );
+  // ?status= comes from the Status Overview report ("Paused: 3"); "IN PROGRESS", "in_progress" and "In progress" are the same status.
+  const [filterStatus, setFilterStatus] = useState(
+    searchParams.get("status") || "",
+  );
   const [query, setQuery] = useState("");
   const [view, setViewState] = useState(readView);
   const [loaded, setLoaded] = useState(false);
@@ -1166,7 +1174,9 @@ export default function Projects() {
   const q = query.trim().toLowerCase();
   const filtered = rootProjects
     .filter((p) => !filterCategory || p.categoryId === filterCategory)
+    .filter((p) => !filterStatus || sameStatus(p.status, filterStatus))
     .filter((p) => !q || `${p.name ?? ""} ${p.description ?? ""}`.toLowerCase().includes(q));
+  const statusOptions = [...new Set([...rootProjects.map((p) => normStatus(p.status)), ...(filterStatus ? [normStatus(filterStatus)] : [])])];
   const sections = groupProjects(filtered);
   const summary = projectSummary(filtered);
 
@@ -1242,6 +1252,13 @@ export default function Projects() {
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )}
+          {statusOptions.length > 0 && (
+            <select className="pg-select" aria-label="Filter by status" value={filterStatus ? normStatus(filterStatus) : ""} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="">All statuses</option>
+              {statusOptions.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
+            </select>
+          )}
+          <Link to="/reports" className="btn-secondary pg-btn">Status report</Link>
           <div className="pg-seg" role="group" aria-label="Layout">
             <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid size={14} aria-hidden="true" />Cards</button>
             <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={14} aria-hidden="true" />List</button>

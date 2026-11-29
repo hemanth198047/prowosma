@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: Status Overview on the Reports page (`GET /api/reports/status`): projects and tasks grouped by status, one row per project with its task counts per status, overdue and blocked counts, and filters (project status, task status, priority, category, assignee, archived). Counts link through to the filtered Tasks and Projects pages (Projects now reads `?status=`). Only what the person may already see is counted.
 - Department and project access control, phase 1 (projects, tasks, live feed): see `docs/DEPARTMENT_ACCESS.md`. Off until an admin enables it.
 - Department access, planning and reporting: goals, sprints, epics, releases, RAID, change requests, decisions, channels, initiatives, programmes, stand-ups, SOPs, reports, analytics, time report and the AI features are scoped; new `MANAGE_PLANNING` capability; see `docs/DEPARTMENT_ACCESS.md`.
 - Fix: `POST /api/releases/{id}/generate-changelog` and `PATCH /api/releases/{id}/commits` threw NullPointerException (an uninitialised repository field).

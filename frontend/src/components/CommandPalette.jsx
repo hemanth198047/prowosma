@@ -22,6 +22,7 @@ const PAGES = [
   { id: "go-gantt",       icon: <IcCalendar size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Gantt Chart",      path: "/gantt",           group: "Navigate" },
   { id: "go-analytics",   icon: <IcTrendingUp size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Analytics",        path: "/analytics",       group: "Navigate" },
   { id: "go-reports",     icon: <IcFileText size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Reports",          path: "/reports",         group: "Navigate" },
+  { id: "go-status-report",     icon: <IcFileText size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Status report (projects & tasks by status)",          path: "/reports?tab=status",         group: "Navigate" },
   { id: "go-team",        icon: <IcUsers size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Team",             path: "/team",            group: "Navigate" },
   { id: "go-activity",    icon: <IcClipboardList size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Activity Log",     path: "/activity",        group: "Navigate" },
   { id: "go-time",        icon: <IcTimer size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Time & Billing",   path: "/time-tracking",   group: "Navigate" },
