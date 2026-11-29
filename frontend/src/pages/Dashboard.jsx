@@ -23,6 +23,7 @@ import {
 import MeetingPulseCard from "../components/MeetingPulseCard";
 import AttendanceCard from "../components/AttendanceCard";
 import OverdueImpactCard from "../components/OverdueImpactCard";
+import { getOverdueImpact } from "../api/overdue";
 import SpotlightCard from "../components/spotlight/SpotlightCard";
 
 import "../styles/pages/dashboard.css";
@@ -410,6 +411,16 @@ function TasksDetail({ dashTasks, navigate, projectName, initialTab }) {
 /** Tasks / Projects / Goals charts: the same content as before, quieter. */
 function ChartsPanel({ summary, navigate }) {
   const [tab, setTab] = useState("tasks");
+  // The "Impact of Overdue tasks" tab only exists when the person has something late; its number is theirs (not the workspace's).
+  const [impactCount, setImpactCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const load = () => getOverdueImpact({ scope: "mine", limit: 1 })
+      .then((r) => { if (live) setImpactCount((r?.data?.total || 0) + (r?.data?.projects?.length || 0)); }).catch(() => {});
+    load();
+    window.addEventListener("uma:changed", load);
+    return () => { live = false; window.removeEventListener("uma:changed", load); };
+  }, []);
   const css = getComputedStyle(document.documentElement);
   const VIZ = {
     todo: css.getPropertyValue("--viz-todo").trim() || "#5B5FEE",
@@ -434,11 +445,15 @@ function ChartsPanel({ summary, navigate }) {
       <header className="dz-card-head">
         <span className="dz-card-title"><PieChartIcon size={15} aria-hidden="true" /> Overview</span>
         <div className="dz-seg dz-seg-sm" role="tablist" aria-label="Chart">
-          {[["tasks", "Tasks"], ["projects", "Projects"], ["goals", "Goals"]].map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+          {[["tasks", "Tasks"], ...(impactCount > 0 ? [["impact", "Impact of Overdue tasks", impactCount]] : []), ["projects", "Projects"], ["goals", "Goals"]].map(([k, l, n]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {l}{n ? <span className="dz-tab-badge">{n}</span> : null}
+            </button>
           ))}
         </div>
       </header>
+
+      {tab === "impact" && impactCount > 0 && <OverdueImpactCard where="tab" limit={5} />}
 
       {tab === "tasks" && (summary.totalTasks > 0 ? (
         <div className="dz-taskchart">
@@ -672,7 +687,6 @@ export default function Dashboard() {
           ]} />
         </div>
         <div className="dz-col">
-          <OverdueImpactCard />
           <ChartsPanel summary={summary} navigate={navigate} />
           <AiHub summary={summary} totalOverdue={totalOverdue} completionRate={completionRate} navigate={navigate} tiles={aiTiles} />
           <AttendanceCard />

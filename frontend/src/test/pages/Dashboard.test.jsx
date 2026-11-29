@@ -17,7 +17,8 @@ vi.mock("../../api/attendance", () => ({
   clockOut: vi.fn(), startBreak: vi.fn(), endBreak: vi.fn(), reportIdle: vi.fn(),
 }));
 vi.mock("../../api/projects", () => ({ getProjects: () => Promise.resolve({ data: [] }) }));
-vi.mock("../../api/overdue", () => ({ getOverdueImpact: () => Promise.resolve({ data: { total: 0, items: [], projects: [] } }), explainOverdueImpact: () => Promise.resolve({ data: {} }) }));
+const impact = vi.hoisted(() => vi.fn());
+vi.mock("../../api/overdue", () => ({ getOverdueImpact: (p) => impact(p), explainOverdueImpact: () => Promise.resolve({ data: {} }) }));
 vi.mock("recharts", () => {
   const Box = ({ children }) => <div>{children}</div>;
   return { ResponsiveContainer: Box, PieChart: Box, Pie: Box, Cell: () => null, Tooltip: () => null };
@@ -28,6 +29,7 @@ const PROJECTS = Array.from({ length: 6 }, (_, i) => ({ id: `p${i + 1}`, name: `
 
 describe("Dashboard", () => {
   beforeEach(() => {
+    impact.mockResolvedValue({ data: { total: 0, items: [], projects: [] } });
     attendance.status.mockResolvedValue({ data: { enabled: true } });
     attendance.me.mockResolvedValue({ data: { state: "OFF", log: null, date: "2026-11-26", timezone: "UTC", shift: { start: "10:00", end: "19:00", graceMinutes: 15 },
       today: { dayType: "WORKDAY", onLeave: false, expectedStart: "2000-01-01T10:00:00Z", graceMinutes: 15 }, rules: { askWorkMode: false, locationMode: "OFF", workModes: ["IN_OFFICE", "REMOTE"] } } });
@@ -85,6 +87,23 @@ describe("Dashboard", () => {
     expect(within(charts).getByText("25%")).toBeInTheDocument();          // 1 of 4 done
     fireEvent.click(within(charts).getByRole("tab", { name: "Goals" }));
     expect(within(charts).getByText("Ship 10 films")).toBeInTheDocument();
+  });
+
+  it("adds an 'Impact of Overdue tasks' tab next to Tasks only when the person has late work", async () => {
+    const none = { data: { total: 0, items: [], projects: [] } };
+    impact.mockResolvedValue(none);
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Today" });
+    expect(within(screen.getByRole("region", { name: "Charts" })).queryByRole("tab", { name: /Impact of Overdue/ })).not.toBeInTheDocument();
+    unmount();
+    impact.mockResolvedValue({ data: { scope: "mine", canSeeTeam: false, total: 2, counts: {}, projects: [], pendingExplanations: 0, ai: { available: false },
+      items: [{ taskId: "t9", title: "Ship invoices", daysLate: 3, level: "HIGH", facts: [{ kind: "LATE", text: "Due" }], impactRecorded: false, raiseIn: null, assignees: [] }] } });
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const charts = await screen.findByRole("region", { name: "Charts" });
+    const tab = await within(charts).findByRole("tab", { name: /Impact of Overdue tasks/ });
+    expect(tab).toHaveTextContent("2");
+    fireEvent.click(tab);
+    expect(await within(charts).findByText("Ship invoices")).toBeInTheDocument();
   });
 
   it("shows Attendance to everyone, reminds a person who has not clocked in, and clocks in from the dashboard", async () => {
