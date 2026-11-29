@@ -1710,12 +1710,23 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
 export default function AiMeetingAssistant() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   // /meetings?add=notes&projectId=… (from a project, the search palette or the dashboard) opens that form straight away.
   const [dialog, setDialog] = useState(() => {
     const add = search.get("add");
     return !id && ["notes", "schedule", "import", "upload", "record", "link", "instant", "fireflies"].includes(add) ? add : null;
   });
+  // A link to this same page with ?add=… (such as "Schedule a check-in" in the overdue card) must open the form too, not only a fresh page load.
+  const addParam = search.get("add");
+  useEffect(() => {
+    if (!id && ["notes", "schedule", "import", "upload", "record", "link", "instant", "fireflies"].includes(addParam)) setDialog(addParam);
+  }, [addParam, id, search]);
+  // Once the form is closed, drop ?add=… so the same link can open it again.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !dialog && addParam) setSearch((p) => { const n = new URLSearchParams(p); ["add", "title", "about", "projectId"].forEach((k) => n.delete(k)); return n; }, { replace: true });
+    wasOpen.current = !!dialog;
+  }, [dialog, addParam, setSearch]);
   const [team, setTeam] = useState([]);
   const [projects, setProjects] = useState([]);
   const [readiness, setReadiness] = useState(null);

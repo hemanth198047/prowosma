@@ -2,7 +2,7 @@
 // (that is covered by the backend tests and the real end-to-end run in docs/universal-meeting-assistant).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 
 const toastShow = vi.fn();
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: toastShow }) }));
@@ -88,6 +88,23 @@ describe("AI Meeting Assistant (simulated API)", () => {
     api.getUmaMicrosoft.mockResolvedValue({ data: { connected: false, configured: true } });
     api.getUmaAutomationSettings.mockResolvedValue({ data: { mine: { defaultPlatform: "GOOGLE_MEET", autoTasks: true },
       workspace: { autoCreateTasks: true, autoAssign: true, autoCreateProjects: true, maxAutoTasksPerMeeting: 25 }, canChangeWorkspace: true } });
+  });
+
+  it("opens the schedule form, filled in, when a link to ?add=schedule is clicked on the page itself (and again after closing it)", async () => {
+    api.getUmaGoogle.mockResolvedValue({ data: { connected: true, calendar: true, account: "me@acme.test" } });
+    render(
+      <MemoryRouter initialEntries={["/ai-meeting-assistant"]}>
+        <Link to="/ai-meeting-assistant?add=schedule&title=Check-in%3A+Ship+invoices&projectId=p1">go</Link>
+        <Routes><Route path="/ai-meeting-assistant" element={<AiMeetingAssistant />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("button", { name: /Add/ });
+    fireEvent.click(screen.getByText("go"));
+    expect(await screen.findByDisplayValue("Check-in: Ship invoices")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByDisplayValue("Check-in: Ship invoices")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByText("go"));
+    expect(await screen.findByDisplayValue("Check-in: Ship invoices")).toBeInTheDocument();
   });
 
   it("explains honestly how a linked meeting gets captured, and offers Fireflies at the start time", async () => {
