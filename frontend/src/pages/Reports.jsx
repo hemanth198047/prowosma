@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import StatusOverviewTab from "../components/reports/StatusOverviewTab";
+import { statusSlices, prioritySlices, keyMetrics } from "../utils/summaryReport";
 import { getSummaryReport } from "../api/reports";
 import { exportToPDF, exportToCSV } from "../utils/exportUtils";
 import PageHeader from "../components/PageHeader";
@@ -221,12 +222,8 @@ export default function Reports() {
                   <div className="report-card-title">Task Status Breakdown</div>
                   <ResponsiveContainer width="100%" height={200}>
                     <PieChart>
-                      <Pie data={[
-                        { name:"To Do",       value: report.todoCount      || 0 },
-                        { name:"In Progress", value: report.inProgressCount|| 0 },
-                        { name:"Done",        value: report.doneCount      || 0 },
-                      ]} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label>
-                        {["var(--brand-500)","var(--warning)","var(--success)"].map((c,i) => <Cell key={i} fill={c} />)}
+                      <Pie data={statusSlices(report)} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label>
+                        {statusSlices(report).map((sl) => <Cell key={sl.key} fill={sl.color} />)}
                       </Pie>
                       <Tooltip />
                       <Legend />
@@ -238,16 +235,12 @@ export default function Reports() {
                 <div className="report-card">
                   <div className="report-card-title">Task Priority Distribution</div>
                   <ResponsiveContainer width="100%" height={200}>
-                    <BarChart data={[
-                      { name:"Low",    value: report.lowPriority    || 0 },
-                      { name:"Medium", value: report.mediumPriority || 0 },
-                      { name:"High",   value: report.highPriority   || 0 },
-                    ]}>
+                    <BarChart data={prioritySlices(report)}>
                       <XAxis dataKey="name" tick={{ fontSize:11 }} />
-                      <YAxis tick={{ fontSize:11 }} />
+                      <YAxis tick={{ fontSize:11 }} allowDecimals={false} />
                       <Tooltip />
                       <Bar dataKey="value">
-                        {["var(--success)","var(--warning)","var(--danger)"].map((c,i) => <Cell key={i} fill={c} />)}
+                        {prioritySlices(report).map((sl) => <Cell key={sl.key} fill={sl.color} />)}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -257,14 +250,14 @@ export default function Reports() {
                 <div className="report-card">
                   <div className="report-card-title">Key Metrics</div>
                   <div className="report-stats-grid">
-                    {[
-                      { label:"Total Tasks",     value: report.totalTasks     || 0 },
-                      { label:"Completed",       value: report.doneCount      || 0 },
-                      { label:"Overdue",         value: report.overdueCount   || 0, color:"var(--danger)" },
-                      { label:"Completion Rate", value: `${report.completionRate||0}%`, color:"var(--success)" },
-                      { label:"Active Projects", value: report.activeProjects || 0 },
-                      { label:"Active Goals",    value: report.activeGoals    || 0 },
-                    ].map(s => (
+                    {(() => { const m = keyMetrics(report); return [
+                      { label:"Total Tasks",     value: m.totalTasks },
+                      { label:"Completed",       value: m.completed },
+                      { label:"Overdue",         value: m.overdue, color:"var(--danger)" },
+                      { label:"Completion Rate", value: `${m.completionRate}%`, color:"var(--success)" },
+                      { label:"Active Projects", value: m.activeProjects },
+                      { label:"Active Goals",    value: m.activeGoals },
+                    ]; })().map(s => (
                       <div key={s.label} className="report-stat">
                         <div className="report-stat-num" style={{ color:s.color }}>
                           {s.value}
