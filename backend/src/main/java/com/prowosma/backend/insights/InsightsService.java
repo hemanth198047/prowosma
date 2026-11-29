@@ -168,6 +168,73 @@ public class InsightsService {
         return out;
     }
 
+    /** Agile view: burndown for one sprint and velocity across recent sprints. Only the project filter applies (a status or priority filter would hollow out a sprint). */
+    public Map<String, Object> sprintsSection(Filters f, String sprintId) {
+        Data d = load(new Filters(f.window(), f.projectId(), null, Set.of(), Set.of()));
+        LocalDate today = d.now().toLocalDate();
+        Map<String, Object> out = base(d, "sprints");
+        out.remove("window");
+        String pid = f.projectId();
+        List<Sprint> all = new ArrayList<>();
+        long undated = 0;
+        for (Sprint sp : sprints.findByOrganizationId(d.org())) {
+            if (pid != null && !pid.isBlank() && !pid.equals(sp.getProjectId())) continue;
+            if (sp.getProjectId() != null && !d.projectNames().containsKey(sp.getProjectId())) continue;   // a project the person can't see
+            if (sp.getStartDate() == null || sp.getEndDate() == null) { undated++; continue; }
+            all.add(sp);
+        }
+        all.sort(Comparator.comparing(Sprint::getEndDate));
+        Map<String, List<SprintMetrics.Item>> items = new HashMap<>();
+        Map<String, TaskFact> factById = new HashMap<>();
+        d.facts().forEach(t -> factById.put(t.id(), t));
+        long doneNoDate = 0;
+        for (Sprint sp : all) {
+            Set<String> ids = new LinkedHashSet<>(sp.getTaskIds() == null ? List.of() : sp.getTaskIds());
+            d.taskById().values().stream().filter(t -> sp.getId() != null && sp.getId().equals(t.getSprintId())).forEach(t -> ids.add(t.getId()));
+            List<SprintMetrics.Item> list = new ArrayList<>();
+            for (String id : ids) {
+                Task t = d.taskById().get(id);           // only tasks the person may see
+                if (t == null) continue;
+                TaskFact fact = factById.get(id);
+                boolean done = isCompleted(t.getStatus());
+                if (fact == null) continue;
+                if (done && fact.completedAt() == null) { doneNoDate++; continue; }
+                list.add(new SprintMetrics.Item(id, t.getStoryPoints() == null ? 0 : Math.max(0, t.getStoryPoints()), t.getCreatedAt(), done ? fact.completedAt() : null));
+            }
+            items.put(sp.getId(), list);
+        }
+        List<SprintMetrics.SprintFact> facts = all.stream().map(sp -> new SprintMetrics.SprintFact(sp.getId(), sp.getName(), norm(sp.getStatus(), "PLANNING"),
+                sp.getStartDate(), sp.getEndDate(), sp.getProjectId(), sp.getCapacityPoints())).toList();
+        List<SprintMetrics.SprintFact> recent = facts.stream().filter(x -> !x.start().toLocalDate().isAfter(today)).toList();
+        recent = recent.size() > VELOCITY_SPRINTS ? recent.subList(recent.size() - VELOCITY_SPRINTS, recent.size()) : recent;
+
+        SprintMetrics.SprintFact chosen = null;
+        if (sprintId != null && !sprintId.isBlank()) chosen = facts.stream().filter(x -> sprintId.equals(x.id())).findFirst().orElse(null);
+        if (chosen == null) chosen = facts.stream().filter(x -> "ACTIVE".equals(x.status())).max(Comparator.comparing(SprintMetrics.SprintFact::start)).orElse(null);
+        if (chosen == null) chosen = facts.stream().filter(x -> !x.start().toLocalDate().isAfter(today)).reduce((a, b) -> b).orElse(null);
+        if (chosen == null && !facts.isEmpty()) chosen = facts.get(0);
+
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (int i = facts.size() - 1; i >= 0; i--) {
+            SprintMetrics.SprintFact x = facts.get(i);
+            list.add(row("id", x.id(), "name", x.name(), "status", x.status(), "startDate", x.start().toLocalDate(), "endDate", x.end().toLocalDate()));
+        }
+        out.put("sprints", list);
+        out.put("selected", chosen == null ? null : chosen.id());
+        out.put("burndown", chosen == null ? null : SprintMetrics.burndown(chosen, items.getOrDefault(chosen.id(), List.of()), today));
+        out.put("velocity", SprintMetrics.velocity(recent, items, 6));
+        @SuppressWarnings("unchecked") Map<String, Object> quality = (Map<String, Object>) out.get("dataQuality");
+        @SuppressWarnings("unchecked") List<String> notes = new ArrayList<>((List<String>) quality.get("notes"));
+        if (undated > 0) notes.add(undated + " sprint(s) have no start or end date and are left out.");
+        if (doneNoDate > 0) notes.add(doneNoDate + " finished sprint task(s) have no completion date in the activity log and are left out of the sprint charts.");
+        Map<String, Object> q = new LinkedHashMap<>(quality);
+        q.put("notes", notes);
+        out.put("dataQuality", q);
+        return out;
+    }
+
+    static final int VELOCITY_SPRINTS = 8;
+
     /** Admin / HR only (the attendance module's own rule). Aggregates only, with small groups suppressed. */
     public Map<String, Object> people(Filters f, String callerEmail) {
         String org = workspace.getWorkspaceId();
@@ -178,7 +245,7 @@ public class InsightsService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("section", "people");
         out.put("asOf", LocalDateTime.now());
-        out.put("window", row("from", w.from(), "to", w.to()));
+        out.put("window", row("from", w.from(), "to", w.to(), "bucket", weeklyBuckets(w) ? "week" : "month"));
         out.put("definitions", PEOPLE_DEFINITIONS);
         out.put("minGroupSize", minGroupSize);
 
@@ -522,6 +589,8 @@ public class InsightsService {
         m.put("unassigned", "Open tasks nobody is assigned to, by project, priority and age since creation.");
         m.put("hours", "Hours from time logs entered in the range. There are no hour estimates in Prowosma (only story points), so estimated-versus-actual effort can't be reported.");
         m.put("risks", "Open risks and issues from the RAID log. Severity = impact × probability (issues count as certain): High 6-9, Medium 3-4, Low 1-2.");
+        m.put("burndown", "Remaining work in the sprint, day by day, against an ideal straight line from the scope on day one to zero on the last day. Work is measured in story points, or in tasks when the sprint has no estimates. Prowosma doesn't record when a task joined a sprint, so a task counts from the later of the sprint's first day and the day it was created; anything created after the start shows as added scope. Completion days come from the activity log.");
+        m.put("velocity", "Per sprint: committed = work in scope on the first day; added = work that came in later; completed = work finished by the last day. Velocity is the completed amount. The average covers up to the last 6 finished sprints that had estimates. Work finished after a sprint ended doesn't count for it.");
         m.put("goals", "Progress and confidence are the values owners enter on each goal. Confidence trend shows its last 8 updates.");
         DEFINITIONS = Collections.unmodifiableMap(m);
     }

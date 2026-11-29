@@ -5,16 +5,16 @@ import PageHeader from "../components/PageHeader";
 import FilterBar from "../components/insights/FilterBar";
 import RecordsDrawer from "../components/insights/RecordsDrawer";
 import { DataNotes } from "../components/insights/DataNotes";
-import { Overview, Delivery, Workload, Goals, People } from "../components/insights/Sections";
+import { Overview, Delivery, Workload, Sprints, Goals, People } from "../components/insights/Sections";
 import { getInsights } from "../api/insights";
 import { useRole } from "../hooks/useRole";
 import { SECTIONS, filtersFromSearch, filtersToSearch, toApiParams, formatRange, formatAsOf } from "../utils/insights";
 import "../styles/pages/insights.css";
 
 // A response that isn't the report we asked for (empty, wrong shape) is an error, never a half-drawn page.
-const wellFormed = (d, section) => !!d && typeof d === "object" && d.section === section && !!d.window && !!d.definitions && !!d.dataQuality;
+const wellFormed = (d, section) => !!d && typeof d === "object" && d.section === section && !!d.definitions;
 
-const VIEWS = { overview: Overview, delivery: Delivery, workload: Workload, goals: Goals, people: People };
+const VIEWS = { overview: Overview, delivery: Delivery, workload: Workload, sprints: Sprints, goals: Goals, people: People };
 
 /** Organisation-wide Reports & Analytics. Every number is calculated on the server from stored data, for what the caller may see. */
 export default function Insights() {
@@ -25,7 +25,11 @@ export default function Insights() {
   const tabs = SECTIONS.filter((s) => !s.adminOnly || isAdmin);
   const active = tabs.some((t) => t.id === section) ? section : "overview";
   const filters = useMemo(() => filtersFromSearch(search), [search]);
-  const params = useMemo(() => toApiParams(filters), [filters]);
+  const sprintId = search.get("sprint") || "";
+  // Sprints take their own dates from the sprints themselves, so only the project filter and the chosen sprint apply.
+  const params = useMemo(() => (active === "sprints"
+    ? { ...(filters.projectId ? { projectId: filters.projectId } : {}), ...(sprintId ? { sprintId } : {}) }
+    : toApiParams(filters)), [filters, active, sprintId]);
   const paramKey = JSON.stringify(params);
 
   const [state, setState] = useState({ key: null, data: null, error: null });
@@ -46,6 +50,8 @@ export default function Insights() {
   const onFilters = useCallback((f) => setSearch(filtersToSearch(f, search), { replace: true }), [search, setSearch]);
   const go = (id) => navigate({ pathname: `/insights/${id}`, search: search.toString() });
   const data = !loading ? state.data : null;
+  const pickSprint = (id) => { const n = new URLSearchParams(search); if (id) n.set("sprint", id); else n.delete("sprint"); setSearch(n, { replace: true }); };
+  const mode = active === "people" ? "dates" : active === "sprints" ? "project" : "full";
 
   return (
     <div className="ins-page">
@@ -62,9 +68,9 @@ export default function Insights() {
             }}>{t.label}</button>
         ))}
       </div>
-      <FilterBar filters={filters} onChange={onFilters} showDimensions={active !== "people"} />
+      <FilterBar filters={filters} onChange={onFilters} mode={mode} />
       <div className="ins-meta" aria-live="polite">
-        <span>{formatRange(filters.from, filters.to)}</span>
+        {active !== "sprints" && <span>{formatRange(filters.from, filters.to)}</span>}
         {data?.asOf && <span>As of {formatAsOf(data.asOf)}</span>}
       </div>
       <div id="ins-panel" role="tabpanel" aria-labelledby={`ins-tab-${active}`} aria-busy={loading}>
@@ -76,7 +82,7 @@ export default function Insights() {
         {data && (
           <>
             <DataNotes quality={data.dataQuality} />
-            <View data={data} onDrill={setDrill} />
+            <View data={data} onDrill={setDrill} onSprint={pickSprint} />
           </>
         )}
       </div>

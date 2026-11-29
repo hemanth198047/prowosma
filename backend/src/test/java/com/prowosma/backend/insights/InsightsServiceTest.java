@@ -259,4 +259,51 @@ class InsightsServiceTest {
         assertThat(map(r.get("leave"))).containsEntry("available", false);
         assertThat(((List<?>) r.get("unavailable"))).isNotEmpty();
     }
+
+    // ── sprints (burndown / velocity) ───────────────────────────────────────────
+
+    private Sprint sprint(String id, String projectId, int startDaysAgo, int endDaysAhead, String status, String... taskIds) {
+        Sprint sp = new Sprint(); sp.setId(id); sp.setName("Sprint " + id); sp.setProjectId(projectId); sp.setStatus(status);
+        sp.setStartDate(LocalDate.now().minusDays(startDaysAgo).atStartOfDay()); sp.setEndDate(LocalDate.now().plusDays(endDaysAhead).atTime(17, 0));
+        sp.setTaskIds(new ArrayList<>(List.of(taskIds))); return sp;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void sprintChartsUseOnlyTasksAndProjectsThePersonMaySee() {
+        allProjects.add(project("p1"));
+        Task seen = task("t1", "p1", "DONE"); seen.setStoryPoints(5);
+        Task hidden = task("t2", "p1", "TODO"); hidden.setStoryPoints(8);
+        allTasks.addAll(List.of(seen, hidden));
+        when(visibility.filterTasks(anyList())).thenAnswer(i -> ((List<Task>) i.getArgument(0)).stream().filter(t -> !"t2".equals(t.getId())).toList());
+        log("t1", "TODO", "DONE", LocalDateTime.now().minusDays(1));
+        when(sprints.findByOrganizationId(ORG)).thenReturn(List.of(
+                sprint("s1", "p1", 6, 4, "ACTIVE", "t1", "t2"),
+                sprint("other", "not-visible-project", 6, 4, "ACTIVE", "t1")));
+
+        Map<String, Object> out = service.sprintsSection(last30(), null);
+
+        assertThat(((List<?>) out.get("sprints"))).hasSize(1);
+        Map<String, Object> burn = map(out.get("burndown"));
+        assertThat(burn).containsEntry("startScope", 5.0);          // the hidden 8-point task is not counted
+        verify(sprints).findByOrganizationId(ORG);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void finishedSprintTasksWithNoLoggedCompletionAreLeftOutAndSaid() {
+        allProjects.add(project("p1"));
+        Task t = task("t1", "p1", "DONE"); t.setStoryPoints(3); allTasks.add(t);   // done, but no history
+        when(sprints.findByOrganizationId(ORG)).thenReturn(List.of(sprint("s1", "p1", 6, 4, "ACTIVE", "t1")));
+        Map<String, Object> out = service.sprintsSection(last30(), "s1");
+        assertThat(map(out.get("burndown"))).containsEntry("startScope", 0.0);
+        assertThat(((List<String>) map(out.get("dataQuality")).get("notes")).toString()).contains("no completion date");
+    }
+
+    @Test
+    void noSprintsGivesAnEmptyButWellFormedAnswer() {
+        Map<String, Object> out = service.sprintsSection(last30(), null);
+        assertThat(out).containsEntry("section", "sprints").containsEntry("selected", null).containsEntry("burndown", null);
+        assertThat((List<?>) out.get("sprints")).isEmpty();
+    }
 }

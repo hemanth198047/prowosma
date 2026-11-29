@@ -5,6 +5,7 @@ export const SECTIONS = [
   { id: "overview", label: "Overview" },
   { id: "delivery", label: "Delivery" },
   { id: "workload", label: "Workload" },
+  { id: "sprints", label: "Sprints" },
   { id: "goals", label: "Goals" },
   { id: "people", label: "People", adminOnly: true },
 ];

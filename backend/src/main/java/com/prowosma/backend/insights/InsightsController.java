@@ -53,6 +53,12 @@ public class InsightsController {
         return service.goalsSection(filters(from, to, projectId, teamId, priority, status));
     }
 
+    /** Burndown and velocity. Only the project filter applies; dates come from the sprints themselves. */
+    @GetMapping("/sprints")
+    public Map<String, Object> sprints(@RequestParam(required = false) String projectId, @RequestParam(required = false) String sprintId) {
+        return service.sprintsSection(filters(null, null, projectId, null, null, null), sprintId);
+    }
+
     @GetMapping("/people")
     public Map<String, Object> people(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
                                       Authentication auth) {

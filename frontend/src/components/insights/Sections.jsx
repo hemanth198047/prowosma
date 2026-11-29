@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { LineChart, Line, BarChart, Bar } from "recharts";
+import { LineChart, Line, BarChart, Bar, ReferenceLine } from "recharts";
 import ChartCard from "./ChartCard";
 import { Unavailable } from "./DataNotes";
 import { DELIVERY_UNAVAILABLE, WORKLOAD_UNAVAILABLE, GOALS_UNAVAILABLE } from "../../utils/insightsUnavailable";
@@ -203,6 +203,67 @@ export function Workload({ data, onDrill }) {
         </ChartCard>
       </Grid>
       <Unavailable items={WORKLOAD_UNAVAILABLE} />
+    </>
+  );
+}
+
+const dayLabel = (iso) => { const [, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]}`; };
+
+/** Burndown and velocity for Prowosma's sprints. */
+export function Sprints({ data, onSprint }) {
+  const list = data.sprints || [];
+  const b = data.burndown, v = data.velocity;
+  if (!list.length) {
+    return <div className="ins-empty">No sprints with a start and end date yet. Create a sprint and add tasks to see its burndown and velocity.</div>;
+  }
+  const unit = b?.unit || v.unit;
+  const bdays = (b?.days || []).map((x) => ({ ...x, label: dayLabel(x.date) }));
+  const vrows = (v.sprints || []).map((x) => ({ ...x, label: x.name }));
+  const sel = list.find((x) => x.id === data.selected);
+  const pace = b?.pace === "BEHIND" ? "▲ Behind the ideal line" : b?.pace === "ON_OR_AHEAD" ? "✓ On or ahead of the ideal line" : null;
+  return (
+    <>
+      <Kpis>
+        <Kpi label="Sprint" value={sel ? sel.name : "None"} hint={sel ? `${formatDate(sel.startDate)} – ${formatDate(sel.endDate)} · ${statusText(sel.status)}` : undefined} />
+        <Kpi label={`Remaining (${unit})`} value={b?.remaining ?? "Not started"} hint={pace || undefined} />
+        <Kpi label={`Scope at start (${unit})`} value={b ? b.startScope : "–"} hint={b && b.addedScope > 0 ? `+${b.addedScope} added since` : "Nothing added since"} />
+        <Kpi label={`Average velocity (${v.unit})`} value={v.average ?? "No data"} hint={v.averagedOver ? `Last ${v.averagedOver} finished sprint${v.averagedOver === 1 ? "" : "s"}` : "Needs a finished sprint with estimates"} />
+      </Kpis>
+      <Grid>
+        <ChartCard title={sel ? `Burndown: ${sel.name}` : "Burndown"} unit={`Remaining work in ${unit}, per day`} how={data.definitions.burndown} wide empty={!b || !bdays.length}
+          headerExtra={(
+            <label className="ins-select ins-inline">Sprint
+              <select value={data.selected || ""} onChange={(e) => onSprint(e.target.value)}>
+                {list.map((x) => <option key={x.id} value={x.id}>{x.name} ({statusText(x.status)})</option>)}
+              </select>
+            </label>
+          )}
+          note={[b && b.unestimatedTasks > 0 ? `${b.unestimatedTasks} task${b.unestimatedTasks === 1 ? " has" : "s have"} no story points and count as 0.` : null,
+            b && unit === "tasks" ? "No tasks in this sprint have story points, so it is measured in tasks." : null,
+            b?.daysCapped ? "Only the first 120 days are shown." : null].filter(Boolean).join(" ") || undefined}
+          table={{ columns: [{ key: "label", label: "Day" }, { key: "remaining", label: `Remaining (${unit})`, num: true }, { key: "ideal", label: "Ideal", num: true }, { key: "scope", label: "Total scope", num: true }, { key: "completed", label: "Completed so far", num: true }], rows: bdays }}>
+          <ResponsiveContainer width="100%" height={300}>
+            <LineChart data={bdays} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <Axes unit={unit === "points" ? "Story points" : "Tasks"} /><Legend />
+              <Line type="stepAfter" dataKey="scope" name="Total scope" stroke={SERIES.orange} strokeWidth={1.5} dot={false} />
+              <Line type="linear" dataKey="ideal" name="Ideal" stroke={SERIES.grey} strokeWidth={2} strokeDasharray="6 4" dot={false} />
+              <Line type="monotone" dataKey="remaining" name="Remaining" stroke={SERIES.blue} strokeWidth={3} dot={{ r: 3 }} connectNulls={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </ChartCard>
+        <ChartCard title="Velocity" unit={`${v.unit === "points" ? "Story points" : "Tasks"} per sprint, last ${vrows.length}`} how={data.definitions.velocity} wide empty={!vrows.length} emptyText="No sprints have started yet."
+          note={vrows.some((r) => !r.estimated) ? "Sprints with no story points are not charted when others have them." : undefined}
+          table={{ columns: [{ key: "name", label: "Sprint" }, { key: "status", label: "Status" }, { key: "committed", label: "Committed", num: true }, { key: "added", label: "Added later", num: true }, { key: "completed", label: "Completed", num: true }, { key: "completionRate", label: "Completed %", num: true }], rows: vrows.map((r) => ({ ...r, status: statusText(r.status) })) }}>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={vrows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <Axes unit={v.unit === "points" ? "Story points" : "Tasks"} /><Legend />
+              <Bar dataKey="committed" name="Committed" fill={SERIES.grey} />
+              <Bar dataKey="completed" name="Completed (velocity)" fill={SERIES.green} />
+              {v.average != null && <ReferenceLine y={v.average} stroke={SERIES.purple} strokeDasharray="4 3" label={{ value: `Average ${v.average}`, position: "insideTopRight", fontSize: 11 }} />}
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+      </Grid>
     </>
   );
 }

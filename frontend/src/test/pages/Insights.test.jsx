@@ -92,7 +92,7 @@ describe("Reports & Analytics page", () => {
     show();
     await screen.findByText("Open tasks");
     expect(screen.queryByRole("tab", { name: "People" })).toBeNull();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Delivery", "Workload", "Goals"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Delivery", "Workload", "Sprints", "Goals"]);
   });
 
   it("shows People to admins and explains a 403 instead of an empty page", async () => {
@@ -108,5 +108,46 @@ describe("Reports & Analytics page", () => {
     show("/insights/delivery");
     expect(await screen.findByText("Cumulative flow diagram")).toBeInTheDocument();
     expect(screen.getAllByText("No data").length).toBeGreaterThan(0);
+  });
+
+  it("renders People for an admin from the real response shape (which has no dataQuality block)", async () => {
+    api.role.isAdmin = true;
+    const people = { section: "people", asOf: "2026-11-29T10:00:00", window: { from: "2026-10-31", to: "2026-11-29", bucket: "week" }, definitions: { members: "m", leave: "l", privacy: "p" }, minGroupSize: 5,
+      members: { total: 12, added: [{ bucket: "2026-11-09", count: 2 }] },
+      leave: { available: true, byPeriod: [{ bucket: "2026-11-09", people: 6, days: 9 }, { bucket: "2026-11-16", people: null, days: null, suppressed: true }], byType: [], suppressedGroups: 1, requests: 7 },
+      unavailable: [{ report: "Hiring funnel and time to hire", needs: "A recruiting module" }] };
+    api.getInsights.mockImplementation((s) => Promise.resolve({ data: s === "people" ? people : overview }));
+    show("/insights/people");
+    expect(await screen.findByText("Team size")).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+    expect(screen.getByText(/1 group hidden/)).toBeInTheDocument();
+    expect(screen.getByText("Hiring funnel and time to hire")).toBeInTheDocument();
+  });
+
+  it("shows burndown and velocity for a sprint, switches sprint, and keeps units honest", async () => {
+    const days = [0, 1, 2].map((i) => ({ date: `2026-11-0${2 + i}`, remaining: i < 2 ? 10 - i * 4 : null, ideal: 10 - i * 5, scope: 10, completed: i < 2 ? i * 4 : null }));
+    const sprints = { section: "sprints", asOf: "2026-11-04T10:00:00", definitions: { burndown: "b", velocity: "v" }, dataQuality: { notes: [], partial: false },
+      sprints: [{ id: "s2", name: "Sprint 2", status: "ACTIVE", startDate: "2026-11-02", endDate: "2026-11-04" }, { id: "s1", name: "Sprint 1", status: "COMPLETED", startDate: "2026-10-19", endDate: "2026-10-30" }],
+      selected: "s2",
+      burndown: { sprint: { id: "s2", name: "Sprint 2" }, unit: "points", days, startScope: 10, addedScope: 2, remaining: 6, pace: "BEHIND", unestimatedTasks: 1, daysCapped: false },
+      velocity: { unit: "points", average: 8, averagedOver: 1, sprints: [{ id: "s1", name: "Sprint 1", status: "COMPLETED", estimated: true, committed: 10, added: 0, completed: 8, completionRate: 80 }] } };
+    api.getInsights.mockResolvedValue({ data: sprints });
+    show("/insights/sprints");
+    expect(await screen.findByText("Burndown: Sprint 2")).toBeInTheDocument();
+    expect(screen.getByText("▲ Behind the ideal line")).toBeInTheDocument();
+    expect(screen.getByText(/1 task has no story points/)).toBeInTheDocument();
+    expect(screen.getByText("Remaining (points)").nextSibling).toHaveTextContent("6");
+    fireEvent.click(within(screen.getByRole("region", { name: "Velocity" })).getByRole("button", { name: "Show as table" }));
+    expect(screen.getByText("80")).toBeInTheDocument();
+    // sprints ignore the date and priority filters: only project + sprint are sent
+    expect(api.getInsights.mock.calls[0][1]).toEqual({});
+    fireEvent.change(screen.getByRole("combobox", { name: "Sprint" }), { target: { value: "s1" } });
+    await waitFor(() => expect(api.getInsights.mock.calls.at(-1)[1]).toEqual({ sprintId: "s1" }));
+  });
+
+  it("explains an empty sprint list", async () => {
+    api.getInsights.mockResolvedValue({ data: { section: "sprints", asOf: "2026-11-04T10:00:00", definitions: {}, dataQuality: { notes: [] }, sprints: [], selected: null, burndown: null, velocity: { unit: "tasks", sprints: [], average: null, averagedOver: 0 } } });
+    show("/insights/sprints");
+    expect(await screen.findByText(/No sprints with a start and end date/)).toBeInTheDocument();
   });
 });
