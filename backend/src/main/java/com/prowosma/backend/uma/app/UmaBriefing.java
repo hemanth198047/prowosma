@@ -111,6 +111,7 @@ final class UmaBriefing {
     private static Map<String, Object> meetingRow(UmaMeeting m, Instant now) {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("id", m.getId()); r.put("title", m.getTitle()); r.put("meetingAt", m.getMeetingAt()); r.put("projectId", m.getProjectId());
+        r.put("seriesId", m.getSeriesId());
         r.put("attendees", m.getAttendees() == null ? List.of() : m.getAttendees());
         r.put("repeats", com.prowosma.backend.uma.core.UmaRecurrence.label(m.getSeriesFrequency()));
         if (m.getMeetingAt() != null) r.put("minutesAway", Duration.between(now, m.getMeetingAt()).toMinutes());

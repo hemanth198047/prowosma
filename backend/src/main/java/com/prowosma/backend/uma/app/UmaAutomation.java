@@ -188,6 +188,12 @@ public class UmaAutomation {
         }
     }
 
+    /** A new occurrence of a repeating meeting joins the project its earlier occurrences were linked to, so it is linked once, not every week. */
+    private void inheritSeriesProject(String org, UmaMeeting m) {
+        if (m.getProjectId() != null || m.getSeriesId() == null) return;
+        store.series(org, m.getSeriesId()).stream().map(UmaMeeting::getProjectId).filter(java.util.Objects::nonNull).reduce((a, b) -> b).ifPresent(m::setProjectId);
+    }
+
     public int syncOne(UmaGoogleConnection c) {
         String org = c.getOrganizationId(), who = c.getUserEmail();
         if (!c.getScopes().contains(UmaGoogleAuth.CALENDAR_SCOPE)) throw new UmaException(HttpStatus.CONFLICT, "GOOGLE_NO_CALENDAR",
@@ -197,6 +203,11 @@ public class UmaAutomation {
         for (UmaCalendar.Event e : calendar.upcomingMeet(org, who, now.minus(Duration.ofHours(1)), now.plus(CALENDAR_AHEAD))) {
             UmaMeeting existing = mongo.findOne(new Query(Criteria.where("organizationId").is(org).and("calendarEventId").is(e.id())), UmaMeeting.class);
             if (existing != null) {
+                if (e.recurringEventId() != null && existing.getSeriesId() == null) {        // imported before series were tracked: group it now
+                    existing.setSeriesId(e.recurringEventId());
+                    inheritSeriesProject(org, existing);
+                    store.save(existing);
+                }
                 if (existing.getStatus() != UmaStatus.CREATED) continue;
                 if ("cancelled".equals(e.status())) {
                     queue.cancel(org, existing.getId());
@@ -227,6 +238,7 @@ public class UmaAutomation {
             m.setMeetingAt(e.start());
             m.setMeetingEndAt(e.end());
             m.setCalendarEventId(e.id());
+            if (e.recurringEventId() != null) { m.setSeriesId(e.recurringEventId()); inheritSeriesProject(org, m); }
             m.setCalendarLink(e.htmlLink());
             m.setAttendees(e.attendees().stream().limit(200).toList());
             m.setCreatedBy(who);

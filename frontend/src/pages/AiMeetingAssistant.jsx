@@ -25,6 +25,7 @@ import {
   getUmaMicrosoft, getUmaAutomationSettings, saveUmaWorkspaceAutomation, saveUmaMyPreferences, decideUmaProject,
   deleteUmaMeetings, previewUmaCleanup, clearUmaOldMeetings, resendUmaInvites,
 } from "../api/aiMeetingAssistant";
+import ProjectLinker from "../components/meetings/ProjectLinker";
 import NextMeetingBrief from "../components/meetings/NextMeetingBrief";
 import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
 import { closedNote } from "../utils/meetingRecovery";
@@ -977,7 +978,7 @@ function Dashboard({ openDialog, projects = [] }) {
         </div>
       )}
       <div className="mft-home-grid">
-        <NextMeetingBrief />
+        <NextMeetingBrief projects={projects} />
         <MeetingTrends />
       </div>
     </>
@@ -1508,6 +1509,7 @@ function Detail({ id, team, projects }) {
         <MeetingPanel m={m} d={d} id={id} ffConnected={ffConnected} busy={busy} run={run} nowTick={nowTick}
           onRecord={() => setRecordNow(true)} onAdd={() => setAddRecording(true)} />
       )}
+      {m.status !== "CANCELLED" && <ProjectLinker meeting={m} projects={projects} canManage={d.canManage} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />}
       {m.status === "FAILED" && canAddContent && (
         <MeetingRecovery meeting={m} canManage={d.canManage} ffConnected={ffConnected}
           onAddContent={() => setAddRecording(true)} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />

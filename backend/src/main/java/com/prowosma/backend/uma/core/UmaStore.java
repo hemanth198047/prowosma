@@ -30,6 +30,11 @@ public class UmaStore {
         return Optional.ofNullable(mongo.findOne(new Query(Criteria.where("organizationId").is(org).and("_id").is(id)), UmaMeeting.class));
     }
 
+    /** Whether a project of this workspace exists (a meeting can only be linked to one). */
+    public boolean projectExists(String org, String projectId) {
+        return mongo.exists(new Query(Criteria.where("organizationId").is(org).and("_id").is(projectId)), com.prowosma.backend.model.Project.class);
+    }
+
     /** The meetings of one repeating series, earliest first. */
     public List<UmaMeeting> series(String org, String seriesId) {
         return mongo.find(new Query(Criteria.where("organizationId").is(org).and("seriesId").is(seriesId)).with(Sort.by(Sort.Direction.ASC, "meetingAt")), UmaMeeting.class);

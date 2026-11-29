@@ -927,6 +927,22 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         assertThat(b.get("headline").asText()).contains("Planning call");
     }
 
+    @Test
+    void linkingAMeetingToAProject_works_andRefusesAProjectThatDoesNotExist() throws Exception {
+        String id = waitingMeetLink("Sales sync");
+        com.prowosma.backend.model.Project p = new com.prowosma.backend.model.Project();
+        p.setOrganizationId(workspaceId); p.setName("Sales");
+        p = mongoTemplate.save(p);
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"" + p.getId() + "\"}")).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/projectId").asText()).isEqualTo(p.getId());
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"nope\"}")).andExpect(status().isNotFound());
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"\"}")).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/projectId").isMissingNode() || detail(id).at("/meeting/projectId").isNull()).isTrue();
+    }
+
     private String waitingMeetLink(String title) throws Exception {
         enable(ownerToken(), workspaceId);
         connectGoogle();

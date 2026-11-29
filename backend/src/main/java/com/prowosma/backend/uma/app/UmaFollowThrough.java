@@ -385,11 +385,16 @@ public class UmaFollowThrough {
                 : raid.findByOrganizationIdAndProjectIdInAndStatusIn(c.org(), List.of(projectId), RAID_OPEN);
         List<Decision> openDecisions = projectId == null ? List.<Decision>of()
                 : decisions.findByOrganizationIdAndStatusAndLinkedProjectIdsIn(c.org(), "OPEN", List.of(projectId));
-        return UmaBriefing.build(new UmaBriefing.Input(now, next, upcoming, hasContext, last,
+        Map<String, Object> built = UmaBriefing.build(new UmaBriefing.Input(now, next, upcoming, hasContext, last,
                 last == null ? null : store.insights(c.org(), last.getId()).orElse(null), actions,
                 openRaid.stream().filter(r -> "ISSUE".equals(r.getType())).map(UmaFollowThrough::raidRow).limit(5).toList(),
                 openRaid.stream().filter(r -> !"ISSUE".equals(r.getType())).map(UmaFollowThrough::raidRow).limit(5).toList(),
                 openDecisions.stream().map(UmaFollowThrough::decisionRow).limit(5).toList()));
+        if (next != null && built.get("next") instanceof Map<?, ?> n) {
+            @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) n;
+            row.put("canManage", access.canManage(next, c.caller()));
+        }
+        return built;
     }
 
     /** "Where do we stand" before a meeting: the same picture for a project, without a meeting yet. */

@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const getBrief = vi.fn();
-vi.mock("../../api/aiMeetingAssistant", () => ({ getUmaBrief: (...a) => getBrief(...a) }));
+const setProject = vi.fn();
+vi.mock("../../api/aiMeetingAssistant", () => ({ getUmaBrief: (...a) => getBrief(...a), setUmaMeetingProject: (...a) => setProject(...a) }));
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 import NextMeetingBrief from "../../components/meetings/NextMeetingBrief";
 import { agendaText, relativeWhen } from "../../utils/meetingBrief";
@@ -18,10 +19,10 @@ const base = {
   ],
   last: { id: "l1", title: "Weekly sync", meetingAt: "2026-11-23T10:00:00Z", summary: "We agreed to move the launch to March.", decisions: ["Launch moves to March"] },
 };
-const renderIt = () => render(<MemoryRouter><NextMeetingBrief /></MemoryRouter>);
+const renderIt = (projects = []) => render(<MemoryRouter><NextMeetingBrief projects={projects} /></MemoryRouter>);
 
 describe("NextMeetingBrief", () => {
-  beforeEach(() => { getBrief.mockReset(); });
+  beforeEach(() => { getBrief.mockReset(); setProject.mockReset(); });
 
   it("briefs the next meeting without being asked to choose anything", async () => {
     getBrief.mockResolvedValue({ data: base });
@@ -46,8 +47,35 @@ describe("NextMeetingBrief", () => {
   it("says plainly why there is nothing to show", async () => {
     getBrief.mockResolvedValue({ data: { next: base.next, upcoming: [], points: [], headline: "No history to show for Weekly sync", reason: "NO_CONTEXT", counts: {} } });
     renderIt();
-    expect(await screen.findByText(/isn't linked to a project or a repeating series/)).toBeInTheDocument();
+    expect(await screen.findByText(/isn't linked to a project/)).toBeInTheDocument();
     expect(screen.queryByText("What to raise")).not.toBeInTheDocument();
+  });
+
+  it("offers to link a meeting from Google to the project its title names, in one click", async () => {
+    const next = { id: "n1", title: "Sales and Marketing - Team Meeting", meetingAt: "2026-11-30T10:00:00Z", minutesAway: 90, attendees: [], canManage: true };
+    getBrief.mockResolvedValue({ data: { next, upcoming: [], points: [], headline: "No history to show", reason: "NO_CONTEXT", counts: {} } });
+    setProject.mockResolvedValue({ data: {} });
+    renderIt([{ id: "p1", name: "Sales and Marketing" }, { id: "p2", name: "Website" }]);
+    fireEvent.click(await screen.findByRole("button", { name: /Link to "Sales and Marketing"/ }));
+    await waitFor(() => expect(setProject).toHaveBeenCalledWith("n1", "p1", false));
+  });
+
+  it("lets the person choose any project, and links the whole series for a repeating meeting", async () => {
+    const next = { id: "n1", title: "Weekly sync", seriesId: "s1", meetingAt: "2026-11-30T10:00:00Z", minutesAway: 90, attendees: [], canManage: true };
+    getBrief.mockResolvedValue({ data: { next, upcoming: [], points: [], headline: "No history", reason: "NO_CONTEXT", counts: {} } });
+    setProject.mockResolvedValue({ data: {} });
+    renderIt([{ id: "p1", name: "Sales" }, { id: "p2", name: "Website" }]);
+    fireEvent.change(await screen.findByLabelText("Project to link this meeting to"), { target: { value: "p2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() => expect(setProject).toHaveBeenCalledWith("n1", "p2", true));
+  });
+
+  it("doesn't offer linking to someone who can't change the meeting", async () => {
+    const next = { id: "n1", title: "Weekly sync", meetingAt: "2026-11-30T10:00:00Z", minutesAway: 90, attendees: [], canManage: false };
+    getBrief.mockResolvedValue({ data: { next, upcoming: [], points: [], headline: "No history", reason: "NO_CONTEXT", counts: {} } });
+    renderIt([{ id: "p1", name: "Sales" }]);
+    await screen.findByText(/isn't linked to a project/);
+    expect(screen.queryByRole("button", { name: "Link" })).not.toBeInTheDocument();
   });
 
   it("says so when no meeting is coming up", async () => {

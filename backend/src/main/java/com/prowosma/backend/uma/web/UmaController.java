@@ -304,6 +304,12 @@ public class UmaController {
     /** Cancels this meeting and every later one of its repeating series that is still waiting (Google Calendar is left alone). */
     @PostMapping("/meetings/{id}/series/cancel")
     public java.util.Map<String, Object> cancelSeries(@PathVariable String id, Authentication auth) { return java.util.Map.of("cancelled", service.cancelSeries(ctx(auth), id)); }
+    public record ProjectLinkBody(String projectId, Boolean wholeSeries) {}
+    /** Link a meeting (and optionally its whole repeating series) to a project, or unlink it. */
+    @PutMapping("/meetings/{id}/project")
+    public UmaMeeting linkProject(@PathVariable String id, @RequestBody ProjectLinkBody b, Authentication auth) {
+        return service.setProject(ctx(auth), id, b.projectId(), Boolean.TRUE.equals(b.wholeSeries()));
+    }
     @PostMapping("/meetings/{id}/reopen") public UmaMeeting reopen(@PathVariable String id, Authentication auth) { return service.reopen(ctx(auth), id); }
     @PostMapping("/meetings/{id}/complete") public UmaMeeting complete(@PathVariable String id, Authentication auth) { return service.complete(ctx(auth), id); }
 

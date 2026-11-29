@@ -54,6 +54,7 @@ export const registerUmaLink = (data) => client.post(`${BASE}/meetings/link`, da
 
 export const attachUmaTranscriptText = (id, text) => client.post(`${BASE}/meetings/${id}/transcript`, { text });
 export const changeUmaMeetingDetails = (id, data) => client.put(`${BASE}/meetings/${id}/details`, data);
+export const setUmaMeetingProject = (id, projectId, wholeSeries) => client.put(`${BASE}/meetings/${id}/project`, { projectId: projectId || "", wholeSeries: !!wholeSeries });
 export const cancelUmaSeries = (id) => client.post(`${BASE}/meetings/${id}/series/cancel`);
 export const closeUmaMeeting  = (id, reason) => client.post(`${BASE}/meetings/${id}/close`, { reason });
 export const reopenUmaMeeting = (id) => client.post(`${BASE}/meetings/${id}/reopen`);

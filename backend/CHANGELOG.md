@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Meetings: any meeting can now be linked to a project from its own page, including ones imported from Google Calendar (there was no way to before). When the title names exactly one project, it is offered as one click. For a repeating meeting one click links every meeting of the series, and new occurrences from Google Calendar join the project automatically. The "Before your next meeting" card offers the same linking when there is no history. Imported recurring events are now grouped as a series.
+
 - Meetings: "Before your next meeting" now briefs the soonest upcoming meeting by itself (no project to pick). It shows how the last meeting of the same series or project went, and a short "What to raise" list, most urgent first: overdue actions (who, how late), blockers, follow-ups never confirmed as tasks, open decisions, questions left unanswered, risks. It says plainly when there is nothing to show and why. "Copy as agenda" and a switch to another upcoming meeting. The dashboard meeting card uses the same brief.
 
 - Meetings: schedule a repeating Google Meet (every weekday, weekly, every two weeks or monthly; 2 to 26 meetings). One repeating calendar event with one Meet link is created, and a meeting is tracked here for each occurrence, each with its own checks, notetaker and summary. Shown as "Repeats weekly · 3 of 8"; "Cancel this and the rest of the series" cancels the waiting ones here (the calendar event is left for you to remove). Teams meetings can't repeat yet. Also: added the missing test imports in UmaApiTest.

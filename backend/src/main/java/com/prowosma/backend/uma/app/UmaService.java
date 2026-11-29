@@ -1038,6 +1038,26 @@ public class UmaService {
         return m;
     }
 
+    /**
+     * Links a meeting to a project (or unlinks it with an empty id). Tasks agreed in it go into that project, and the "Before your next meeting"
+     * brief uses it to find earlier meetings. With {@code wholeSeries} every meeting of its repeating series is linked, past and future, so a
+     * weekly meeting is linked once.
+     */
+    public UmaMeeting setProject(Ctx c, String id, String projectId, boolean wholeSeries) {
+        UmaMeeting m = manageable(c, id);
+        String p = blank(projectId);
+        if (p != null && !store.projectExists(c.org(), p))
+            throw new UmaException(HttpStatus.NOT_FOUND, "PROJECT_NOT_FOUND", "That project doesn't exist in this workspace.");
+        List<UmaMeeting> targets = wholeSeries && m.getSeriesId() != null ? store.series(c.org(), m.getSeriesId()) : List.of(m);
+        for (UmaMeeting t : targets) {
+            if (!t.getId().equals(m.getId()) && !access.canManage(t, c.caller())) continue;
+            t.setProjectId(p);
+            store.save(t);
+            store.audit(c.org(), t.getId(), c.caller().email(), p == null ? "PROJECT_UNLINKED" : "PROJECT_LINKED", p);
+        }
+        return store.meeting(c.org(), id).orElse(m);
+    }
+
     /** Undo "didn't take place" / "closed without notes": the meeting waits for content again and its automatic steps are planned again. */
     public UmaMeeting reopen(Ctx c, String id) {
         UmaMeeting m = manageable(c, id);
