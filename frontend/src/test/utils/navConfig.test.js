@@ -22,7 +22,7 @@ const full = [...NAV_TOP, ...NAV_GROUPS.flatMap(g => g.items), ...NAV_BOTTOM];
 describe("navigation config", () => {
   it("keeps every link of the old full menu, once each", () => {
     // Meetings replaced "/meetings" and "/meeting-assistant" (one link); Attendance and Reports & Analytics (/insights) are the only additions.
-    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights");
+    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights" && r !== "/spotlight");
     expect([...routes].sort()).toEqual([...OLD_FULL_MENU].sort());
   });
 

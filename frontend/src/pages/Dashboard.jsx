@@ -22,6 +22,7 @@ import {
 
 import MeetingPulseCard from "../components/MeetingPulseCard";
 import AttendanceCard from "../components/AttendanceCard";
+import SpotlightCard from "../components/spotlight/SpotlightCard";
 
 import "../styles/pages/dashboard.css";
 import "../styles/pages/dashboard-v3.css";
@@ -673,6 +674,7 @@ export default function Dashboard() {
           <ChartsPanel summary={summary} navigate={navigate} />
           <AiHub summary={summary} totalOverdue={totalOverdue} completionRate={completionRate} navigate={navigate} tiles={aiTiles} />
           <AttendanceCard />
+          <SpotlightCard />
           <div className="dz-pulse"><MeetingPulseCard /></div>
         </div>
       </div>

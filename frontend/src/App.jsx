@@ -86,6 +86,7 @@ const WorkspaceSetup = lazy(() => import("./pages/WorkspaceSetup"));
 const Gantt = lazy(() => import("./pages/Gantt"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Insights = lazy(() => import("./pages/Insights"));
+const Spotlight = lazy(() => import("./pages/Spotlight"));
 const DeveloperPortal = lazy(() => import("./pages/DeveloperPortal"));
 const TimeTracking = lazy(() => import("./pages/TimeTracking"));
 import ProfileSettings from "./pages/ProfileSettings";
@@ -402,6 +403,7 @@ function AppShell() {
       "/gantt":             "Gantt chart",
       "/analytics":         "Analytics",
       "/insights":          "Reports & Analytics",
+      "/spotlight":         "Spotlight",
       "/reports":           "Reports",
       "/search":            "Search",
       "/team":              "Team",
@@ -760,6 +762,7 @@ function AppShell() {
                       </ProtectedRoute>
                     }
                   />
+                  <Route path="/spotlight" element={<ProtectedRoute><Spotlight /></ProtectedRoute>} />
                   <Route path="/insights/:section?" element={<ProtectedRoute><Insights /></ProtectedRoute>} />
                   <Route
                     path="/analytics"

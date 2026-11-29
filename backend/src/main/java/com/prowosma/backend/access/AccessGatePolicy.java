@@ -38,6 +38,7 @@ public final class AccessGatePolicy {
             "/api/sops",
             "/api/reports",
             "/api/analytics",
+            "/api/spotlight",
             "/api/ai",
             "/api/time/report",
             "/api/projects",
