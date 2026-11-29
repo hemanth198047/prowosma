@@ -68,6 +68,13 @@ public final class StatusReportBuilder {
         Map<String, Task> byId = new HashMap<>();
         for (Task t : tasks) if (t != null && t.getId() != null) byId.put(t.getId(), t);
 
+        // A project can only be late while something in it is still open, whatever filters are applied to the tasks.
+        Set<String> hasOpenTask = new HashSet<>();
+        for (Task t : tasks) {
+            if (t != null && t.getProjectId() != null && shown.containsKey(t.getProjectId())
+                    && !Task.isFinished(normalize(t.getStatus(), "TODO"))) hasOpenTask.add(t.getProjectId());
+        }
+
         Map<String, Row> rows = new LinkedHashMap<>();
         for (Project p : shown.values()) rows.put(p.getId(), new Row(p));
         Row noProject = new Row(null);
@@ -113,7 +120,9 @@ public final class StatusReportBuilder {
         for (Row r : rows.values()) {
             String ps = normalize(r.project.getStatus(), "ACTIVE");
             projectStatusTotals.merge(ps, 1L, Long::sum);
-            boolean projectOverdue = !Task.isFinished(ps) && r.project.getDueDate() != null && r.project.getDueDate().isBefore(now);
+            // Same rule as the Projects page: by day, not finished, and (new) not when every task is already done or there are none.
+            boolean projectOverdue = !Task.isFinished(ps) && hasOpenTask.contains(r.project.getId())
+                    && r.project.getDueDate() != null && r.project.getDueDate().toLocalDate().isBefore(now.toLocalDate());
             if (projectOverdue) overdueProjects++;
             rowOut.add(r.toMap(ps, projectOverdue));
         }

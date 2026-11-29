@@ -89,6 +89,34 @@ class StatusReportBuilderTest {
     }
 
     @Test
+    void projectWithEveryTaskDoneIsNotOverdueEvenIfItsStatusIsStillActive() {
+        Project finishedWork = project("p1", "Kabbe Holidays", "ACTIVE");
+        finishedWork.setDueDate(NOW.minusDays(9));
+        Project empty = project("p2", "Empty", "ACTIVE");
+        empty.setDueDate(NOW.minusDays(9));
+        Project stillOpen = project("p3", "Open", "ACTIVE");
+        stillOpen.setDueDate(NOW.minusDays(9));
+        Project dueToday = project("p4", "Today", "ACTIVE");
+        dueToday.setDueDate(NOW.minusHours(5));
+        List<Task> ts = List.of(task("1", "p1", "DONE"), task("2", "p1", "CLOSED"),
+                task("3", "p3", "DONE"), task("4", "p3", "TODO"), task("5", "p4", "TODO"));
+
+        Map<String, Object> r = StatusReportBuilder.build(List.of(finishedWork, empty, stillOpen, dueToday), ts,
+                StatusReportBuilder.Filters.none(), NOW);
+
+        assertThat(row(r, "p1")).containsEntry("overdue", false);
+        assertThat(row(r, "p2")).containsEntry("overdue", false);
+        assertThat(row(r, "p3")).containsEntry("overdue", true);
+        assertThat(row(r, "p4")).containsEntry("overdue", false);
+        assertThat(summary(r)).containsEntry("overdueProjects", 1L);
+
+        // Filtering the tasks must not make a project look finished (or late).
+        Map<String, Object> onlyDone = StatusReportBuilder.build(List.of(stillOpen), ts,
+                new StatusReportBuilder.Filters(Set.of(), Set.of("DONE"), Set.of(), null, null, false), NOW);
+        assertThat(row(onlyDone, "p3")).containsEntry("overdue", true);
+    }
+
+    @Test
     void taskIsBlockedOnlyWhileItsBlockerIsUnfinished() {
         Task blocker = task("b", "p1", "IN_PROGRESS");
         Task waiting = task("w", "p1", "TODO");
