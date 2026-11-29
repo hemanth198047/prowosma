@@ -951,9 +951,6 @@ function Dashboard({ openDialog, projects = [] }) {
         <div className={`pg-stat${data.failed.length ? " pg-stat--late" : ""}`}><span className="pg-stat-num">{data.failed.length}</span><span className="pg-stat-label">Need attention</span></div>
       </div>
 
-      <NextMeetingBrief projects={projects} />
-      <OverdueImpactCard where="meetings" />
-
       {nothing ? (
         <div className="pg-empty uma-empty">
           <Sparkles size={28} aria-hidden="true" />
@@ -969,8 +966,8 @@ function Dashboard({ openDialog, projects = [] }) {
           )}
         </div>
       ) : (
-        <div className="uma-columns">
-          <div>
+        <div className="uma-board">
+          <div className="uma-board-main">
             <MeetingsToolbar data={data} picking={picking} setPicking={setPicking} selected={selected} setSelected={setSelected}
               onClear={() => setClearing(true)} onDeleted={load} />
             <MeetingTimeline data={data} select={select} />
@@ -981,7 +978,11 @@ function Dashboard({ openDialog, projects = [] }) {
           </aside>
         </div>
       )}
-      <MeetingTrends />
+      <div className="uma-lower">
+        <OverdueImpactCard where="meetings" />
+        <MeetingTrends />
+      </div>
+      <NextMeetingBrief projects={projects} />
     </>
   );
 }
