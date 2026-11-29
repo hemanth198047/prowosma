@@ -86,5 +86,5 @@ public final class TaskSuggestion {
 
     static String norm(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}@. ]+", " ").replaceAll("\\.(?=\\s|$)", " ").replaceAll("\\s+", " ").trim(); }
 
-    private static String text(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
+    static String text(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
 }

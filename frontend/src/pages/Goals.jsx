@@ -1,6 +1,6 @@
 import React from "react";
 import { unwrapList } from "../api/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   getGoals,
   updateGoalDependencies,
@@ -39,6 +39,12 @@ import { useAuth } from "../hooks/useAuth";
 import "../styles/pages/goals.css";
 import { apiErrorMessage } from "../utils/apiError";
 import { statusText } from "../utils/statusText";
+import { suggestGoal } from "../api/ai";
+import useAiFill from "../hooks/useAiFill";
+import FormTabs, { FormPanel } from "../components/forms/FormTabs";
+import AiFillBar from "../components/forms/AiFillBar";
+import { applyGoal, otherTabs, GOAL_LABEL, GOAL_TAB } from "../utils/formAutofill";
+import "../styles/pages/task-form.css";
 import { Building as IcBuilding, CalendarDays as IcCalendarDays, CircleCheck as IcCircleCheck, FileText as IcFileText, Hourglass as IcHourglass, Pencil as IcPencil, Target as IcTarget, Trash2 as IcTrash2, User as IcUser, Users as IcUsers, Square as IcSquare } from "lucide-react";
 const STATUSES  = ["ACTIVE", "ACHIEVED", "PAUSED"];
 const LEVELS    = ["COMPANY", "TEAM", "INDIVIDUAL"];
@@ -69,7 +75,23 @@ function GoalForm({ initial, allGoals, onSave, onCancel }) {
     },
   );
   const [saving, setSaving] = useState(false);
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const unmarkRef = useRef(() => {});
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); unmarkRef.current(k); };
+  const [tab, setTab] = useState("basics");
+  const TABS = [["basics", "Basics"], ["alignment", "Alignment"]];
+  const dots = { alignment: !!(form.quarter || form.parentGoalId || (form.level && form.level !== "COMPANY")) };
+  const ai = useAiFill({
+    call: () => suggestGoal({ text: form.title, description: form.description || undefined }),
+    text: () => form.title,
+    snapshot: () => form,
+    restore: (snap) => setForm(snap),
+    run: (fields) => { const r = applyGoal(form, fields); setForm(r.form); return r.filled; },
+    describe: (filled) => {
+      const more = otherTabs(filled, GOAL_TAB);
+      return `Filled in ${filled.map((k) => GOAL_LABEL[k]).join(", ")}${more.length ? ` (also on the ${more.map((t) => t[0].toUpperCase() + t.slice(1)).join(" and ")} tab)` : ""}. Check them; nothing is saved until you press Save.`;
+    },
+  });
+  unmarkRef.current = ai.unmark;
 
   const handleSubmit = async () => {
     if (!form.title.trim() || saving) return;
@@ -86,38 +108,26 @@ function GoalForm({ initial, allGoals, onSave, onCancel }) {
 
   return (
     <div className="modal-overlay">
-      <div className="modal">
+      <div className="modal tf-modal">
         <h2>{initial ? "Edit Goal" : "New Goal"}</h2>
 
+        <FormTabs id="gf" label="Goal details" tabs={TABS} tab={tab} setTab={setTab} dots={dots} />
+        <div className="tf-body">
+          <FormPanel id="gf" name="basics" tab={tab}>
         <div className="form-group">
-          <label htmlFor={"goals-title"}>Title *</label>
+          <label htmlFor={"goals-title"}>Title * {ai.chip("title")}</label>
           <input value={form.title} onChange={(e) => set("title", e.target.value)} placeholder="Goal title" id={"goals-title"} />
         </div>
 
+        <AiFillBar ai={ai} hint="Type the goal or a sentence about it, and AI suggests the rest. You review it before saving." />
         <div className="form-group">
-          <label htmlFor={"goals-description"}>Description</label>
+          <label htmlFor={"goals-description"}>Description {ai.chip("description")}</label>
           <textarea value={form.description} onChange={(e) => set("description", e.target.value)} rows={2} placeholder="Optional description" id={"goals-description"} />
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label htmlFor={"goals-level-b-1"}>Level (B-1)</label>
-            <select value={form.level} onChange={(e) => set("level", e.target.value)} id={"goals-level-b-1"}>
-              {LEVELS.map(l => <option key={l} value={l}>{LEVEL_META[l].label}</option>)}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor={"goals-quarter"}>Quarter</label>
-            <select value={form.quarter} onChange={(e) => set("quarter", e.target.value)} id={"goals-quarter"}>
-              <option value="">— None —</option>
-              {QUARTERS.map(q => <option key={q} value={q}>{q}</option>)}
-            </select>
-          </div>
-        </div>
-
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor={"goals-owner"}>Owner</label>
+            <label htmlFor={"goals-owner"}>Owner {ai.chip("owner")}</label>
             <input value={form.owner} onChange={(e) => set("owner", e.target.value)} placeholder="Person or team" id={"goals-owner"} />
           </div>
           <div className="form-group">
@@ -128,9 +138,34 @@ function GoalForm({ initial, allGoals, onSave, onCancel }) {
           </div>
         </div>
 
+        <div className="form-group">
+          <fieldset style={{ border: "none", margin: 0, padding: 0 }}>
+            <legend style={{ padding: 0 }}>Target Date {ai.chip("targetDate")}</legend>
+            <DateTimePicker value={form.targetDate} onChange={(val) => set("targetDate", val)} label="Target date" />
+          </fieldset>
+        </div>
+
+          </FormPanel>
+          <FormPanel id="gf" name="alignment" tab={tab}>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor={"goals-level-b-1"}>Level (B-1) {ai.chip("level")}</label>
+            <select value={form.level} onChange={(e) => set("level", e.target.value)} id={"goals-level-b-1"}>
+              {LEVELS.map(l => <option key={l} value={l}>{LEVEL_META[l].label}</option>)}
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor={"goals-quarter"}>Quarter {ai.chip("quarter")}</label>
+            <select value={form.quarter} onChange={(e) => set("quarter", e.target.value)} id={"goals-quarter"}>
+              <option value="">— None —</option>
+              {QUARTERS.map(q => <option key={q} value={q}>{q}</option>)}
+            </select>
+          </div>
+        </div>
+
         {/* B-1: Parent goal for cascading */}
         <div className="form-group">
-          <label htmlFor={"goals-parent-goal"}>Parent Goal <span style={{color:"#94a3b8",fontSize:"11px"}}>(makes this a child goal)</span></label>
+          <label htmlFor={"goals-parent-goal"}>Parent Goal {ai.chip("parentGoalId")} <span style={{color:"#94a3b8",fontSize:"11px"}}>(makes this a child goal)</span></label>
           <select value={form.parentGoalId || ""} onChange={(e) => set("parentGoalId", e.target.value || null)} id={"goals-parent-goal"}>
             <option value="">— Root goal (no parent) —</option>
             {parentCandidates.map(g => (
@@ -141,13 +176,8 @@ function GoalForm({ initial, allGoals, onSave, onCancel }) {
           </select>
         </div>
 
-        <div className="form-group">
-          <fieldset style={{ border: "none", margin: 0, padding: 0 }}>
-            <legend style={{ padding: 0 }}>Target Date</legend>
-            <DateTimePicker value={form.targetDate} onChange={(val) => set("targetDate", val)} label="Target date" />
-          </fieldset>
+          </FormPanel>
         </div>
-
         <div className="form-actions">
           <button className="btn-secondary" onClick={onCancel}>Cancel</button>
           <button className="btn-primary" onClick={handleSubmit} disabled={saving || !form.title.trim()}>

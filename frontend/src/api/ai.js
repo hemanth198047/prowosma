@@ -42,3 +42,5 @@ export const chatWithAI = (data) => client.post("/ai/chat", data);
 export const predictRisks = () => client.get("/ai/predict-risks");
 export const teamInsights = () => client.get("/ai/team-insights");
 export const suggestTask = (data) => client.post("/ai/suggest-task", data);
+export const suggestProject = (data) => client.post("/ai/suggest-project", data);
+export const suggestGoal = (data) => client.post("/ai/suggest-goal", data);
