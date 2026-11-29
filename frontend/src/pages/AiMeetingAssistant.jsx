@@ -950,6 +950,8 @@ function Dashboard({ openDialog, projects = [] }) {
         <div className={`pg-stat${data.failed.length ? " pg-stat--late" : ""}`}><span className="pg-stat-num">{data.failed.length}</span><span className="pg-stat-label">Need attention</span></div>
       </div>
 
+      <NextMeetingBrief projects={projects} />
+
       {nothing ? (
         <div className="pg-empty uma-empty">
           <Sparkles size={28} aria-hidden="true" />
@@ -977,10 +979,7 @@ function Dashboard({ openDialog, projects = [] }) {
           </aside>
         </div>
       )}
-      <div className="mft-home-grid">
-        <NextMeetingBrief projects={projects} />
-        <MeetingTrends />
-      </div>
+      <MeetingTrends />
     </>
   );
 }
