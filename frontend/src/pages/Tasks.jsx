@@ -96,10 +96,6 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
   const [suggested, setSuggested] = useState([]);
   const unmark = (k) => setSuggested((s) => (s.includes(k) ? s.filter((x) => x !== k) : s));
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); unmark(k); };
-  const toggleAssignee = (id) => { unmark("assigneeIds"); setForm((f) => {
-    const cur = f.assigneeIds || [];
-    return { ...f, assigneeIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] };
-  }); };
   const [tab, setTab] = useState("basics");
   const dots = tabsWithValues(form);
   const [aiOn, setAiOn] = useState(false);
@@ -197,21 +193,12 @@ function TaskForm({ initial, projects, teamMembers = [], onSave, onCancel }) {
           </select>
         </div>
         <div className="form-group">
-          <fieldset style={{ border: "none", margin: 0, padding: 0 }}>
-            <legend style={{ padding: 0 }} className="field-label">Assignees {chip("assigneeIds")}</legend>
-            {teamMembers.length === 0 ? (
-              <p className="field-hint" style={{ margin: 0 }}>No team members yet. Invite people from the Team page first.</p>
-            ) : (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", maxHeight: 140, overflowY: "auto" }}>
-                {teamMembers.map((m) => (
-                  <label key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
-                    <input type="checkbox" checked={(form.assigneeIds || []).includes(m.id)} onChange={() => toggleAssignee(m.id)} />
-                    {m.name || m.email}
-                  </label>
-                ))}
-              </div>
-            )}
-          </fieldset>
+          <label htmlFor="tasks-assignee">Assignee {chip("assigneeIds")}</label>
+          <select id="tasks-assignee" value={(form.assigneeIds || [])[0] || ""} onChange={(e) => set("assigneeIds", e.target.value ? [e.target.value] : [])}>
+            <option value="">{teamMembers.length === 0 ? "No team members yet" : "-- Unassigned --"}</option>
+            {teamMembers.map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
+          </select>
+          {teamMembers.length === 0 && <p className="field-hint" style={{ margin: "4px 0 0" }}>Invite people from the Team page first.</p>}
         </div>
         <div className="form-row">
           <div className="form-group">

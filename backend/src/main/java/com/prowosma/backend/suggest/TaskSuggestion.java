@@ -35,13 +35,13 @@ public final class TaskSuggestion {
         String projectId = text(raw.get("projectId"));
         if (!projectId.isBlank() && projects.stream().anyMatch((p) -> p.id().equals(projectId))) out.put("projectId", projectId);
 
-        // A person is only assigned if the user wrote their name (or first name): the AI must not pick who does the work.
+        // One assignee, and only if the user wrote their name (or first name): the AI must not pick who does the work.
         List<String> assignees = new ArrayList<>();
         if (raw.get("assigneeIds") instanceof Collection<?> c) {
             for (Object o : c) {
                 String id = o == null ? "" : String.valueOf(o);
                 members.stream().filter((m) -> m.id().equals(id)).findFirst()
-                        .filter((m) -> named(said, m.name())).ifPresent((m) -> { if (!assignees.contains(m.id())) assignees.add(m.id()); });
+                        .filter((m) -> named(said, m.name())).ifPresent((m) -> { if (assignees.isEmpty()) assignees.add(m.id()); });
             }
         }
         if (!assignees.isEmpty()) out.put("assigneeIds", assignees);

@@ -103,12 +103,10 @@ export default function TaskDrawer({ task, projects, teamMembers, allTasks, onCl
   const project = projects.find((p) => p.id === local.projectId);
   const assignees = (local.assigneeIds || []).map((id) => teamMembers.find((m) => m.id === id)).filter(Boolean);
 
-  const toggleAssignee = (memberId) => {
-    const current = local.assigneeIds || [];
-    const next = current.includes(memberId)
-      ? current.filter((id) => id !== memberId)
-      : [...current, memberId];
-    save({ assigneeIds: next });
+  // One assignee: choosing someone replaces whoever it was; "Unassigned" clears it.
+  const pickAssignee = (memberId) => {
+    save({ assigneeIds: memberId ? [memberId] : [] });
+    setAssigneeMenuOpen(false);
   };
 
   return (
@@ -219,13 +217,13 @@ export default function TaskDrawer({ task, projects, teamMembers, allTasks, onCl
 
           {/* Assignees */}
           <div style={{ marginBottom: 16, position: "relative" }} ref={assigneeRef}>
-            <span id="task-drawer-assignees-label" style={fieldLabelStyle}>Assignees</span>
+            <span id="task-drawer-assignees-label" style={fieldLabelStyle}>Assignee</span>
             <div
               onClick={() => setAssigneeMenuOpen((o) => !o)}
               aria-labelledby="task-drawer-assignees-label"
               style={{ ...selectStyle, cursor: "pointer", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", minHeight: 20 }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); (() => setAssigneeMenuOpen((o) => !o))?.(e); } }}
             >
-              {assignees.length === 0 && <span style={{ color: "var(--gray-400)" }}>Unassigned — click to add</span>}
+              {assignees.length === 0 && <span style={{ color: "var(--gray-400)" }}>Unassigned — click to choose</span>}
               {assignees.map((m) => (
                 <span key={m.id} style={{
                   background: m.color || "#6366f1", color: "#fff", borderRadius: 12, padding: "2px 8px",
@@ -241,9 +239,13 @@ export default function TaskDrawer({ task, projects, teamMembers, allTasks, onCl
                 border: "1px solid var(--border)", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
                 zIndex: 10, maxHeight: 220, overflowY: "auto",
               }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", cursor: "pointer", fontSize: 13, color: "var(--gray-500)" }}>
+                  <input type="radio" name="task-drawer-assignee" checked={(local.assigneeIds || []).length === 0} onChange={() => pickAssignee("")} />
+                  Unassigned
+                </label>
                 {teamMembers.map((m) => (
                   <label key={m.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", cursor: "pointer", fontSize: 13 }}>
-                    <input type="checkbox" checked={(local.assigneeIds || []).includes(m.id)} onChange={() => toggleAssignee(m.id)} />
+                    <input type="radio" name="task-drawer-assignee" checked={(local.assigneeIds || [])[0] === m.id} onChange={() => pickAssignee(m.id)} />
                     <span style={{ width: 18, height: 18, borderRadius: "50%", background: m.color || "#6366f1", color: "#fff", fontSize: 9, fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                       {m.name.slice(0, 2).toUpperCase()}
                     </span>

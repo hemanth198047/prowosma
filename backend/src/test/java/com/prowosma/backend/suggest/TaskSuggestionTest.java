@@ -30,6 +30,10 @@ class TaskSuggestionTest {
         assertThat(run(Map.of("assigneeIds", List.of("m2", "nobody")), "Ask asha to review")).containsEntry("assigneeIds", List.of("m2"));
     }
 
+    @Test void onlyOneAssigneeIsEverSuggested() {
+        assertThat(run(Map.of("assigneeIds", List.of("m1", "m2")), "Kevin and Asha should do it")).containsEntry("assigneeIds", List.of("m1"));
+    }
+
     @Test void firstNameMatchNeedsAWholeWordOfThreeLetters() {
         assertThat(TaskSuggestion.named(TaskSuggestion.norm("kevinson is away"), "Kevin Wilson")).isFalse();
         assertThat(TaskSuggestion.named(TaskSuggestion.norm("Ping Kevin."), "Kevin Wilson")).isTrue();

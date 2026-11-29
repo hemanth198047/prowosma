@@ -30,7 +30,7 @@ export function applySuggestion(form, fields) {
   }
   if (f.description && empty(next.description)) take("description", f.description);
   if (f.projectId && empty(form.projectId)) take("projectId", f.projectId);
-  if (f.assigneeIds?.length && empty(form.assigneeIds)) take("assigneeIds", f.assigneeIds);
+  if (f.assigneeIds?.length && empty(form.assigneeIds)) take("assigneeIds", f.assigneeIds.slice(0, 1));
   if (f.priority && (form.priority || "MEDIUM") === "MEDIUM" && f.priority !== "MEDIUM") take("priority", f.priority);
   if (f.dueDate && empty(form.dueDate)) take("dueDate", dueFromDay(f.dueDate));
   if (f.tags?.length && empty(form.tags)) take("tags", f.tags.join(", "));

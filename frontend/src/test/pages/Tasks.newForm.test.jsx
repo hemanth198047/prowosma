@@ -80,14 +80,14 @@ describe("New task form", () => {
     fireEvent.click(await within(dlg).findByRole("button", { name: /Fill with AI/ }));
     expect(await within(dlg).findByText(/Filled in project, assignee, priority, tags/)).toBeInTheDocument();
     expect(within(dlg).getByLabelText(/Project/)).toHaveValue("p1");
-    expect(within(dlg).getByLabelText("Maya Rao")).toBeChecked();
+    expect(within(dlg).getByLabelText(/Assignee/)).toHaveValue("m1");
     expect(within(dlg).getByLabelText(/Priority/)).toHaveValue("HIGH");
     expect(within(dlg).getAllByText("AI suggested").length).toBe(4);   // project, assignee, priority, and tags (on the Planning tab)
     fireEvent.change(within(dlg).getByLabelText(/Priority/), { target: { value: "LOW" } });
     expect(within(dlg).getAllByText("AI suggested").length).toBe(3);
     fireEvent.click(within(dlg).getByRole("button", { name: "Undo" }));
     expect(within(dlg).getByLabelText(/Project/)).toHaveValue("");
-    expect(within(dlg).getByLabelText("Maya Rao")).not.toBeChecked();
+    expect(within(dlg).getByLabelText(/Assignee/)).toHaveValue("");
     expect(within(dlg).queryByText("AI suggested")).not.toBeInTheDocument();
   });
 

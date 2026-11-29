@@ -55,15 +55,18 @@ async function openFullForm() {
 describe("Tasks: assigning people", () => {
   it("the full edit form lists the team so someone can be assigned", async () => {
     await openFullForm();
-    const group = screen.getByRole("group", { name: "Assignees" });
-    expect(within(group).getByLabelText("Maya Rao")).not.toBeChecked();
-    expect(within(group).getByLabelText("Ravi K")).toBeInTheDocument();
+    const select = screen.getByLabelText(/Assignee/);
+    expect(select.tagName).toBe("SELECT");
+    expect(select).toHaveValue("");
+    expect(within(select).getByRole("option", { name: "Maya Rao" })).toBeInTheDocument();
+    expect(within(select).getByRole("option", { name: "Ravi K" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Maya Rao" })).not.toBeInTheDocument();   // no list of check boxes: one person only
   });
 
   it("saving the form stores the assignees, which the basic save alone would drop", async () => {
     tasksApi.patchTask.mockResolvedValue({ data: { ...TASK, assigneeIds: ["m1"] } });
     await openFullForm();
-    fireEvent.click(screen.getByLabelText("Maya Rao"));
+    fireEvent.change(screen.getByLabelText(/Assignee/), { target: { value: "m1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(tasksApi.patchTask).toHaveBeenCalled());
     expect(tasksApi.updateTask).toHaveBeenCalledWith("t1", expect.any(Object));
@@ -74,7 +77,7 @@ describe("Tasks: assigning people", () => {
   it("says so when the assignees could not be saved, and keeps the form open", async () => {
     tasksApi.patchTask.mockRejectedValue({ response: { status: 403, data: { message: "You can't assign tasks." } } });
     await openFullForm();
-    fireEvent.click(screen.getByLabelText("Ravi K"));
+    fireEvent.change(screen.getByLabelText(/Assignee/), { target: { value: "m2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining("You can't assign tasks."), "error"));
     expect(screen.getByRole("heading", { name: "Edit Task" })).toBeInTheDocument();
@@ -86,8 +89,8 @@ describe("Tasks: assigning people", () => {
     expect(within(li).getByText("Unassigned")).toBeInTheDocument();
     fireEvent.click(within(li).getByRole("button", { name: /More actions for Edit the reel/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Quick view/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Assignees/ }));
-    fireEvent.click(await screen.findByLabelText(/Maya Rao/));
+    fireEvent.click(await screen.findByRole("button", { name: /Assignee/ }));
+    fireEvent.click(await screen.findByLabelText(/Maya Rao/));   // a radio: choosing someone replaces whoever it was
     await waitFor(() => expect(tasksApi.patchTask).toHaveBeenCalledWith("t1", { assigneeIds: ["m1"] }));
     await waitFor(() => expect(within(li).queryByText("Unassigned")).not.toBeInTheDocument());
   });
@@ -97,9 +100,21 @@ describe("Tasks: assigning people", () => {
     const li = await open();
     fireEvent.click(within(li).getByRole("button", { name: /More actions for Edit the reel/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Quick view/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Assignees/ }));
-    fireEvent.click(await screen.findByLabelText(/Maya Rao/));
+    fireEvent.click(await screen.findByRole("button", { name: /Assignee/ }));
+    fireEvent.click(await screen.findByLabelText(/Maya Rao/));   // a radio: choosing someone replaces whoever it was
     await waitFor(() => expect(toast).toHaveBeenCalledWith("The assignment was not saved. Please try again.", "error"));
     expect(within(li).getByText("Unassigned")).toBeInTheDocument();
+  });
+
+  it("choosing a second person in the side panel replaces the first, never adds", async () => {
+    tasksApi.getTasks.mockResolvedValue({ data: [{ ...TASK, assigneeIds: ["m1"] }] });
+    tasksApi.patchTask.mockResolvedValue({ data: { ...TASK, assigneeIds: ["m2"] } });
+    const li = await open();
+    fireEvent.click(within(li).getByRole("button", { name: /More actions for Edit the reel/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Quick view/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Assignee/ }));
+    expect(await screen.findByLabelText(/Maya Rao/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/Ravi K/));
+    await waitFor(() => expect(tasksApi.patchTask).toHaveBeenCalledWith("t1", { assigneeIds: ["m2"] }));
   });
 });

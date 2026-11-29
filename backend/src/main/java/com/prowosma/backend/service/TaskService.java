@@ -61,6 +61,7 @@ public class TaskService {
             var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) task.setCreatedBy(auth.getName());
         }
+        requireSingleAssignee(task.getAssigneeIds(), null);
         if (visibility.isRestricted()) {
             // the creator decides who may delete the task, so a restricted caller can't name somebody else
             var who = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -110,10 +111,23 @@ public class TaskService {
     }
 
     /**
+     * A task has one assignee. More than one is refused, except when the list is exactly what an older task already has
+     * (so saving an old multi-assignee task without touching its assignees still works; changing them moves it to one person).
+     */
+    static void requireSingleAssignee(java.util.List<String> wanted, java.util.List<String> current) {
+        if (wanted == null) return;
+        long distinct = wanted.stream().filter(a -> a != null && !a.isBlank()).distinct().count();
+        if (distinct <= 1) return;
+        if (current != null && new java.util.HashSet<>(current).equals(new java.util.HashSet<>(wanted))) return;
+        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "A task can be assigned to one person. Pick one assignee.");
+    }
+
+    /**
      * Throws unless the caller may make the assignment / project move carried by {@code patched}
      * (a copy of the stored task with the PATCH applied). Call before persisting.
      */
     public void assertPatchAllowed(Task patched) {
+        requireSingleAssignee(patched.getAssigneeIds(), getById(patched.getId()).getAssigneeIds());
         if (!visibility.isRestricted()) return;
         Task stored = getById(patched.getId());
         java.util.Set<String> before = new java.util.HashSet<>(stored.getAssigneeIds() == null ? List.of() : stored.getAssigneeIds());
