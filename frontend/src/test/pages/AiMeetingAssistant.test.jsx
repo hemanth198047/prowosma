@@ -286,6 +286,19 @@ describe("AI Meeting Assistant (simulated API)", () => {
     expect(screen.getByRole("button", { name: /Record from this browser/ })).toBeInTheDocument();
   });
 
+  it.each([
+    ["NOT_STARTED", /Nobody has joined yet\./, /no person has been seen in the call/],
+    ["NOTETAKER_ONLY", /Only the notetaker is in the call\./, /can't confirm that anyone else has joined/],
+    ["UNCONFIRMED", /Not confirmed as started\./, /can't see who is in this call/],
+  ])("%s: never says the meeting has started or is in progress", async (phase, headline, detail) => {
+    api.getUmaMeeting.mockResolvedValue(linkMeeting({ meetingAt: "2026-01-01T10:00:00Z" }, { phase, pending: ["FETCH_GOOGLE"] }));
+    at("/ai-meeting-assistant/x1");
+    expect(await screen.findByText(headline)).toBeInTheDocument();
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.queryByText(/In progress since/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/meeting time has started/i)).not.toBeInTheDocument();
+  });
+
   it("after the meeting: says when it ended and that the transcript is on its way, no Join button", async () => {
     api.getUmaMeeting.mockResolvedValue(linkMeeting({ meetingAt: "2026-01-01T10:00:00Z" },
       { phase: "ENDED", endedAt: "2026-01-01T10:14:00Z", liveSource: "Google Meet", pending: ["FETCH_GOOGLE"], lastCheckAt: "2026-01-01T10:15:00Z" }));

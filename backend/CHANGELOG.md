@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Meetings: a meeting now counts as started only once a person has been seen in it. Otherwise it says "Nobody has joined yet", "Notetaker in the call" or "Start not confirmed" (when the platform cannot show who is in the call). A notetaker alone no longer marks a meeting in progress.
+
 - New: "Improve with AI" in the Give kudos form (`POST /api/spotlight/polish`). Rewrites the person's draft as clearer, more professional wording, keeping their facts and adding none; only the draft and the reason are sent to the AI; nothing is posted until the person chooses. Appears only when AI is on and set up; can be switched off with the `spotlight_writing` feature in AI Settings.
 - New: Spotlight (peer recognition). Teammates give kudos (`POST /api/spotlight/kudos`, tagged with what it was for, up to `app.spotlight.daily-limit` a day, default 5); a Spotlight wall with reactions; Star of the month, picked by how many different people thanked someone (needs 2+), never by output numbers; a dashboard card; an admin/HR-only contribution view kept apart and listed alphabetically; admins can switch it off and anyone can opt out of being picked. New collections `kudos` and `spotlight_prefs`. `/api/spotlight` is reachable by department-restricted members.
 - New: Sprints section in Reports & Analytics (`GET /api/analytics/insights/sprints`): burndown for a chosen sprint (remaining vs ideal, added scope) and velocity across the last 8 sprints with a 6-sprint average, in story points (tasks when a sprint has no estimates). Fix: the People section showed "Couldn't load this report" because the page rejected its response (no `dataQuality` block); People also now returns the `bucket` it uses.

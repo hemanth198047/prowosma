@@ -57,7 +57,7 @@ const isTranscriptFile = (f) => !!f && TRANSCRIPT_EXT.test(f.name || "");
 const MAX_TRANSCRIPT_MB = 25;
 
 function Pill({ status, label }) {
-  const tone = ["Waiting for transcript", "Scheduled", "In progress", "Getting transcript"].includes(label) ? "info" : TONE[status] || "neutral";
+  const tone = ["Waiting for transcript", "Scheduled", "In progress", "Getting transcript", "Nobody has joined yet", "Notetaker in the call", "Start not confirmed"].includes(label) ? "info" : TONE[status] || "neutral";
   return <span className={`uma-pill uma-pill--${tone}`}><span className="uma-dot" aria-hidden="true" />{label || status}</span>;
 }
 
@@ -1568,8 +1568,10 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
   const [resending, setResending] = useState(false);
   const c = d.capture || {};
   const future = m.meetingAt && new Date(m.meetingAt) > new Date(nowTick);
-  const phase = c.phase || (future ? "SCHEDULED" : c.pending?.length ? "STARTED" : "NONE");
-  const live = phase === "SCHEDULED" || phase === "STARTED" || phase === "IN_PROGRESS";
+  // A meeting counts as started only once a person has been seen in it. Until then we say what we actually know.
+  const phase = c.phase || (future ? "SCHEDULED" : c.pending?.length ? "UNCONFIRMED" : "NONE");
+  const waitingForPeople = phase === "NOT_STARTED" || phase === "NOTETAKER_ONLY" || phase === "UNCONFIRMED";
+  const live = phase === "SCHEDULED" || phase === "IN_PROGRESS" || waitingForPeople;
   const ffAuto = ffConnected && m.autoFireflies;
   const isMeet = /meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i.test(m.meetingUrl || "");
 
@@ -1578,11 +1580,15 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
     headline = `Starts ${when(m.meetingAt)}.`;
     detail.push(ffAuto ? "Fireflies' notetaker joins by itself when it starts. In Google Meet, click Admit when it asks to join."
       : ffConnected ? "Nothing will record it unless you switch Fireflies on below." : "To have it recorded, connect Fireflies (Connections) or record it from this browser.");
-  } else if (phase === "STARTED") {
-    headline = "The meeting time has started.";
+  } else if (waitingForPeople) {
+    headline = phase === "NOT_STARTED" ? "Nobody has joined yet."
+      : phase === "NOTETAKER_ONLY" ? "Only the notetaker is in the call."
+      : "Not confirmed as started.";
+    detail.push(phase === "NOT_STARTED" ? `The scheduled time${m.meetingAt ? ` (${when(m.meetingAt)})` : ""} has passed, but no person has been seen in the call. Prowosma counts a meeting as started only once someone joins.`
+      : phase === "NOTETAKER_ONLY" ? "A notetaker is in the call, but Prowosma can't confirm that anyone else has joined, so the meeting isn't counted as started."
+      : "The scheduled time has passed, but Prowosma can't see who is in this call, so it can't tell whether the meeting has started. It can only see this for Google Meet calls with your Google account connected.");
     if (c.firefliesJoining) detail.push("Fireflies' notetaker is on its way. In Google Meet, click Admit when it asks to join.");
-    else if (c.firefliesSent) detail.push("Fireflies' notetaker was sent. If it's waiting to be let in, click Admit in Google Meet.");
-    if (c.googleWatching) detail.push("Prowosma asks Google Meet every minute whether the call is running.");
+    else if (c.firefliesSent && phase !== "NOTETAKER_ONLY") detail.push("Fireflies' notetaker was sent. If it's waiting to be let in, click Admit in Google Meet.");
   } else if (phase === "IN_PROGRESS") {
     headline = `In progress${c.startedAt ? ` since ${hhmm(c.startedAt)}` : ""}.`;
     if (c.firefliesInMeeting) detail.push("Fireflies is in the call, taking notes.");
@@ -1597,7 +1603,7 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
     detail.push("Nothing is set to capture it automatically. Add the recording or transcript below.");
   }
   const steps = [
-    ["Meeting", phase === "ENDED" ? "done" : phase === "IN_PROGRESS" || phase === "STARTED" ? "now" : "next"],
+    ["Meeting", phase === "ENDED" ? "done" : phase === "IN_PROGRESS" ? "now" : "next"],
     ["Transcript", phase === "ENDED" ? "now" : "next"],
     ["Summary", "next"],
   ];
@@ -1651,7 +1657,7 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
               <span>Fireflies joins by itself</span>
             </label>
           )}
-          {(phase === "STARTED" || phase === "IN_PROGRESS") && ffConnected && m.meetingUrl && !c.firefliesInMeeting && (
+          {(waitingForPeople || phase === "IN_PROGRESS") && ffConnected && m.meetingUrl && !c.firefliesInMeeting && (
             <button type="button" className="uma-link" disabled={busy}
               onClick={() => run(() => sendUmaNotetaker(id), "Fireflies is on its way. Click Admit in Google Meet when it asks.")}>Fireflies didn't arrive? Send it now</button>
           )}

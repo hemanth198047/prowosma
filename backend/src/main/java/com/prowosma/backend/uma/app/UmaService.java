@@ -123,7 +123,7 @@ public class UmaService {
             Map<String, Object> row = summary(m);
             row.put("canManage", access.canManage(m, c.caller()));
             if (m.getStatus() == UmaStatus.CREATED && m.getMeetingAt() != null && m.getMeetingAt().isAfter(now)) upcoming.add(row);
-            else if (m.getStatus().isWorking() || Set.of("In progress", "Getting transcript", "Waiting for transcript").contains(String.valueOf(row.get("statusLabel")))) inProgress.add(row);
+            else if (m.getStatus().isWorking() || Set.of("In progress", "Getting transcript", "Nobody has joined yet", "Notetaker in the call", "Start not confirmed").contains(String.valueOf(row.get("statusLabel")))) inProgress.add(row);
             else if (m.getStatus() == UmaStatus.FAILED) failed.add(row);
             else if (m.getStatus() == UmaStatus.REVIEW_READY) review.add(row);
             if (m.getStatus() != UmaStatus.CANCELLED && recent.size() < 50) recent.add(row);
@@ -184,13 +184,19 @@ public class UmaService {
         return end == null || !now.isAfter(end.plusSeconds(30 * 60L));
     }
 
-    /** Where a meeting without content stands, in one word: SCHEDULED, IN_PROGRESS, ENDED, STARTED (should be running, nothing seen) or NONE. */
+    /**
+     * Where a meeting without content stands, in one word. A meeting counts as started only once a person has been seen in it:
+     * SCHEDULED (time not reached), IN_PROGRESS (a person was seen), ENDED, NOT_STARTED (time passed and Google says nobody has joined),
+     * NOTETAKER_ONLY (a notetaker is in the call; no one else confirmed), UNCONFIRMED (time passed; Prowosma can't see who is in this call) or NONE.
+     */
     String phase(UmaMeeting m) {
         if (m.getStatus() != UmaStatus.CREATED) return null;
         if ("ENDED".equals(m.getLiveState())) return "ENDED";
         if ("IN_PROGRESS".equals(m.getLiveState())) return "IN_PROGRESS";
         if (m.getMeetingAt() != null && m.getMeetingAt().isAfter(Instant.now())) return "SCHEDULED";
-        return automation.pendingCapture(m).isEmpty() ? "NONE" : "STARTED";
+        if (automation.pendingCapture(m).isEmpty()) return "NONE";
+        if (m.getFireflies() != null && m.getFireflies().isInMeeting()) return "NOTETAKER_ONLY";
+        return "NOT_STARTED".equals(m.getLiveState()) ? "NOT_STARTED" : "UNCONFIRMED";
     }
 
     /** What people see. */
@@ -201,7 +207,9 @@ public class UmaService {
             case "SCHEDULED" -> "Scheduled";
             case "IN_PROGRESS" -> "In progress";
             case "ENDED" -> "Getting transcript";
-            case "STARTED" -> "Waiting for transcript";
+            case "NOT_STARTED" -> "Nobody has joined yet";
+            case "NOTETAKER_ONLY" -> "Notetaker in the call";
+            case "UNCONFIRMED" -> "Start not confirmed";
             default -> m.getStatus().label();
         };
     }
@@ -217,6 +225,7 @@ public class UmaService {
         r.put("startedAt", m.getStartedAt());
         r.put("endedAt", m.getEndedAt());
         r.put("liveSource", m.getLiveSource());
+        r.put("liveState", m.getLiveState());
         r.put("firefliesJoining", types.contains(UmaPipeline.FIREFLIES_JOIN));
         r.put("firefliesSent", m.getFireflies() != null && m.getFireflies().getNotetakerSentAt() != null);
         r.put("firefliesInMeeting", m.getFireflies() != null && m.getFireflies().isInMeeting());

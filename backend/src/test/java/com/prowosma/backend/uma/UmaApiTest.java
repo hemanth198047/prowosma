@@ -687,7 +687,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         String id = json(r).get("id").asText();
         assertThat(mongoTemplate.getCollection("uma_jobs").countDocuments(new org.bson.Document("type", "FIREFLIES_JOIN"))).isZero();
         assertThat(mongoTemplate.getCollection("uma_jobs").countDocuments(new org.bson.Document("type", "FETCH_GOOGLE").append("status", "QUEUED"))).isEqualTo(1);
-        assertThat(detail(id).get("statusLabel").asText()).isEqualTo("Waiting for transcript");
+        assertThat(detail(id).get("statusLabel").asText()).isEqualTo("Start not confirmed");
         MvcResult noGoogle = mvc.perform(as(post(BASE + "/meetings/instant"), memberToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
                 .content("{}")).andReturn();
         assertThat(json(noGoogle).get("code").asText()).isEqualTo("GOOGLE_NOT_CONNECTED");
@@ -762,7 +762,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
                 .isBefore(start.plus(java.time.Duration.ofMinutes(10)));
 
         JsonNode d = detail(id);
-        assertThat(d.get("statusLabel").asText()).isEqualTo("Waiting for transcript");
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Start not confirmed");
         assertThat(d.at("/capture/pending").toString()).contains("FETCH_FIREFLIES");
         assertThat(json(mvc.perform(as(get(BASE + "/dashboard"), ownerToken(), workspaceId)).andReturn()).at("/inProgress/0/id").asText()).isEqualTo(id);
 
@@ -808,7 +808,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
     }
 
     @Test
-    void firefliesBeingInTheCall_marksTheMeetingInProgress_andLeavingMarksItEnded() throws Exception {
+    void firefliesBeingInTheCall_doesNotByItselfMarkTheMeetingStarted_andLeavingMarksItEnded() throws Exception {
         enable(ownerToken(), workspaceId);
         connectFireflies();
         MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
@@ -818,11 +818,67 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         dueNow(); pipeline.drain();                                          // Fireflies sent
         dueNow(); pipeline.drain();                                          // Fireflies: in the call
         JsonNode d = detail(id);
-        assertThat(d.get("statusLabel").asText()).isEqualTo("In progress");
+        // a notetaker can sit in an empty call, so this is not "started": only a person seen in the call counts
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Notetaker in the call");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOTETAKER_ONLY");
         assertThat(d.at("/capture/firefliesInMeeting").asBoolean()).isTrue();
+        assertThat(d.at("/capture/startedAt").isNull() || d.at("/capture/startedAt").isMissingNode()).as("no start time was invented").isTrue();
+        assertThat(d.at("/meeting/statusDetail").asText()).contains("can't confirm that anyone else has joined");
         ff().live = false;                                                   // left; transcript ready right away in this script
         dueNow(); pipeline.drain();
         assertThat(detail(id).at("/meeting/status").asText()).isEqualTo("REVIEW_READY");
+    }
+
+    @Test
+    void aMeetingWhosePlatformCantShowWhoIsInTheCall_saysItsStartIsNotConfirmed() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectFireflies();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("url", "https://zoom.us/j/123456789", "meetingAt", java.time.Instant.now().minusSeconds(120).toString(), "autoFireflies", true)))).andReturn();
+        String id = json(link).get("id").asText();
+        ff().live = false;
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("UNCONFIRMED");
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Start not confirmed");
+    }
+
+    @Test
+    void googleMeet_aCallWithOnlyTheNotetaker_hasNotStarted_untilAPersonJoins() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"Empty room\"}")).andReturn();
+        String id = json(link).get("id").asText();
+        java.time.Instant t0 = java.time.Instant.now().minusSeconds(120);
+        gg().start = t0;
+        gg().participants = "[" + UmaGoogleFake.bot("p2", "Fireflies.ai Notetaker Java", t0) + "]";
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Nobody has joined yet");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
+        assertThat(d.at("/capture/startedAt").isNull() || d.at("/capture/startedAt").isMissingNode()).isTrue();
+
+        gg().participants = "[" + UmaGoogleFake.person("p1", "Java Developer", t0, null) + "," + UmaGoogleFake.bot("p2", "Fireflies.ai Notetaker Java", t0) + "]";
+        dueNow(); pipeline.drain();
+        d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("In progress");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(d.at("/capture/startedAt").asText()).isNotBlank();
+    }
+
+    @Test
+    void googleMeet_whenGoogleHasNoRecordOfTheCall_saysNobodyHasJoined() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"Nobody came\"}")).andReturn();
+        String id = json(link).get("id").asText();
+        gg().nobodyYet = true;
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Nobody has joined yet");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
     }
 
     private long notetakerRequests() { return ff().requests.stream().filter(b -> b.contains("addToLiveMeeting")).count(); }

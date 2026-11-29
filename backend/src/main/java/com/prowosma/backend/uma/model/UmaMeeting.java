@@ -50,7 +50,7 @@ public class UmaMeeting {
     private boolean autoFireflies;            // send the Fireflies notetaker automatically when it starts
     private boolean firefliesOptOut;          // someone switched it off for this meeting on purpose: starting the meeting won't switch it back on
     // What Prowosma has seen of the meeting itself (from Google Meet, or from Fireflies being in it)
-    private String liveState;                 // null (not seen yet) | IN_PROGRESS | ENDED
+    private String liveState;                 // null (nothing known) | NOT_STARTED (Google: no person has joined) | IN_PROGRESS (a person was seen in the call) | ENDED
     private Instant startedAt;
     private Instant endedAt;
     private String liveSource;                // "Google Meet" | "Fireflies"
