@@ -17,6 +17,7 @@ vi.mock("../../api/attendance", () => ({
   clockOut: vi.fn(), startBreak: vi.fn(), endBreak: vi.fn(), reportIdle: vi.fn(),
 }));
 vi.mock("../../api/projects", () => ({ getProjects: () => Promise.resolve({ data: [] }) }));
+vi.mock("../../api/overdue", () => ({ getOverdueImpact: () => Promise.resolve({ data: { total: 0, items: [], projects: [] } }), explainOverdueImpact: () => Promise.resolve({ data: {} }) }));
 vi.mock("recharts", () => {
   const Box = ({ children }) => <div>{children}</div>;
   return { ResponsiveContainer: Box, PieChart: Box, Pie: Box, Cell: () => null, Tooltip: () => null };

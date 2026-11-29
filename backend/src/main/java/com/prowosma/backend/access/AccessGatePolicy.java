@@ -39,6 +39,7 @@ public final class AccessGatePolicy {
             "/api/reports",
             "/api/analytics",
             "/api/spotlight",
+            "/api/overdue",
             "/api/ai",
             "/api/time/report",
             "/api/projects",

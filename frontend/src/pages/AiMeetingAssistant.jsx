@@ -27,6 +27,7 @@ import {
 } from "../api/aiMeetingAssistant";
 import ProjectLinker from "../components/meetings/ProjectLinker";
 import NextMeetingBrief from "../components/meetings/NextMeetingBrief";
+import OverdueImpactCard from "../components/OverdueImpactCard";
 import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
 import { closedNote } from "../utils/meetingRecovery";
 import { REPEAT_OPTIONS, MAX_REPEATS, seriesText, repeatPayload } from "../utils/meetingRepeat";
@@ -427,19 +428,19 @@ function PlatformPicker({ value, onChange, disabled }) {
   );
 }
 
-function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
+function ScheduleDialog({ onClose, onDone, projects, openConnections, initial = {} }) {
   const { show: toast } = useToast();
   const pf = usePlatforms();
   const ff = pf.ff;
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial.title || "");
   const [at, setAt] = useState(() => {
     const d = new Date(Date.now() + 60 * 60000); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
   const [minutes, setMinutes] = useState(30);
   const [people, setPeople] = useState("");
-  const [description, setDescription] = useState("");
-  const [projectId, setProjectId] = useState("");
+  const [description, setDescription] = useState(initial.description || "");
+  const [projectId, setProjectId] = useState(initial.projectId || "");
   const [autoFf, setAutoFf] = useState(true);
   const [repeat, setRepeat] = useState("NONE");
   const [repeatCount, setRepeatCount] = useState(4);
@@ -951,6 +952,7 @@ function Dashboard({ openDialog, projects = [] }) {
       </div>
 
       <NextMeetingBrief projects={projects} />
+      <OverdueImpactCard where="meetings" />
 
       {nothing ? (
         <div className="pg-empty uma-empty">
@@ -1760,7 +1762,8 @@ export default function AiMeetingAssistant() {
       {dialog === "import" && <ImportDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "instant" && <InstantDialog projects={projects} onClose={() => setDialog(null)} onDone={done}
         openConnections={() => setDialog("connections")} />}
-      {dialog === "schedule" && <ScheduleDialog projects={projects} onClose={() => setDialog(null)} onDone={done}
+      {dialog === "schedule" && <ScheduleDialog projects={projects} initial={{ title: search.get("title") || "", projectId: startProject,
+        description: search.get("about") ? `To talk about: ${search.get("about")} (overdue)` : "" }} onClose={() => setDialog(null)} onDone={done}
         openConnections={() => setDialog("connections")} />}
       {dialog === "fireflies" && <FirefliesImportDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "connections" && <AiMeetingConnections isAdmin={isAdmin} onClose={() => setDialog(null)} onChanged={() => window.dispatchEvent(new Event("uma:changed"))} />}
