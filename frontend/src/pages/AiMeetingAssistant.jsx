@@ -25,6 +25,8 @@ import {
   getUmaMicrosoft, getUmaAutomationSettings, saveUmaWorkspaceAutomation, saveUmaMyPreferences, decideUmaProject,
   deleteUmaMeetings, previewUmaCleanup, clearUmaOldMeetings, resendUmaInvites,
 } from "../api/aiMeetingAssistant";
+import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
+import { closedNote } from "../utils/meetingRecovery";
 import AiMeetingRecorder from "../components/AiMeetingRecorder";
 import AiMeetingConnections from "../components/AiMeetingConnections";
 import "../styles/pages/ai-meeting-assistant.css";
@@ -1485,9 +1487,14 @@ function Detail({ id, team, projects }) {
           onRecord={() => setRecordNow(true)} onAdd={() => setAddRecording(true)} />
       )}
       {m.status === "FAILED" && canAddContent && (
-        <div className="uma-add-content">
-          <button type="button" className="btn-primary pg-btn" onClick={() => setAddRecording(true)}><Upload size={14} aria-hidden="true" />Add the recording or transcript</button>
-        </div>
+        <MeetingRecovery meeting={m} canManage={d.canManage} ffConnected={ffConnected}
+          onAddContent={() => setAddRecording(true)} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
+      )}
+      {m.status === "CREATED" && (
+        <MeetingQuickFixes meeting={m} canManage={d.canManage} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
+      )}
+      {closedNote(m) && (
+        <ClosedNote text={closedNote(m)} canManage={d.canManage} meetingId={id} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
       )}
       {m.status === "CAPTURING" && (
         <div className="uma-working" role="status">
@@ -1681,7 +1688,7 @@ export default function AiMeetingAssistant() {
   // /meetings?add=notes&projectId=… (from a project, the search palette or the dashboard) opens that form straight away.
   const [dialog, setDialog] = useState(() => {
     const add = search.get("add");
-    return !id && ["notes", "schedule", "import", "upload", "record", "link", "instant"].includes(add) ? add : null;
+    return !id && ["notes", "schedule", "import", "upload", "record", "link", "instant", "fireflies"].includes(add) ? add : null;
   });
   const [team, setTeam] = useState([]);
   const [projects, setProjects] = useState([]);

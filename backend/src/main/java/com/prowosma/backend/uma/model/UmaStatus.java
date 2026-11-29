@@ -31,7 +31,7 @@ public enum UmaStatus {
             REVIEW_READY, EnumSet.of(COMPLETED, ANALYZING, CANCELLED),
             COMPLETED, EnumSet.of(ANALYZING, REVIEW_READY),
             FAILED, EnumSet.of(QUEUED, ANALYZING, CANCELLED, CREATED),       // CREATED: wait for a notetaker's transcript again
-            CANCELLED, EnumSet.noneOf(UmaStatus.class));
+            CANCELLED, EnumSet.of(CREATED));                                  // CREATED: only "Reopen" on a meeting a person closed by hand
 
     public boolean canMoveTo(UmaStatus to) { return NEXT.get(this).contains(to); }
 

@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   getUmaFireflies: vi.fn(), sendUmaNotetaker: vi.fn(), fetchUmaGoogle: vi.fn(),
   getUmaGoogle: vi.fn(), checkUmaMeeting: vi.fn(), startUmaInstantMeeting: vi.fn(), detectUmaLink: vi.fn(), registerUmaLink: vi.fn(), scheduleUmaMeeting: vi.fn(), setUmaAutoFireflies: vi.fn(),
   getUmaMicrosoft: vi.fn(), getUmaAutomationSettings: vi.fn(), saveUmaMyPreferences: vi.fn(), saveUmaWorkspaceAutomation: vi.fn(), decideUmaProject: vi.fn(),
+  changeUmaMeetingDetails: vi.fn(), closeUmaMeeting: vi.fn(), reopenUmaMeeting: vi.fn(), attachUmaTranscriptText: vi.fn(),
   deleteUmaMeetings: vi.fn(), previewUmaCleanup: vi.fn(), clearUmaOldMeetings: vi.fn(), startedUmaMeeting: vi.fn(), resendUmaInvites: vi.fn(),
 }));
 vi.mock("../../api/aiMeetingAssistant", () => ({
@@ -410,6 +411,68 @@ describe("AI Meeting Assistant (simulated API)", () => {
     expect(screen.getByText(/An admin needs to fix/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     await waitFor(() => expect(api.retryUmaMeeting).toHaveBeenCalledWith("x1"));
+  });
+
+  const noTrace = (extra = {}) => meeting({
+    meeting: { id: "x1", title: "Video Editor - Interview", status: "FAILED", provider: "GOOGLE_MEET", meetingUrl: "https://meet.google.com/abc-defg-hij",
+      meetingAt: "2026-11-28T06:00:00Z", errorCode: "NO_MEET_SESSION", statusDetail: "Google has no record of this meeting taking place around its time.",
+      recoveryHint: "Check the meeting time and link, or upload the recording.", source: "MEETING_LINK", ...extra },
+    statusLabel: "Needs attention", insights: null, segments: [],
+  });
+
+  it("a meeting with no trace offers ways to resolve it that need no recording", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace());
+    at("/ai-meeting-assistant/x1");
+    expect(await screen.findByText("What would you like to do?")).toBeInTheDocument();
+    for (const name of [/Check Google Meet again/, /another time or on another link/, /only have my own notes/, /nothing was captured/, /didn't take place/])
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByText("Why might this have happened?")).toBeInTheDocument();
+  });
+
+  it("\"It didn't take place\" closes the meeting as not held", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace());
+    api.closeUmaMeeting.mockResolvedValue({ data: {} });
+    at("/ai-meeting-assistant/x1");
+    fireEvent.click(await screen.findByRole("button", { name: /It didn't take place/ }));
+    await waitFor(() => expect(api.closeUmaMeeting).toHaveBeenCalledWith("x1", "NOT_HELD"));
+  });
+
+  it("changing the time or link sends only what changed", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace());
+    api.changeUmaMeetingDetails.mockResolvedValue({ data: {} });
+    at("/ai-meeting-assistant/x1");
+    fireEvent.click(await screen.findByRole("button", { name: /another time or on another link/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Change time or link" });
+    fireEvent.change(within(dialog).getByLabelText(/Meeting link/), { target: { value: "https://meet.google.com/xyz-abcd-efg" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Save and check again/ }));
+    await waitFor(() => expect(api.changeUmaMeetingDetails).toHaveBeenCalledWith("x1", { meetingUrl: "https://meet.google.com/xyz-abcd-efg" }));
+  });
+
+  it("notes written by hand are sent to be summarised", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace());
+    api.attachUmaTranscriptText.mockResolvedValue({ data: {} });
+    at("/ai-meeting-assistant/x1");
+    fireEvent.click(await screen.findByRole("button", { name: /only have my own notes/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Add your notes" });
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Ravi agreed to send the offer letter by Friday." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Summarise my notes/ }));
+    await waitFor(() => expect(api.attachUmaTranscriptText).toHaveBeenCalledWith("x1", "Ravi agreed to send the offer letter by Friday."));
+  });
+
+  it("a meeting closed by hand says so plainly and can be reopened", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace({ status: "CANCELLED", closedReason: "NOT_HELD", errorCode: null }));
+    api.reopenUmaMeeting.mockResolvedValue({ data: {} });
+    at("/ai-meeting-assistant/x1");
+    expect(await screen.findByText(/Marked as not held/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    await waitFor(() => expect(api.reopenUmaMeeting).toHaveBeenCalledWith("x1"));
+  });
+
+  it("a meeting still waiting offers quick fixes", async () => {
+    api.getUmaMeeting.mockResolvedValue(noTrace({ status: "CREATED", errorCode: null }));
+    at("/ai-meeting-assistant/x1");
+    expect(await screen.findByRole("button", { name: /Wrong time or link\? Change it/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /This meeting didn't take place/ })).toBeInTheDocument();
   });
 
   it("shows when an answer isn't in the transcript", async () => {

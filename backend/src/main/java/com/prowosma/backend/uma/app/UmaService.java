@@ -126,7 +126,7 @@ public class UmaService {
             else if (m.getStatus().isWorking() || Set.of("In progress", "Getting transcript", "Nobody has joined yet", "Notetaker in the call", "Start not confirmed").contains(String.valueOf(row.get("statusLabel")))) inProgress.add(row);
             else if (m.getStatus() == UmaStatus.FAILED) failed.add(row);
             else if (m.getStatus() == UmaStatus.REVIEW_READY) review.add(row);
-            if (m.getStatus() != UmaStatus.CANCELLED && recent.size() < 50) recent.add(row);
+            if ((m.getStatus() != UmaStatus.CANCELLED || "NO_RECORD".equals(m.getClosedReason())) && recent.size() < 50) recent.add(row);
             if (m.getStatus() == UmaStatus.REVIEW_READY && pendingActions.size() < 25) {
                 store.insights(c.org(), m.getId()).ifPresent(ins -> ins.getActions().stream()
                         .filter(a -> "PENDING".equals(a.getStatus())).limit(25 - pendingActions.size())
@@ -202,6 +202,8 @@ public class UmaService {
     /** What people see. */
     String label(UmaMeeting m) {
         String p = phase(m);
+        if (m.getStatus() == UmaStatus.CANCELLED && m.getClosedReason() != null)
+            return "NOT_HELD".equals(m.getClosedReason()) ? "Didn't take place" : "Closed without notes";
         if (p == null) return m.getStatus().label();
         return switch (p) {
             case "SCHEDULED" -> "Scheduled";
@@ -913,6 +915,81 @@ public class UmaService {
         m = store.transition(c.org(), id, UmaStatus.CANCELLED, c.caller().email(), "Cancelled.", "cancelled");
         store.audit(c.org(), id, c.caller().email(), "CANCELLED", null);
         return m;
+    }
+
+    /** A meeting nothing can be processed from: still waiting for content, or failed before any arrived. */
+    private static boolean withoutContent(UmaMeeting m) {
+        return m.getStatus() == UmaStatus.CREATED
+                || (m.getStatus() == UmaStatus.FAILED && m.getTranscript() == null && (m.getRecording() == null || m.getRecording().getFileKey() == null));
+    }
+
+    /**
+     * "It happened at another time / on another link": changes the time, the length or the link, forgets what was seen of the old call,
+     * and plans the automatic steps again. A meeting that needed attention goes back to waiting.
+     */
+    public UmaMeeting changeDetails(Ctx c, String id, Instant meetingAt, Integer durationMinutes, String url) {
+        UmaMeeting m = manageable(c, id);
+        if (!withoutContent(m))
+            throw new UmaException(HttpStatus.CONFLICT, "HAS_CONTENT", "This meeting already has its content, so its time and link can't be changed.");
+        boolean hasUrl = url != null && !url.isBlank();
+        if (meetingAt == null && durationMinutes == null && !hasUrl)
+            throw new UmaException(HttpStatus.BAD_REQUEST, "NOTHING_TO_CHANGE", "Give the time, the length or the link that should change.");
+        if (hasUrl) {
+            ProviderRegistry.Detected d = providers.detect(url);
+            m.setProvider(d.provider().id());
+            m.setMeetingUrl(d.url());
+        }
+        long keep = m.getMeetingAt() != null && m.getMeetingEndAt() != null ? m.getMeetingEndAt().getEpochSecond() - m.getMeetingAt().getEpochSecond() : -1;
+        if (meetingAt != null) m.setMeetingAt(meetingAt);
+        if (durationMinutes != null) {
+            if (durationMinutes < 1) throw new UmaException(HttpStatus.BAD_REQUEST, "INVALID_DURATION", "The meeting length must be at least a minute.");
+            m.setMeetingEndAt(m.getMeetingAt().plusSeconds(Math.min(durationMinutes, 720) * 60L));
+        } else if (meetingAt != null && keep > 0) {
+            m.setMeetingEndAt(meetingAt.plusSeconds(keep));
+        }
+        queue.cancel(c.org(), id);
+        m.setLiveState(null); m.setStartedAt(null); m.setEndedAt(null); m.setLiveSource(null);
+        if (m.getGoogle() != null) m.getGoogle().setChecks(0);
+        m.setErrorCode(null); m.setRecoveryHint(null); m.setFailedStage(null);
+        if (m.getStatus() == UmaStatus.FAILED) m = store.transition(c.org(), id, UmaStatus.CREATED, c.caller().email(), null, "details changed");
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "DETAILS_CHANGED", (meetingAt != null ? "time " : "") + (durationMinutes != null ? "length " : "") + (hasUrl ? "link" : ""));
+        automation.plan(m);
+        return store.meeting(c.org(), id).orElse(m);
+    }
+
+    /**
+     * Closes a meeting by hand so it stops asking for attention. NOT_HELD: it didn't take place (no-show, cancelled, moved). NO_RECORD: it took place
+     * but there is nothing to process. Both stop all automatic checks and keep the meeting in the list so the history stays honest.
+     */
+    public UmaMeeting close(Ctx c, String id, String reason) {
+        UmaMeeting m = manageable(c, id);
+        if (!"NOT_HELD".equals(reason) && !"NO_RECORD".equals(reason))
+            throw new UmaException(HttpStatus.BAD_REQUEST, "INVALID_REASON", "Say whether the meeting didn't take place or took place without anything to process.");
+        if (!withoutContent(m))
+            throw new UmaException(HttpStatus.CONFLICT, "HAS_CONTENT", "This meeting already has its content. Delete it instead if you don't want it.");
+        queue.cancel(c.org(), id);
+        String detail = "NOT_HELD".equals(reason) ? "Marked as not held: this meeting didn't take place." : "Closed without notes: this meeting took place but nothing was captured.";
+        m = store.transition(c.org(), id, UmaStatus.CANCELLED, c.caller().email(), detail, "closed: " + reason);
+        m.setClosedReason(reason);
+        m.setErrorCode(null); m.setRecoveryHint(null);
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "CLOSED", reason);
+        return m;
+    }
+
+    /** Undo "didn't take place" / "closed without notes": the meeting waits for content again and its automatic steps are planned again. */
+    public UmaMeeting reopen(Ctx c, String id) {
+        UmaMeeting m = manageable(c, id);
+        if (m.getStatus() != UmaStatus.CANCELLED || m.getClosedReason() == null)
+            throw new UmaException(HttpStatus.CONFLICT, "NOT_CLOSED", "Only a meeting that was closed by hand can be reopened.");
+        m.setClosedReason(null);
+        m = store.transition(c.org(), id, UmaStatus.CREATED, c.caller().email(), "After the meeting, add its recording or transcript here.", "reopened");
+        m.setClosedReason(null);
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "REOPENED", null);
+        automation.plan(m);
+        return store.meeting(c.org(), id).orElse(m);
     }
 
     public UmaMeeting complete(Ctx c, String id) {

@@ -881,6 +881,45 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
     }
 
+    private String waitingMeetLink(String title) throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        return json(mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"" + title + "\"}")).andReturn()).get("id").asText();
+    }
+
+    @Test
+    void closingAMeetingAsNotHeld_stopsTheChecksAndSaysSo_andItCanBeReopened() throws Exception {
+        String id = waitingMeetLink("Never happened");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/close"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"NOT_HELD\"}")).andExpect(status().isOk());
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Didn't take place");
+        assertThat(d.at("/meeting/closedReason").asText()).isEqualTo("NOT_HELD");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/reopen"), ownerToken(), workspaceId)).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/status").asText()).isEqualTo("CREATED");
+        assertThat(detail(id).at("/meeting/closedReason").isMissingNode() || detail(id).at("/meeting/closedReason").isNull()).isTrue();
+    }
+
+    @Test
+    void closing_withAnUnknownReason_isRefused() throws Exception {
+        String id = waitingMeetLink("Odd reason");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/close"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"WHATEVER\"}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void changingTheLinkAndTime_forgetsTheOldCallAndChecksAgain() throws Exception {
+        String id = waitingMeetLink("Wrong link");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"meetingUrl\":\"https://meet.google.com/xyz-abcd-efg\",\"durationMinutes\":45}")).andExpect(status().isOk());
+        JsonNode m = detail(id).get("meeting");
+        assertThat(m.get("meetingUrl").asText()).contains("xyz-abcd-efg");
+        assertThat(m.get("status").asText()).isEqualTo("CREATED");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isBadRequest());
+    }
+
     private long notetakerRequests() { return ff().requests.stream().filter(b -> b.contains("addToLiveMeeting")).count(); }
 
     @Test

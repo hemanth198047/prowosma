@@ -291,6 +291,17 @@ public class UmaController {
     @PostMapping("/meetings/{id}/started") public UmaMeeting started(@PathVariable String id, Authentication auth) { return service.startedFromProwosma(ctx(auth), id); }
     @PostMapping("/meetings/{id}/stop") public UmaMeeting stop(@PathVariable String id, Authentication auth) { return service.stop(ctx(auth), id); }
     @PostMapping("/meetings/{id}/cancel") public UmaMeeting cancel(@PathVariable String id, Authentication auth) { return service.cancel(ctx(auth), id); }
+    public record DetailsBody(String start, Integer durationMinutes, String meetingUrl) {}
+    public record CloseBody(String reason) {}
+    /** "It happened at another time or on another link": change the time, length or link and look again. */
+    @PutMapping("/meetings/{id}/details")
+    public UmaMeeting details(@PathVariable String id, @RequestBody DetailsBody b, Authentication auth) {
+        return service.changeDetails(ctx(auth), id, b.start() == null || b.start().isBlank() ? null : instant(b.start()), b.durationMinutes(), b.meetingUrl());
+    }
+    /** Close a meeting by hand: NOT_HELD (didn't take place) or NO_RECORD (took place, nothing to process). */
+    @PostMapping("/meetings/{id}/close")
+    public UmaMeeting close(@PathVariable String id, @RequestBody CloseBody b, Authentication auth) { return service.close(ctx(auth), id, b.reason()); }
+    @PostMapping("/meetings/{id}/reopen") public UmaMeeting reopen(@PathVariable String id, Authentication auth) { return service.reopen(ctx(auth), id); }
     @PostMapping("/meetings/{id}/complete") public UmaMeeting complete(@PathVariable String id, Authentication auth) { return service.complete(ctx(auth), id); }
 
     @DeleteMapping("/meetings/{id}")

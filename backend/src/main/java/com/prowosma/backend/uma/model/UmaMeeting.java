@@ -30,6 +30,7 @@ public class UmaMeeting {
     private UmaStatus status = UmaStatus.CREATED;
     private String statusDetail;                  // plain-language line for people
     private String errorCode;                     // set while FAILED
+    private String closedReason;                  // set when a person closed the meeting by hand: NOT_HELD (it didn't take place) | NO_RECORD (it took place, nothing to process)
     private String recoveryHint;                  // what the person can do
     private UmaStatus failedStage;               // where to resume on retry
     private int progressPercent;                  // 0-100 while working

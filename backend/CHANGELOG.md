@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Meetings: a meeting with nothing to process no longer leaves one dead end. It offers: check Google again, change the time/length/link and look again, add a recording or transcript, paste your own notes, close it as "Closed without notes", or mark it "Didn't take place". Closed meetings can be reopened. Waiting meetings get the same quick fixes.
+
 - Meetings: a meeting now counts as started only once a person has been seen in it. Otherwise it says "Nobody has joined yet", "Notetaker in the call" or "Start not confirmed" (when the platform cannot show who is in the call). A notetaker alone no longer marks a meeting in progress.
 
 - New: "Improve with AI" in the Give kudos form (`POST /api/spotlight/polish`). Rewrites the person's draft as clearer, more professional wording, keeping their facts and adding none; only the draft and the reason are sent to the AI; nothing is posted until the person chooses. Appears only when AI is on and set up; can be switched off with the `spotlight_writing` feature in AI Settings.

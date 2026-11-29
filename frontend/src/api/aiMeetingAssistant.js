@@ -52,6 +52,10 @@ export const attachUmaTranscript = (id, file) => {
 };
 export const registerUmaLink = (data) => client.post(`${BASE}/meetings/link`, data);
 
+export const attachUmaTranscriptText = (id, text) => client.post(`${BASE}/meetings/${id}/transcript`, { text });
+export const changeUmaMeetingDetails = (id, data) => client.put(`${BASE}/meetings/${id}/details`, data);
+export const closeUmaMeeting  = (id, reason) => client.post(`${BASE}/meetings/${id}/close`, { reason });
+export const reopenUmaMeeting = (id) => client.post(`${BASE}/meetings/${id}/reopen`);
 export const retryUmaMeeting      = (id) => client.post(`${BASE}/meetings/${id}/retry`);
 export const regenerateUmaMeeting = (id) => client.post(`${BASE}/meetings/${id}/regenerate`);
 export const startedUmaMeeting    = (id) => client.post(`${BASE}/meetings/${id}/started`);
