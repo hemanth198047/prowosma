@@ -246,7 +246,7 @@ function RowGroup({ row: r, taskStatuses, isOpen, onToggle, colSpan }) {
               {isOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
             </button>
           ) : <span style={{ display: "inline-block", width: 20 }} />}
-          {r.projectId ? <Link to={`/projects?highlight=${encodeURIComponent(r.projectId)}`}>{r.name}</Link> : r.name}
+          {r.projectId ? <Link to={tasksLink({ projectId: r.projectId })}>{r.name}</Link> : r.name}
           {r.archived && <span className="ss-note"> (archived)</span>}
         </td>
         <td>{r.status ? <StatusPill status={r.status} /> : "—"}{r.overdue && <span className="ss-bad" style={{ marginLeft: 6 }}>overdue</span>}</td>

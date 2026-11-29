@@ -20,6 +20,7 @@ const PAGES = [
   { id: "go-kanban",      icon: <IcFolderKanban size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Kanban",           path: "/kanban",          group: "Navigate" },
   { id: "go-calendar",    icon: <IcCalendar size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Calendar",         path: "/calendar",        group: "Navigate" },
   { id: "go-gantt",       icon: <IcCalendar size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Gantt Chart",      path: "/gantt",           group: "Navigate" },
+  { id: "go-insights",   icon: <IcTrendingUp size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Reports & Analytics",        path: "/insights",       group: "Navigate" },
   { id: "go-analytics",   icon: <IcTrendingUp size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Analytics",        path: "/analytics",       group: "Navigate" },
   { id: "go-reports",     icon: <IcFileText size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Go to Reports",          path: "/reports",         group: "Navigate" },
   { id: "go-status-report",     icon: <IcFileText size={16} strokeWidth={1.5} aria-hidden="true" />, label: "Status report (projects & tasks by status)",          path: "/reports?tab=status",         group: "Navigate" },

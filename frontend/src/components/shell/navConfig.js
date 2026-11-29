@@ -45,6 +45,7 @@ export const NAV_GROUPS = [
     { to: "/knowledge-graph", label: "Knowledge graph", icon: Network },
   ] },
   { id: "insights", label: "Insights", icon: LineChart, items: [
+    { to: "/insights", label: "Reports & Analytics", icon: LineChart },
     { to: "/analytics", label: "Analytics", icon: LineChart },
     { to: "/reports", label: "Reports", icon: FileStack },
     { to: "/kpis", label: "KPI tracker", icon: Gauge },
