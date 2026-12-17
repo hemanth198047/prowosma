@@ -1,2 +1,8 @@
 # Test Status
-No tests executed in this setup session. Inventory: 135 backend Java test files, 120 frontend test files, Playwright e2e in frontend/e2e. Commands: `cd backend && ./gradlew test`; `cd frontend && npm test`.
+| Date | Suite | Result |
+|---|---|---|
+| 2026-12-17 | frontend `vitest run` (merged branch) | 125 files, 1225 tests passed, 9 unhandled errors |
+| 2026-12-17 | backend `gradlew compileJava` | NOT RUN — Gradle distribution host blocked by sandbox proxy |
+| — | Playwright e2e, vite build, eslint | not run |
+
+Commands: `cd backend && sh ./gradlew test`; `cd frontend && npm ci && npx vitest run`.

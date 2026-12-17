@@ -1,2 +1,8 @@
 # Local run state written by start-all (logs, pids, local MongoDB data)
 .prowosma-run/
+
+# Dependencies and build output
+node_modules/
+frontend/dist/
+backend/build/
+backend/.gradle/

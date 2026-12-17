@@ -4,3 +4,5 @@
 - KI-003: 187 TODO/FIXME occurrences across backend/frontend/mobile src; to triage in TECHNICAL_DEBT.md.
 - KI-005: Merged CRM branch was verified only with an in-memory Mongo-compatible server and mocked stores; SAML libs were excluded in its build. Re-run `./gradlew test` and frontend tests here before relying on it.
 - KI-004: Duplicate requirements copy at backend/docs/platform/.
+- KI-006: Backend build/tests cannot run in the current sandbox (services.gradle.org blocked by network policy). Allow the host or run tests locally/CI.
+- KI-007: Frontend smoke test emits 9 unhandled 429 rejections.
