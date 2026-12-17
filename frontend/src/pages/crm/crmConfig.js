@@ -67,6 +67,20 @@ Object.assign(KINDS, {
     ],
     search: "Search products",
   },
+  partners: {
+    title: "Partners", singular: "partner", type: "PARTNER", noTimeline: true,
+    columns: [["name", "Partner"], ["type", "Type"], ["tier", "Tier"], ["commissionPct", "Commission %"], ["status", "Status"]],
+    fields: [
+      { key: "name", label: "Partner name", required: true },
+      { key: "type", label: "Type", options: ["RESELLER", "REFERRAL", "AGENCY", "TECHNOLOGY", "OTHER"] },
+      { key: "status", label: "Status", options: ["ACTIVE", "INACTIVE"] },
+      { key: "tier", label: "Tier" },
+      { key: "contactName", label: "Contact name" },
+      { key: "contactEmail", label: "Contact e-mail" },
+      { key: "commissionPct", label: "Commission %", number: true },
+    ],
+    search: "Search partners", filters: { status: ["ACTIVE", "INACTIVE"] },
+  },
   quotes: {
     title: "Quotes", singular: "quote", type: "QUOTE", noTimeline: true, noCreate: true,
     columns: [["number", "Quote"], ["title", "Title"], ["status", "Status"], ["total", "Total"], ["validUntil", "Valid until"]],

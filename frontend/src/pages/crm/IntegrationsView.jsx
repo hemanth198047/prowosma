@@ -23,6 +23,16 @@ export default function IntegrationsView() {
   const test = (h) => testWebhook(h.id).then((d) => { setTestNote({ ok: d.status === "DELIVERED", text: d.status === "DELIVERED" ? `${h.name}: test delivered.` : `${h.name}: test ${d.status.toLowerCase()}: ${d.message}` }); load(); }).catch((e) => setTestNote({ ok: false, text: apiErrorMessage(e, "The test didn't run.") }));
 
   return (
+    <>
+    <section aria-label="Connector status">
+      <h3>Other connections</h3>
+      <ul>
+        <li><strong>E-mail:</strong> quotes and ticket replies are sent through the e-mail service Prowosma already uses. If it isn't set up for your workspace, sending fails with a clear message and nothing is marked as sent.</li>
+        <li><strong>Calendar and accounting files:</strong> download them from the Data tab. They are files, not live syncs.</li>
+        <li><strong>Quote acceptance link:</strong> a customer can accept or decline from a link without an account. It records name, time and a fingerprint of the quote. It is a simple acceptance, not a certified e-signature.</li>
+        <li><strong>Google Calendar, Outlook, accounting systems (for example Xero) and e-signature providers (for example DocuSign):</strong> not connected. Each needs an account and credentials from that provider, and none has been built or tested.</li>
+      </ul>
+    </section>
     <section aria-label="Webhooks">
       <div className="crm-toolbar"><button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add webhook</button></div>
       <p className="crm-muted">Each event is sent once as signed JSON to an https address you control. Requests carry an X-Prowosma-Signature header: sha256 of "timestamp.body" with your secret. Only ids and a few non-personal fields are sent, never email addresses or phone numbers. A webhook that fails 10 times in a row is switched off.</p>
@@ -50,6 +60,7 @@ export default function IntegrationsView() {
         </table>
       )}
     </section>
+    </>
   );
 }
 

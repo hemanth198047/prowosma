@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { KINDS, money } from "./crmConfig";
 import { DealQuotes } from "./QuoteViews";
+import { DealMerge, DealPartner, PartnerPerformance } from "./DealTools";
 import { CustomFieldInputs, cleanCustom, useCustomFields } from "./CustomFields";
 
 const ACTIVITY_TYPES = ["NOTE", "CALL", "EMAIL", "MEETING", "FOLLOW_UP"];
@@ -62,6 +63,9 @@ export default function CrmRecord() {
       {rec.mergedInto && <p className="crm-muted">This record was merged into <Link to={`/crm/${kind}/${rec.mergedInto}`}>another one</Link>.</p>}
       {defs.length > 0 && <CustomValues kind={kind} defs={defs} rec={rec} canEdit={canUpdate && !rec.archived} onSaved={() => { show("Saved", "success"); load(); }} />}
       {kind === "deals" && <DealQuotes deal={rec} can={can} />}
+      {kind === "deals" && <DealPartner deal={rec} can={can} onChanged={load} />}
+      {kind === "deals" && <DealMerge deal={rec} can={can} onMerged={() => { show("Deals merged", "success"); load(); }} />}
+      {kind === "partners" && <PartnerPerformance id={id} can={can} />}
       {kind === "deals" && can("DEAL", "READ") && <AiDraft label="Draft a deal brief with AI" run={() => dealBrief(id)} />}
       {kind === "leads" && can("LEAD", "READ") && rec.status !== "CONVERTED" && <AiDraft label="Draft a first email with AI" goal run={(goal) => leadEmailDraft(id, goal)} />}
       <div className="crm-actions">

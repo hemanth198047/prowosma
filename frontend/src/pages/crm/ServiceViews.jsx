@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { addTicketComment, campaignPerformance, getRecord, publishArticle, setTicketStatus, startRenewal, terminateContract, updateRecord } from "../../api/crm";
+import { addTicketComment, emailTicketReply, campaignPerformance, getRecord, publishArticle, setTicketStatus, startRenewal, terminateContract, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
@@ -26,11 +26,18 @@ export function TicketRecord() {
   const [internal, setInternal] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolution, setResolution] = useState("");
+  const [mailing, setMailing] = useState(false);
+  const [mailError, setMailError] = useState("");
   if (error) return <Gone kind="tickets" text="Can't open this ticket" error={error} />;
   if (!t) return <p role="status">Loading…</p>;
   const act = async (fn, ok) => { try { setRec(await fn()); show(ok, "success"); } catch (e) { show(apiErrorMessage(e, "That didn't work."), "error"); } };
   const canEdit = can("TICKET", "UPDATE") && t.status !== "CLOSED";
   const status = (s, r) => act(() => setTicketStatus(id, s, r), "Updated");
+  const mail = async () => {
+    setMailing(true); setMailError("");
+    try { setRec(await emailTicketReply(id, body.trim())); setBody(""); show("E-mailed and saved on the ticket", "success"); }
+    catch (e) { setMailError(`${apiErrorMessage(e, "The e-mail wasn't sent.")} Nothing was saved on the ticket.`); } finally { setMailing(false); }
+  };
   return (
     <article className="crm-record" aria-label={t.number}>
       <p><Link to="/crm/tickets">← Tickets</Link></p>
@@ -69,7 +76,9 @@ export function TicketRecord() {
           <textarea aria-label="Reply text" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply or an internal note" />
           <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal note (not for the customer)</label>
           <button type="submit" className="btn-primary" disabled={!body.trim()}>{internal ? "Add note" : "Send reply"}</button>
-          <p className="crm-muted">Replies are saved on the ticket. Prowosma doesn't e-mail the customer from here yet.</p>
+          {!internal && <button type="button" className="btn-secondary" disabled={!body.trim() || mailing} onClick={mail}>{mailing ? "Sending…" : "Send as e-mail to the customer"}</button>}
+          <p className="crm-muted">"Send reply" saves it on the ticket only. "Send as e-mail" also e-mails the contact, and is saved on the ticket only if the e-mail goes out.</p>
+          {mailError && <p role="alert" className="crm-error">{mailError}</p>}
         </form>
       )}
     </article>

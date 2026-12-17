@@ -22,13 +22,18 @@ Status words: **Implemented and verified** · **Implemented, verification pendin
 | Automation | Rules on lead/deal/ticket events: follow-up, tag, assign; run log | Implemented, verification pending (UI verified) |
 | Automation | Scheduled triggers, e-mail actions, approval engine | Not implemented |
 | Reports | Pipeline, forecast, win/loss, lead sources, tickets, renewals | Implemented, verification pending (UI verified) |
-| Reports | Saved/custom reports, scheduled delivery, report export | Not implemented |
+| Reports | Report tables with filters, CSV export, saved reports | Implemented, verification pending (UI verified) |
+| Reports | Scheduled delivery, PDF export, dashboard builder | Not implemented |
 | Data | Custom fields on companies, contacts, leads, deals | Implemented, verification pending (UI verified) |
 | Data | CSV import (check, then confirm) and export | Implemented, verification pending (UI verified) |
 | Data | Duplicate finder and merge for companies and contacts | Implemented, verification pending (UI verified) |
-| Data | Merge for leads or deals | Not implemented |
+| Data | Merge for leads and open deals | Implemented, verification pending (UI verified) |
 | AI | Deal brief and lead first-email draft (drafts only) | Implemented, verification pending (provider mocked, UI verified) |
 | AI | Any AI action that changes or sends something | Not implemented (by decision D15) |
 | Integrations | Signed outbound webhooks with delivery log | Implemented, verification pending (sender mocked, UI verified) |
-| Integrations | Calendar, e-mail, accounting, telephony, e-signature connectors | Requires external credentials; not built |
-| Organisation | Territories, partners | Not implemented |
+| Integrations | Sending quotes and ticket replies through the app's e-mail service | Implemented, verification pending (gateway mocked, UI verified); needs mail set up |
+| Integrations | Calendar file and accounting CSV (manual import) | Implemented, verification pending (UI verified) |
+| Integrations | Quote acceptance link (not a certified e-signature) | Implemented, verification pending (UI verified) |
+| Integrations | Google/Outlook calendar sync, accounting systems, telephony, e-signature providers | Requires external credentials; not built |
+| Commercial | Price books | Implemented, verification pending (UI verified) |
+| Organisation | Territories with round-robin lead assignment, partners with performance | Implemented, verification pending (UI verified) |

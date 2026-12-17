@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { contractFromQuote, createRecord, getRecord, listRecords, quoteAction, updateRecord } from "../../api/crm";
+import { cancelAcceptanceLink, contractFromQuote, createAcceptanceLink, createRecord, emailQuote, getAcceptanceLinks, getPriceBooks, getRecord, listRecords, quoteAction, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
@@ -30,12 +30,15 @@ export function DealQuotes({ deal, can }) {
 export function QuoteBuilder({ deal, quote, onClose, onSaved }) {
   const [lines, setLines] = useState(quote ? quote.lines.map((l) => ({ ...l, quantity: String(l.quantity), unitPrice: String(l.unitPrice), discountPct: String(l.discountPct ?? 0), taxPct: String(l.taxPct ?? 0) })) : [blankLine()]);
   const [validUntil, setValidUntil] = useState(quote?.validUntil || "");
+  const [priceBookId, setPriceBookId] = useState(quote?.priceBookId || "");
+  const [books, setBooks] = useState([]);
+  useEffect(() => { getPriceBooks(true).then(setBooks).catch(() => setBooks([])); }, []);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (i, k, v) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const body = () => ({
     dealId: deal?.id || quote.dealId, currency: quote?.currency || deal?.currency || "INR",
-    ...(validUntil ? { validUntil } : {}),
+    ...(validUntil ? { validUntil } : {}), priceBookId: priceBookId || null,
     lines: lines.map((l) => ({ description: l.description.trim(), quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), discountPct: Number(l.discountPct || 0), taxPct: Number(l.taxPct || 0) })),
   });
   const submit = async (e) => {
@@ -56,6 +59,7 @@ export function QuoteBuilder({ deal, quote, onClose, onSaved }) {
         </div>
       ))}
       <button type="button" className="btn-secondary" onClick={() => setLines([...lines, blankLine()])}>Add line</button>
+      {books.length > 0 && <label className="crm-field"><span>Price book (optional)</span><select value={priceBookId} onChange={(e) => setPriceBookId(e.target.value)}><option value="">None: use the prices typed here</option>{books.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.currency})</option>)}</select></label>}
       <label className="crm-field"><span>Valid until</span><input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></label>
       <p className="crm-muted">Totals and tax are worked out when you save. Discounts above 15% need approval before the quote can be sent.</p>
       {error && <p role="alert" className="crm-error">{error}</p>}
@@ -122,7 +126,9 @@ export function QuoteRecord() {
         {q.status === "ACCEPTED" && !q.contractId && can("CONTRACT", "CREATE") && <button type="button" className="btn-primary" onClick={() => setContract(true)}>Create contract</button>}
         {q.contractId && <Link to={`/crm/contracts/${q.contractId}`}>View contract</Link>}
       </div>
-      {q.status === "SENT" && <p className="crm-muted">"Mark as sent" only records that you sent it. Prowosma doesn't e-mail quotes from here yet.</p>}
+      {q.status === "APPROVED" && can("QUOTE", "UPDATE") && <EmailQuote quote={q} onSent={(r) => { setQ(r); show("E-mail sent and quote marked as sent", "success"); }} />}
+      {q.status === "SENT" && <p className="crm-muted">"Mark as sent" only records that you sent it yourself. Use "Send by e-mail" on an approved quote to have Prowosma send it.</p>}
+      {q.status === "SENT" && can("QUOTE", "UPDATE") && <AcceptanceLinks quoteId={q.id} onDecided={load} />}
       {ask && (
         <span className="crm-lost">
           <input aria-label="Reason" placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -153,5 +159,52 @@ function ContractForm({ quote, onClose, onCreated }) {
       {error && <p role="alert" className="crm-error">{error}</p>}
       <div className="crm-actions"><button type="submit" className="btn-primary">Create contract</button><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>
     </form>
+  );
+}
+
+function EmailQuote({ quote, onSent }) {
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const send = async () => {
+    setBusy(true); setError("");
+    try { onSent(await emailQuote(quote.id, message.trim() || undefined)); setOpen(false); }
+    catch (e) { setError(apiErrorMessage(e, "The e-mail wasn't sent.")); } finally { setBusy(false); }
+  };
+  if (!open) return <button type="button" className="btn-primary" onClick={() => setOpen(true)}>Send by e-mail</button>;
+  return (
+    <div className="crm-convert" aria-label="Send quote by e-mail">
+      <p className="crm-muted">Goes to the quote's contact. The quote is marked as sent only if the e-mail goes out.</p>
+      <label className="crm-field"><span>Message (optional)</span><textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
+      {error && <p role="alert" className="crm-error">{error} The quote is unchanged.</p>}
+      <div className="crm-actions"><button type="button" className="btn-primary" disabled={busy} onClick={send}>{busy ? "Sending…" : "Send"}</button><button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>
+  );
+}
+
+function AcceptanceLinks({ quoteId, onDecided }) {
+  const [links, setLinks] = useState([]);
+  const [fresh, setFresh] = useState(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => getAcceptanceLinks(quoteId).then((l) => { setLinks(l); if (l.some((x) => x.status === "SIGNED" || x.status === "DECLINED")) onDecided(); }).catch(() => setLinks([])), [quoteId, onDecided]);
+  useEffect(() => { load(); }, [load]);
+  const make = async () => {
+    setError("");
+    try { const r = await createAcceptanceLink(quoteId); setFresh(`${window.location.origin}${r.path}`); await load(); }
+    catch (e) { setError(apiErrorMessage(e, "Couldn't create the link.")); }
+  };
+  const cancel = async (id) => { setError(""); try { await cancelAcceptanceLink(quoteId, id); setFresh(null); await load(); } catch (e) { setError(apiErrorMessage(e, "Couldn't cancel the link.")); } };
+  return (
+    <section className="crm-panel" aria-label="Customer acceptance link">
+      <h3>Customer acceptance link</h3>
+      <p className="crm-muted">Gives the customer a private page where they can accept or decline without an account. They type their name and tick a box; Prowosma records the time, network address and a fingerprint of the quote. This is a simple acceptance, not a certified e-signature. A new link cancels the old one, and the link stops working if the quote changes.</p>
+      <button type="button" className="btn-secondary" onClick={make}>Create a link</button>
+      {fresh && <p role="status">Copy this link now; it won't be shown again: <input readOnly aria-label="Acceptance link" value={fresh} onFocus={(e) => e.target.select()} /></p>}
+      {error && <p role="alert" className="crm-error">{error}</p>}
+      <ul>{links.map((l) => (
+        <li key={l.id}>{l.status.toLowerCase()} · made by {l.requestedBy}{l.status === "PENDING" ? `, valid until ${String(l.expiresAt).slice(0, 10)}` : ""}{l.signerName ? ` · ${l.signerName}` : ""}{l.declineReason ? ` · reason: ${l.declineReason}` : ""}{" "}
+          {l.status === "PENDING" && <button type="button" className="btn-secondary" onClick={() => cancel(l.id)}>Cancel link</button>}</li>))}</ul>
+    </section>
   );
 }

@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   setTicketStatus: vi.fn(), addTicketComment: vi.fn(), publishArticle: vi.fn(), crmSummary: vi.fn(),
   getTimeline: vi.fn(), getAudit: vi.fn(), getDealHistory: vi.fn(), getBoard: vi.fn(), getPipelines: vi.fn(),
 }));
-vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), ...api }));
+vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), getSavedReports: () => Promise.resolve([]), getPriceBooks: () => Promise.resolve([]), getAcceptanceLinks: () => Promise.resolve([]), ...api }));
 
 import CrmLayout from "../../../pages/crm/CrmLayout";
 import CrmList from "../../../pages/crm/CrmList";
@@ -79,10 +79,10 @@ describe("Quotes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(api.quoteAction).toHaveBeenCalledWith("q1", "reject", { reason: "Too deep" }));
   });
-  it("is honest that marking a quote as sent does not e-mail it", async () => {
+  it("is honest that marking a quote as sent only records it", async () => {
     api.getRecord.mockResolvedValue(quote({ status: "SENT" }));
     app("/crm/quotes/q1");
-    expect(await screen.findByText(/doesn't e-mail quotes/)).toBeInTheDocument();
+    expect(await screen.findByText(/only records that you sent it yourself/)).toBeInTheDocument();
   });
   it("an accepted quote offers a contract, and the contract call carries the term the person typed", async () => {
     api.getRecord.mockResolvedValue(quote({ status: "ACCEPTED" }));
@@ -160,7 +160,7 @@ describe("Tickets", () => {
     fireEvent.click(go);
     await waitFor(() => expect(api.setTicketStatus).toHaveBeenCalledWith("t1", "RESOLVED", "Reset the key"));
   });
-  it("sends an internal note flagged internal, and says nothing is e-mailed", async () => {
+  it("sends an internal note flagged internal, and says a plain reply is not e-mailed", async () => {
     api.getRecord.mockResolvedValue(ticket());
     api.addTicketComment.mockResolvedValue(ticket({ comments: [{ id: "c1", author: "a@a.com", body: "Checking logs", internal: true }] }));
     app("/crm/tickets/t1");
@@ -168,7 +168,7 @@ describe("Tickets", () => {
     fireEvent.click(screen.getByLabelText(/Internal note/));
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     await waitFor(() => expect(api.addTicketComment).toHaveBeenCalledWith("t1", "Checking logs", true));
-    expect(screen.getByText(/doesn't e-mail the customer/)).toBeInTheDocument();
+    expect(screen.getByText(/saves it on the ticket only/)).toBeInTheDocument();
   });
   it("a closed ticket offers only Reopen", async () => {
     api.getRecord.mockResolvedValue(ticket({ status: "CLOSED" }));

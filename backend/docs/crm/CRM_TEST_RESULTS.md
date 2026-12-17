@@ -13,12 +13,15 @@ Run in a sandbox with no Gradle, no MongoDB and no browser. Backend tests are co
 | `CrmInsightsTest` (customer success, automation, reports) | 14 passed |
 | `CrmDataCoreTest` (custom fields, CSV, import mapping, duplicates, targets, webhook signing and address checks) | 12 passed |
 | `CrmToolsTest` (custom field wiring, import/export, merge, targets, AI assistant, webhooks) | 28 passed |
-| All backend CRM tests in one run | 147 passed, 0 failed |
+| `CrmMoreToolsTest` (lead/deal merge, report tables and saved reports, price books, territories, partners, e-mail with a fake gateway, acceptance links, calendar and accounting files) | 31 passed |
+| `CrmDataCoreTest` now also covers territory matching, commission maths, signature tokens and the calendar file | 17 passed |
+| All backend CRM tests in one run | 186 passed, 0 failed |
 | Frontend `Crm.test.jsx` | 16 passed |
 | Frontend `CrmCommercial.test.jsx` | 20 passed |
 | Frontend `CrmInsights.test.jsx` | 11 passed |
 | Frontend `CrmTools.test.jsx` | 26 passed |
-| Whole frontend suite | 1197 passed (124 files), 0 failed |
+| Frontend `CrmMore.test.jsx` | 25 passed |
+| Whole frontend suite | 1222 passed (125 files), 0 failed |
 | `vite build` | succeeds |
 
 Not run: anything against a live MongoDB, Spring context or HTTP stack; any browser session; any external provider. Those items stay "verification pending" in CRM_IMPLEMENTATION_STATUS.md.

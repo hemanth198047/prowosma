@@ -77,3 +77,38 @@ export const rotateWebhookSecret = (id) => client.post(`/crm/webhooks/${id}/rota
 export const testWebhook = (id) => client.post(`/crm/webhooks/${id}/test`).then(unwrap);
 export const deleteWebhook = (id) => client.delete(`/crm/webhooks/${id}`);
 export const getWebhookDeliveries = (webhookId) => client.get("/crm/webhooks/deliveries", { params: { webhookId: webhookId || undefined } }).then(unwrap);
+
+// Reports (tables, saved reports, CSV)
+export const getReportTable = (section, filters) => client.get(`/crm/reports/table/${section}`, { params: filters }).then(unwrap);
+export const getSavedReports = () => client.get("/crm/reports/saved").then(unwrap);
+export const createSavedReport = (body) => client.post("/crm/reports/saved", body).then(unwrap);
+export const deleteSavedReport = (id) => client.delete(`/crm/reports/saved/${id}`);
+export const runSavedReport = (id) => client.get(`/crm/reports/saved/${id}/run`).then(unwrap);
+const blobOf = (r) => ({ blob: r.data });
+export const reportCsv = (section, filters) => client.get(`/crm/reports/table/${section}/csv`, { params: filters, responseType: "blob" }).then(blobOf);
+export const savedReportCsv = (id) => client.get(`/crm/reports/saved/${id}/csv`, { responseType: "blob" }).then(blobOf);
+
+// Price books, territories
+export const getPriceBooks = (activeOnly = false) => client.get("/crm/price-books", { params: { activeOnly } }).then(unwrap);
+export const createPriceBook = (body) => client.post("/crm/price-books", body).then(unwrap);
+export const updatePriceBook = (id, body) => client.patch(`/crm/price-books/${id}`, body).then(unwrap);
+export const getTerritories = () => client.get("/crm/territories").then(unwrap);
+export const createTerritory = (body) => client.post("/crm/territories", body).then(unwrap);
+export const updateTerritory = (id, body) => client.patch(`/crm/territories/${id}`, body).then(unwrap);
+export const deleteTerritory = (id) => client.delete(`/crm/territories/${id}`);
+export const previewTerritory = (country, industry) => client.get("/crm/territories/preview", { params: { country, industry } }).then(unwrap);
+export const partnerPerformance = (id) => client.get(`/crm/partners/${id}/performance`).then(unwrap);
+
+// E-mail, acceptance links, files
+export const emailQuote = (id, message) => client.post(`/crm/quotes/${id}/email`, { message }).then(unwrap);
+export const emailTicketReply = (id, body) => client.post(`/crm/tickets/${id}/email-reply`, { body }).then(unwrap);
+export const createAcceptanceLink = (quoteId, days) => client.post(`/crm/quotes/${quoteId}/acceptance-link`, days ? { days } : {}).then(unwrap);
+export const getAcceptanceLinks = (quoteId) => client.get(`/crm/quotes/${quoteId}/acceptance-links`).then(unwrap);
+export const cancelAcceptanceLink = (quoteId, id) => client.delete(`/crm/quotes/${quoteId}/acceptance-links/${id}`);
+export const calendarFile = () => client.get("/crm/calendar.ics", { responseType: "blob" }).then(blobOf);
+export const accountingFile = () => client.get("/crm/export/accounting", { responseType: "blob" }).then(blobOf);
+
+// Public acceptance page (no sign-in)
+export const getSignView = (token) => client.get(`/public/crm/sign/${token}`).then(unwrap);
+export const signAccept = (token, name, agree) => client.post(`/public/crm/sign/${token}/accept`, { name, agree }).then(unwrap);
+export const signDecline = (token, name, reason) => client.post(`/public/crm/sign/${token}/decline`, { name, reason }).then(unwrap);

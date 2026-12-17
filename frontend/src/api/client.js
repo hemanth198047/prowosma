@@ -54,6 +54,7 @@ export const navigation = {
  * includes() because it's also reached as e.g. "/login?email=...". */
 function isPublicPage(pathname) {
   return pathname.includes("/login")
+    || pathname.startsWith("/sign/")
     || pathname.startsWith("/invite/accept")
     || pathname.startsWith("/auth/magic");
 }

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { getReportSummary } from "../../api/crm";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
+import SavedReports from "./SavedReports";
 
 const moneyMap = (m) => Object.entries(m || {}).map(([cur, v]) => money(v, cur)).join(" · ") || "—";
 const NAMES = { pipeline: "Pipeline", forecast: "Forecast", winLoss: "Win and loss", leadSources: "Lead sources", tickets: "Tickets", renewals: "Renewals" };
 
 export default function ReportsView() {
+  const { me, can } = useOutletContext();
   const [r, setR] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => { getReportSummary().then(setR).catch((e) => setError(apiErrorMessage(e, "Couldn't load the reports."))); }, []);
@@ -91,7 +94,8 @@ export default function ReportsView() {
           )}
         </section>
       )}
-      <p className="crm-muted">Figures are worked out when you open this page from your records. Reports can't be exported, scheduled or customised yet.</p>
+      <SavedReports can={can} email={me?.email} />
+      <p className="crm-muted">Figures are worked out when you open this page from your records. Reports can't be scheduled to arrive by e-mail yet.</p>
     </div>
   );
 }

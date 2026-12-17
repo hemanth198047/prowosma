@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   crmStatus: vi.fn(), crmMe: vi.fn(), getAccounts: vi.fn(), getRules: vi.fn(), createRule: vi.fn(), updateRule: vi.fn(), deleteRule: vi.fn(), getRuns: vi.fn(), getReportSummary: vi.fn(),
 }));
-vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), ...api }));
+vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), getSavedReports: () => Promise.resolve([]), getPriceBooks: () => Promise.resolve([]), getAcceptanceLinks: () => Promise.resolve([]), ...api }));
 
 import CrmLayout from "../../../pages/crm/CrmLayout";
 import SuccessView from "../../../pages/crm/SuccessView";
@@ -104,11 +104,11 @@ describe("Reports", () => {
     expect(screen.queryByLabelText("Pipeline")).not.toBeInTheDocument();
     expect(screen.getByText("No tickets yet.")).toBeInTheDocument();
   });
-  it("says when a figure was computed from a capped number of records, and that there is no export yet", async () => {
+  it("says when a figure was computed from a capped number of records, and that scheduled e-mail reports don't exist", async () => {
     api.getReportSummary.mockResolvedValue({ ...rep, partial: ["open deals"] });
     app("/crm/reports");
     expect(await screen.findByText(/most recent 2,000 records: open deals/)).toBeInTheDocument();
-    expect(screen.getByText(/can't be exported, scheduled or customised yet/)).toBeInTheDocument();
+    expect(screen.getByText(/can't be scheduled to arrive by e-mail yet/)).toBeInTheDocument();
   });
   it("empty data reads as empty, not as a dashboard of zeros", async () => {
     api.getReportSummary.mockResolvedValue({ hidden: [], partial: [], pipeline: [{ stage: "Qualification", count: 0, total: {}, weighted: {} }], forecast: {}, winLoss: { won: 0, lost: 0, periodDays: 365, wonByOwner: {}, lossReasons: [] }, leadSources: [], tickets: { total: 0 }, renewals: [] });

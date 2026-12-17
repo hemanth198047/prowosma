@@ -74,6 +74,9 @@ const CrmAutomations = lazy(() => import("./pages/crm/AutomationView"));
 const CrmData = lazy(() => import("./pages/crm/DataView"));
 const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
+const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
+const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const CrmSign = lazy(() => import("./pages/crm/SignPage"));
 const AiMeetingGoogleCallback = lazy(() => import("./pages/AiMeetingGoogleCallback"));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const MeetingPlatforms = lazy(() => import("./pages/MeetingPlatforms"));
@@ -317,7 +320,8 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage;
+  const isSignPage = location.pathname.startsWith("/sign/");   // customer quote acceptance: no account, no shell
+  const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
   const [showPalette, setShowPalette]     = useState(false);
@@ -442,6 +446,7 @@ function AppShell() {
         <Route path="/auth0/callback" element={<Auth0Callback />} />
         <Route path="/invite/accept" element={<AcceptInvite />} />
         <Route path="/auth/magic" element={<MagicLogin />} />
+        <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
       </Routes>
     );
   }
@@ -549,13 +554,15 @@ function AppShell() {
                     <Route path="companies" element={<CrmList kind="companies" />} />
                     <Route path="contacts" element={<CrmList kind="contacts" />} />
                     <Route path="deals" element={<DealsBoard />} />
-                    {["quotes", "contracts", "products", "campaigns", "tickets", "articles"].map((k) => <Route key={k} path={k} element={<CrmList kind={k} />} />)}
+                    {["quotes", "contracts", "products", "partners", "campaigns", "tickets", "articles"].map((k) => <Route key={k} path={k} element={<CrmList kind={k} />} />)}
                     <Route path="success" element={<CrmSuccess />} />
                     <Route path="reports" element={<CrmReports />} />
                     <Route path="automations" element={<CrmAutomations />} />
                     <Route path="data" element={<CrmData />} />
                     <Route path="targets" element={<CrmTargets />} />
                     <Route path="integrations" element={<CrmIntegrations />} />
+                    <Route path="price-books" element={<CrmPriceBooks />} />
+                    <Route path="territories" element={<CrmTerritories />} />
                     <Route path=":kind/:id" element={<CrmRecord />} />
                   </Route>
                   <Route path="/meetings" element={<ProtectedRoute><AiMeetingAssistant /></ProtectedRoute>} />

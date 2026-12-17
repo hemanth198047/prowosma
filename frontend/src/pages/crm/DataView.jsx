@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { commitImport, exportCsv, getCustomFields, getDuplicates, mergeRecords, previewImport, saveCustomFields } from "../../api/crm";
+import { accountingFile, calendarFile, commitImport, exportCsv, getCustomFields, getDuplicates, mergeRecords, previewImport, saveCustomFields } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
+import { saveBlob } from "./download";
 
 const KIND_LABEL = { companies: "Companies", contacts: "Contacts", leads: "Leads", deals: "Deals" };
 const TYPE_OF = { companies: "COMPANY", contacts: "CONTACT", leads: "LEAD", deals: "DEAL" };
@@ -12,7 +13,7 @@ export default function DataView() {
   const { can } = useOutletContext();
   const importKinds = ["companies", "contacts", "leads"].filter((k) => can(TYPE_OF[k], "IMPORT"));
   const exportKinds = ["companies", "contacts", "leads", "deals"].filter((k) => can(TYPE_OF[k], "EXPORT"));
-  const mergeKinds = ["companies", "contacts"].filter((k) => can(TYPE_OF[k], "UPDATE") && can(TYPE_OF[k], "DELETE"));
+  const mergeKinds = ["companies", "contacts", "leads"].filter((k) => can(TYPE_OF[k], "UPDATE") && can(TYPE_OF[k], "DELETE"));
   const admin = can("SETTINGS", "CONFIGURE");
   if (!importKinds.length && !exportKinds.length && !mergeKinds.length && !admin) return <div className="empty-state"><h2>Nothing here for your role</h2><p>Import, export and cleanup are available to managers, marketing and admins.</p></div>;
   return (
@@ -20,6 +21,7 @@ export default function DataView() {
       {importKinds.length > 0 && <ImportPanel kinds={importKinds} />}
       {exportKinds.length > 0 && <ExportPanel kinds={exportKinds} />}
       {mergeKinds.length > 0 && <DuplicatesPanel kinds={mergeKinds} />}
+      <FilesPanel can={can} />
       {admin && <FieldsPanel />}
     </div>
   );
@@ -96,6 +98,26 @@ function ExportPanel({ kinds }) {
       <p className="crm-muted">You get the records your role can see, up to 5,000. Every export is recorded in the audit trail.</p>
       {kinds.map((k) => <button key={k} type="button" className="btn-secondary" disabled={!!busy} onClick={() => go(k)}>{busy === k ? "Preparing…" : `Export ${KIND_LABEL[k].toLowerCase()}`}</button>)}
       {note && <p role="status">{note}</p>}
+      {problem && <p role="alert" className="crm-error">{problem}</p>}
+    </section>
+  );
+}
+
+/** Files for other tools: a calendar file of your follow-ups and an accounting file of accepted quotes. Snapshots, not live connections. */
+function FilesPanel({ can }) {
+  const [msg, setMsg] = useState("");
+  const [problem, setProblem] = useState("");
+  const go = async (fn, name, ok) => {
+    setMsg(""); setProblem("");
+    try { const { blob } = await fn(); saveBlob(blob, name); setMsg(ok); } catch (e) { setProblem(apiErrorMessage(e, "Couldn't prepare the file.")); }
+  };
+  return (
+    <section aria-label="Files for other tools">
+      <h3>Files for your calendar and accounting tools</h3>
+      <p className="crm-muted">These are files you import by hand; they are not live connections and don't update afterwards. Connecting Google Calendar, Outlook or an accounting system directly needs provider accounts and credentials and isn't built yet.</p>
+      {can("ACTIVITY", "READ") && <button type="button" className="btn-secondary" onClick={() => go(calendarFile, "prowosma-crm.ics", "Calendar file downloaded. Open it in any calendar app to add your planned follow-ups and contract end dates.")}>Download my calendar (.ics)</button>}{" "}
+      {can("QUOTE", "EXPORT") && <button type="button" className="btn-secondary" onClick={() => go(accountingFile, "crm-accepted-quotes.csv", "Downloaded. One row per line of each accepted quote; the export is recorded in the audit trail.")}>Download accepted quotes for accounting (CSV)</button>}
+      {msg && <p role="status">{msg}</p>}
       {problem && <p role="alert" className="crm-error">{problem}</p>}
     </section>
   );
