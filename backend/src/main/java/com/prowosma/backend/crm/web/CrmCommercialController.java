@@ -19,9 +19,12 @@ public class CrmCommercialController {
     private final CrmCommercial commercial;
     private final CrmMarketing marketing;
     private final CrmServiceDesk desk;
+    private final CrmSuccess success;
+    private final CrmAutomation automation;
+    private final CrmReports reports;
 
-    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk) {
-        this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk;
+    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports) {
+        this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk; this.success = success; this.automation = automation; this.reports = reports;
     }
 
     private CrmContext.Ctx ctx(Authentication auth) {
@@ -79,6 +82,20 @@ public class CrmCommercialController {
     @PatchMapping("/articles/{id}") public CrmArticle updateArticle(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return desk.updateArticle(ctx(a), id, b); }
     @PostMapping("/articles/{id}/publish") public CrmArticle publish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, true); }
     @PostMapping("/articles/{id}/unpublish") public CrmArticle unpublish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, false); }
+
+    // ── customer success ──
+    @GetMapping("/success/accounts") public Map<String, Object> accounts(Authentication a, @RequestParam(required = false) String band) { return success.overview(ctx(a), band); }
+    @GetMapping("/success/accounts/{companyId}") public Map<String, Object> account(Authentication a, @PathVariable String companyId) { return success.forCompany(ctx(a), companyId); }
+
+    // ── automation (admins) ──
+    @GetMapping("/automation/rules") public List<CrmAutomationRule> rules(Authentication a) { return automation.rules(ctx(a)); }
+    @PostMapping("/automation/rules") public ResponseEntity<CrmAutomationRule> createRule(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(automation.create(ctx(a), b)); }
+    @PatchMapping("/automation/rules/{id}") public CrmAutomationRule updateRule(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return automation.update(ctx(a), id, b); }
+    @DeleteMapping("/automation/rules/{id}") public ResponseEntity<Void> deleteRule(Authentication a, @PathVariable String id) { automation.remove(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @GetMapping("/automation/runs") public List<CrmAutomationRun> runs(Authentication a, @RequestParam(required = false) String ruleId) { return automation.runs(ctx(a), ruleId); }
+
+    // ── reports ──
+    @GetMapping("/reports/summary") public Map<String, Object> reportSummary(Authentication a) { return reports.summary(ctx(a)); }
 
     @ExceptionHandler(CrmException.class)
     public ResponseEntity<Map<String, Object>> onCrm(CrmException e) {

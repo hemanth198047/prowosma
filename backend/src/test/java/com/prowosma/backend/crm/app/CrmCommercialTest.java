@@ -25,7 +25,7 @@ class CrmCommercialTest {
     @BeforeEach void setUp() {
         store = mock(CrmStore.class); audit = mock(CrmAudit.class); deals = mock(CrmDeals.class);
         commercial = new CrmCommercial(store, audit, deals, mock(CrmPipelines.class));
-        desk = new CrmServiceDesk(store, audit);
+        desk = new CrmServiceDesk(store, audit, mock(CrmAutomation.class));
         when(store.save(any(), any(), any())).thenAnswer(i -> i.getArgument(0));
         when(store.insert(any(), any(), any())).thenAnswer(i -> i.getArgument(0));
         when(store.nextNumber(any(), any())).thenReturn(7L);

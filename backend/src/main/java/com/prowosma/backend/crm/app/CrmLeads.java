@@ -20,9 +20,10 @@ public class CrmLeads {
     private final CrmParties parties;
     private final CrmPipelines pipelines;
     private final CrmDeals deals;
+    private final CrmAutomation automation;
 
-    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals) {
-        this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals;
+    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals, CrmAutomation automation) {
+        this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals; this.automation = automation;
     }
 
     public CrmStore.Page<CrmLead> list(CrmContext.Ctx ctx, String q, String status, String category, boolean archived, int page, int size, String sort, boolean desc) {
@@ -52,6 +53,7 @@ public class CrmLeads {
         score(ctx, l);
         CrmLead saved = store.insert(l, ctx, CrmObject.LEAD);
         audit.record(ctx, "CREATE", "LEAD", saved.getId(), Map.of("name", Arrays.asList(null, saved.getDisplayName()), "source", Arrays.asList(null, saved.getSource())), null);
+        automation.fire(ctx, "LEAD_CREATED", "LEAD", saved.getId(), saved);
         return saved;
     }
 

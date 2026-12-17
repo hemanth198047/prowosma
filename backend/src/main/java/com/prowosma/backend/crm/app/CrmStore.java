@@ -29,6 +29,10 @@ public class CrmStore {
 
     public MongoTemplate mongo() { return mongo; }
 
+    /** A record as a plain map of its fields, for rule conditions. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> facts(Object record) { return mapper.convertValue(record, Map.class); }
+
     public record Page<T>(List<T> items, long total, int page, int size) {}
 
     public <T extends CrmBase> T load(Class<T> type, CrmContext.Ctx ctx, CrmObject object, CrmAction action, String id, String what) {
@@ -60,6 +64,20 @@ public class CrmStore {
         int pg = Math.max(0, page);
         query.with(PageRequest.of(pg, sz, Sort.by(desc ? Sort.Direction.DESC : Sort.Direction.ASC, safeSort(sortBy)).and(Sort.by("_id"))));
         return new Page<>(mongo.find(query, type), total, pg, sz);
+    }
+
+    public record Scan<T>(List<T> items, boolean partial) {}
+
+    /** Reads up to {@code limit} matching records the caller may read, page by page, for reports that need to look at many. {@code partial} says when there were more. */
+    public <T extends CrmBase> Scan<T> scan(Class<T> type, CrmContext.Ctx ctx, CrmObject object, Criteria extra, int limit) {
+        List<T> all = new ArrayList<>();
+        int page = 0;
+        while (all.size() < limit) {
+            Page<T> p = page(type, ctx, object, extra, null, List.of(), false, "createdAt", true, page++, MAX_PAGE);
+            all.addAll(p.items());
+            if (p.items().size() < MAX_PAGE || all.size() >= p.total()) return new Scan<>(all.size() > limit ? all.subList(0, limit) : all, p.total() > limit);
+        }
+        return new Scan<>(all.subList(0, limit), true);
     }
 
     private static String safeSort(String s) { return s != null && s.matches("[A-Za-z][A-Za-z0-9.]{0,40}") ? s : "createdAt"; }

@@ -19,8 +19,9 @@ public class CrmServiceDesk {
 
     private final CrmStore store;
     private final CrmAudit audit;
+    private final CrmAutomation automation;
 
-    public CrmServiceDesk(CrmStore store, CrmAudit audit) { this.store = store; this.audit = audit; }
+    public CrmServiceDesk(CrmStore store, CrmAudit audit, CrmAutomation automation) { this.store = store; this.audit = audit; this.automation = automation; }
 
     // ── tickets ──────────────────────────────────────────────────────────────
     public CrmStore.Page<CrmTicket> tickets(CrmContext.Ctx ctx, String q, String status, String priority, String companyId, int page, int size) {
@@ -50,6 +51,7 @@ public class CrmServiceDesk {
         t.setStatus("OPEN");
         CrmTicket saved = store.insert(t, ctx, CrmObject.TICKET);
         audit.record(ctx, "CREATE", "TICKET", saved.getId(), Map.of("number", Arrays.asList(null, saved.getNumber()), "priority", Arrays.asList(null, saved.getPriority())), null);
+        automation.fire(ctx, "TICKET_CREATED", "TICKET", saved.getId(), saved);
         decorate(saved);
         return saved;
     }

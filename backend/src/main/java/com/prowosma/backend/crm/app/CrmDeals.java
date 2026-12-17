@@ -20,8 +20,9 @@ public class CrmDeals {
     private final CrmStore store;
     private final CrmAudit audit;
     private final CrmPipelines pipelines;
+    private final CrmAutomation automation;
 
-    public CrmDeals(CrmStore store, CrmAudit audit, CrmPipelines pipelines) { this.store = store; this.audit = audit; this.pipelines = pipelines; }
+    public CrmDeals(CrmStore store, CrmAudit audit, CrmPipelines pipelines, CrmAutomation automation) { this.store = store; this.audit = audit; this.pipelines = pipelines; this.automation = automation; }
 
     public CrmStore.Page<CrmDeal> list(CrmContext.Ctx ctx, String q, String pipelineId, String stageId, String status, String companyId, boolean archived, int page, int size, String sort, boolean desc) {
         List<Criteria> parts = new ArrayList<>();
@@ -57,6 +58,7 @@ public class CrmDeals {
         CrmDeal saved = store.insert(d, ctx, CrmObject.DEAL);
         history(ctx, saved, null, stage, "Deal created");
         audit.record(ctx, "CREATE", "DEAL", saved.getId(), Map.of("name", Arrays.asList(null, saved.getName()), "amount", Arrays.asList(null, saved.getAmount())), null);
+        automation.fire(ctx, "DEAL_CREATED", "DEAL", saved.getId(), saved);
         return saved;
     }
 
@@ -107,7 +109,16 @@ public class CrmDeals {
         ch.put("stage", Arrays.asList(from == null ? null : from.getName(), to.getName()));
         if (!Objects.equals(beforeStatus, saved.getStatus())) ch.put("status", Arrays.asList(beforeStatus, saved.getStatus()));
         audit.record(ctx, reopen ? "REOPEN" : "MOVE_STAGE", "DEAL", id, ch, lostReason);
+        if ("WON".equals(saved.getStatus()) && saved.getCompanyId() != null) promoteToCustomer(ctx, saved);
+        automation.fire(ctx, "DEAL_STAGE_CHANGED", "DEAL", saved.getId(), saved);
         return saved;
+    }
+
+    /** Winning a deal makes its company a customer (once), so customer success and renewals have something to work with. */
+    private void promoteToCustomer(CrmContext.Ctx ctx, CrmDeal d) {
+        com.mongodb.client.result.UpdateResult r = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(d.getCompanyId()).and("organizationId").is(ctx.org()).and("type").is("PROSPECT")),
+                new org.springframework.data.mongodb.core.query.Update().set("type", "CUSTOMER").set("lifecycleStage", "CUSTOMER"), CrmCompany.class);
+        if (r != null && r.getModifiedCount() > 0) audit.record(ctx, "UPDATE", "COMPANY", d.getCompanyId(), Map.of("type", Arrays.asList("PROSPECT", "CUSTOMER")), "Deal won: " + d.getName());
     }
 
     public List<CrmStageHistory> history(CrmContext.Ctx ctx, String dealId) {
