@@ -16,6 +16,8 @@ public class AccSettings {
     private String baseCurrency = "INR";
     /** Entries dated on or before this day can't be posted (ISO yyyy-MM-dd), or null. */
     private String periodLockDate;
+    /** When false (the default) the person who submitted a draft journal can't be the one who approves it. */
+    private boolean selfApproval = false;
     private String updatedBy;
     private Instant updatedAt;
     @Version private Long version;

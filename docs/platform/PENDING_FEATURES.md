@@ -6,3 +6,5 @@ Likely entirely missing modules (first scan, unverified): accounting/finance, HR
 Accounting still pending: ACC-008 drafts/maker-checker, ACC-009 period closing, ACC-010 scheduled reversal, ACC-011 multi-currency, ACC-012 P&L/balance sheet/stored balances. Also accounts payable/receivable, invoicing, tax, bank reconciliation (Part 9+).
 
 Accounting update 2026-12-18: ACC-009 and the P&L/balance-sheet part of ACC-012 are built (unverified). Still pending: ACC-008, ACC-010, ACC-011, stored period balances, cash-flow statement, comparatives, exports.
+
+Accounting update (drafts): ACC-008 built (unverified). Pending: ACC-010, ACC-011, stored period balances, cash flow, AR/AP, invoicing, tax, bank reconciliation.

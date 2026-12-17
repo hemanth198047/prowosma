@@ -674,10 +674,10 @@
       ],
       "date_researched": "2026-12-17",
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
-      "status": "NOT_STARTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Xero supports draft manual journals"
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingApiTest (5 draft tests) + AccountingCoreTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting (drafts)",
+      "limitations": "Single approval level (no thresholds or multi-step chains); approval permission is ACC_ADMIN only; no notifications to approvers; no attachments; no comments thread; drafts list capped at 100 newest; discarding removes the draft record (audited)."
     },
     {
       "id": "ACC-009",

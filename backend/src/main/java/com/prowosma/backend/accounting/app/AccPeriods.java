@@ -107,6 +107,16 @@ public class AccPeriods {
         return saved;
     }
 
+    public AccSettings setSelfApproval(AccContext.Ctx c, boolean allowed) {
+        c.require(AccAction.MANAGE_PERIODS);
+        AccSettings s = settings(c);
+        if (s.isSelfApproval() == allowed) return s;
+        s.setSelfApproval(allowed);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "SELF_APPROVAL_CHANGED", "SETTINGS", saved.getId(), mapOf("from", String.valueOf(!allowed), "to", String.valueOf(allowed)));
+        return saved;
+    }
+
     public AccSettings setCurrency(AccContext.Ctx c, String currency) {
         c.require(AccAction.MANAGE_PERIODS);
         if (!AccMoney.validCurrency(currency)) throw AccException.invalid("CURRENCY", "Use a three-letter currency code such as INR or USD.");

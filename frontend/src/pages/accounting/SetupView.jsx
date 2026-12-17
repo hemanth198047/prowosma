@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -103,6 +103,14 @@ export default function SetupView() {
             <button className="btn btn-primary" type="submit">Save</button>
           </form>
         ) : <p>{settings?.baseCurrency}</p>}
+      </section>
+
+      <section className="crm-panel" aria-label="Draft approval">
+        <h3>Draft approval</h3>
+        <p className="crm-muted">Drafts are prepared by one person and approved by another. Turn this on only if you work alone or are happy for the preparer to approve their own drafts.</p>
+        {manage ? (
+          <label><input type="checkbox" checked={!!settings?.selfApproval} onChange={(e) => run(() => setSelfApproval(e.target.checked), e.target.checked ? "People can approve their own drafts." : "Someone else must approve each draft.")} /> Let people approve drafts they submitted</label>
+        ) : <p>{settings?.selfApproval ? "People can approve their own drafts." : "Someone else must approve each draft."}</p>}
       </section>
 
       {people && (

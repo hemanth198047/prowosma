@@ -18,3 +18,5 @@ Commands: `cd backend && sh ./gradlew test`; `cd frontend && npm ci && npx vites
 | — | Real MongoDB, browser/Playwright, SAML/SSO | NOT run (blocked in sandbox, see KI-006) |
 | 2026-12-18 | FULL backend after P&L, balance sheet, year closing | 1,320 tests, 0 failed, 1 skipped (in-memory Mongo, SAML excluded) |
 | 2026-12-18 | FULL frontend after the same | 1,252 tests: 1,251 passed; 1 flaky failure in RecordMeetingPanel (passes alone, KI-019); accounting 26/26; vite build OK |
+| 2026-12-18 | FULL backend after draft journals | 1,325 tests, 0 failed, 1 skipped (in-memory Mongo, SAML excluded) |
+| 2026-12-18 | FULL frontend after draft journals | 126 files, 1,257 tests, all pass; vite build OK |

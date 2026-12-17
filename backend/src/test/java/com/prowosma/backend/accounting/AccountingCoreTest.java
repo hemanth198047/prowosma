@@ -110,6 +110,8 @@ class AccountingCoreTest {
         assertThat(AccRole.ACCOUNTANT.can(AccAction.POST_JOURNAL)).isTrue();
         assertThat(AccRole.ACCOUNTANT.can(AccAction.MANAGE_PERIODS)).isFalse();
         assertThat(AccRole.ACCOUNTANT.can(AccAction.MANAGE_MEMBERS)).isFalse();
+        assertThat(AccRole.ACCOUNTANT.can(AccAction.APPROVE_JOURNAL)).isFalse();   // maker-checker: preparing is not approving
+        assertThat(AccRole.VIEWER.can(AccAction.APPROVE_JOURNAL)).isFalse();
         assertThat(AccRole.ACC_ADMIN.actions()).containsExactlyInAnyOrder(AccAction.values());
         assertThat(AccRole.parse("accountant")).isEqualTo(AccRole.ACCOUNTANT);
         assertThat(AccRole.parse("nonsense")).isNull();

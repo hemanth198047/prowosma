@@ -27,9 +27,10 @@ public class AccountingController {
     private final AccPeriods periods;
     private final AccJournals journals;
     private final AccReports reports;
+    private final AccDrafts drafts;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -104,6 +105,24 @@ public class AccountingController {
         String key = headerKey != null && !headerKey.isBlank() ? headerKey : b.idempotencyKey();
         return ResponseEntity.status(HttpStatus.CREATED).body(journals.post(ctx(a), b.date(), b.memo(), b.reference(), key, lines));
     }
+
+    // ── draft journals (maker-checker) ──
+    private static List<JournalRules.LineIn> lineIns(List<LineBody> in) {
+        List<JournalRules.LineIn> lines = new ArrayList<>();
+        if (in != null) for (LineBody l : in) lines.add(l == null ? null : new JournalRules.LineIn(l.accountId(), l.debit(), l.credit(), l.description()));
+        return lines;
+    }
+    public record DraftBody(String date, String memo, String reference, List<LineBody> lines) {}
+    public record ReasonBody(String reason) {}
+    @GetMapping("/drafts") public List<AccDraft> listDrafts(Authentication a, @RequestParam(required = false) String status) { return drafts.list(ctx(a), status); }
+    @GetMapping("/drafts/{id}") public AccDraft draft(Authentication a, @PathVariable String id) { return drafts.get(ctx(a), id); }
+    @PostMapping("/drafts") public ResponseEntity<AccDraft> createDraft(Authentication a, @RequestBody DraftBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(drafts.create(ctx(a), b.date(), b.memo(), b.reference(), lineIns(b.lines()))); }
+    @PutMapping("/drafts/{id}") public AccDraft updateDraft(Authentication a, @PathVariable String id, @RequestBody DraftBody b) { return drafts.update(ctx(a), id, b.date(), b.memo(), b.reference(), lineIns(b.lines())); }
+    @DeleteMapping("/drafts/{id}") public ResponseEntity<Void> discardDraft(Authentication a, @PathVariable String id) { drafts.discard(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @PostMapping("/drafts/{id}/submit") public AccDraft submitDraft(Authentication a, @PathVariable String id) { return drafts.submit(ctx(a), id); }
+    @PostMapping("/drafts/{id}/approve") public AccDraft approveDraft(Authentication a, @PathVariable String id) { return drafts.approve(ctx(a), id); }
+    @PostMapping("/drafts/{id}/reject") public AccDraft rejectDraft(Authentication a, @PathVariable String id, @RequestBody ReasonBody b) { return drafts.reject(ctx(a), id, b.reason()); }
+    @PutMapping("/settings/self-approval") public AccSettings selfApproval(Authentication a, @RequestBody Map<String, Object> b) { return periods.setSelfApproval(ctx(a), Boolean.parseBoolean(str(b.get("allowed")))); }
 
     @PostMapping("/journals/{id}/reverse")
     public ResponseEntity<AccJournalEntry> reverse(Authentication a, @PathVariable String id, @RequestBody ReverseBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(journals.reverse(ctx(a), id, b.date(), b.memo())); }

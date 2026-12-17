@@ -32,3 +32,11 @@ export const getProfitAndLoss = (params) => client.get("/accounting/reports/prof
 export const getBalanceSheet = (params) => client.get("/accounting/reports/balance-sheet", { params }).then(unwrap);
 export const closeFiscalYear = (id, closingAccountId) => client.post(`/accounting/fiscal-years/${id}/close`, { closingAccountId }).then(unwrap);
 export const reopenFiscalYear = (id, memo) => client.post(`/accounting/fiscal-years/${id}/reopen`, { memo }).then(unwrap);
+
+export const listDrafts = (status) => client.get("/accounting/drafts", { params: { status } }).then(unwrap);
+export const saveDraft = (id, body) => (id ? client.put(`/accounting/drafts/${id}`, body) : client.post("/accounting/drafts", body)).then(unwrap);
+export const discardDraft = (id) => client.delete(`/accounting/drafts/${id}`).then(unwrap);
+export const submitDraft = (id) => client.post(`/accounting/drafts/${id}/submit`).then(unwrap);
+export const approveDraft = (id) => client.post(`/accounting/drafts/${id}/approve`).then(unwrap);
+export const rejectDraft = (id, reason) => client.post(`/accounting/drafts/${id}/reject`, { reason }).then(unwrap);
+export const setSelfApproval = (allowed) => client.put("/accounting/settings/self-approval", { allowed }).then(unwrap);

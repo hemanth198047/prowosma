@@ -6,12 +6,13 @@ import { ToastContext } from "../../../components/ToastContext";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  getFiscalYears: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
 import AccountingLayout from "../../../pages/accounting/AccountingLayout";
 import JournalsView from "../../../pages/accounting/JournalsView";
+import DraftsView from "../../../pages/accounting/DraftsView";
 import SetupView from "../../../pages/accounting/SetupView";
 import ChartView from "../../../pages/accounting/ChartView";
 import { TrialBalanceView, ProfitAndLossView, BalanceSheetView } from "../../../pages/accounting/ReportsView";
@@ -22,7 +23,7 @@ const ACCOUNTS = [
   { id: "a2", code: "4100", name: "Sales", rootType: "INCOME", group: false, active: true },
   { id: "g1", code: "1000", name: "Assets", rootType: "ASSET", group: true, active: true },
 ];
-const ALL = ["READ", "MANAGE_ACCOUNTS", "POST_JOURNAL", "MANAGE_PERIODS", "MANAGE_MEMBERS"];
+const ALL = ["READ", "MANAGE_ACCOUNTS", "POST_JOURNAL", "MANAGE_PERIODS", "MANAGE_MEMBERS", "APPROVE_JOURNAL"];
 
 function app(path = "/accounting") {
   return render(
@@ -31,6 +32,7 @@ function app(path = "/accounting") {
         <Route path="/accounting" element={<AccountingLayout />}>
           <Route index element={<JournalsView />} />
           <Route path="accounts" element={<ChartView />} />
+          <Route path="drafts" element={<DraftsView />} />
           <Route path="setup" element={<SetupView />} />
           <Route path="trial-balance" element={<TrialBalanceView />} />
           <Route path="profit-and-loss" element={<ProfitAndLossView />} />
@@ -271,5 +273,58 @@ describe("year-end closing", () => {
     fireEvent.change(await screen.findByLabelText(/Equity account/), { target: { value: "q1" } });
     fireEvent.click(screen.getByText("Post closing entry and close year"));
     await waitFor(() => expect(show).toHaveBeenCalledWith("There are no income or expense postings in this year.", "error"));
+  });
+});
+
+describe("draft journals", () => {
+  const D = (over) => ({ id: "d1", date: "2026-04-10", memo: "Rent", createdBy: "me@x.com", status: "DRAFT", lines: [{ accountId: "a1", debit: "100.00", credit: "0.00" }, { accountId: "a2", debit: "0.00", credit: "100.00" }], ...over });
+  beforeEach(() => api.accMe.mockResolvedValue({ email: "me@x.com", role: "ACC_ADMIN", can: ALL }));
+
+  it("saves a work-in-progress draft without needing it to balance", async () => {
+    api.listDrafts.mockResolvedValue([]);
+    api.saveDraft.mockResolvedValue(D());
+    app("/accounting/drafts");
+    fireEvent.click(await screen.findByText("New draft"));
+    fireEvent.change(await screen.findByLabelText("Account, line 1"), { target: { value: "a1" } });
+    fireEvent.change(screen.getByLabelText("Debit, line 1"), { target: { value: "50" } });
+    fireEvent.click(screen.getByText("Save as draft"));
+    await waitFor(() => expect(api.saveDraft).toHaveBeenCalledTimes(1));
+    const [id, body] = api.saveDraft.mock.calls[0];
+    expect(id).toBeUndefined();
+    expect(body.lines[0]).toMatchObject({ accountId: "a1", debit: "50.00", credit: "0.00" });
+  });
+
+  it("lets the preparer submit, and the submitter see why they can't approve their own draft", async () => {
+    api.listDrafts.mockResolvedValue([D({ status: "SUBMITTED", submittedBy: "me@x.com" })]);
+    app("/accounting/drafts");
+    const approve = await screen.findByText("Approve and post");
+    expect(approve.disabled).toBe(true);
+  });
+
+  it("lets another approver approve or send back with a reason", async () => {
+    api.listDrafts.mockResolvedValue([D({ status: "SUBMITTED", submittedBy: "maker@x.com", createdBy: "maker@x.com" })]);
+    api.approveDraft.mockResolvedValue(D({ status: "POSTED" }));
+    api.rejectDraft.mockResolvedValue(D({ status: "REJECTED" }));
+    app("/accounting/drafts");
+    fireEvent.click(await screen.findByText("Approve and post"));
+    await waitFor(() => expect(api.approveDraft).toHaveBeenCalledWith("d1"));
+    vi.spyOn(window, "prompt").mockReturnValue("Wrong account");
+    fireEvent.click(screen.getByText("Send back"));
+    await waitFor(() => expect(api.rejectDraft).toHaveBeenCalledWith("d1", "Wrong account"));
+  });
+
+  it("an accountant sees no approve buttons and a sent-back draft shows its reason", async () => {
+    api.accMe.mockResolvedValue({ email: "me@x.com", role: "ACCOUNTANT", can: ["READ", "MANAGE_ACCOUNTS", "POST_JOURNAL"] });
+    api.listDrafts.mockResolvedValue([D({ status: "REJECTED", rejectReason: "Wrong income account" }), D({ id: "d2", status: "SUBMITTED", submittedBy: "other@x.com", createdBy: "other@x.com" })]);
+    app("/accounting/drafts");
+    expect(await screen.findByText(/Wrong income account/)).toBeTruthy();
+    expect(screen.queryByText("Approve and post")).toBeNull();
+    expect(screen.getAllByText("Submit")).toHaveLength(1);   // only their own draft
+  });
+
+  it("shows an error, not a blank page, when drafts can't load", async () => {
+    api.listDrafts.mockRejectedValue(new Error("x"));
+    app("/accounting/drafts");
+    expect(await screen.findByText("Couldn't load drafts.")).toBeTruthy();
   });
 });

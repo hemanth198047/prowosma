@@ -366,6 +366,82 @@ class AccountingApiTest extends TwoWorkspaceTestBase {
         assertThat(late.get("totalDebit").decimalValue()).isEqualByComparingTo("1000.00");
     }
 
+    // ── draft journals: maker-checker ──
+    String draftBody(String date, String debitCode, String creditCode, String debit, String credit) {
+        return "{\"date\":" + (date == null ? "null" : "\"" + date + "\"") + ",\"memo\":\"draft\",\"lines\":[" +
+                "{\"accountId\":\"" + ids.get(debitCode) + "\",\"debit\":" + debit + "},{\"accountId\":\"" + ids.get(creditCode) + "\",\"credit\":" + credit + "}]}";
+    }
+
+    @Test void aDraftChangesNothingUntilAnotherPersonApprovesIt() throws Exception {
+        owner(put(BASE + "/members"), "{\"email\":\"" + memberEmail + "\",\"role\":\"ACCOUNTANT\"}", 200);
+        // an accountant prepares a draft (even an unbalanced one while working on it)
+        JsonNode d = json(call(post(BASE + "/drafts"), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "100.50", "90")));
+        String id = d.get("id").asText();
+        assertThat(d.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(parse(owner(get(BASE + "/journals"), null, 200)).get("total").asInt()).isZero();   // nothing in the books yet
+        // but it can't be submitted until it balances
+        assertThat(status(call(post(BASE + "/drafts/" + id + "/submit"), memberToken(), workspaceId, null))).isEqualTo(400);
+        assertThat(status(call(put(BASE + "/drafts/" + id), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "100.50", "100.50")))).isEqualTo(200);
+        assertThat(status(call(post(BASE + "/drafts/" + id + "/submit"), memberToken(), workspaceId, null))).isEqualTo(200);
+        // an accountant can't approve, and a submitted draft can no longer be edited or discarded
+        assertThat(status(call(post(BASE + "/drafts/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(403);
+        assertThat(status(call(put(BASE + "/drafts/" + id), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "1", "1")))).isEqualTo(409);
+        assertThat(status(call(delete(BASE + "/drafts/" + id), memberToken(), workspaceId, null))).isEqualTo(409);
+
+        JsonNode approved = parse(owner(post(BASE + "/drafts/" + id + "/approve"), null, 200));
+        assertThat(approved.get("status").asText()).isEqualTo("POSTED");
+        String entryId = approved.get("postedEntryId").asText();
+        // asking again returns the same entry, and exactly one entry exists
+        assertThat(parse(owner(post(BASE + "/drafts/" + id + "/approve"), null, 200)).get("postedEntryId").asText()).isEqualTo(entryId);
+        JsonNode list = parse(owner(get(BASE + "/journals"), null, 200));
+        assertThat(list.get("total").asInt()).isEqualTo(1);
+        assertThat(parse(owner(get(BASE + "/journals/" + entryId), null, 200)).get("entry").get("total").decimalValue()).isEqualByComparingTo("100.50");
+        // the posted draft can't be discarded or edited
+        assertThat(status(call(delete(BASE + "/drafts/" + id), memberToken(), workspaceId, null))).isEqualTo(409);
+    }
+
+    @Test void theSubmitterCanNotApproveTheirOwnDraftUnlessTheWorkspaceAllowsIt() throws Exception {
+        String id = parse(owner(post(BASE + "/drafts"), draftBody("2026-04-10", "1120", "4100", "20", "20"), 201)).get("id").asText();
+        owner(post(BASE + "/drafts/" + id + "/submit"), null, 200);
+        owner(post(BASE + "/drafts/" + id + "/approve"), null, 403);
+        owner(put(BASE + "/settings/self-approval"), "{\"allowed\":true}", 200);
+        assertThat(parse(owner(post(BASE + "/drafts/" + id + "/approve"), null, 200)).get("status").asText()).isEqualTo("POSTED");
+    }
+
+    @Test void aSentBackDraftNeedsAReasonAndCanBeFixedAndResubmitted() throws Exception {
+        owner(put(BASE + "/members"), "{\"email\":\"" + memberEmail + "\",\"role\":\"ACCOUNTANT\"}", 200);
+        String id = json(call(post(BASE + "/drafts"), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "20", "20"))).get("id").asText();
+        call(post(BASE + "/drafts/" + id + "/submit"), memberToken(), workspaceId, null);
+        owner(post(BASE + "/drafts/" + id + "/reject"), "{\"reason\":\" \"}", 400);
+        JsonNode rej = parse(owner(post(BASE + "/drafts/" + id + "/reject"), "{\"reason\":\"Wrong income account\"}", 200));
+        assertThat(rej.get("status").asText()).isEqualTo("REJECTED");
+        assertThat(rej.get("rejectReason").asText()).isEqualTo("Wrong income account");
+        assertThat(status(call(put(BASE + "/drafts/" + id), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "25", "25")))).isEqualTo(200);
+        assertThat(status(call(post(BASE + "/drafts/" + id + "/submit"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(parse(owner(post(BASE + "/drafts/" + id + "/approve"), null, 200)).get("status").asText()).isEqualTo("POSTED");
+    }
+
+    @Test void approvalStillObeysTheLockDateAndOnlyThePreparerCanChangeADraft() throws Exception {
+        owner(put(BASE + "/members"), "{\"email\":\"" + memberEmail + "\",\"role\":\"ACCOUNTANT\"}", 200);
+        String id = json(call(post(BASE + "/drafts"), memberToken(), workspaceId, draftBody("2026-03-10", "1120", "4100", "20", "20"))).get("id").asText();
+        call(post(BASE + "/drafts/" + id + "/submit"), memberToken(), workspaceId, null);
+        owner(put(BASE + "/settings/lock-date"), "{\"lockDate\":\"2026-03-31\"}", 200);
+        owner(post(BASE + "/drafts/" + id + "/approve"), null, 409);   // the date is now in a locked period; the draft stays waiting
+        assertThat(parse(owner(get(BASE + "/drafts/" + id), null, 200)).get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(parse(owner(get(BASE + "/journals"), null, 200)).get("total").asInt()).isZero();
+        // a draft with no date can't be submitted
+        String undated = json(call(post(BASE + "/drafts"), memberToken(), workspaceId, draftBody(null, "1120", "4100", "20", "20"))).get("id").asText();
+        assertThat(status(call(post(BASE + "/drafts/" + undated + "/submit"), memberToken(), workspaceId, null))).isEqualTo(400);
+    }
+
+    @Test void draftsBelongToTheirWorkspaceAndTheViewerCannotCreateThem() throws Exception {
+        String id = parse(owner(post(BASE + "/drafts"), draftBody("2026-04-10", "1120", "4100", "20", "20"), 201)).get("id").asText();
+        assertThat(status(call(get(BASE + "/drafts/" + id), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404);
+        owner(put(BASE + "/members"), "{\"email\":\"" + memberEmail + "\",\"role\":\"VIEWER\"}", 200);
+        assertThat(status(call(post(BASE + "/drafts"), memberToken(), workspaceId, draftBody("2026-04-10", "1120", "4100", "1", "1")))).isEqualTo(403);
+        assertThat(status(call(get(BASE + "/drafts"), memberToken(), workspaceId, null))).isEqualTo(200);
+    }
+
     // ── who may do what ──
     @Test void membersSeeNothingUntilGivenARoleAndRolesLimitWhatTheyCanDo() throws Exception {
         // a plain member has no access at all by default

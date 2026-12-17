@@ -36,6 +36,7 @@ public class AccIndexes {
             mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "date"));
             mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "lines.accountId", "date"));
             mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "reversesId"));
+            mongo.indexOps("acc_drafts").ensureIndex(on(false, "organizationId", "status", "updatedAt"));
             mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
         } catch (RuntimeException e) {
             log.warn("Accounting indexes could not be ensured: {}", e.getMessage());
