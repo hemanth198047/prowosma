@@ -30,7 +30,8 @@ export default function IntegrationsView() {
         <li><strong>E-mail:</strong> quotes and ticket replies are sent through the e-mail service Prowosma already uses. If it isn't set up for your workspace, sending fails with a clear message and nothing is marked as sent.</li>
         <li><strong>Calendar and accounting files:</strong> download them from the Data tab. They are files, not live syncs.</li>
         <li><strong>Quote acceptance link:</strong> a customer can accept or decline from a link without an account. It records name, time and a fingerprint of the quote. It is a simple acceptance, not a certified e-signature.</li>
-        <li><strong>Google Calendar, Outlook, accounting systems (for example Xero) and e-signature providers (for example DocuSign):</strong> not connected. Each needs an account and credentials from that provider, and none has been built or tested.</li>
+        <li><strong>Google Calendar:</strong> uses the Google account you connected for the AI Meeting Assistant. From the Data tab you can add your upcoming planned follow-ups to your own calendar, once each; nothing is read back and no one is invited.</li>
+        <li><strong>Outlook, accounting systems (for example Xero) and e-signature providers (for example DocuSign):</strong> not connected. Each needs an account and credentials from that provider, and none has been built or tested.</li>
       </ul>
     </section>
     <section aria-label="Webhooks">

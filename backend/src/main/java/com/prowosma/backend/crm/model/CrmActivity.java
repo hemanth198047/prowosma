@@ -36,4 +36,6 @@ public class CrmActivity extends CrmBase {
     private String idempotencyKey;
     private String meetingId;               // Prowosma meeting assistant meeting
     private String taskId;                  // Prowosma task, if one was created
+    /** Id of the event this follow-up was added to in its owner's Google Calendar, set once so it is never added twice. */
+    private String googleEventId;
 }

@@ -429,4 +429,61 @@ class CrmMoreToolsTest {
         assertThat(csv).contains("Q-1,2027-03-02,ABC Technologies,INR,'=Licence").contains(",236");
         verify(audit).record(eq(finance), eq("EXPORT"), eq("ACCOUNTING"), eq("csv"), any(), any());
     }
+
+    // ── Google Calendar through the existing Meeting Assistant connection ──
+    com.prowosma.backend.uma.core.UmaCalendar gcal; com.prowosma.backend.uma.core.UmaGoogleAuth gauth;
+    private CrmGoogleCalendar google() { gcal = mock(com.prowosma.backend.uma.core.UmaCalendar.class); gauth = mock(com.prowosma.backend.uma.core.UmaGoogleAuth.class); return new CrmGoogleCalendar(store, audit, gcal, gauth); }
+    private CrmActivity planned(String id, String owner) { CrmActivity a = new CrmActivity(); a.setId(id); a.setOwnerEmail(owner); a.setStatus("PLANNED"); a.setType("FOLLOW_UP"); a.setSubject("Call Priya"); a.setDueAt(Instant.now().plusSeconds(3600)); return a; }
+    private static com.prowosma.backend.uma.core.UmaCalendar.Event event() { return new com.prowosma.backend.uma.core.UmaCalendar.Event("g1", "x", null, null, null, "https://calendar.google.com/e", "confirmed", List.of(), null, null); }
+
+    @Test void statusSaysWhatIsMissing() {
+        CrmGoogleCalendar g = google();
+        when(gauth.configured()).thenReturn(false);
+        assertThat(g.status(manager)).containsEntry("ready", false); assertThat((String) g.status(manager).get("message")).contains("isn't set up");
+        when(gauth.configured()).thenReturn(true); when(gauth.active("orgA", "mgr@a.com")).thenReturn(true); when(gauth.hasScope(eq("orgA"), eq("mgr@a.com"), anyString())).thenReturn(false);
+        assertThat((String) g.status(manager).get("message")).contains("Calendar access");
+        when(gauth.hasScope(eq("orgA"), eq("mgr@a.com"), anyString())).thenReturn(true);
+        assertThat(g.status(manager)).containsEntry("ready", true).doesNotContainKey("message");
+    }
+    @Test void aFollowUpIsAddedToTheOwnersCalendarOnceAndRemembered() {
+        CrmGoogleCalendar g = google(); CrmActivity a = planned("a1", "mgr@a.com");
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("a1"), any())).thenReturn(a);
+        when(gcal.createPlainEvent(eq("orgA"), eq("mgr@a.com"), eq("follow up: Call Priya"), any(), any(), eq("Asia/Kolkata"), any())).thenReturn(event());
+        assertThat(g.add(manager, "a1", "Asia/Kolkata")).containsEntry("added", true).containsEntry("link", "https://calendar.google.com/e");
+        ArgumentCaptor<Update> u = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateFirst(any(Query.class), u.capture(), eq(CrmActivity.class));
+        assertThat(u.getValue().getUpdateObject().toString()).contains("googleEventId").contains("g1");
+        a.setGoogleEventId("g1");
+        assertThatThrownBy(() -> g.add(manager, "a1", null)).extracting("code").isEqualTo("ALREADY_ON_CALENDAR");
+    }
+    @Test void onlyYourOwnPlannedFollowUpsGoToYourCalendar() {
+        CrmGoogleCalendar g = google();
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("theirs"), any())).thenReturn(planned("theirs", "other@a.com"));
+        assertThatThrownBy(() -> g.add(manager, "theirs", null)).extracting("code").isEqualTo("FORBIDDEN");
+        CrmActivity done = planned("done", "mgr@a.com"); done.setStatus("COMPLETED");
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("done"), any())).thenReturn(done);
+        assertThatThrownBy(() -> g.add(manager, "done", null)).extracting("code").isEqualTo("NOT_PLANNED");
+        verifyNoInteractions(gcal);
+        assertThat(CrmGoogleCalendar.eligible(planned("x", "A@a.com"), "a@a.com")).isTrue(); assertThat(CrmGoogleCalendar.eligible(done, "mgr@a.com")).isFalse();
+    }
+    @Test void aGoogleProblemIsShownWithItsHintAndNothingIsRemembered() {
+        CrmGoogleCalendar g = google(); CrmActivity a = planned("a1", "mgr@a.com");
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("a1"), any())).thenReturn(a);
+        when(gcal.createPlainEvent(any(), any(), any(), any(), any(), any(), any())).thenThrow(new com.prowosma.backend.uma.core.UmaException(org.springframework.http.HttpStatus.CONFLICT, "GOOGLE_NOT_CONNECTED", "Your Google account isn't connected.", "Connect it."));
+        assertThatThrownBy(() -> g.add(manager, "a1", null)).extracting("code").isEqualTo("GOOGLE_NOT_CONNECTED");
+        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(CrmActivity.class));
+    }
+    @Test void addAllStopsAtTheFirstProblemAndTellsWhy() {
+        CrmGoogleCalendar g = google();
+        CrmActivity a1 = planned("a1", "mgr@a.com"), a2 = planned("a2", "mgr@a.com");
+        when(mongo.find(any(Query.class), eq(CrmActivity.class))).thenReturn(List.of(a1, a2));
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("a1"), any())).thenReturn(a1);
+        when(store.load(eq(CrmActivity.class), any(), any(), any(), eq("a2"), any())).thenReturn(a2);
+        when(gcal.createPlainEvent(any(), any(), any(), any(), any(), any(), any())).thenReturn(event()).thenThrow(new com.prowosma.backend.uma.core.UmaException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "GOOGLE_UNAVAILABLE", "Google Calendar is busy."));
+        Map<String, Object> r = g.addAll(manager, null);
+        assertThat(r).containsEntry("added", 1).containsEntry("stoppedBecause", "Google Calendar is busy.");
+        ArgumentCaptor<Query> q = ArgumentCaptor.forClass(Query.class);
+        verify(mongo).find(q.capture(), eq(CrmActivity.class));
+        assertThat(q.getValue().getQueryObject().toString()).contains("mgr@a.com").contains("PLANNED").contains("googleEventId");
+    }
 }

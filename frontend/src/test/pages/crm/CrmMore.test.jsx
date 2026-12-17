@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   getPriceBooks: vi.fn(), createPriceBook: vi.fn(), updatePriceBook: vi.fn(), getTerritories: vi.fn(), createTerritory: vi.fn(), updateTerritory: vi.fn(), deleteTerritory: vi.fn(), previewTerritory: vi.fn(),
   partnerPerformance: vi.fn(), mergeRecords: vi.fn(), getDuplicates: vi.fn(), calendarFile: vi.fn(), accountingFile: vi.fn(), exportCsv: vi.fn(),
   emailQuote: vi.fn(), emailTicketReply: vi.fn(), quoteAction: vi.fn(), createAcceptanceLink: vi.fn(), getAcceptanceLinks: vi.fn(), cancelAcceptanceLink: vi.fn(),
-  getSignView: vi.fn(), signAccept: vi.fn(), signDecline: vi.fn(), getPipelines: vi.fn(),
+  googleCalendarStatus: vi.fn(), addAllToGoogle: vi.fn(), getSignView: vi.fn(), signAccept: vi.fn(), signDecline: vi.fn(), getPipelines: vi.fn(),
 }));
 vi.mock("../../../api/crm", () => api);
 vi.mock("../../../pages/crm/download", () => ({ saveBlob: vi.fn() }));
@@ -53,6 +53,7 @@ beforeEach(() => {
   api.getSavedReports.mockResolvedValue([]);
   api.getPriceBooks.mockResolvedValue([]);
   api.getAcceptanceLinks.mockResolvedValue([]);
+  api.googleCalendarStatus.mockResolvedValue({ ready: false, message: "Not connected." });
   api.getTimeline.mockResolvedValue({ items: [] }); api.getAudit.mockResolvedValue([]); api.getDealHistory.mockResolvedValue([]);
 });
 
@@ -306,5 +307,32 @@ describe("the customer's acceptance page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept quote" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("has changed");
     expect(screen.getByRole("button", { name: "Accept quote" })).toBeInTheDocument();
+  });
+});
+
+describe("Google Calendar through the Meeting Assistant connection", () => {
+  it("adds follow-ups when Google is ready and reports what was added", async () => {
+    api.googleCalendarStatus.mockResolvedValue({ ready: true });
+    api.addAllToGoogle.mockResolvedValue({ added: 2, more: false });
+    app("/crm/data");
+    fireEvent.click(await screen.findByRole("button", { name: "Add my follow-ups to Google Calendar" }));
+    expect(await screen.findByText(/Added 2 follow-ups/)).toBeInTheDocument();
+    expect(api.addAllToGoogle).toHaveBeenCalledWith(expect.any(String));
+  });
+  it("says what to do when Google isn't connected, with no button", async () => {
+    api.googleCalendarStatus.mockResolvedValue({ ready: false, message: "Connect your Google account under Connections on the AI Meeting Assistant page." });
+    app("/crm/data");
+    expect(await screen.findByText(/Connect your Google account/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add my follow-ups/ })).toBeNull();
+  });
+  it("shows Google's refusal inline and says when it stopped part-way", async () => {
+    api.googleCalendarStatus.mockResolvedValue({ ready: true });
+    api.addAllToGoogle.mockResolvedValueOnce({ added: 1, more: false, stoppedBecause: "Google Calendar is busy." }).mockRejectedValueOnce({ response: { data: { message: "Google asked for a new sign-in." } } });
+    app("/crm/data");
+    const btn = await screen.findByRole("button", { name: "Add my follow-ups to Google Calendar" });
+    fireEvent.click(btn);
+    expect(await screen.findByText(/Stopped: Google Calendar is busy/)).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Google asked for a new sign-in.");
   });
 });

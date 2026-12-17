@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { accountingFile, calendarFile, commitImport, exportCsv, getCustomFields, getDuplicates, mergeRecords, previewImport, saveCustomFields } from "../../api/crm";
+import { accountingFile, addAllToGoogle, calendarFile, googleCalendarStatus, commitImport, exportCsv, getCustomFields, getDuplicates, mergeRecords, previewImport, saveCustomFields } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { saveBlob } from "./download";
@@ -105,6 +105,18 @@ function ExportPanel({ kinds }) {
 
 /** Files for other tools: a calendar file of your follow-ups and an accounting file of accepted quotes. Snapshots, not live connections. */
 function FilesPanel({ can }) {
+  const [gstatus, setGstatus] = useState(null);
+  const [gmsg, setGmsg] = useState("");
+  const [gbusy, setGbusy] = useState(false);
+  useEffect(() => { if (can("ACTIVITY", "READ")) googleCalendarStatus().then(setGstatus).catch(() => setGstatus(null)); }, [can]);
+  const pushGoogle = async () => {
+    setGbusy(true); setGmsg(""); setProblem("");
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const r = await addAllToGoogle(tz);
+      setGmsg(r.added === 0 && !r.stoppedBecause ? "Nothing to add: every upcoming planned follow-up you own is already on your calendar." : `Added ${r.added} follow-up${r.added === 1 ? "" : "s"} to your Google Calendar.${r.more ? " There are more; run it again." : ""}${r.stoppedBecause ? ` Stopped: ${r.stoppedBecause}` : ""}`);
+    } catch (e) { setProblem(apiErrorMessage(e, "Couldn't reach Google Calendar.")); } finally { setGbusy(false); }
+  };
   const [msg, setMsg] = useState("");
   const [problem, setProblem] = useState("");
   const go = async (fn, name, ok) => {
@@ -114,7 +126,15 @@ function FilesPanel({ can }) {
   return (
     <section aria-label="Files for other tools">
       <h3>Files for your calendar and accounting tools</h3>
-      <p className="crm-muted">These are files you import by hand; they are not live connections and don't update afterwards. Connecting Google Calendar, Outlook or an accounting system directly needs provider accounts and credentials and isn't built yet.</p>
+      <p className="crm-muted">These are files you import by hand; they are not live connections and don't update afterwards. Outlook and accounting systems aren't connected.</p>
+      {can("ACTIVITY", "READ") && gstatus && (
+        <div aria-label="Google Calendar">
+          {gstatus.ready
+            ? <><button type="button" className="btn-primary" disabled={gbusy} onClick={pushGoogle}>{gbusy ? "Adding…" : "Add my follow-ups to Google Calendar"}</button><p className="crm-muted">Uses the Google account you connected for the AI Meeting Assistant. Adds your upcoming planned follow-ups to your own calendar, once each, without inviting anyone. Later changes in the CRM aren't copied to Google.</p></>
+            : <p className="crm-muted">Google Calendar: {gstatus.message}</p>}
+          {gmsg && <p role="status">{gmsg}</p>}
+        </div>
+      )}
       {can("ACTIVITY", "READ") && <button type="button" className="btn-secondary" onClick={() => go(calendarFile, "prowosma-crm.ics", "Calendar file downloaded. Open it in any calendar app to add your planned follow-ups and contract end dates.")}>Download my calendar (.ics)</button>}{" "}
       {can("QUOTE", "EXPORT") && <button type="button" className="btn-secondary" onClick={() => go(accountingFile, "crm-accepted-quotes.csv", "Downloaded. One row per line of each accepted quote; the export is recorded in the audit trail.")}>Download accepted quotes for accounting (CSV)</button>}
       {msg && <p role="status">{msg}</p>}

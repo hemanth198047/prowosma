@@ -31,9 +31,10 @@ public class CrmToolsController {
     private final CrmMailer mailer;
     private final CrmSignatures signatures;
     private final CrmCalendarAccounting files;
+    private final CrmGoogleCalendar google;
 
-    public CrmToolsController(CrmContext context, CrmCustomFields custom, CrmImportExport io, CrmMerge merge, CrmQuotas quotas, CrmAssistant assistant, CrmWebhooks webhooks, CrmSavedReports reports, CrmPriceBooks priceBooks, CrmTerritories territories, CrmPartners partners, CrmMailer mailer, CrmSignatures signatures, CrmCalendarAccounting files) {
-        this.context = context; this.custom = custom; this.io = io; this.merge = merge; this.quotas = quotas; this.assistant = assistant; this.webhooks = webhooks; this.reports = reports; this.priceBooks = priceBooks; this.territories = territories; this.partners = partners; this.mailer = mailer; this.signatures = signatures; this.files = files;
+    public CrmToolsController(CrmContext context, CrmCustomFields custom, CrmImportExport io, CrmMerge merge, CrmQuotas quotas, CrmAssistant assistant, CrmWebhooks webhooks, CrmSavedReports reports, CrmPriceBooks priceBooks, CrmTerritories territories, CrmPartners partners, CrmMailer mailer, CrmSignatures signatures, CrmCalendarAccounting files, CrmGoogleCalendar google) {
+        this.context = context; this.custom = custom; this.io = io; this.merge = merge; this.quotas = quotas; this.assistant = assistant; this.webhooks = webhooks; this.reports = reports; this.priceBooks = priceBooks; this.territories = territories; this.partners = partners; this.mailer = mailer; this.signatures = signatures; this.files = files; this.google = google;
     }
 
     private CrmContext.Ctx ctx(Authentication auth) {
@@ -130,6 +131,9 @@ public class CrmToolsController {
         return ResponseEntity.ok().contentType(new MediaType("text", "calendar", StandardCharsets.UTF_8)).header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"prowosma-crm.ics\"")
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Disposition").body(files.calendar(ctx(a), java.time.Instant.now()).getBytes(StandardCharsets.UTF_8));
     }
+    @GetMapping("/calendar/google/status") public Map<String, Object> googleStatus(Authentication a) { return google.status(ctx(a)); }
+    @PostMapping("/activities/{id}/google-event") public Map<String, Object> googleAdd(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return google.add(ctx(a), id, b == null ? null : (String) b.get("timezone")); }
+    @PostMapping("/calendar/google/add-all") public Map<String, Object> googleAddAll(Authentication a, @RequestBody(required = false) Map<String, Object> b) { return google.addAll(ctx(a), b == null ? null : (String) b.get("timezone")); }
     @GetMapping("/export/accounting") public ResponseEntity<byte[]> accounting(Authentication a) { return csvResponse(files.accountingCsv(ctx(a)), "crm-accepted-quotes"); }
 
     // reports: tables, CSV export and saved definitions

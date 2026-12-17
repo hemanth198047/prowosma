@@ -112,3 +112,8 @@ export const accountingFile = () => client.get("/crm/export/accounting", { respo
 export const getSignView = (token) => client.get(`/public/crm/sign/${token}`).then(unwrap);
 export const signAccept = (token, name, agree) => client.post(`/public/crm/sign/${token}/accept`, { name, agree }).then(unwrap);
 export const signDecline = (token, name, reason) => client.post(`/public/crm/sign/${token}/decline`, { name, reason }).then(unwrap);
+
+// Google Calendar, through the connection made for the AI Meeting Assistant
+export const googleCalendarStatus = () => client.get("/crm/calendar/google/status").then(unwrap);
+export const addAllToGoogle = (timezone) => client.post("/crm/calendar/google/add-all", { timezone }).then(unwrap);
+export const addActivityToGoogle = (id, timezone) => client.post(`/crm/activities/${id}/google-event`, { timezone }).then(unwrap);

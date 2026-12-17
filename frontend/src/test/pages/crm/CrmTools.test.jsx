@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   getTargets: vi.fn(), setTarget: vi.fn(), deleteTarget: vi.fn(), dealBrief: vi.fn(), leadEmailDraft: vi.fn(),
   getWebhooks: vi.fn(), createWebhook: vi.fn(), updateWebhook: vi.fn(), rotateWebhookSecret: vi.fn(), testWebhook: vi.fn(), deleteWebhook: vi.fn(), getWebhookDeliveries: vi.fn(),
 }));
-vi.mock("../../../api/crm", () => api);
+vi.mock("../../../api/crm", () => ({ googleCalendarStatus: () => Promise.resolve({ ready: false, message: "Not connected." }), ...api }));
 
 import CrmLayout from "../../../pages/crm/CrmLayout";
 import CrmList from "../../../pages/crm/CrmList";

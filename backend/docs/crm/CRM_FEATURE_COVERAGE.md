@@ -34,6 +34,7 @@ Status words: **Implemented and verified** · **Implemented, verification pendin
 | Integrations | Sending quotes and ticket replies through the app's e-mail service | Implemented, verification pending (gateway mocked, UI verified); needs mail set up |
 | Integrations | Calendar file and accounting CSV (manual import) | Implemented, verification pending (UI verified) |
 | Integrations | Quote acceptance link (not a certified e-signature) | Implemented, verification pending (UI verified) |
-| Integrations | Google/Outlook calendar sync, accounting systems, telephony, e-signature providers | Requires external credentials; not built |
+| Integrations | Add planned follow-ups to Google Calendar (reuses the Meeting Assistant's Google connection) | Implemented, verification pending (Google mocked, UI verified) |
+| Integrations | Outlook calendar, accounting systems, telephony, e-signature providers | Requires external credentials; not built |
 | Commercial | Price books | Implemented, verification pending (UI verified) |
 | Organisation | Territories with round-robin lead assignment, partners with performance | Implemented, verification pending (UI verified) |
