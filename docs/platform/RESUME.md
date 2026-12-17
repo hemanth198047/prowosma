@@ -1,15 +1,14 @@
 # RESUME
-- Phase: 01 — audit/research/gap analysis
-- Module: platform documentation
-- Branch: setup/project-memory (not pushed yet)
-- Merged feature/prowosma-crm into this branch (clean merge); CRM is IMPLEMENTED_UNVERIFIED, tests not re-run here
-- Completed: docs/platform/MASTER_REQUIREMENTS.md (+ INDEX), CLAUDE.md, memory files initialised
-- Pending: all product features
-- Last completed feature ID: none
-- Next feature ID: none (inventory not yet generated)
-- Files modified: CLAUDE.md (new), docs/platform/* (new)
+- Phase: 01 — audit/research/gap analysis (Part 4 audit docs written; Part 5 research not started)
+- Module: platform foundation
+- Branch: setup/project-memory (pushed; includes merged feature/prowosma-crm)
+- Completed: CLAUDE.md + master requirements + index + memory files; CRM merged; frontend baseline (125 files/1225 tests pass, 9 unhandled errors); backend baseline (1275 tests, 1 pre-existing failure KI-008); audit docs; inventory seeded with 34 CRM rows; sandbox build recipe in BUILD_IN_SANDBOX.md
+- Pending: all other modules; CRM verification against real MongoDB/browser; competitor research
+- Last completed feature ID: none verified complete
+- Next feature ID: CRM-001..CRM-034 verification pass, then CRM-gap rows with NOT_STARTED
+- Files modified: CLAUDE.md, .gitignore (node_modules/dist/build ignored), docs/platform/*, removed tracked symlink frontend/node_modules
 - Database changes: none
-- Tests executed: none
-- Outstanding defects: see KNOWN_ISSUES.md
-- Decisions: see DECISIONS.md (MongoDB/JS stack differs from prompt)
-- Immediate next task: run backend/frontend tests on merged branch, then write the six Part 4 audit documents, then seed MASTER_FEATURE_INVENTORY.json from research.
+- Tests executed: frontend vitest (all pass), backend gradle test (1 failed, see KNOWN_ISSUES KI-008)
+- Outstanding defects: KI-006..KI-009
+- Decisions: D-002, D-004, D-005 (accounting/transactions needs decision before Phase 07)
+- Immediate next task: (1) diagnose KI-008 and the 9 unhandled 429 errors; (2) Part 5 competitor research for Projects (Part 7) and CRM gap rows, expanding MASTER_FEATURE_INVENTORY.json with sourced entries; (3) pick first new vertical slice from CRM NOT_STARTED rows (e.g. price books/multi-level approvals) once KI-008 is understood

@@ -1,0 +1,14 @@
+settingsEvaluated { s ->
+  s.pluginManagement { repositories { mavenCentral(); gradlePluginPortal() } }
+}
+allprojects {
+  repositories { mavenCentral() }
+  configurations.all {
+    exclude group: 'org.springframework.security', module: 'spring-security-saml2-service-provider'
+  }
+}
+allprojects {
+  afterEvaluate {
+    sourceSets.main.java.exclude '**/config/SamlConfig.java', '**/controller/SsoController.java'
+  }
+}

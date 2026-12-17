@@ -5,7 +5,7 @@ Scope: branch `setup/project-memory` = `main` + merged `feature/prowosma-crm`. F
 | Check | Result |
 |---|---|
 | Frontend `npm ci` + `vitest run` | 125 files / 1,225 tests passed; **9 unhandled errors** (HTTP 429 rejections surfaced from `src/test/smoke/pagesDontCrash.test.jsx`, Team page) |
-| Backend `gradlew compileJava` | **Not run**: sandbox proxy blocks `services.gradle.org` (Gradle 9.5.1 distribution download). Backend compile and its 135+ test files are unverified in this session |
+| Backend compile + `gradle test` | Compiles (SAML sources excluded via external init script). 1,275 tests: 1 failed (pre-existing on `main`, KI-008), 1 skipped. In-memory Mongo only; SAML/SSO untested; see BUILD_IN_SANDBOX.md |
 | Frontend `vite build`, ESLint, Playwright e2e | not run |
 | Live MongoDB / browser | not available |
 
