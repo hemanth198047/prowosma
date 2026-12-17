@@ -28,3 +28,7 @@ export const reverseJournal = (id, body) => client.post(`/accounting/journals/${
 
 export const getLedger = (params) => client.get("/accounting/reports/general-ledger", { params }).then(unwrap);
 export const getTrialBalance = (params) => client.get("/accounting/reports/trial-balance", { params }).then(unwrap);
+export const getProfitAndLoss = (params) => client.get("/accounting/reports/profit-and-loss", { params }).then(unwrap);
+export const getBalanceSheet = (params) => client.get("/accounting/reports/balance-sheet", { params }).then(unwrap);
+export const closeFiscalYear = (id, closingAccountId) => client.post(`/accounting/fiscal-years/${id}/close`, { closingAccountId }).then(unwrap);
+export const reopenFiscalYear = (id, memo) => client.post(`/accounting/fiscal-years/${id}/reopen`, { memo }).then(unwrap);

@@ -73,6 +73,10 @@ public class AccountingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(periods.createYear(ctx(a), str(b.get("name")), str(b.get("startDate")), str(b.get("endDate"))));
     }
     @PutMapping("/fiscal-years/{id}/status") public AccFiscalYear yearStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return periods.setYearStatus(ctx(a), id, str(b.get("status"))); }
+    @PostMapping("/fiscal-years/{id}/close")
+    public AccFiscalYear closeYear(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return journals.closeYear(ctx(a), id, str(b.get("closingAccountId"))); }
+    @PostMapping("/fiscal-years/{id}/reopen")
+    public AccFiscalYear reopenYear(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return journals.reopenYear(ctx(a), id, b == null ? null : str(b.get("memo"))); }
     @GetMapping("/settings") public AccSettings settings(Authentication a) { return periods.settings(ctx(a)); }
     @PutMapping("/settings/lock-date") public AccSettings lockDate(Authentication a, @RequestBody Map<String, Object> b) { return periods.setLockDate(ctx(a), str(b.get("lockDate"))); }
     @PutMapping("/settings/currency") public AccSettings currency(Authentication a, @RequestBody Map<String, Object> b) { return periods.setCurrency(ctx(a), str(b.get("currency"))); }
@@ -109,6 +113,11 @@ public class AccountingController {
     public AccReports.Ledger ledger(Authentication a, @RequestParam String accountId, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.generalLedger(ctx(a), accountId, from, to); }
     @GetMapping("/reports/trial-balance")
     public AccReports.TrialBalance trial(Authentication a, @RequestParam(required = false) String asOf, @RequestParam(defaultValue = "false") boolean includeZero) { return reports.trialBalance(ctx(a), asOf, includeZero); }
+
+    @GetMapping("/reports/profit-and-loss")
+    public AccReports.ProfitAndLoss pnl(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.profitAndLoss(ctx(a), from, to); }
+    @GetMapping("/reports/balance-sheet")
+    public AccReports.BalanceSheet balanceSheet(Authentication a, @RequestParam(required = false) String asOf) { return reports.balanceSheet(ctx(a), asOf); }
 
     @ExceptionHandler(AccException.class)
     public ResponseEntity<Map<String, Object>> handle(AccException e) {

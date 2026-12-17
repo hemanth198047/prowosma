@@ -694,10 +694,10 @@
       ],
       "date_researched": "2026-12-17",
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
-      "status": "NOT_STARTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "ERPNext Period Closing Voucher is the reference"
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
+      "limitations": "Closing entry per fiscal year to one chosen equity account; reopen reverses it; closing entry is dated the last day so a lock date on or after year end blocks it (close before locking). No cost-centre-wise closing. Posted before the lock-date race fix (KI-012)."
     },
     {
       "id": "ACC-010",
@@ -742,7 +742,7 @@
       "module": "Accounting",
       "master_part": 9,
       "category": "Reports",
-      "name": "Profit & loss, balance sheet, and scalable aggregation (stored period balances)",
+      "name": "Profit & loss and balance sheet (done); stored period balances and scalable aggregation (not started)",
       "reference_products": [
         "ERPNext"
       ],
@@ -751,10 +751,10 @@
       ],
       "date_researched": "2026-12-17",
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
-      "status": "NOT_STARTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Needed before the 50,000-entry in-memory report limit is reached"
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
+      "limitations": "P&L and balance sheet are computed in memory (50,000-entry cap), single currency, no comparatives or cash-flow statement, no export. Balance sheet shows unclosed earnings inside equity until the year is closed."
     }
   ]
 }

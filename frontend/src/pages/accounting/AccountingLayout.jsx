@@ -7,7 +7,8 @@ import "../../styles/pages/accounting.css";
 
 // [path, label, end, action the person needs]
 const TABS = [["/accounting", "Journal", true, "READ"], ["/accounting/accounts", "Chart of accounts", false, "READ"], ["/accounting/ledger", "General ledger", false, "READ"],
-  ["/accounting/trial-balance", "Trial balance", false, "READ"], ["/accounting/setup", "Setup", false, "READ"]];
+  ["/accounting/trial-balance", "Trial balance", false, "READ"],
+  ["/accounting/profit-and-loss", "Profit and loss", false, "READ"], ["/accounting/balance-sheet", "Balance sheet", false, "READ"], ["/accounting/setup", "Setup", false, "READ"]];
 
 /** Checks the feature switch and the caller's accounting role once, then shows the sub-pages. */
 export default function AccountingLayout() {

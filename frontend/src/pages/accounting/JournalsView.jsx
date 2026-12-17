@@ -146,6 +146,7 @@ export default function JournalsView() {
               <td className="acc-num">{fmt(r.entry.total, d)}</td>
               <td>
                 {r.entry.kind === "REVERSAL" && <span className="acc-badge">Reversal</span>}
+                {r.entry.kind === "CLOSING" && <span className="acc-badge">Year-end closing</span>}
                 {r.reversedByLabel && <span className="acc-badge">Reversed by {r.reversedByLabel}</span>}
               </td>
               <td>{can("POST_JOURNAL") && r.entry.kind === "MANUAL" && !r.reversedById && <button className="btn" type="button" onClick={() => reverse(r)}>Reverse</button>}</td>

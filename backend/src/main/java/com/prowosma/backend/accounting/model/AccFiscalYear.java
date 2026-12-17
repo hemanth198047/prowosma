@@ -18,6 +18,8 @@ public class AccFiscalYear {
     private String endDate;
     /** OPEN or CLOSED. */
     private String status = "OPEN";
+    /** Set when the year was closed by a closing entry (income and expense moved to equity). */
+    private String closingEntryId;
     private String createdBy;
     private Instant createdAt;
     private Instant updatedAt;

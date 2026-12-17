@@ -32,6 +32,12 @@ public class AccReports {
     public record TbRow(String accountId, String code, String name, String rootType, BigDecimal debit, BigDecimal credit) {}
     public record TrialBalance(String asOf, String currency, List<TbRow> rows, BigDecimal totalDebit, BigDecimal totalCredit, boolean balanced) {}
 
+    public record StmtRow(String accountId, String code, String name, BigDecimal amount) {}
+    public record Section(String rootType, List<StmtRow> rows, BigDecimal total) {}
+    public record ProfitAndLoss(String from, String to, String currency, Section income, Section expense, BigDecimal netProfit) {}
+    /** earnings = income minus expense up to the date, shown inside equity until a period-closing entry moves it (not built yet). */
+    public record BalanceSheet(String asOf, String currency, Section assets, Section liabilities, Section equity, BigDecimal earnings, BigDecimal totalLiabilitiesAndEquity, boolean balanced) {}
+
     private static Criteria org(AccContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
 
     public Ledger generalLedger(AccContext.Ctx c, String accountId, String from, String to) {
@@ -82,5 +88,69 @@ public class AccReports {
             rows.add(new TbRow(a.getId(), a.getCode(), a.getName(), a.getRootType(), AccMoney.fit(d, currency), AccMoney.fit(cc, currency)));
         }
         return new TrialBalance(t, currency, rows, AccMoney.fit(td, currency), AccMoney.fit(tc, currency), td.compareTo(tc) == 0);
+    }
+
+    /** Natural-direction balance per ledger account for entries dated in [from, to] (from may be null). */
+    private Map<String, BigDecimal> naturalBalances(AccContext.Ctx c, String from, String to, Map<String, AccAccount> accounts, boolean excludeClosing) {
+        Criteria cr = org(c).and("date").lte(to);
+        if (from != null) cr = org(c).andOperator(Criteria.where("date").gte(from), Criteria.where("date").lte(to));
+        java.util.Set<String> closing = new java.util.HashSet<>();
+        if (excludeClosing) for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("CLOSING")), AccJournalEntry.class)) closing.add(e.getId());
+        if (mongo.count(Query.query(cr), AccJournalEntry.class) > LIMIT) throw AccException.conflict("TOO_LARGE", "There are too many entries for one report. Narrow the dates.");
+        Map<String, BigDecimal> out = new HashMap<>();
+        for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
+            // A profit-and-loss report shows the year's trading, so the closing entry and its reversal are left out of it.
+            if (closing.contains(e.getId()) || (e.getReversesId() != null && closing.contains(e.getReversesId()))) continue;
+            for (AccJournalEntry.Line l : e.getLines()) {
+                AccAccount a = accounts.get(l.getAccountId());
+                if (a == null) continue;
+                BigDecimal net = l.getDebit().subtract(l.getCredit());
+                out.merge(a.getId(), AccRootType.parse(a.getRootType()).debitNormal() ? net : net.negate(), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
+    private Section section(AccRootType type, Map<String, AccAccount> accounts, Map<String, BigDecimal> bal, String cur) {
+        List<StmtRow> rows = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (AccAccount a : accounts.values().stream().sorted(java.util.Comparator.comparing(AccAccount::getCode)).toList()) {
+            if (a.isGroup() || !type.name().equals(a.getRootType())) continue;
+            BigDecimal v = bal.getOrDefault(a.getId(), BigDecimal.ZERO);
+            if (v.signum() == 0) continue;
+            total = total.add(v);
+            rows.add(new StmtRow(a.getId(), a.getCode(), a.getName(), AccMoney.fit(v, cur)));
+        }
+        return new Section(type.name(), rows, AccMoney.fit(total, cur));
+    }
+
+    private Map<String, AccAccount> accountsById(AccContext.Ctx c) {
+        Map<String, AccAccount> m = new java.util.LinkedHashMap<>();
+        for (AccAccount a : mongo.find(Query.query(org(c)).with(Sort.by("code")), AccAccount.class)) m.put(a.getId(), a);
+        return m;
+    }
+
+    public ProfitAndLoss profitAndLoss(AccContext.Ctx c, String from, String to) {
+        c.require(AccAction.READ);
+        String t = to == null || to.isBlank() ? LocalDate.now().toString() : PostingGate.parse(to, "to date").toString();
+        String f = from == null || from.isBlank() ? t.substring(0, 4) + "-01-01" : PostingGate.parse(from, "from date").toString();
+        if (f.compareTo(t) > 0) throw AccException.invalid("RANGE", "The from date is after the to date.");
+        String cur = periods.settings(c).getBaseCurrency();
+        Map<String, AccAccount> accounts = accountsById(c);
+        Map<String, BigDecimal> bal = naturalBalances(c, f, t, accounts, true);
+        Section inc = section(AccRootType.INCOME, accounts, bal, cur), exp = section(AccRootType.EXPENSE, accounts, bal, cur);
+        return new ProfitAndLoss(f, t, cur, inc, exp, AccMoney.fit(inc.total().subtract(exp.total()), cur));
+    }
+
+    public BalanceSheet balanceSheet(AccContext.Ctx c, String asOf) {
+        c.require(AccAction.READ);
+        String t = asOf == null || asOf.isBlank() ? LocalDate.now().toString() : PostingGate.parse(asOf, "as-of date").toString();
+        String cur = periods.settings(c).getBaseCurrency();
+        Map<String, AccAccount> accounts = accountsById(c);
+        Map<String, BigDecimal> bal = naturalBalances(c, null, t, accounts, false);
+        Section a = section(AccRootType.ASSET, accounts, bal, cur), l = section(AccRootType.LIABILITY, accounts, bal, cur), e = section(AccRootType.EQUITY, accounts, bal, cur);
+        BigDecimal earnings = section(AccRootType.INCOME, accounts, bal, cur).total().subtract(section(AccRootType.EXPENSE, accounts, bal, cur).total());
+        BigDecimal right = l.total().add(e.total()).add(earnings);
+        return new BalanceSheet(t, cur, a, l, e, AccMoney.fit(earnings, cur), AccMoney.fit(right, cur), a.total().compareTo(AccMoney.fit(right, cur)) == 0);
     }
 }

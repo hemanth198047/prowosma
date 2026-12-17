@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { createFiscalYear, getAccMembers, getAccSettings, getFiscalYears, setAccMember, setBaseCurrency, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setFiscalYearStatus, setLockDate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -11,6 +11,8 @@ export default function SetupView() {
   const [years, setYears] = useState([]);
   const [settings, setSettings] = useState(null);
   const [members, setMembers] = useState([]);
+  const [equity, setEquity] = useState([]);
+  const [closing, setClosing] = useState({ yearId: "", accountId: "" });
   const [error, setError] = useState(false);
   const [fy, setFy] = useState({ name: "", startDate: "", endDate: "" });
   const [lock, setLock] = useState("");
@@ -23,10 +25,11 @@ export default function SetupView() {
     try {
       setError(false);
       const [y, s] = await Promise.all([getFiscalYears(), getAccSettings()]);
+      if (manage) { try { setEquity((await getAccounts()).filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
       setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setCurrency(s.baseCurrency || "");
       if (people) setMembers(await getAccMembers());
     } catch { setError(true); }
-  }, [people]);
+  }, [people, manage]);
   useEffect(() => { load(); }, [load]);
 
   const run = async (fn, ok) => {
@@ -45,11 +48,31 @@ export default function SetupView() {
           <tbody>
             {years.map((y) => (
               <tr key={y.id}><td>{y.name}</td><td>{y.startDate}</td><td>{y.endDate}</td><td>{y.status}</td>
-                <td>{manage && <button className="btn" type="button" onClick={() => run(() => setFiscalYearStatus(y.id, y.status === "OPEN" ? "CLOSED" : "OPEN"), y.status === "OPEN" ? "Year closed." : "Year reopened.")}>{y.status === "OPEN" ? "Close year" : "Reopen"}</button>}</td></tr>
+                <td>{manage && (y.closingEntryId
+                  ? <button className="btn" type="button" onClick={() => run(() => reopenFiscalYear(y.id), "Year reopened and the closing entry reversed.")}>Reopen year</button>
+                  : <>
+                      <button className="btn" type="button" onClick={() => run(() => setFiscalYearStatus(y.id, y.status === "OPEN" ? "CLOSED" : "OPEN"), y.status === "OPEN" ? "Year closed." : "Year reopened.")}>{y.status === "OPEN" ? "Close year" : "Reopen"}</button>
+                      {y.status === "OPEN" && <button className="btn" type="button" onClick={() => setClosing({ yearId: y.id, accountId: equity[0]?.id || "" })}>Close with closing entry…</button>}
+                    </>)}</td></tr>
             ))}
             {!years.length && <tr><td colSpan={5} className="crm-muted">No fiscal years yet. Add one before posting entries.</td></tr>}
           </tbody>
         </table>
+        {manage && closing.yearId && (
+          <form className="crm-panel" aria-label="Close year with closing entry" onSubmit={(e) => { e.preventDefault(); run(() => closeFiscalYear(closing.yearId, closing.accountId), "Closing entry posted and year closed."); setClosing({ yearId: "", accountId: "" }); }}>
+            <p>Moves this year's income and expenses into one equity account, so the year's profit or loss becomes part of equity, then closes the year. You can undo it with Reopen year.</p>
+            <label>Equity account that receives the profit or loss
+              <select value={closing.accountId} onChange={(e) => setClosing({ ...closing, accountId: e.target.value })} required>
+                <option value="">Choose an account</option>
+                {equity.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+              </select>
+            </label>
+            <div className="crm-toolbar" style={{ marginTop: 8 }}>
+              <button className="btn btn-primary" type="submit" disabled={!closing.accountId}>Post closing entry and close year</button>
+              <button className="btn" type="button" onClick={() => setClosing({ yearId: "", accountId: "" })}>Cancel</button>
+            </div>
+          </form>
+        )}
         {manage && (
           <form className="acc-form-grid" style={{ marginTop: 10 }} aria-label="Add fiscal year" onSubmit={(e) => { e.preventDefault(); run(() => createFiscalYear(fy), "Fiscal year added."); }}>
             <label>Name<input value={fy.name} onChange={(e) => setFy({ ...fy, name: e.target.value })} required /></label>

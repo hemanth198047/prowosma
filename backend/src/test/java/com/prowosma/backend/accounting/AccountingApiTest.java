@@ -257,7 +257,10 @@ class AccountingApiTest extends TwoWorkspaceTestBase {
         posted(entry("2026-02-10", null, "1120", "4100", "1200.25"));
         posted(entry("2026-02-20", null, "5300", "1120", "700"));
         posted(entry("2026-03-05", null, "5300", "2100", "300"));
-        JsonNode tb = parse(owner(get(BASE + "/reports/trial-balance?asOf=2026-12-31"), null, 200));
+        String rawTb = owner(get(BASE + "/reports/trial-balance?asOf=2026-12-31"), null, 200);
+        // The server always writes amounts at the currency's scale. (Jackson's own tree reader strips trailing zeros, which is why the tests compare parsed values by value.)
+        assertThat(rawTb).contains("\"totalDebit\":6500.25").doesNotContain("E+");
+        JsonNode tb = parse(rawTb);
         assertThat(tb.get("balanced").asBoolean()).isTrue();
         assertThat(tb.get("totalDebit").decimalValue()).isEqualByComparingTo(tb.get("totalCredit").decimalValue());
         assertThat(tb.get("totalDebit").decimalValue()).isEqualByComparingTo("6500.25");   // bank 5500.25 + rent 1000.00
@@ -265,6 +268,93 @@ class AccountingApiTest extends TwoWorkspaceTestBase {
         for (JsonNode r : tb.get("rows")) side.put(r.get("code").asText(), r.get("debit").decimalValue().signum() > 0 ? "D" : "C");
         assertThat(side).containsEntry("1120", "D").containsEntry("5300", "D").containsEntry("3100", "C").containsEntry("4100", "C").containsEntry("2100", "C");
         assertThat(side).doesNotContainKey("1000");   // group accounts hold no postings
+    }
+
+    @Test void profitAndLossCoversOnlyThePeriodAndTheBalanceSheetAlwaysBalances() throws Exception {
+        posted(entry("2026-01-02", null, "1120", "3100", "5000"));
+        posted(entry("2026-02-10", null, "1120", "4100", "1200.25"));
+        posted(entry("2026-02-20", null, "5300", "1120", "700"));
+        posted(entry("2026-03-05", null, "5300", "2100", "300"));
+        JsonNode pl = parse(owner(get(BASE + "/reports/profit-and-loss?from=2026-01-01&to=2026-12-31"), null, 200));
+        assertThat(pl.get("income").get("total").decimalValue()).isEqualByComparingTo("1200.25");
+        assertThat(pl.get("expense").get("total").decimalValue()).isEqualByComparingTo("1000");
+        assertThat(pl.get("netProfit").decimalValue()).isEqualByComparingTo("200.25");
+        JsonNode feb = parse(owner(get(BASE + "/reports/profit-and-loss?from=2026-02-01&to=2026-02-28"), null, 200));
+        assertThat(feb.get("netProfit").decimalValue()).isEqualByComparingTo("500.25");   // March expense is outside the period
+        assertThat(feb.get("income").get("rows")).hasSize(1);
+
+        String rawBs = owner(get(BASE + "/reports/balance-sheet?asOf=2026-12-31"), null, 200);
+        assertThat(rawBs).doesNotContain("E+");
+        JsonNode bs = parse(rawBs);
+        assertThat(bs.get("balanced").asBoolean()).isTrue();
+        assertThat(bs.get("assets").get("total").decimalValue()).isEqualByComparingTo("5500.25");
+        assertThat(bs.get("liabilities").get("total").decimalValue()).isEqualByComparingTo("300");
+        assertThat(bs.get("equity").get("total").decimalValue()).isEqualByComparingTo("5000");
+        assertThat(bs.get("earnings").decimalValue()).isEqualByComparingTo("200.25");
+        JsonNode early = parse(owner(get(BASE + "/reports/balance-sheet?asOf=2026-01-31"), null, 200));
+        assertThat(early.get("balanced").asBoolean()).isTrue();
+        assertThat(early.get("assets").get("total").decimalValue()).isEqualByComparingTo("5000");
+        owner(get(BASE + "/reports/profit-and-loss?from=2026-05-01&to=2026-04-01"), null, 400);
+    }
+
+    @Test void closingTheYearMovesProfitToEquityKeepsTheBalanceSheetBalancedAndCanBeUndone() throws Exception {
+        posted(entry("2026-01-02", null, "1120", "3100", "5000"));
+        posted(entry("2026-02-10", null, "1120", "4100", "1200.25"));
+        posted(entry("2026-02-20", null, "5300", "1120", "700"));
+        String yearId = parse(owner(get(BASE + "/fiscal-years"), null, 200)).get(0).get("id").asText();
+        String eq = ids.get("3100"), income = ids.get("4100"), bank = ids.get("1120");
+
+        // not an equity account / not a real account
+        owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{\"closingAccountId\":\"" + income + "\"}", 400);
+        owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{}", 400);
+        // closing needs the same permission as managing periods
+        assertThat(status(call(post(BASE + "/fiscal-years/" + yearId + "/close"), memberToken(), workspaceId, "{\"closingAccountId\":\"" + eq + "\"}"))).isEqualTo(403);
+
+        JsonNode closed = parse(owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{\"closingAccountId\":\"" + eq + "\"}", 200));
+        assertThat(closed.get("status").asText()).isEqualTo("CLOSED");
+        String closingId = closed.get("closingEntryId").asText();
+        // asking again is the same answer, not a second closing entry
+        assertThat(parse(owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{\"closingAccountId\":\"" + eq + "\"}", 200)).get("closingEntryId").asText()).isEqualTo(closingId);
+
+        JsonNode entry = parse(owner(get(BASE + "/journals/" + closingId), null, 200)).get("entry");
+        assertThat(entry.get("kind").asText()).isEqualTo("CLOSING");
+        assertThat(entry.get("date").asText()).isEqualTo("2026-12-31");
+        assertThat(entry.get("total").decimalValue()).isEqualByComparingTo("1200.25");   // income 1200.25 debited; expense 700 credited; 500.25 to equity; each side totals 1200.25
+
+        // the year's own profit and loss is unchanged by the closing entry; the balance sheet now shows the profit inside equity with nothing left over
+        assertThat(parse(owner(get(BASE + "/reports/profit-and-loss?from=2026-01-01&to=2026-12-31"), null, 200)).get("netProfit").decimalValue()).isEqualByComparingTo("500.25");
+        JsonNode bs = parse(owner(get(BASE + "/reports/balance-sheet?asOf=2026-12-31"), null, 200));
+        assertThat(bs.get("balanced").asBoolean()).isTrue();
+        assertThat(bs.get("earnings").decimalValue()).isEqualByComparingTo("0");
+        assertThat(bs.get("equity").get("total").decimalValue()).isEqualByComparingTo("5500.25");
+        // the trial balance after closing has no income or expense left
+        JsonNode tb = parse(owner(get(BASE + "/reports/trial-balance?asOf=2026-12-31"), null, 200));
+        for (JsonNode r : tb.get("rows")) assertThat(r.get("code").asText()).isNotIn("4100", "5300");
+
+        // the year is closed, so nothing posts into it, and the closing entry can't be reversed on its own or by reopening through the plain status call
+        owner(post(BASE + "/journals"), entry("2026-06-01", "late", "1120", "4100", "10"), 409);
+        owner(post(BASE + "/journals/" + closingId + "/reverse"), "{\"date\":\"2026-12-31\"}", 409);
+        owner(put(BASE + "/fiscal-years/" + yearId + "/status"), "{\"status\":\"OPEN\"}", 409);
+
+        // reopening reverses the closing entry and puts income and expense back
+        JsonNode reopened = parse(owner(post(BASE + "/fiscal-years/" + yearId + "/reopen"), "{}", 200));
+        assertThat(reopened.get("status").asText()).isEqualTo("OPEN");
+        assertThat(reopened.path("closingEntryId").isNull() || reopened.path("closingEntryId").isMissingNode()).isTrue();
+        JsonNode tb2 = parse(owner(get(BASE + "/reports/trial-balance?asOf=2026-12-31"), null, 200));
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        for (JsonNode r : tb2.get("rows")) codes.add(r.get("code").asText());
+        assertThat(codes).contains("4100", "5300");
+        assertThat(parse(owner(get(BASE + "/reports/profit-and-loss?from=2026-01-01&to=2026-12-31"), null, 200)).get("netProfit").decimalValue()).isEqualByComparingTo("500.25");
+
+        // and the year can be closed again, as a new closing entry
+        JsonNode again = parse(owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{\"closingAccountId\":\"" + eq + "\"}", 200));
+        assertThat(again.get("closingEntryId").asText()).isNotEqualTo(closingId);
+        assertThat(parse(owner(get(BASE + "/reports/balance-sheet?asOf=2026-12-31"), null, 200)).get("balanced").asBoolean()).isTrue();
+    }
+
+    @Test void aYearWithNothingToCloseSaysSo() throws Exception {
+        String yearId = parse(owner(get(BASE + "/fiscal-years"), null, 200)).get(0).get("id").asText();
+        owner(post(BASE + "/fiscal-years/" + yearId + "/close"), "{\"closingAccountId\":\"" + ids.get("3100") + "\"}", 409);
     }
 
     @Test void theTrialBalanceAsOfADateIgnoresLaterEntries() throws Exception {

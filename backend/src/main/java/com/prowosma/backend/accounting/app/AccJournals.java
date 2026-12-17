@@ -3,6 +3,7 @@ package com.prowosma.backend.accounting.app;
 import com.prowosma.backend.accounting.core.*;
 import com.prowosma.backend.accounting.model.AccAccount;
 import com.prowosma.backend.accounting.model.AccCounter;
+import com.prowosma.backend.accounting.model.AccFiscalYear;
 import com.prowosma.backend.accounting.model.AccJournalEntry;
 import com.prowosma.backend.accounting.model.AccSettings;
 import org.springframework.dao.DuplicateKeyException;
@@ -74,6 +75,11 @@ public class AccJournals {
         c.require(AccAction.POST_JOURNAL);
         AccJournalEntry orig = load(c, id);
         if ("REVERSAL".equals(orig.getKind())) throw AccException.conflict("REVERSAL_OF_REVERSAL", "This entry is already a reversal. Post a new entry instead.");
+        if ("CLOSING".equals(orig.getKind())) throw AccException.conflict("CLOSING_ENTRY", "A closing entry is undone by reopening the fiscal year, not by reversing it here.");
+        return reverseEntry(c, orig, date, memo);
+    }
+
+    private AccJournalEntry reverseEntry(AccContext.Ctx c, AccJournalEntry orig, String date, String memo) {
         String key = "reverse:" + orig.getId();
         AccJournalEntry existing = byKey(c, key);
         if (existing != null) return existing;
@@ -89,6 +95,88 @@ public class AccJournals {
         if (m == null) m = "Reversal of " + orig.getLabel();
         String fp = fingerprint(d, orig.getCurrency(), m, orig.getLabel(), checked.lines());
         return insert(c, build(c, d, m, orig.getLabel(), key, fp, orig.getCurrency(), checked.lines(), checked.total(), accounts, "REVERSAL", orig.getId()), "JOURNAL_REVERSED");
+    }
+
+    /**
+     * Year-end close: moves each income and expense balance of the year into one equity account with a CLOSING entry dated on the last day,
+     * then closes the year. Asking again returns the same closing entry (idempotent), and finishes closing the year if an earlier try stopped half way.
+     */
+    public AccFiscalYear closeYear(AccContext.Ctx c, String yearId, String closingAccountId) {
+        c.require(AccAction.MANAGE_PERIODS); c.require(AccAction.POST_JOURNAL);
+        AccFiscalYear y = periods.year(c, yearId);
+        if ("CLOSED".equals(y.getStatus()) && y.getClosingEntryId() != null) return y;   // already closed this way: same answer
+        if (!"OPEN".equals(y.getStatus())) throw AccException.conflict("YEAR_NOT_OPEN", "Only an open fiscal year can be closed this way.");
+        List<AccJournalEntry> past = mongo.find(Query.query(org(c).and("kind").is("CLOSING").and("reference").is(y.getName()).and("idempotencyKey").regex("^close:" + Pattern.quote(y.getId()) + ":")).with(Sort.by("number")), AccJournalEntry.class);
+        AccJournalEntry entry = null;
+        if (!past.isEmpty()) {   // an earlier try posted the entry but stopped before closing the year: reuse it if it is still in force
+            AccJournalEntry last = past.get(past.size() - 1);
+            if (reversals(c, List.of(last.getId())).isEmpty()) entry = fit(last);
+        }
+        if (entry == null) {
+            AccAccount eq = closingAccountId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(closingAccountId)), AccAccount.class);
+            if (eq == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "Choose the equity account that receives the year's profit or loss.");
+            if (eq.isGroup() || !eq.isActive() || !"EQUITY".equals(eq.getRootType())) throw AccException.invalid("CLOSING_ACCOUNT", "The closing account must be an active equity account that isn't a group.");
+            AccSettings settings = periods.settings(c);
+            List<String> closingIds = closingEntryIds(c);
+            Map<String, java.math.BigDecimal> net = new LinkedHashMap<>();
+            Criteria cr = org(c).andOperator(Criteria.where("date").gte(y.getStartDate()), Criteria.where("date").lte(y.getEndDate()), Criteria.where("kind").ne("CLOSING"));
+            for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
+                if (e.getReversesId() != null && closingIds.contains(e.getReversesId())) continue;
+                for (AccJournalEntry.Line l : e.getLines())
+                    if ("INCOME".equals(l.getRootType()) || "EXPENSE".equals(l.getRootType())) net.merge(l.getAccountId(), l.getDebit().subtract(l.getCredit()), java.math.BigDecimal::add);
+            }
+            List<JournalRules.LineIn> lines = new ArrayList<>();
+            java.math.BigDecimal profit = java.math.BigDecimal.ZERO;   // credits minus debits across income and expense = profit
+            String why = "Close to " + eq.getCode();
+            for (Map.Entry<String, java.math.BigDecimal> n : net.entrySet()) {
+                java.math.BigDecimal v = n.getValue();
+                if (v.signum() == 0) continue;
+                lines.add(v.signum() > 0 ? new JournalRules.LineIn(n.getKey(), java.math.BigDecimal.ZERO, v, why) : new JournalRules.LineIn(n.getKey(), v.negate(), java.math.BigDecimal.ZERO, why));
+                profit = profit.subtract(v);
+            }
+            if (lines.isEmpty()) throw AccException.conflict("NOTHING_TO_CLOSE", "There are no income or expense postings in this year, so there is nothing to move to equity. Use Close year in the list instead.");
+            if (lines.size() > 499) throw AccException.conflict("TOO_MANY_ACCOUNTS", "Too many income and expense accounts to close in one entry.");
+            String what = "Profit or loss for " + y.getName();
+            if (profit.signum() > 0) lines.add(new JournalRules.LineIn(eq.getId(), java.math.BigDecimal.ZERO, profit, what));
+            else if (profit.signum() < 0) lines.add(new JournalRules.LineIn(eq.getId(), profit.negate(), java.math.BigDecimal.ZERO, what));
+            JournalRules.Checked checked = JournalRules.check(lines, settings.getBaseCurrency());
+            String m = "Closing entry for " + y.getName();
+            PostingGate.check(y.getEndDate(), periods.gateYears(c), settings.getPeriodLockDate());
+            Map<String, AccAccount> accounts = accountsFor(c, checked.lines());
+            String fp = fingerprint(y.getEndDate(), settings.getBaseCurrency(), m, y.getName(), checked.lines());
+            entry = insert(c, build(c, y.getEndDate(), m, y.getName(), "close:" + y.getId() + ":" + (past.size() + 1), fp, settings.getBaseCurrency(), checked.lines(), checked.total(), accounts, "CLOSING", null), "YEAR_CLOSING_POSTED");
+        }
+        y.setClosingEntryId(entry.getId());
+        y.setStatus("CLOSED");
+        y = periods.saveYear(y);
+        audit.record(c, "FISCAL_YEAR_CLOSED_WITH_ENTRY", "FISCAL_YEAR", y.getId(), Map.of("entry", entry.getLabel()));
+        return y;
+    }
+
+    /** Undo a year-end close: reopens the year, reverses the closing entry, and clears the link. If the reversal fails the year goes back to closed. */
+    public AccFiscalYear reopenYear(AccContext.Ctx c, String yearId, String memo) {
+        c.require(AccAction.MANAGE_PERIODS); c.require(AccAction.POST_JOURNAL);
+        AccFiscalYear y = periods.year(c, yearId);
+        if (y.getClosingEntryId() == null) throw AccException.conflict("NO_CLOSING_ENTRY", "This year wasn't closed with a closing entry. Use Reopen in the list instead.");
+        AccJournalEntry closing = load(c, y.getClosingEntryId());
+        y.setStatus("OPEN");
+        y = periods.saveYear(y);
+        try {
+            reverseEntry(c, closing, y.getEndDate(), memo == null || memo.isBlank() ? "Reopening " + y.getName() : memo);
+        } catch (RuntimeException ex) {
+            y.setStatus("CLOSED"); periods.saveYear(y);
+            throw ex;
+        }
+        y.setClosingEntryId(null);
+        y = periods.saveYear(y);
+        audit.record(c, "FISCAL_YEAR_REOPENED", "FISCAL_YEAR", y.getId(), Map.of("reversed", closing.getLabel()));
+        return y;
+    }
+
+    public List<String> closingEntryIds(AccContext.Ctx c) {
+        List<String> ids = new ArrayList<>();
+        for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("CLOSING")), AccJournalEntry.class)) ids.add(e.getId());
+        return ids;
     }
 
     public Row get(AccContext.Ctx c, String id) {

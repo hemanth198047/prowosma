@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAccounts, getAccSettings, getLedger, getTrialBalance } from "../../api/accounting";
+import { getAccounts, getAccSettings, getBalanceSheet, getLedger, getProfitAndLoss, getTrialBalance } from "../../api/accounting";
 import { digits, fmt, ROOT_LABEL, today } from "./accHelpers";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -92,6 +92,93 @@ export function TrialBalanceView() {
             <tfoot><tr><th colSpan={3}>Total ({data.currency})</th><th className="acc-num">{fmt(data.totalDebit, d)}</th><th className="acc-num">{fmt(data.totalCredit, d)}</th></tr></tfoot>
           </table>
           <p role="status" className={"acc-balance " + (data.balanced ? "ok" : "bad")}>{data.balanced ? "Debits equal credits." : "Debits and credits differ. Please report this."}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SectionRows({ title, section, d }) {
+  return (
+    <>
+      <tr><th colSpan={3}>{title}</th></tr>
+      {section.rows.map((r) => <tr key={r.accountId}><td>{r.code}</td><td>{r.name}</td><td className="acc-num">{fmt(r.amount, d)}</td></tr>)}
+      {!section.rows.length && <tr><td colSpan={3} className="crm-muted">Nothing posted.</td></tr>}
+      <tr><th colSpan={2}>Total {title.toLowerCase()}</th><th className="acc-num">{fmt(section.total, d)}</th></tr>
+    </>
+  );
+}
+
+export function ProfitAndLossView() {
+  const year = today().slice(0, 4);
+  const [from, setFrom] = useState(`${year}-01-01`);
+  const [to, setTo] = useState(today());
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  async function run(e) {
+    e?.preventDefault();
+    setError("");
+    try { setData(await getProfitAndLoss({ from, to })); }
+    catch (err) { setData(null); setError(errText(err, "Couldn't run the profit and loss report.")); }
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { run(); }, []);
+  const d = digits(data?.currency);
+  return (
+    <div>
+      <form className="crm-toolbar" onSubmit={run} aria-label="Profit and loss filters">
+        <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <button className="btn btn-primary" type="submit">Run</button>
+      </form>
+      {error && <p role="alert" className="crm-error">{error}</p>}
+      {data && (
+        <table className="crm-table">
+          <caption className="crm-muted">{data.from} to {data.to} ({data.currency})</caption>
+          <tbody>
+            <SectionRows title="Income" section={data.income} d={d} />
+            <SectionRows title="Expenses" section={data.expense} d={d} />
+          </tbody>
+          <tfoot><tr><th colSpan={2}>{Number(data.netProfit) < 0 ? "Net loss" : "Net profit"}</th><th className="acc-num">{fmt(data.netProfit, d)}</th></tr></tfoot>
+        </table>
+      )}
+    </div>
+  );
+}
+
+export function BalanceSheetView() {
+  const [asOf, setAsOf] = useState(today());
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  async function run(e) {
+    e?.preventDefault();
+    setError("");
+    try { setData(await getBalanceSheet({ asOf })); }
+    catch (err) { setData(null); setError(errText(err, "Couldn't run the balance sheet.")); }
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { run(); }, []);
+  const d = digits(data?.currency);
+  return (
+    <div>
+      <form className="crm-toolbar" onSubmit={run} aria-label="Balance sheet filters">
+        <label>As of <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+        <button className="btn btn-primary" type="submit">Run</button>
+      </form>
+      {error && <p role="alert" className="crm-error">{error}</p>}
+      {data && (
+        <>
+          <table className="crm-table">
+            <caption className="crm-muted">As of {data.asOf} ({data.currency})</caption>
+            <tbody>
+              <SectionRows title="Assets" section={data.assets} d={d} />
+              <SectionRows title="Liabilities" section={data.liabilities} d={d} />
+              <SectionRows title="Equity" section={data.equity} d={d} />
+              <tr><td /><td>Earnings not yet closed to equity</td><td className="acc-num">{fmt(data.earnings, d)}</td></tr>
+            </tbody>
+            <tfoot><tr><th colSpan={2}>Total liabilities and equity</th><th className="acc-num">{fmt(data.totalLiabilitiesAndEquity, d)}</th></tr></tfoot>
+          </table>
+          <p role="status" className={"acc-balance " + (data.balanced ? "ok" : "bad")}>{data.balanced ? "Assets equal liabilities plus equity." : "Assets and liabilities plus equity differ. Please report this."}</p>
         </>
       )}
     </div>

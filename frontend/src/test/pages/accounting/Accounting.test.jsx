@@ -1,18 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ToastContext } from "../../../components/ToastContext";
 
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
-  getTrialBalance: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
+  getFiscalYears: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
 import AccountingLayout from "../../../pages/accounting/AccountingLayout";
 import JournalsView from "../../../pages/accounting/JournalsView";
+import SetupView from "../../../pages/accounting/SetupView";
 import ChartView from "../../../pages/accounting/ChartView";
-import { TrialBalanceView } from "../../../pages/accounting/ReportsView";
+import { TrialBalanceView, ProfitAndLossView, BalanceSheetView } from "../../../pages/accounting/ReportsView";
 import { toMinor, fromMinor, totals, fmt, today } from "../../../pages/accounting/accHelpers";
 
 const ACCOUNTS = [
@@ -29,7 +31,10 @@ function app(path = "/accounting") {
         <Route path="/accounting" element={<AccountingLayout />}>
           <Route index element={<JournalsView />} />
           <Route path="accounts" element={<ChartView />} />
+          <Route path="setup" element={<SetupView />} />
           <Route path="trial-balance" element={<TrialBalanceView />} />
+          <Route path="profit-and-loss" element={<ProfitAndLossView />} />
+          <Route path="balance-sheet" element={<BalanceSheetView />} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -196,5 +201,75 @@ describe("ChartView and TrialBalanceView", () => {
     api.getTrialBalance.mockResolvedValue({ asOf: "2026-04-30", currency: "INR", balanced: false, totalDebit: "2.00", totalCredit: "1.00", rows: [] });
     app("/accounting/trial-balance");
     expect(await screen.findByText(/Debits and credits differ/)).toBeTruthy();
+  });
+});
+
+describe("statements", () => {
+  const sec = (type, rows) => ({ rootType: type, rows, total: rows.reduce((a, r) => a + Number(r.amount), 0).toFixed(2) });
+  it("shows profit and loss with net profit", async () => {
+    api.getProfitAndLoss.mockResolvedValue({ from: "2026-01-01", to: "2026-12-31", currency: "INR", income: sec("INCOME", [{ accountId: "a2", code: "4100", name: "Sales", amount: "1200.25" }]), expense: sec("EXPENSE", []), netProfit: "1200.25" });
+    app("/accounting/profit-and-loss");
+    expect(await screen.findByText("Net profit")).toBeTruthy();
+    expect(screen.getAllByText("1,200.25").length).toBeGreaterThan(0);
+  });
+  it("labels a negative result as a loss", async () => {
+    api.getProfitAndLoss.mockResolvedValue({ from: "2026-01-01", to: "2026-12-31", currency: "INR", income: sec("INCOME", []), expense: sec("EXPENSE", []), netProfit: "-50.00" });
+    app("/accounting/profit-and-loss");
+    expect(await screen.findByText("Net loss")).toBeTruthy();
+  });
+  it("shows the balance sheet and its balanced notice, or a warning", async () => {
+    const base = { asOf: "2026-12-31", currency: "INR", assets: sec("ASSET", [{ accountId: "a1", code: "1120", name: "Bank", amount: "10.00" }]), liabilities: sec("LIABILITY", []), equity: sec("EQUITY", [{ accountId: "q", code: "3100", name: "Capital", amount: "10.00" }]), earnings: "0.00", totalLiabilitiesAndEquity: "10.00" };
+    api.getBalanceSheet.mockResolvedValue({ ...base, balanced: true });
+    const { unmount } = app("/accounting/balance-sheet");
+    expect(await screen.findByText("Assets equal liabilities plus equity.")).toBeTruthy();
+    unmount();
+    api.getBalanceSheet.mockResolvedValue({ ...base, balanced: false });
+    app("/accounting/balance-sheet");
+    expect(await screen.findByText(/differ/)).toBeTruthy();
+  });
+  it("shows the server's reason when a report is refused", async () => {
+    api.getProfitAndLoss.mockRejectedValue({ response: { data: { message: "The from date is after the to date." } } });
+    app("/accounting/profit-and-loss");
+    expect(await screen.findByText("The from date is after the to date.")).toBeTruthy();
+  });
+});
+
+describe("year-end closing", () => {
+  const YEAR = { id: "y1", name: "FY 2026", startDate: "2026-01-01", endDate: "2026-12-31", status: "OPEN" };
+  beforeEach(() => {
+    api.getFiscalYears.mockResolvedValue([YEAR]);
+    api.getAccounts.mockResolvedValue([...ACCOUNTS, { id: "q1", code: "3100", name: "Retained earnings", rootType: "EQUITY", group: false, active: true }]);
+    api.getAccMembers.mockResolvedValue([]);
+  });
+  it("closes a year with the chosen equity account", async () => {
+    api.closeFiscalYear.mockResolvedValue({ ...YEAR, status: "CLOSED", closingEntryId: "e9" });
+    app("/accounting/setup");
+    fireEvent.click(await screen.findByText("Close with closing entry…"));
+    fireEvent.change(await screen.findByLabelText(/Equity account/), { target: { value: "q1" } });
+    fireEvent.click(screen.getByText("Post closing entry and close year"));
+    await waitFor(() => expect(api.closeFiscalYear).toHaveBeenCalledWith("y1", "q1"));
+  });
+  it("offers Reopen year, not the plain reopen, for a year closed with an entry", async () => {
+    api.getFiscalYears.mockResolvedValue([{ ...YEAR, status: "CLOSED", closingEntryId: "e9" }]);
+    api.reopenFiscalYear.mockResolvedValue({ ...YEAR });
+    app("/accounting/setup");
+    fireEvent.click(await screen.findByText("Reopen year"));
+    await waitFor(() => expect(api.reopenFiscalYear).toHaveBeenCalledWith("y1"));
+    expect(screen.queryByText("Reopen")).toBeNull();
+  });
+  it("shows the server's reason when closing is refused", async () => {
+    api.closeFiscalYear.mockRejectedValue({ response: { data: { message: "There are no income or expense postings in this year." } } });
+    const show = vi.fn();
+    render(
+      <ToastContext.Provider value={{ show }}>
+        <MemoryRouter initialEntries={["/accounting/setup"]}>
+          <Routes><Route path="/accounting" element={<AccountingLayout />}><Route path="setup" element={<SetupView />} /></Route></Routes>
+        </MemoryRouter>
+      </ToastContext.Provider>
+    );
+    fireEvent.click(await screen.findByText("Close with closing entry…"));
+    fireEvent.change(await screen.findByLabelText(/Equity account/), { target: { value: "q1" } });
+    fireEvent.click(screen.getByText("Post closing entry and close year"));
+    await waitFor(() => expect(show).toHaveBeenCalledWith("There are no income or expense postings in this year.", "error"));
   });
 });

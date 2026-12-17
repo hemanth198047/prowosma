@@ -55,11 +55,24 @@ public class AccPeriods {
         return y;
     }
 
+    public AccFiscalYear year(AccContext.Ctx c, String id) {
+        AccFiscalYear y = id == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), AccFiscalYear.class);
+        if (y == null) throw AccException.notFound("fiscal year");
+        return y;
+    }
+
+    public AccFiscalYear saveYear(AccFiscalYear y) {
+        y.setUpdatedAt(Instant.now());
+        try { return mongo.save(y); } catch (org.springframework.dao.OptimisticLockingFailureException ex) { throw AccException.conflict("CHANGED", "Someone else changed this year. Reload and try again."); }
+    }
+
     public AccFiscalYear setYearStatus(AccContext.Ctx c, String id, String status) {
         c.require(AccAction.MANAGE_PERIODS);
         if (!"OPEN".equals(status) && !"CLOSED".equals(status)) throw AccException.invalid("STATUS", "Status must be OPEN or CLOSED.");
         AccFiscalYear y = id == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), AccFiscalYear.class);
         if (y == null) throw AccException.notFound("fiscal year");
+        if ("OPEN".equals(status) && y.getClosingEntryId() != null)
+            throw AccException.conflict("YEAR_HAS_CLOSING_ENTRY", "This year was closed with a closing entry. Use \"Reopen year\", which reverses that entry.");
         if (!status.equals(y.getStatus())) {
             String from = y.getStatus();
             y.setStatus(status); y.setUpdatedAt(Instant.now());
