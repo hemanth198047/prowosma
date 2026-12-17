@@ -74,6 +74,20 @@ public class UmaCalendar {
         return e;
     }
 
+    /** A plain event on the person's own calendar: no attendees, no Meet link, no invitations sent. Returns the Google event id and link. */
+    public Event createPlainEvent(String org, String email, String title, Instant start, Instant end, String timezone, String description) {
+        requireCalendar(org, email);
+        String token = auth.accessToken(org, email);
+        String tz = validZone(timezone);
+        ObjectNode body = om.createObjectNode();
+        body.put("summary", title);
+        if (description != null && !description.isBlank()) body.put("description", description);
+        body.putObject("start").put("dateTime", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(start.atZone(ZoneId.of(tz)))).put("timeZone", tz);
+        body.putObject("end").put("dateTime", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(end.atZone(ZoneId.of(tz)))).put("timeZone", tz);
+        body.putObject("reminders").put("useDefault", true);
+        return toEvent(call("POST", BASE + "?sendUpdates=none", token, body.toString()));
+    }
+
     /**
      * Puts people who are missing from the Google event onto it; Google sends each of them its own invitation (and from then on they are
      * "invited", so Meet lets them in without asking the host). Returns the addresses added. People already on the event are left untouched.

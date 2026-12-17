@@ -8,7 +8,7 @@ import {
   FileStack, Gauge, Presentation, PiggyBank, Shuffle, Clock, Users, Building2,
   MessageSquare, History, Workflow, Zap, ArrowLeftRight, Plug, Download,
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
-  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award,
+  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -17,6 +17,8 @@ export const NAV_TOP = [
   // One place for meetings: notes, recordings, transcripts and links, with summaries, decisions and action items.
   // (It took over the old Meetings notes page and the first Meeting assistant; an admin can still turn it off.)
   { to: "/meetings", label: "Meetings", icon: Mic, gate: { can: "USE_MEETING_ASSISTANT", flag: "aiMeetingAssistant" } },
+  // The CRM page checks its own switch (Admin Centre → Feature flags: crm) and the person's CRM role, and says so plainly when either is off.
+  { to: "/crm", label: "CRM", icon: Handshake },
 ];
 
 export const NAV_GROUPS = [
