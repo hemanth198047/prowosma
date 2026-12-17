@@ -68,6 +68,9 @@ const CrmHome = lazy(() => import("./pages/crm/CrmHome"));
 const CrmList = lazy(() => import("./pages/crm/CrmList"));
 const CrmRecord = lazy(() => import("./pages/crm/RecordRouter"));
 const DealsBoard = lazy(() => import("./pages/crm/DealsBoard"));
+const CrmSuccess = lazy(() => import("./pages/crm/SuccessView"));
+const CrmReports = lazy(() => import("./pages/crm/ReportsView"));
+const CrmAutomations = lazy(() => import("./pages/crm/AutomationView"));
 const AiMeetingGoogleCallback = lazy(() => import("./pages/AiMeetingGoogleCallback"));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const MeetingPlatforms = lazy(() => import("./pages/MeetingPlatforms"));
@@ -544,6 +547,9 @@ function AppShell() {
                     <Route path="contacts" element={<CrmList kind="contacts" />} />
                     <Route path="deals" element={<DealsBoard />} />
                     {["quotes", "contracts", "products", "campaigns", "tickets", "articles"].map((k) => <Route key={k} path={k} element={<CrmList kind={k} />} />)}
+                    <Route path="success" element={<CrmSuccess />} />
+                    <Route path="reports" element={<CrmReports />} />
+                    <Route path="automations" element={<CrmAutomations />} />
                     <Route path=":kind/:id" element={<CrmRecord />} />
                   </Route>
                   <Route path="/meetings" element={<ProtectedRoute><AiMeetingAssistant /></ProtectedRoute>} />

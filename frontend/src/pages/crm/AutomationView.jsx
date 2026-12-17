@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useState } from "react";
+import { createRule, deleteRule, getRules, getRuns, updateRule } from "../../api/crm";
+import { useToast } from "../../components/ToastContext";
+import { apiErrorMessage } from "../../utils/apiError";
+
+const EVENTS = { LEAD_CREATED: "A lead is created", DEAL_CREATED: "A deal is created", DEAL_STAGE_CHANGED: "A deal changes stage", TICKET_CREATED: "A ticket is created" };
+const OPS = { EQUALS: "is", NOT_EQUALS: "is not", CONTAINS: "contains", IN: "is one of (a|b)", GT: "is more than", LT: "is less than", EXISTS: "is filled in" };
+const ACTIONS = { CREATE_FOLLOW_UP: "Create a follow-up", ADD_TAG: "Add a tag", ASSIGN_OWNER: "Assign to someone" };
+
+export default function AutomationView() {
+  const { show } = useToast();
+  const [rules, setRules] = useState(null);
+  const [runs, setRuns] = useState([]);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(() => Promise.all([getRules(), getRuns()]).then(([r, u]) => { setRules(r); setRuns(u); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
+  useEffect(() => { load(); }, [load]);
+  if (error) return <p role="alert" className="crm-error">{error}</p>;
+  if (!rules) return <p role="status">Loading…</p>;
+
+  const toggle = (r) => updateRule(r.id, { enabled: !r.enabled }).then(() => { show(r.enabled ? "Rule turned off" : "Rule turned on", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't change the rule."), "error"));
+  const remove = (r) => deleteRule(r.id).then(() => { show("Rule removed", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't remove the rule."), "error"));
+
+  return (
+    <section aria-label="Automations">
+      <div className="crm-toolbar"><button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add rule</button></div>
+      <p className="crm-muted">A rule runs after someone's change is saved. It can add a follow-up, a tag or an owner. A rule that fails never blocks the change; the problem shows in the run log below.</p>
+      {adding && <RuleForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); show("Rule added", "success"); load(); }} />}
+      {rules.length === 0 && !adding && <div className="empty-state"><h2>No automations yet</h2><p>For example: when a deal moves to Proposal, create a follow-up in 3 days.</p></div>}
+      <ul className="crm-timeline">
+        {rules.map((r) => (
+          <li key={r.id}>
+            <strong>{r.name}</strong> <span className="crm-muted">{r.enabled ? "On" : "Off"}{r.lastRunAt ? ` · last ran ${new Date(r.lastRunAt).toLocaleString()}` : " · hasn't run yet"}</span>
+            <p>When {EVENTS[r.event]?.toLowerCase()}{r.conditions.length > 0 && <> and {r.conditions.map((c) => `${c.field} ${OPS[c.op]} ${c.value || ""}`.trim()).join(" and ")}</>}, then {r.actions.map((a) => `${ACTIONS[a.type]?.toLowerCase()} (${Object.values(a.params || {}).join(", ")})`).join(", ")}.</p>
+            <button type="button" className="btn-secondary" onClick={() => toggle(r)}>{r.enabled ? "Turn off" : "Turn on"}</button>{" "}
+            <button type="button" className="btn-secondary" onClick={() => remove(r)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <h3>Recent runs</h3>
+      {runs.length === 0 ? <p className="crm-muted">Nothing has run yet.</p> : (
+        <table className="crm-table">
+          <thead><tr><th scope="col">When</th><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">What happened</th></tr></thead>
+          <tbody>{runs.map((u) => <tr key={u.id}><td>{new Date(u.at).toLocaleString()}</td><td>{u.ruleName}</td><td>{u.status}</td><td>{u.message}</td></tr>)}</tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function RuleForm({ onClose, onSaved }) {
+  const [name, setName] = useState("");
+  const [event, setEvent] = useState("DEAL_STAGE_CHANGED");
+  const [cond, setCond] = useState({ field: "", op: "EQUALS", value: "" });
+  const [action, setAction] = useState("CREATE_FOLLOW_UP");
+  const [p, setP] = useState({ subject: "", dueInDays: "3", tag: "", ownerEmail: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault(); setSaving(true); setError("");
+    const params = action === "CREATE_FOLLOW_UP" ? { subject: p.subject.trim(), dueInDays: p.dueInDays } : action === "ADD_TAG" ? { tag: p.tag.trim() } : { ownerEmail: p.ownerEmail.trim() };
+    try { await createRule({ name: name.trim(), event, conditions: cond.field.trim() ? [{ field: cond.field.trim(), op: cond.op, value: cond.value.trim() }] : [], actions: [{ type: action, params }] }); onSaved(); }
+    catch (err) { setError(apiErrorMessage(err, "Couldn't save the rule.")); } finally { setSaving(false); }
+  };
+  return (
+    <form className="crm-convert" aria-label="New rule" onSubmit={submit}>
+      <label className="crm-field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} required /></label>
+      <label className="crm-field"><span>When</span><select value={event} onChange={(e) => setEvent(e.target.value)}>{Object.entries(EVENTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <fieldset className="crm-line"><legend>Only if (optional)</legend>
+        <input aria-label="Field" placeholder="Field, e.g. stageId, priority, source" value={cond.field} onChange={(e) => setCond({ ...cond, field: e.target.value })} />
+        <select aria-label="Condition" value={cond.op} onChange={(e) => setCond({ ...cond, op: e.target.value })}>{Object.entries(OPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <input aria-label="Value" placeholder="Value" value={cond.value} onChange={(e) => setCond({ ...cond, value: e.target.value })} />
+      </fieldset>
+      <label className="crm-field"><span>Then</span><select value={action} onChange={(e) => setAction(e.target.value)}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      {action === "CREATE_FOLLOW_UP" && <><input aria-label="Follow-up subject" placeholder="Follow-up subject" value={p.subject} onChange={(e) => setP({ ...p, subject: e.target.value })} required /><input aria-label="Due in days" type="number" min="0" max="365" value={p.dueInDays} onChange={(e) => setP({ ...p, dueInDays: e.target.value })} /></>}
+      {action === "ADD_TAG" && <input aria-label="Tag" placeholder="Tag" value={p.tag} onChange={(e) => setP({ ...p, tag: e.target.value })} required />}
+      {action === "ASSIGN_OWNER" && <input aria-label="Owner e-mail" type="email" placeholder="owner@company.com" value={p.ownerEmail} onChange={(e) => setP({ ...p, ownerEmail: e.target.value })} required />}
+      {error && <p role="alert" className="crm-error">{error}</p>}
+      <div className="crm-actions"><button type="submit" className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>
+    </form>
+  );
+}

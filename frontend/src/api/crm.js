@@ -47,3 +47,12 @@ export const campaignPerformance = (id) => client.get(`/crm/campaigns/${id}/perf
 export const setTicketStatus = (id, status, resolution) => client.post(`/crm/tickets/${id}/status`, { status, resolution }).then(unwrap);
 export const addTicketComment = (id, body, internal) => client.post(`/crm/tickets/${id}/comments`, { body, internal }).then(unwrap);
 export const publishArticle = (id, publish) => client.post(`/crm/articles/${id}/${publish ? "publish" : "unpublish"}`).then(unwrap);
+
+// Customer success, automation, reports
+export const getAccounts = (band) => client.get("/crm/success/accounts", { params: { band: band || undefined } }).then(unwrap);
+export const getRules = () => client.get("/crm/automation/rules").then(unwrap);
+export const createRule = (body) => client.post("/crm/automation/rules", body).then(unwrap);
+export const updateRule = (id, body) => client.patch(`/crm/automation/rules/${id}`, body).then(unwrap);
+export const deleteRule = (id) => client.delete(`/crm/automation/rules/${id}`);
+export const getRuns = (ruleId) => client.get("/crm/automation/runs", { params: { ruleId: ruleId || undefined } }).then(unwrap);
+export const getReportSummary = () => client.get("/crm/reports/summary").then(unwrap);

@@ -37,4 +37,13 @@ Phase 1 (foundation) and Phase 2 (core CRM). See `CRM_FEATURE_COVERAGE.md` for e
 | Marketing segments, forms, landing pages, journeys, campaign e-mail sending, consent-based mailing | Not implemented | Consent fields exist on contacts; nothing sends |
 | SLA business-hours calendars and escalations; customer portal; public help centre; ticket e-mail-to-case | Not implemented | SLA runs on the calendar clock |
 | Price books, bundles, approvals chains with several levels, e-signature, PDF quote output | Not implemented | One approval rule (discount above 15%) |
-| Customer success, workflow engine, approvals engine, reports/dashboards, AI assistant, partners, integrations | Not implemented | Later phases |
+| Account health, rule matching, report maths (`HealthScore`, `RuleEngine`, `ReportMath`) | Implemented and verified | `CrmInsightCoreTest`: 13 passed |
+| Customer success: health per customer from tickets, logged contact and contracts; unreadable sources named; winning a deal marks its company a customer | Implemented, verification pending (rules verified with store mocked) | `CrmInsightsTest` |
+| Automation: admin-managed rules (lead/deal/ticket events; follow-up, tag, assign actions), run log, hooks in lead/deal/ticket services; failures never block the user's change | Implemented, verification pending (rules verified with store mocked) | `CrmInsightsTest`; hooks never exercised against a live database |
+| Reports: pipeline by stage, forecast by month, win/loss, lead sources, tickets, renewals, scoped to what the role can read | Implemented, verification pending (rules verified with store mocked) | Reads at most 2,000 records per source and says so |
+| Frontend: Customer success, Reports, Automations | Implemented and verified (UI against mocked API) | `CrmInsights.test.jsx`: 11 passed |
+| Generic approval engine (multi-step, any record); only the quote discount approval exists | Not implemented | |
+| Automation: scheduled/time-based triggers, e-mail/notification/webhook actions, multi-condition OR, visual builder | Not implemented | Needs a scheduler and delivery channels |
+| Reports: export (CSV/PDF), saved/custom reports, scheduled delivery, dashboards builder, charts beyond simple bars | Not implemented | |
+| Customer success: success plans, NPS/CSAT surveys, onboarding playbooks, customer portal | Not implemented | Health is derived, not stored or trended |
+| AI assistant, partners, territories, quotas/targets, integrations framework, import/export, custom fields UI, dedupe merge | Not implemented | Later phases |
