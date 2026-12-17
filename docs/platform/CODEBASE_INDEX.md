@@ -21,7 +21,8 @@ Analytics/strategy: Dashboard, ExecutiveDashboard, Analytics, Reports, Insights,
 People/org: Team, OrgChart, Attendance, AccessControl.
 Admin/platform: AdminCenter, Licensing, WhiteLabel, Integrations, DeveloperPortal, Automations, BpmStudio, CustomFields, ImportExport/Importer, WorkspaceSettings/Setup.
 Docs/knowledge: Docs, Sops, Search, Spotlight, Channels.
-Not found on first scan (likely Missing): CRM, accounting/finance, HRMS/payroll, recruitment, inventory, procurement, support desk, marketing, e-sign, LMS, POS.
+CRM (merged from feature/prowosma-crm): backend/src/main/java/com/prowosma/backend/crm, frontend/src/pages/crm (home, lists, deals board, quotes, contracts, tickets, KB, campaigns, success, automations, reports, custom fields, import/export, partners, territories, price books, sign page), frontend/src/test/pages/crm, status docs in backend/docs/crm (CRM_IMPLEMENTATION_STATUS, CRM_FEATURE_COVERAGE, CRM_ARCHITECTURE, CRM_DECISIONS, CRM_TEST_RESULTS).
+Not found on first scan (likely Missing): accounting/finance, HRMS/payroll, recruitment, inventory, procurement, support desk, marketing, e-sign, LMS, POS.
 
 ## Known navigation notes
 Run `grep` on specific packages before editing; this index is deliberately shallow.

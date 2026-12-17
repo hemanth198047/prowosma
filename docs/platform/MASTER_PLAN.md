@@ -9,6 +9,7 @@ Phase sequence: MASTER_REQUIREMENTS.md PART 54 (Phase 01–40). Phases order wor
 | 03 | Auth, permissions, tenant isolation, security | NOT_STARTED (existing assets to verify) |
 | 04 | Design system, navigation, components | NOT_STARTED |
 | 05 | Project/task management completion | NOT_STARTED (substantial existing code) |
-| 06–40 | Per PART 54 | NOT_STARTED |
+| 06 | CRM completion | CRM code merged into this branch; audit/verify against Part 8 pending |
+| 07–40 | Per PART 54 | NOT_STARTED |
 
 Rule: build complete vertical slices (DB → API → UI → permissions → tests), not frontend skeletons.

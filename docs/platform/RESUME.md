@@ -2,6 +2,7 @@
 - Phase: 01 — audit/research/gap analysis
 - Module: platform documentation
 - Branch: setup/project-memory (not pushed yet)
+- Merged feature/prowosma-crm into this branch (clean merge); CRM is IMPLEMENTED_UNVERIFIED, tests not re-run here
 - Completed: docs/platform/MASTER_REQUIREMENTS.md (+ INDEX), CLAUDE.md, memory files initialised
 - Pending: all product features
 - Last completed feature ID: none
@@ -11,4 +12,4 @@
 - Tests executed: none
 - Outstanding defects: see KNOWN_ISSUES.md
 - Decisions: see DECISIONS.md (MongoDB/JS stack differs from prompt)
-- Immediate next task: write the six Part 4 audit documents, then seed MASTER_FEATURE_INVENTORY.json from research.
+- Immediate next task: run backend/frontend tests on merged branch, then write the six Part 4 audit documents, then seed MASTER_FEATURE_INVENTORY.json from research.
