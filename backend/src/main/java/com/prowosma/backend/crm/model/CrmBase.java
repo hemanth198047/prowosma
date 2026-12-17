@@ -26,6 +26,8 @@ public abstract class CrmBase {
     private Instant updatedAt;
     private boolean archived;
     private Instant archivedAt;
+    /** Set when this record was merged into another; the record stays (archived) so old links and the audit trail still make sense. */
+    private String mergedInto;
     @Version private Long version;
     private List<String> tags = new ArrayList<>();
     private Map<String, Object> customFields = new LinkedHashMap<>();

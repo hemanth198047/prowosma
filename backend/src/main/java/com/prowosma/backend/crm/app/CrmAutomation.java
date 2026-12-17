@@ -31,7 +31,13 @@ public class CrmAutomation {
     private final CrmAudit audit;
     private final TeamMemberRepository members;
 
+    private CrmWebhooks webhooks;
+
     public CrmAutomation(CrmStore store, CrmAudit audit, TeamMemberRepository members) { this.store = store; this.audit = audit; this.members = members; }
+
+    /** Optional: when present, every event that can trigger a rule is also offered to the workspace's webhooks. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWebhooks(CrmWebhooks webhooks) { this.webhooks = webhooks; }
 
     // ── administration ───────────────────────────────────────────────────────
     public List<CrmAutomationRule> rules(CrmContext.Ctx ctx) {
@@ -87,6 +93,7 @@ public class CrmAutomation {
     // ── running ──────────────────────────────────────────────────────────────
     /** Called after a lead, deal or ticket was saved. Never throws. */
     public void fire(CrmContext.Ctx ctx, String event, String recordType, String recordId, Object record) {
+        if (webhooks != null) { try { webhooks.dispatch(ctx, event, recordType, recordId, store.facts(record)); } catch (RuntimeException e) { log.warn("CRM webhook dispatch failed for {}: {}", event, e.toString()); } }
         try {
             List<CrmAutomationRule> rules = store.mongo().find(Query.query(Criteria.where("organizationId").is(ctx.org()).and("event").is(event).and("enabled").is(true).and("archived").is(false)).limit(100), CrmAutomationRule.class);
             if (rules.isEmpty()) return;

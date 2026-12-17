@@ -21,8 +21,9 @@ public class CrmDeals {
     private final CrmAudit audit;
     private final CrmPipelines pipelines;
     private final CrmAutomation automation;
+    private final CrmCustomFields custom;
 
-    public CrmDeals(CrmStore store, CrmAudit audit, CrmPipelines pipelines, CrmAutomation automation) { this.store = store; this.audit = audit; this.pipelines = pipelines; this.automation = automation; }
+    public CrmDeals(CrmStore store, CrmAudit audit, CrmPipelines pipelines, CrmAutomation automation, CrmCustomFields custom) { this.custom = custom; this.store = store; this.audit = audit; this.pipelines = pipelines; this.automation = automation; }
 
     public CrmStore.Page<CrmDeal> list(CrmContext.Ctx ctx, String q, String pipelineId, String stageId, String status, String companyId, boolean archived, int page, int size, String sort, boolean desc) {
         List<Criteria> parts = new ArrayList<>();
@@ -40,6 +41,7 @@ public class CrmDeals {
         CrmDeal d = store.create(CrmDeal.class, body, ctx.can(CrmObject.DEAL, CrmAction.ASSIGN) ? FIELDS : CrmParties.without(FIELDS, "ownerEmail"));
         if (d.getName() == null || d.getName().isBlank()) throw CrmException.invalid("A deal needs a name.");
         d.setName(d.getName().trim());
+        custom.check(ctx, "DEAL", d.getCustomFields());
         CrmPipeline p = d.getPipelineId() == null || d.getPipelineId().isBlank() ? pipelines.defaultOf(ctx) : pipelines.get(ctx, d.getPipelineId());
         d.setPipelineId(p.getId());
         List<CrmPipeline.Stage> stages = p.getStages().stream().sorted(Comparator.comparingInt(CrmPipeline.Stage::getOrder)).toList();
@@ -74,6 +76,7 @@ public class CrmDeals {
         d.setPipelineId(pipeline);
         d.setCurrency(d.getCurrency() == null ? "INR" : d.getCurrency().toUpperCase(Locale.ROOT));
         checkMoney(d); checkProbability(d); links(ctx, d);
+        custom.check(ctx, "DEAL", d.getCustomFields());
         CrmDeal saved = store.save(d, ctx, body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "DEAL", id, changes, null);
         return saved;

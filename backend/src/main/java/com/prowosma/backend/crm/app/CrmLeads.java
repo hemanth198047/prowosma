@@ -21,9 +21,10 @@ public class CrmLeads {
     private final CrmPipelines pipelines;
     private final CrmDeals deals;
     private final CrmAutomation automation;
+    private final CrmCustomFields custom;
 
-    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals, CrmAutomation automation) {
-        this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals; this.automation = automation;
+    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals, CrmAutomation automation, CrmCustomFields custom) {
+        this.custom = custom; this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals; this.automation = automation;
     }
 
     public CrmStore.Page<CrmLead> list(CrmContext.Ctx ctx, String q, String status, String category, boolean archived, int page, int size, String sort, boolean desc) {
@@ -39,6 +40,7 @@ public class CrmLeads {
         ctx.require(CrmObject.LEAD, CrmAction.CREATE);
         CrmLead l = store.create(CrmLead.class, body, ctx.can(CrmObject.LEAD, CrmAction.ASSIGN) ? FIELDS : CrmParties.without(FIELDS, "ownerEmail"));
         derive(l);
+        custom.check(ctx, "LEAD", l.getCustomFields());
         if (!allowDuplicate) {
             List<Criteria> or = new ArrayList<>();
             if (l.getEmail() != null) or.add(Criteria.where("email").is(l.getEmail()));
@@ -63,6 +65,7 @@ public class CrmLeads {
         if (body.containsKey("ownerEmail")) ctx.require(CrmObject.LEAD, CrmAction.ASSIGN);
         Map<String, Object> changes = store.patch(l, body, ctx.can(CrmObject.LEAD, CrmAction.ASSIGN) ? FIELDS : CrmParties.without(FIELDS, "ownerEmail"));
         derive(l);
+        custom.check(ctx, "LEAD", l.getCustomFields());
         score(ctx, l);
         CrmLead saved = store.save(l, ctx, body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "LEAD", id, changes, null);

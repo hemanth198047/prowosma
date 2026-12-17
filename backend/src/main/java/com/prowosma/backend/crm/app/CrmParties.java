@@ -16,8 +16,9 @@ public class CrmParties {
 
     private final CrmStore store;
     private final CrmAudit audit;
+    private final CrmCustomFields custom;
 
-    public CrmParties(CrmStore store, CrmAudit audit) { this.store = store; this.audit = audit; }
+    public CrmParties(CrmStore store, CrmAudit audit, CrmCustomFields custom) { this.store = store; this.audit = audit; this.custom = custom; }
 
     // ── companies ────────────────────────────────────────────────────────────
     public CrmStore.Page<CrmCompany> companies(CrmContext.Ctx ctx, String q, String type, boolean archived, int page, int size, String sort, boolean desc) {
@@ -75,6 +76,7 @@ public class CrmParties {
     private void derive(CrmCompany c, CrmContext.Ctx ctx) {
         if (c.getName() == null || c.getName().isBlank()) throw CrmException.invalid("A company needs a name.");
         c.setName(c.getName().trim());
+        custom.check(ctx, "COMPANY", c.getCustomFields());
         c.setNameKey(CrmNormalize.nameKey(c.getName()));
         if (c.getCurrency() != null && !CrmMoney.validCurrency(c.getCurrency())) throw CrmException.invalid("\"" + c.getCurrency() + "\" isn't a currency code.");
         LinkedHashSet<String> doms = new LinkedHashSet<>();
@@ -131,6 +133,7 @@ public class CrmParties {
     private void derive(CrmContact c, CrmContext.Ctx ctx) {
         String first = c.getFirstName() == null ? "" : c.getFirstName().trim(), last = c.getLastName() == null ? "" : c.getLastName().trim();
         if (first.isEmpty() && last.isEmpty()) throw CrmException.invalid("A contact needs a name.");
+        custom.check(ctx, "CONTACT", c.getCustomFields());
         c.setFirstName(first); c.setLastName(last); c.setDisplayName((first + " " + last).trim());
         LinkedHashSet<String> emails = new LinkedHashSet<>();
         for (String e : c.getEmails() == null ? List.<String>of() : c.getEmails()) {
