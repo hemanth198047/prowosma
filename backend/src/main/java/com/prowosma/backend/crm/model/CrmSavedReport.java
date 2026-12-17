@@ -1,0 +1,21 @@
+package com.prowosma.backend.crm.model;
+
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** A report section plus the filters someone chose, so it can be opened again. Private to its creator unless shared with the workspace. */
+@Data
+@EqualsAndHashCode(callSuper = true)
+@Document(collection = "crm_saved_reports")
+public class CrmSavedReport extends CrmBase {
+    private String name;
+    /** pipeline | forecast | winLoss | leadSources | tickets | renewals */
+    private String section;
+    /** Allowed keys: owner (email), from, to (YYYY-MM-DD). */
+    private Map<String, String> filters = new LinkedHashMap<>();
+    private boolean shared;
+}

@@ -18,6 +18,8 @@ public class CrmDeal extends CrmBase {
     private String companyId;
     private List<String> contactIds = new ArrayList<>();
     private String leadId;
+    /** The partner who sourced or sold this deal, if any. */
+    private String partnerId;
     private String pipelineId;
     private String stageId;
     private Instant stageEnteredAt;

@@ -121,4 +121,62 @@ class CrmDataCoreTest {
         assertThat(WebhookSigner.urlProblem("")).isNotNull();
         assertThat(WebhookSigner.urlProblem("ftp://x.example.com")).contains("https");
     }
+
+    // ── territories ──
+    private static TerritoryRules.Territory t(String id, String name, int pr, List<String> countries, List<String> inds, List<String> owners, int cursor) { return new TerritoryRules.Territory(id, name, pr, countries, inds, owners, cursor); }
+    @Test void theMostSpecificLowestPriorityTerritoryWinsAndTiesAreStable() {
+        var india = t("1", "India", 10, List.of("india"), List.of(), List.of("a@x.com"), 0);
+        var indiaIt = t("2", "India IT", 5, List.of("India"), List.of("IT"), List.of("b@x.com"), 0);
+        var rest = t("3", "Rest of world", 999, List.of(), List.of(), List.of("c@x.com"), 0);
+        assertThat(TerritoryRules.match(List.of(india, indiaIt, rest), "India", "it").get().id()).isEqualTo("2");
+        assertThat(TerritoryRules.match(List.of(india, indiaIt, rest), "INDIA", "Retail").get().id()).isEqualTo("1");
+        assertThat(TerritoryRules.match(List.of(india, indiaIt, rest), "Brazil", null).get().id()).isEqualTo("3");
+        assertThat(TerritoryRules.match(List.of(india, indiaIt), "Brazil", null)).isEmpty();
+        assertThat(TerritoryRules.match(List.of(india, indiaIt), null, null)).isEmpty();      // a country rule can't match a lead with no country
+        var a = t("a", "Beta", 10, List.of(), List.of(), List.of("x@x.com"), 0); var b = t("b", "Alpha", 10, List.of(), List.of(), List.of("y@x.com"), 0);
+        assertThat(TerritoryRules.match(List.of(a, b), "x", "y").get().name()).isEqualTo("Alpha");
+        assertThat(TerritoryRules.match(List.of(t("e", "Empty", 1, List.of(), List.of(), List.of(), 0)), "x", "y")).isEmpty();
+    }
+    @Test void ownersTakeTurns() {
+        var tt = t("1", "T", 1, List.of(), List.of(), List.of("a@x.com", "b@x.com", "c@x.com"), 0);
+        assertThat(TerritoryRules.ownerAt(tt)).isEqualTo("a@x.com");
+        assertThat(TerritoryRules.ownerAt(t("1", "T", 1, List.of(), List.of(), tt.owners(), 4))).isEqualTo("b@x.com");
+        assertThat(TerritoryRules.problems("", 0, List.of())).hasSize(3);
+        assertThat(TerritoryRules.problems("X", 5, List.of("a@x.com"))).isEmpty();
+    }
+
+    // ── partners ──
+    @Test void commissionIsRoundedPerCurrencyAndBoundsAreChecked() {
+        assertThat(PartnerMath.commission(new BigDecimal("1500000"), new BigDecimal("7.5"), "INR")).isEqualByComparingTo("112500.00");
+        assertThat(PartnerMath.commission(new BigDecimal("333.33"), new BigDecimal("10"), "USD")).isEqualByComparingTo("33.33");
+        assertThat(PartnerMath.commission(null, new BigDecimal("10"), "INR")).isEqualByComparingTo("0");
+        assertThat(PartnerMath.validPct(new BigDecimal("100"))).isTrue(); assertThat(PartnerMath.validPct(new BigDecimal("100.01"))).isFalse(); assertThat(PartnerMath.validPct(new BigDecimal("-1"))).isFalse(); assertThat(PartnerMath.validPct(null)).isFalse();
+    }
+
+    // ── signature links ──
+    @Test void tokensAreLongRandomAndOnlyTheirHashIsComparable() {
+        String a = SignatureRules.newToken(), b = SignatureRules.newToken();
+        assertThat(a).hasSize(64).isNotEqualTo(b); assertThat(SignatureRules.looksLikeToken(a)).isTrue();
+        assertThat(SignatureRules.looksLikeToken("abc")).isFalse(); assertThat(SignatureRules.looksLikeToken(a.toUpperCase())).isFalse(); assertThat(SignatureRules.looksLikeToken(null)).isFalse();
+        assertThat(SignatureRules.sha256("abc")).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        var now = java.time.Instant.parse("2027-03-01T00:00:00Z");
+        assertThat(SignatureRules.expired(now.plusSeconds(1), now)).isFalse(); assertThat(SignatureRules.expired(now, now)).isTrue(); assertThat(SignatureRules.expired(null, now)).isTrue();
+        assertThat(SignatureRules.validName(" A ")).isFalse(); assertThat(SignatureRules.validName("Priya Rao")).isTrue();
+        assertThat(SignatureRules.tidy("a\r\nb\tc", 10)).isEqualTo("a b c"); assertThat(SignatureRules.tidy("x".repeat(300), 200)).hasSize(200);
+    }
+
+    // ── calendar file ──
+    @Test void calendarTextIsEscapedFoldedAndAnchoredInUtc() {
+        var now = java.time.Instant.parse("2027-03-01T10:00:00Z");
+        String ics = IcsWriter.calendar("Prowosma", List.of(
+                new IcsWriter.Event("a1@x", "Call; Priya, ABC", "Line one\nLine two", java.time.Instant.parse("2027-03-05T09:30:00Z"), 30, null),
+                new IcsWriter.Event("c1@x", "Contract ends", null, null, 0, LocalDate.of(2027, 3, 31))), now);
+        assertThat(ics).startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0").endsWith("END:VCALENDAR\r\n")
+                .contains("SUMMARY:Call\\; Priya\\, ABC").contains("DESCRIPTION:Line one\\nLine two")
+                .contains("DTSTART:20270305T093000Z").contains("DTEND:20270305T100000Z")
+                .contains("DTSTART;VALUE=DATE:20270331").contains("DTEND;VALUE=DATE:20270401").contains("DTSTAMP:20270301T100000Z");
+        String long1 = IcsWriter.calendar("P", List.of(new IcsWriter.Event("u", "é".repeat(100), null, now, 5, null)), now);
+        for (String line : long1.split("\r\n")) assertThat(line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isLessThanOrEqualTo(75);
+        assertThat(long1.replace("\r\n ", "")).contains("SUMMARY:" + "é".repeat(100));
+    }
 }

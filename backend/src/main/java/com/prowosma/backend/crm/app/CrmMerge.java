@@ -30,7 +30,8 @@ public class CrmMerge {
 
     public List<List<Map<String, Object>>> duplicates(CrmContext.Ctx ctx, String kind) {
         boolean company = "companies".equals(kind);
-        if (!company && !"contacts".equals(kind)) throw CrmException.invalid("Duplicates can be found for companies and contacts.");
+        if ("leads".equals(kind)) return leadDuplicates(ctx);
+        if (!company && !"contacts".equals(kind)) throw CrmException.invalid("Duplicates can be found for companies, contacts and leads.");
         rights(ctx, company ? CrmObject.COMPANY : CrmObject.CONTACT);
         List<DuplicateFinder.Item> items = new ArrayList<>();
         if (company) for (CrmCompany c : store.scan(CrmCompany.class, ctx, CrmObject.COMPANY, new Criteria(), LIMIT).items()) {
@@ -51,6 +52,76 @@ public class CrmMerge {
             out.add(g.stream().map(i -> Map.<String, Object>of("id", i.id(), "label", String.valueOf(i.label()))).toList());
         }
         return out;
+    }
+
+    private List<List<Map<String, Object>>> leadDuplicates(CrmContext.Ctx ctx) {
+        rights(ctx, CrmObject.LEAD);
+        List<DuplicateFinder.Item> items = new ArrayList<>();
+        for (CrmLead l : store.scan(CrmLead.class, ctx, CrmObject.LEAD, Criteria.where("status").ne("CONVERTED"), LIMIT).items()) {
+            List<String> keys = new ArrayList<>();
+            if (l.getEmail() != null) keys.add("e:" + l.getEmail());
+            if (l.getPhoneKey() != null) keys.add("p:" + l.getPhoneKey());
+            items.add(new DuplicateFinder.Item(l.getId(), l.getDisplayName(), keys));
+        }
+        List<List<Map<String, Object>>> out = new ArrayList<>();
+        for (List<DuplicateFinder.Item> g : DuplicateFinder.groups(items)) { if (out.size() >= 50) break; out.add(g.stream().map(i -> Map.<String, Object>of("id", i.id(), "label", String.valueOf(i.label()))).toList()); }
+        return out;
+    }
+
+    public Map<String, Object> mergeLeads(CrmContext.Ctx ctx, String survivorId, String duplicateId) {
+        rights(ctx, CrmObject.LEAD);
+        if (survivorId == null || survivorId.equals(duplicateId)) throw CrmException.invalid("Pick two different leads.");
+        CrmLead s = store.load(CrmLead.class, ctx, CrmObject.LEAD, CrmAction.UPDATE, survivorId, "lead"), d = store.load(CrmLead.class, ctx, CrmObject.LEAD, CrmAction.UPDATE, duplicateId, "lead");
+        if (d.getMergedInto() != null && d.getMergedInto().equals(s.getId())) return Map.of("merged", true, "alreadyMerged", true, "survivorId", s.getId());
+        if (s.getMergedInto() != null) throw CrmException.conflict("SURVIVOR_MERGED", "That lead was itself merged into another. Pick the one it was merged into.");
+        if (d.getMergedInto() != null) throw CrmException.conflict("ALREADY_MERGED", "That lead was already merged into another.");
+        if ("CONVERTED".equals(s.getStatus()) || "CONVERTED".equals(d.getStatus())) throw CrmException.conflict("ALREADY_CONVERTED", "A converted lead already has a contact and deal, so it can't be merged. Merge the contacts instead.");
+        fill(s, d, CrmLead::getEmail, (a, v) -> a.setEmail((String) v));
+        fill(s, d, CrmLead::getPhone, (a, v) -> a.setPhone((String) v));
+        fill(s, d, CrmLead::getPhoneKey, (a, v) -> a.setPhoneKey((String) v));
+        fill(s, d, CrmLead::getJobTitle, (a, v) -> a.setJobTitle((String) v));
+        fill(s, d, CrmLead::getCompanyName, (a, v) -> a.setCompanyName((String) v));
+        fill(s, d, CrmLead::getWebsite, (a, v) -> a.setWebsite((String) v));
+        fill(s, d, CrmLead::getCampaignId, (a, v) -> a.setCampaignId((String) v));
+        fill(s, d, CrmLead::getIndustry, (a, v) -> a.setIndustry((String) v));
+        fill(s, d, CrmLead::getCountry, (a, v) -> a.setCountry((String) v));
+        mergeTags(s, d);
+        d.getCustomFields().forEach((k, v) -> s.getCustomFields().putIfAbsent(k, v));
+        store.save(s, ctx, null);
+        long moved = relinkActivities(ctx.org(), "LEAD", d.getId(), s.getId());
+        d.setArchived(true); d.setArchivedAt(Instant.now()); d.setMergedInto(s.getId());
+        store.save(d, ctx, null);
+        audit.record(ctx, "MERGE", "LEAD", s.getId(), Map.of("mergedFrom", Arrays.asList(null, d.getId()), "recordsMoved", Arrays.asList(null, moved)), null);
+        return Map.of("merged", true, "survivorId", s.getId(), "recordsMoved", moved);
+    }
+
+    public Map<String, Object> mergeDeals(CrmContext.Ctx ctx, String survivorId, String duplicateId) {
+        rights(ctx, CrmObject.DEAL);
+        if (survivorId == null || survivorId.equals(duplicateId)) throw CrmException.invalid("Pick two different deals.");
+        CrmDeal s = store.load(CrmDeal.class, ctx, CrmObject.DEAL, CrmAction.UPDATE, survivorId, "deal"), d = store.load(CrmDeal.class, ctx, CrmObject.DEAL, CrmAction.UPDATE, duplicateId, "deal");
+        if (d.getMergedInto() != null && d.getMergedInto().equals(s.getId())) return Map.of("merged", true, "alreadyMerged", true, "survivorId", s.getId());
+        if (s.getMergedInto() != null) throw CrmException.conflict("SURVIVOR_MERGED", "That deal was itself merged into another. Pick the one it was merged into.");
+        if (d.getMergedInto() != null) throw CrmException.conflict("ALREADY_MERGED", "That deal was already merged into another.");
+        if (!"OPEN".equals(s.getStatus()) || !"OPEN".equals(d.getStatus())) throw CrmException.conflict("DEAL_CLOSED", "Only open deals can be merged. Reopen a closed deal first.");
+        if (s.getCompanyId() != null && d.getCompanyId() != null && !s.getCompanyId().equals(d.getCompanyId())) throw CrmException.conflict("DIFFERENT_COMPANY", "These deals belong to different companies. Merge the companies first if they are the same one.");
+        fill(s, d, CrmDeal::getCompanyId, (a, v) -> a.setCompanyId((String) v));
+        fill(s, d, CrmDeal::getNextStep, (a, v) -> a.setNextStep((String) v));
+        fill(s, d, CrmDeal::getDescription, (a, v) -> a.setDescription((String) v));
+        fill(s, d, CrmDeal::getSource, (a, v) -> a.setSource((String) v));
+        fill(s, d, CrmDeal::getLeadId, (a, v) -> a.setLeadId((String) v));
+        fill(s, d, CrmDeal::getProjectId, (a, v) -> a.setProjectId((String) v));
+        s.setContactIds(union(s.getContactIds(), d.getContactIds())); s.setCompetitors(union(s.getCompetitors(), d.getCompetitors())); s.setRisks(union(s.getRisks(), d.getRisks()));
+        mergeTags(s, d);
+        d.getCustomFields().forEach((k, v) -> s.getCustomFields().putIfAbsent(k, v));
+        store.save(s, ctx, null);
+        String org = ctx.org();
+        long moved = 0;
+        for (Class<?> c : List.of(CrmQuote.class, CrmContract.class, CrmTicket.class)) moved += store.mongo().updateMulti(Query.query(Criteria.where("organizationId").is(org).and("dealId").is(d.getId())), new Update().set("dealId", s.getId()), c).getModifiedCount();
+        moved += relinkActivities(org, "DEAL", d.getId(), s.getId());
+        d.setArchived(true); d.setArchivedAt(Instant.now()); d.setMergedInto(s.getId());
+        store.save(d, ctx, null);
+        audit.record(ctx, "MERGE", "DEAL", s.getId(), Map.of("mergedFrom", Arrays.asList(null, d.getId()), "recordsMoved", Arrays.asList(null, moved)), null);
+        return Map.of("merged", true, "survivorId", s.getId(), "recordsMoved", moved);
     }
 
     private static <T> void fill(T survivor, T dup, java.util.function.Function<T, Object> get, java.util.function.BiConsumer<T, Object> set) {

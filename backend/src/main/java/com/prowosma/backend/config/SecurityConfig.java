@@ -76,6 +76,8 @@ public class SecurityConfig {
         // Datadog / Sentry / Jenkins post events here with no login. The secret in the URL
         // (or, for Sentry, also a signature) is the authentication: see InboundEventService.
         "/api/inbound-events/**",
+        // A customer opening a quote link from an e-mail. The unguessable token in the path is the only credential (see CrmSignatures).
+        "/api/public/crm/sign/**",
         // Same shape as /api/auth/**: /providers and /metadata/{id} are
         // pre-login informational endpoints (which SSO buttons to show,
         // what URL to give an IdP admin) with nothing sensitive in them,

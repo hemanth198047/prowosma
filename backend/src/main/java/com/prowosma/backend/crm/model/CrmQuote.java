@@ -19,6 +19,8 @@ public class CrmQuote extends CrmBase {
     private String companyId;
     private String contactId;
     private String title;
+    /** When set, product prices come from this price book (a product it doesn't list sells at list price). */
+    private String priceBookId;
     private String currency = "INR";
     private List<Line> lines = new ArrayList<>();
     /** Worked out by the server from the lines; a request can never set these. */

@@ -15,7 +15,7 @@ import java.util.*;
 
 @Service
 public class CrmDeals {
-    static final Set<String> FIELDS = Set.of("name", "companyId", "contactIds", "leadId", "pipelineId", "amount", "currency", "probability", "expectedCloseDate", "dealType", "source", "nextStep", "description", "competitors", "risks", "teamEmails", "recurringAmount", "oneTimeAmount", "tags", "customFields", "ownerEmail");
+    static final Set<String> FIELDS = Set.of("name", "companyId", "contactIds", "leadId", "partnerId", "pipelineId", "amount", "currency", "probability", "expectedCloseDate", "dealType", "source", "nextStep", "description", "competitors", "risks", "teamEmails", "recurringAmount", "oneTimeAmount", "tags", "customFields", "ownerEmail");
 
     private final CrmStore store;
     private final CrmAudit audit;
@@ -158,6 +158,7 @@ public class CrmDeals {
 
     private void links(CrmContext.Ctx ctx, CrmDeal d) {
         if (d.getCompanyId() != null && !d.getCompanyId().isBlank()) store.loadForLink(CrmCompany.class, ctx, CrmObject.COMPANY, d.getCompanyId(), "company"); else d.setCompanyId(null);
+        if (d.getPartnerId() != null && !d.getPartnerId().isBlank()) store.loadForLink(CrmPartner.class, ctx, CrmObject.PARTNER, d.getPartnerId(), "partner"); else d.setPartnerId(null);
         if (d.getContactIds() == null) d.setContactIds(new ArrayList<>());
         for (String cid : d.getContactIds()) store.loadForLink(CrmContact.class, ctx, CrmObject.CONTACT, cid, "contact");
     }

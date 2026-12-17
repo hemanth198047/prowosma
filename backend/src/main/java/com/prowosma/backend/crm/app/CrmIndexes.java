@@ -46,6 +46,10 @@ public class CrmIndexes {
             ensure("crm_member_roles", on("organizationId", "email").unique());
             ensure("crm_settings", on("organizationId").unique());
             ensure("crm_pipelines", on("organizationId"));
+            ensure("crm_signature_requests", on("tokenHash").unique());
+            ensure("crm_signature_requests", on("organizationId", "quoteId"));
+            for (String c : new String[]{"crm_territories", "crm_partners", "crm_price_books", "crm_saved_reports"}) ensure(c, on("organizationId", "archived"));
+            ensure("crm_deals", on("organizationId", "partnerId"));
         } catch (RuntimeException e) {
             log.warn("CRM indexes could not be ensured: {}", e.getMessage());
         }

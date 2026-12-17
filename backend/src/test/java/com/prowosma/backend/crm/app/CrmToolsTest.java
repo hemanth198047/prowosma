@@ -127,7 +127,7 @@ class CrmToolsTest {
         assertThatThrownBy(() -> m.mergeCompanies(rep, "a", "b")).extracting("code").isEqualTo("FORBIDDEN");
         assertThatThrownBy(() -> m.duplicates(support, "companies")).extracting("code").isEqualTo("FORBIDDEN");
         assertThatThrownBy(() -> m.mergeCompanies(admin, "a", "a")).hasMessageContaining("two different");
-        assertThatThrownBy(() -> m.duplicates(admin, "deals")).hasMessageContaining("companies and contacts");
+        assertThatThrownBy(() -> m.duplicates(admin, "deals")).hasMessageContaining("companies, contacts and leads");
     }
     @Test void aMergeMovesRecordsFillsGapsArchivesTheDuplicateAndLeavesAnAuditTrail() {
         CrmMerge m = merge();

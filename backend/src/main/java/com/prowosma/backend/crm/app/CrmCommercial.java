@@ -15,7 +15,7 @@ import java.util.*;
 @Service
 public class CrmCommercial {
     static final Set<String> PRODUCT_FIELDS = Set.of("sku", "name", "description", "category", "unit", "unitPrice", "currency", "taxPct", "active", "tags", "customFields");
-    static final Set<String> QUOTE_FIELDS = Set.of("dealId", "companyId", "contactId", "title", "currency", "lines", "validUntil", "terms", "notes", "tags", "customFields");
+    static final Set<String> QUOTE_FIELDS = Set.of("dealId", "companyId", "contactId", "title", "priceBookId", "currency", "lines", "validUntil", "terms", "notes", "tags", "customFields");
     static final Set<String> CONTRACT_FIELDS = Set.of("title", "noticeDays", "autoRenew", "notes", "tags", "customFields");
 
     private final CrmStore store;
@@ -120,13 +120,19 @@ public class CrmCommercial {
     /** Fills in product prices where a line names a product and has no price, then prices the whole quote. Totals are never taken from the request. */
     private void price(CrmContext.Ctx ctx, CrmQuote q) {
         List<QuoteMath.Line> lines = new ArrayList<>();
+        CrmPriceBook book = null;
+        if (q.getPriceBookId() != null && !q.getPriceBookId().isBlank()) {
+            book = store.loadForLink(CrmPriceBook.class, ctx, CrmObject.PRODUCT, q.getPriceBookId(), "price book");
+            if (!book.isActive()) throw CrmException.invalid("The price book \"" + book.getName() + "\" is switched off. Pick another or none.");
+            if (!book.getCurrency().equalsIgnoreCase(q.getCurrency())) throw CrmException.invalid("The price book \"" + book.getName() + "\" is in " + book.getCurrency() + ", but this quote is in " + q.getCurrency() + ".");
+        } else q.setPriceBookId(null);
         for (CrmQuote.Line l : q.getLines()) {
             if (l.getProductId() != null && !l.getProductId().isBlank()) {
                 CrmProduct p = store.loadForLink(CrmProduct.class, ctx, CrmObject.PRODUCT, l.getProductId(), "product");
                 if (!p.isActive()) throw CrmException.invalid("\"" + p.getName() + "\" is no longer sold. Pick another product.");
                 if (!p.getCurrency().equalsIgnoreCase(q.getCurrency())) throw CrmException.invalid("\"" + p.getName() + "\" is priced in " + p.getCurrency() + ", but this quote is in " + q.getCurrency() + ".");
                 if (l.getDescription() == null || l.getDescription().isBlank()) l.setDescription(p.getName());
-                if (l.getUnitPrice() == null) l.setUnitPrice(p.getUnitPrice());
+                if (l.getUnitPrice() == null) l.setUnitPrice(CrmPriceBooks.priceFor(book, p));
                 if (l.getTaxPct() == null || l.getTaxPct().signum() == 0) l.setTaxPct(p.getTaxPct());
             }
             lines.add(new QuoteMath.Line(l.getDescription(), l.getQuantity(), l.getUnitPrice(), l.getDiscountPct(), l.getTaxPct()));

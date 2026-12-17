@@ -22,9 +22,10 @@ public class CrmLeads {
     private final CrmDeals deals;
     private final CrmAutomation automation;
     private final CrmCustomFields custom;
+    private final CrmTerritories territories;
 
-    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals, CrmAutomation automation, CrmCustomFields custom) {
-        this.custom = custom; this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals; this.automation = automation;
+    public CrmLeads(CrmStore store, CrmAudit audit, CrmParties parties, CrmPipelines pipelines, CrmDeals deals, CrmAutomation automation, CrmCustomFields custom, CrmTerritories territories) {
+        this.territories = territories; this.custom = custom; this.store = store; this.audit = audit; this.parties = parties; this.pipelines = pipelines; this.deals = deals; this.automation = automation;
     }
 
     public CrmStore.Page<CrmLead> list(CrmContext.Ctx ctx, String q, String status, String category, boolean archived, int page, int size, String sort, boolean desc) {
@@ -51,6 +52,9 @@ public class CrmLeads {
                 if (!dup.isEmpty()) throw CrmException.conflict("POSSIBLE_DUPLICATE", "A lead with the same email or phone already exists.").with("count", dup.size());
             }
         }
+        // a lead nobody was named for goes to the next person in its territory, when one matches (people who may only own their own leads keep what they create)
+        if ((l.getOwnerEmail() == null || l.getOwnerEmail().isBlank()) && !body.containsKey("ownerEmail") && ctx.scope(CrmObject.LEAD, CrmAction.UPDATE) == CrmScope.ALL)
+            territories.nextOwner(ctx, l.getCountry(), l.getIndustry()).ifPresent(l::setOwnerEmail);
         l.setStatus(l.getOwnerEmail() != null && !l.getOwnerEmail().equalsIgnoreCase(ctx.email()) ? "ASSIGNED" : "NEW");
         score(ctx, l);
         CrmLead saved = store.insert(l, ctx, CrmObject.LEAD);
