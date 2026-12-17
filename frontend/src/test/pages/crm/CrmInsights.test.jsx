@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   crmStatus: vi.fn(), crmMe: vi.fn(), getAccounts: vi.fn(), getRules: vi.fn(), createRule: vi.fn(), updateRule: vi.fn(), deleteRule: vi.fn(), getRuns: vi.fn(), getReportSummary: vi.fn(),
 }));
-vi.mock("../../../api/crm", () => api);
+vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), ...api }));
 
 import CrmLayout from "../../../pages/crm/CrmLayout";
 import SuccessView from "../../../pages/crm/SuccessView";

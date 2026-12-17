@@ -4,6 +4,7 @@ import { createRecord, listRecords } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { KINDS, cell, toBody } from "./crmConfig";
+import { CustomFieldInputs, cleanCustom, useCustomFields } from "./CustomFields";
 
 /** One list page for companies, contacts, leads and deals: search, filter, page, and add. */
 export default function CrmList({ kind }) {
@@ -79,6 +80,8 @@ export default function CrmList({ kind }) {
 
 export function CreateDialog({ kind, onClose, onCreated, extra }) {
   const cfg = KINDS[kind];
+  const defs = useCustomFields(cfg.type);
+  const [custom, setCustom] = useState({});
   const [values, setValues] = useState({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -86,7 +89,7 @@ export function CreateDialog({ kind, onClose, onCreated, extra }) {
 
   const submit = async (allowDuplicate) => {
     setSaving(true); setError("");
-    try { const rec = await createRecord(kind, { ...toBody(cfg.fields, values), ...(extra || {}) }, allowDuplicate); onCreated(rec); }
+    try { const rec = await createRecord(kind, { ...toBody(cfg.fields, values), ...(defs.length ? { customFields: cleanCustom(defs, custom) } : {}), ...(extra || {}) }, allowDuplicate); onCreated(rec); }
     catch (e) {
       const d = e?.response?.data;
       if (d?.code === "POSSIBLE_DUPLICATE") setDups(d.matches || []);
@@ -113,6 +116,7 @@ export function CreateDialog({ kind, onClose, onCreated, extra }) {
             )}
           </label>
         ))}
+        <CustomFieldInputs defs={defs} values={custom} onChange={setCustom} />
         {error && <p role="alert" className="crm-error">{error}</p>}
         {dups && dups.length > 0 && (
           <ul className="crm-dups" aria-label="Possible duplicates">{dups.map((d) => <li key={d.id}><Link to={`/crm/${kind}/${d.id}`}>{d.name}</Link></li>)}</ul>

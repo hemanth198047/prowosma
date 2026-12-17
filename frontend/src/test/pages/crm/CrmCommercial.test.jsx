@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   setTicketStatus: vi.fn(), addTicketComment: vi.fn(), publishArticle: vi.fn(), crmSummary: vi.fn(),
   getTimeline: vi.fn(), getAudit: vi.fn(), getDealHistory: vi.fn(), getBoard: vi.fn(), getPipelines: vi.fn(),
 }));
-vi.mock("../../../api/crm", () => api);
+vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), ...api }));
 
 import CrmLayout from "../../../pages/crm/CrmLayout";
 import CrmList from "../../../pages/crm/CrmList";

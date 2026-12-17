@@ -47,3 +47,10 @@
 .crm-reasons { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); }
 .crm-bar { height: 8px; min-width: 2px; background: var(--brand-500); border-radius: 4px; }
 .crm-reports { display: flex; flex-direction: column; gap: 4px; }
+.crm-custom { border: 1px solid var(--border); border-radius: var(--radius-md); margin: 8px 0; padding: 8px 10px; }
+.crm-fieldrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.crm-dupgroup { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; }
+.crm-draft { white-space: pre-wrap; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); font: inherit; }
+.crm-ai { margin: 8px 0; padding: 10px; border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.crm-secret { padding: 10px; border: 1px solid var(--warning-text, #b54708); border-radius: var(--radius-md); margin: 8px 0; }
+.crm-secret code { word-break: break-all; }

@@ -56,3 +56,24 @@ export const updateRule = (id, body) => client.patch(`/crm/automation/rules/${id
 export const deleteRule = (id) => client.delete(`/crm/automation/rules/${id}`);
 export const getRuns = (ruleId) => client.get("/crm/automation/runs", { params: { ruleId: ruleId || undefined } }).then(unwrap);
 export const getReportSummary = () => client.get("/crm/reports/summary").then(unwrap);
+
+// Custom fields, import/export, merge, targets, AI assistant, webhooks
+export const getCustomFields = () => client.get("/crm/custom-fields").then(unwrap);
+export const saveCustomFields = (kind, defs) => client.put(`/crm/custom-fields/${kind}`, defs).then(unwrap);
+export const previewImport = (kind, csv) => client.post(`/crm/import/${kind}/preview`, { csv }).then(unwrap);
+export const commitImport = (kind, csv) => client.post(`/crm/import/${kind}`, { csv }).then(unwrap);
+export const exportCsv = (kind) => client.get(`/crm/export/${kind}`, { responseType: "blob" }).then((r) => ({ blob: r.data, rows: Number(r.headers?.["x-row-count"] ?? 0), partial: r.headers?.["x-partial"] === "true" }));
+export const getDuplicates = (kind) => client.get(`/crm/duplicates/${kind}`).then(unwrap);
+export const mergeRecords = (kind, survivorId, duplicateId) => client.post(`/crm/merge/${kind}`, { survivorId, duplicateId }).then(unwrap);
+export const getTargets = (period) => client.get("/crm/targets", { params: { period } }).then(unwrap);
+export const setTarget = (body) => client.put("/crm/targets", body).then(unwrap);
+export const deleteTarget = (id) => client.delete(`/crm/targets/${id}`);
+export const dealBrief = (id) => client.post(`/crm/assistant/deals/${id}/brief`).then(unwrap);
+export const leadEmailDraft = (id, goal) => client.post(`/crm/assistant/leads/${id}/email`, { goal }).then(unwrap);
+export const getWebhooks = () => client.get("/crm/webhooks").then(unwrap);
+export const createWebhook = (body) => client.post("/crm/webhooks", body).then(unwrap);
+export const updateWebhook = (id, body) => client.patch(`/crm/webhooks/${id}`, body).then(unwrap);
+export const rotateWebhookSecret = (id) => client.post(`/crm/webhooks/${id}/rotate-secret`).then(unwrap);
+export const testWebhook = (id) => client.post(`/crm/webhooks/${id}/test`).then(unwrap);
+export const deleteWebhook = (id) => client.delete(`/crm/webhooks/${id}`);
+export const getWebhookDeliveries = (webhookId) => client.get("/crm/webhooks/deliveries", { params: { webhookId: webhookId || undefined } }).then(unwrap);

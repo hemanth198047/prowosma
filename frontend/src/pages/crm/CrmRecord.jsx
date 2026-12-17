@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { archiveRecord, completeActivity, convertLead, createActivity, getAudit, getDealHistory, getRecord, getTimeline, setLeadStatus } from "../../api/crm";
+import { archiveRecord, completeActivity, convertLead, createActivity, dealBrief, getAudit, getDealHistory, getRecord, getTimeline, leadEmailDraft, setLeadStatus, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { KINDS, money } from "./crmConfig";
 import { DealQuotes } from "./QuoteViews";
+import { CustomFieldInputs, cleanCustom, useCustomFields } from "./CustomFields";
 
 const ACTIVITY_TYPES = ["NOTE", "CALL", "EMAIL", "MEETING", "FOLLOW_UP"];
 
@@ -20,6 +21,7 @@ export default function CrmRecord() {
   const [timeline, setTimeline] = useState([]);
   const [history, setHistory] = useState([]);
   const [tab, setTab] = useState("timeline");
+  const defs = useCustomFields(cfg?.type);
 
   const load = useCallback(async () => {
     try {
@@ -57,7 +59,11 @@ export default function CrmRecord() {
         )}
       </dl>
 
+      {rec.mergedInto && <p className="crm-muted">This record was merged into <Link to={`/crm/${kind}/${rec.mergedInto}`}>another one</Link>.</p>}
+      {defs.length > 0 && <CustomValues kind={kind} defs={defs} rec={rec} canEdit={canUpdate && !rec.archived} onSaved={() => { show("Saved", "success"); load(); }} />}
       {kind === "deals" && <DealQuotes deal={rec} can={can} />}
+      {kind === "deals" && can("DEAL", "READ") && <AiDraft label="Draft a deal brief with AI" run={() => dealBrief(id)} />}
+      {kind === "leads" && can("LEAD", "READ") && rec.status !== "CONVERTED" && <AiDraft label="Draft a first email with AI" goal run={(goal) => leadEmailDraft(id, goal)} />}
       <div className="crm-actions">
         {kind === "leads" && canUpdate && rec.status !== "CONVERTED" && rec.status !== "DISQUALIFIED" && (
           <>
@@ -101,6 +107,62 @@ export default function CrmRecord() {
       )}
       </>}
     </article>
+  );
+}
+
+/** Custom field values of a record, with an edit form for people who may update it. */
+function CustomValues({ kind, defs, rec, canEdit, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState({});
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const shown = (d) => { const v = rec.customFields?.[d.key]; return v === undefined || v === null || v === "" ? "—" : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v); };
+  const save = async (e) => {
+    e.preventDefault(); setSaving(true); setError("");
+    try { await updateRecord(kind, rec.id, { customFields: cleanCustom(defs, values), version: rec.version }); setEditing(false); onSaved(); }
+    catch (err) { setError(apiErrorMessage(err, "Couldn't save the custom fields.")); } finally { setSaving(false); }
+  };
+  if (editing) return (
+    <form onSubmit={save} aria-label="Edit custom fields">
+      <CustomFieldInputs defs={defs} values={values} onChange={setValues} />
+      {error && <p role="alert" className="crm-error">{error}</p>}
+      <button type="submit" className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save"}</button>{" "}
+      <button type="button" className="btn-secondary" onClick={() => setEditing(false)}>Cancel</button>
+    </form>
+  );
+  return (
+    <section aria-label="Custom fields">
+      <dl className="crm-facts">{defs.map((d) => <div key={d.key}><dt>{d.label}</dt><dd>{shown(d)}</dd></div>)}</dl>
+      {canEdit && <button type="button" className="btn-secondary" onClick={() => { setValues({ ...(rec.customFields || {}) }); setEditing(true); }}>Edit custom fields</button>}
+    </section>
+  );
+}
+
+/** A draft from the AI assistant. Always labelled; never applied or sent; says why when AI is unavailable. */
+function AiDraft({ label, run, goal }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [g, setG] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const [result, setResult] = useState(null);
+  const go = async () => {
+    setBusy(true); setProblem(null); setResult(null);
+    try { setResult(await run(g.trim() || undefined)); }
+    catch (e) { const d = e?.response?.data; setProblem({ message: d?.message || "The AI couldn't help with this right now.", hint: d?.hint }); }
+    finally { setBusy(false); }
+  };
+  if (!open) return <p><button type="button" className="btn-secondary" onClick={() => setOpen(true)}>{label}</button></p>;
+  return (
+    <section className="crm-ai" aria-label={label}>
+      {goal && <label className="crm-field"><span>What should the email achieve?</span><input value={g} maxLength={300} placeholder="Introduce us and ask for a short call" onChange={(e) => setG(e.target.value)} /></label>}
+      <button type="button" className="btn-primary" disabled={busy} onClick={go}>{busy ? "Writing…" : result ? "Try again" : "Write it"}</button>{" "}
+      <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Close</button>
+      <p className="crm-muted">Names, stage and amounts are sent to your workspace's AI provider. Email addresses and phone numbers are not.</p>
+      {problem && <p role="alert" className="crm-error">{problem.message} {problem.hint}</p>}
+      {result && <><p className="crm-muted" role="note">{result.label}</p><pre className="crm-draft" aria-label="AI draft">{result.text}</pre>
+        <button type="button" className="btn-secondary" onClick={() => { navigator.clipboard?.writeText(result.text); setText("Copied"); }}>Copy</button> <span className="crm-muted" role="status">{text}</span></>}
+    </section>
   );
 }
 
