@@ -15,7 +15,8 @@ Run in a sandbox with no Gradle, no MongoDB and no browser. Backend tests are co
 | `CrmToolsTest` (custom field wiring, import/export, merge, targets, AI assistant, webhooks) | 28 passed |
 | `CrmMoreToolsTest` (lead/deal merge, report tables and saved reports, price books, territories, partners, e-mail with a fake gateway, acceptance links, calendar and accounting files) | 31 passed |
 | `CrmDataCoreTest` now also covers territory matching, commission maths, signature tokens and the calendar file | 17 passed |
-| All backend CRM tests in one run | 186 passed, 0 failed |
+| All backend CRM unit tests in one run (also under the real Gradle build) | 186 passed, 0 failed |
+| `CrmAcceptanceLinkIT` (real Spring filter chain, in-memory Mongo-compatible server) | 7 passed |
 | Frontend `Crm.test.jsx` | 16 passed |
 | Frontend `CrmCommercial.test.jsx` | 20 passed |
 | Frontend `CrmInsights.test.jsx` | 11 passed |
