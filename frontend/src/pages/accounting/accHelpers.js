@@ -39,5 +39,9 @@ export function totals(lines, d = 2) {
   return { debit, credit, diff: debit - credit, balanced: valid && debit === credit && debit > 0n, valid };
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// The person's own calendar date (not the UTC date, which is "yesterday" for part of the morning in India).
+export const today = () => {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+};
 export const ROOT_LABEL = { ASSET: "Asset", LIABILITY: "Liability", EQUITY: "Equity", INCOME: "Income", EXPENSE: "Expense" };

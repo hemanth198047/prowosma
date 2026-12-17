@@ -13,7 +13,7 @@ import AccountingLayout from "../../../pages/accounting/AccountingLayout";
 import JournalsView from "../../../pages/accounting/JournalsView";
 import ChartView from "../../../pages/accounting/ChartView";
 import { TrialBalanceView } from "../../../pages/accounting/ReportsView";
-import { toMinor, fromMinor, totals, fmt } from "../../../pages/accounting/accHelpers";
+import { toMinor, fromMinor, totals, fmt, today } from "../../../pages/accounting/accHelpers";
 
 const ACCOUNTS = [
   { id: "a1", code: "1120", name: "Bank", rootType: "ASSET", group: false, active: true },
@@ -63,6 +63,12 @@ describe("accounting money helpers", () => {
   it("flags an unbalanced or invalid entry", () => {
     expect(totals([{ debit: "10", credit: "" }, { debit: "", credit: "9.99" }]).balanced).toBe(false);
     expect(totals([{ debit: "abc", credit: "" }, { debit: "", credit: "1" }]).valid).toBe(false);
+  });
+  it("today() is the local calendar date, not the UTC date", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 17, 1, 30)); // 01:30 local on 17 Dec
+    expect(today()).toBe("2026-12-17");
+    vi.useRealTimers();
   });
   it("formats for display", () => expect(fmt("1000.5")).toBe("1,000.50"));
 });
@@ -127,10 +133,22 @@ describe("JournalsView", () => {
     fireEvent.click(screen.getByText("Post entry"));
     await waitFor(() => expect(api.postJournal).toHaveBeenCalledTimes(1));
     const [body, key] = api.postJournal.mock.calls[0];
-    expect(body.lines[0]).toMatchObject({ accountId: "a1", debit: "1000.50", credit: "0" });
-    expect(body.lines[1]).toMatchObject({ accountId: "a2", debit: "0", credit: "1000.50" });
+    expect(body.lines[0]).toMatchObject({ accountId: "a1", debit: "1000.50", credit: "0.00" });
+    expect(body.lines[1]).toMatchObject({ accountId: "a2", debit: "0.00", credit: "1000.50" });
     expect(typeof key).toBe("string");
     expect(key.length).toBeGreaterThan(8);
+  });
+
+  it("sends typed amounts as plain decimals even when typed with commas", async () => {
+    api.postJournal.mockResolvedValue({ id: "e1", label: "JE-000001" });
+    await openForm();
+    fill(1, "a1", "Debit", "1,00,000.5");
+    fill(2, "a2", "Credit", "1,00,000.50");
+    fireEvent.click(screen.getByText("Post entry"));
+    await waitFor(() => expect(api.postJournal).toHaveBeenCalledTimes(1));
+    const [body] = api.postJournal.mock.calls[0];
+    expect(body.lines[0]).toMatchObject({ debit: "100000.50", credit: "0.00" });
+    expect(body.lines[1]).toMatchObject({ debit: "0.00", credit: "100000.50" });
   });
 
   it("shows the server's reason when posting is refused (e.g. locked period)", async () => {

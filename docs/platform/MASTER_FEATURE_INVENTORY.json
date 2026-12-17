@@ -527,15 +527,13 @@
       "category": "Foundation",
       "name": "Per-workspace accounting feature switch, roles (admin/accountant/viewer) and audit trail",
       "reference_products": [
-        "Xero",
         "ERPNext"
       ],
       "source_urls": [
-        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting; role matrix, tenant isolation and audit tests",
@@ -548,14 +546,13 @@
       "category": "Chart of accounts",
       "name": "Chart of accounts with 5 root types, group vs ledger accounts, parent/cycle rules, archive, starter chart",
       "reference_products": [
-        "ERPNext",
-        "Xero"
+        "ERPNext"
       ],
       "source_urls": [
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
@@ -571,10 +568,10 @@
         "ERPNext"
       ],
       "source_urls": [
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/closing-accounting-books-in-erpnext"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
@@ -591,11 +588,12 @@
         "Zoho"
       ],
       "source_urls": [
-        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
-        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+        "https://wise-sync.freshdesk.com/support/solutions/articles/36000041312-faq-setting-and-working-with-lock-dates-in-xero",
+        "https://help.dext.com/en/articles/105721-how-do-xero-lock-dates-affect-publishing-in-dext",
+        "https://docs.frappe.io/erpnext/closing-accounting-books-in-erpnext"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
@@ -613,11 +611,11 @@
         "Zoho"
       ],
       "source_urls": [
-        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
-        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+        "https://wise-sync.freshdesk.com/support/solutions/articles/36000041312-faq-setting-and-working-with-lock-dates-in-xero",
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting; includes 8-thread idempotency race",
@@ -630,14 +628,14 @@
       "category": "Journals",
       "name": "Reversal of a posted entry as a new linked entry (no edit or delete of posted records)",
       "reference_products": [
-        "Zoho",
-        "Xero"
+        "Zoho"
       ],
       "source_urls": [
-        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html",
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
@@ -650,14 +648,13 @@
       "category": "Reports",
       "name": "General ledger with opening and running balance, and trial balance as of a date",
       "reference_products": [
-        "ERPNext",
-        "Xero"
+        "ERPNext"
       ],
       "source_urls": [
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
@@ -673,10 +670,10 @@
         "Xero"
       ],
       "source_urls": [
-        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)"
+        "https://wise-sync.freshdesk.com/support/solutions/articles/36000041312-faq-setting-and-working-with-lock-dates-in-xero"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,
@@ -692,10 +689,11 @@
         "ERPNext"
       ],
       "source_urls": [
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/period-closing-voucher",
+        "https://docs.frappe.io/erpnext/closing-accounting-books-in-erpnext"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,
@@ -714,7 +712,7 @@
         "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,
@@ -727,14 +725,13 @@
       "category": "Currency",
       "name": "Multi-currency entries with exchange rates and revaluation",
       "reference_products": [
-        "Xero",
         "ERPNext"
       ],
       "source_urls": [
-        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)"
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,
@@ -747,14 +744,13 @@
       "category": "Reports",
       "name": "Profit & loss, balance sheet, and scalable aggregation (stored period balances)",
       "reference_products": [
-        "Xero",
         "ERPNext"
       ],
       "source_urls": [
-        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+        "https://docs.frappe.io/erpnext/accounting-introduction"
       ],
       "date_researched": "2026-12-17",
-      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,

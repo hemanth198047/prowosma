@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts, getAccSettings, listJournals, postJournal, reverseJournal } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
-import { digits, fmt, fromMinor, today, totals } from "./accHelpers";
+import { digits, fmt, fromMinor, toMinor, today, totals } from "./accHelpers";
 
 const blank = () => ({ accountId: "", debit: "", credit: "", description: "" });
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `k-${Date.now()}-${Math.random()}`);
@@ -61,7 +61,7 @@ export default function JournalsView() {
     try {
       const body = {
         date, memo, reference,
-        lines: lines.filter((l) => l.accountId || l.debit || l.credit).map((l) => ({ accountId: l.accountId, debit: l.debit || "0", credit: l.credit || "0", description: l.description })),
+        lines: lines.filter((l) => l.accountId || l.debit || l.credit).map((l) => ({ accountId: l.accountId, debit: fromMinor(toMinor(l.debit, d), d), credit: fromMinor(toMinor(l.credit, d), d), description: l.description })),
       };
       const entry = await postJournal(body, key);
       show(`Posted ${entry.label}.`, "success");

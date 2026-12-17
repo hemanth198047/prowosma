@@ -639,6 +639,8 @@ const DEFAULT_FLAGS = [
   { key:"scim_provisioning", label:"SCIM Provisioning",   desc:"Auto user create/deactivate via IdP",     group:"Security" },
   { key:"saml_sso",          label:"SAML SSO",            desc:"Enterprise single sign-on",               group:"Security" },
   { key:"portfolio_view",    label:"Portfolio View",       desc:"Cross-project health and analytics",      group:"Insights" },
+  { key:"crm",               label:"CRM",                 desc:"Leads, deals, companies, contacts and the sales tools around them", group:"Business" },
+  { key:"accounting",        label:"Accounting",          desc:"Chart of accounts, journal entries, ledger and trial balance", group:"Business" },
 ];
 
 function FeatureFlags() {
