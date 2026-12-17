@@ -36,6 +36,7 @@ function app(path) {
 
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset());
+  api.listRecords.mockResolvedValue({ items: [], total: 0, page: 0, size: 25 });
   api.crmStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.crmMe.mockResolvedValue({ email: "a@b.c", role: "CRM_ADMIN", can: ADMIN_CAN });
 });

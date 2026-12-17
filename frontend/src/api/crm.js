@@ -37,3 +37,13 @@ export const getAudit = (type, id) => client.get(`/crm/audit/${type}/${id}`).the
 // Admin
 export const getCrmMembers = () => client.get("/crm/admin/members").then(unwrap);
 export const setCrmRole = (email, role) => client.put(`/crm/admin/members/${encodeURIComponent(email)}/role`, { role }).then(unwrap);
+
+// Quotes, contracts, campaigns, tickets, knowledge base
+export const quoteAction = (id, action, body) => client.post(`/crm/quotes/${id}/${action}`, body || {}).then(unwrap);
+export const contractFromQuote = (quoteId, body) => client.post(`/crm/quotes/${quoteId}/contract`, body).then(unwrap);
+export const terminateContract = (id, reason) => client.post(`/crm/contracts/${id}/terminate`, { reason }).then(unwrap);
+export const startRenewal = (id) => client.post(`/crm/contracts/${id}/renewal`).then(unwrap);
+export const campaignPerformance = (id) => client.get(`/crm/campaigns/${id}/performance`).then(unwrap);
+export const setTicketStatus = (id, status, resolution) => client.post(`/crm/tickets/${id}/status`, { status, resolution }).then(unwrap);
+export const addTicketComment = (id, body, internal) => client.post(`/crm/tickets/${id}/comments`, { body, internal }).then(unwrap);
+export const publishArticle = (id, publish) => client.post(`/crm/articles/${id}/${publish ? "publish" : "unpublish"}`).then(unwrap);

@@ -53,6 +53,68 @@ export const KINDS = {
   },
 };
 
+Object.assign(KINDS, {
+  products: {
+    title: "Products", singular: "product", type: "PRODUCT", noTimeline: true,
+    columns: [["name", "Product"], ["sku", "Code"], ["unitPrice", "Price"], ["taxPct", "Tax %"], ["active", "Active"]],
+    fields: [
+      { key: "name", label: "Product name", required: true },
+      { key: "sku", label: "Code (SKU)" },
+      { key: "unitPrice", label: "Price", number: true, required: true },
+      { key: "currency", label: "Currency", placeholder: "INR" },
+      { key: "taxPct", label: "Tax %", number: true },
+      { key: "category", label: "Category" },
+    ],
+    search: "Search products",
+  },
+  quotes: {
+    title: "Quotes", singular: "quote", type: "QUOTE", noTimeline: true, noCreate: true,
+    columns: [["number", "Quote"], ["title", "Title"], ["status", "Status"], ["total", "Total"], ["validUntil", "Valid until"]],
+    fields: [], search: "", filters: { status: ["DRAFT", "PENDING_APPROVAL", "APPROVED", "SENT", "ACCEPTED", "DECLINED", "REJECTED", "EXPIRED"] },
+  },
+  contracts: {
+    title: "Contracts", singular: "contract", type: "CONTRACT", noTimeline: true, noCreate: true,
+    columns: [["number", "Contract"], ["title", "Title"], ["state", "State"], ["value", "Value"], ["endDate", "Ends"]],
+    fields: [], search: "",
+  },
+  campaigns: {
+    title: "Campaigns", singular: "campaign", type: "CAMPAIGN", noTimeline: true,
+    columns: [["name", "Campaign"], ["type", "Type"], ["status", "Status"], ["budget", "Budget"], ["startDate", "Starts"]],
+    fields: [
+      { key: "name", label: "Campaign name", required: true },
+      { key: "type", label: "Type", options: ["EMAIL", "EVENT", "WEBINAR", "ADS", "SOCIAL", "CONTENT", "OTHER"] },
+      { key: "status", label: "Status", options: ["PLANNED", "ACTIVE", "COMPLETED", "CANCELLED"] },
+      { key: "budget", label: "Budget", number: true },
+      { key: "currency", label: "Currency", placeholder: "INR" },
+      { key: "startDate", label: "Start", date: true },
+      { key: "endDate", label: "End", date: true },
+      { key: "goal", label: "Goal" },
+    ],
+    search: "Search campaigns", filters: { status: ["PLANNED", "ACTIVE", "COMPLETED", "CANCELLED"] },
+  },
+  tickets: {
+    title: "Tickets", singular: "ticket", type: "TICKET", noTimeline: true,
+    columns: [["number", "Ticket"], ["subject", "Subject"], ["priority", "Priority"], ["status", "Status"], ["resolutionState", "SLA"], ["ownerEmail", "Assigned"]],
+    fields: [
+      { key: "subject", label: "Subject", required: true },
+      { key: "description", label: "What's wrong?", textarea: true },
+      { key: "priority", label: "Priority", options: ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+      { key: "category", label: "Category" },
+    ],
+    search: "Search tickets", filters: { status: ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED"] },
+  },
+  articles: {
+    title: "Knowledge base", singular: "article", type: "KNOWLEDGE", noTimeline: true,
+    columns: [["title", "Article"], ["category", "Category"], ["status", "Status"]],
+    fields: [
+      { key: "title", label: "Title", required: true },
+      { key: "category", label: "Category" },
+      { key: "body", label: "Article", textarea: true },
+    ],
+    search: "Search articles",
+  },
+});
+
 export function money(amount, currency) {
   if (amount == null || amount === "") return "—";
   const n = Number(amount);
@@ -64,7 +126,8 @@ export function money(amount, currency) {
 export function cell(row, key) {
   const v = row[key];
   if (Array.isArray(v)) return v.length ? v[0] + (v.length > 1 ? ` +${v.length - 1}` : "") : "—";
-  if (key === "amount") return money(v, row.currency);
+  if (key === "amount" || key === "total" || key === "value" || key === "unitPrice" || key === "budget") return money(v, row.currency);
+  if (typeof v === "boolean") return v ? "Yes" : "No";
   if (key === "scoreCategory") return v ? `${v} (${row.score})` : "—";
   return v == null || v === "" ? "—" : String(v);
 }

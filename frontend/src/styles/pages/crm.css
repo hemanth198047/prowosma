@@ -36,3 +36,7 @@
 .crm-activity-form { display: grid; gap: 6px; margin: 10px 0; }
 .crm-timeline { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .crm-timeline li { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
+.crm-line { display: grid; grid-template-columns: 3fr 1fr 1.4fr 1fr 1fr auto; gap: 6px; }
+.crm-article-body { white-space: pre-wrap; padding: 10px 0; }
+.crm-table tfoot td, .crm-table tfoot th { border-top: 1px solid var(--border); }
+@media (max-width: 700px) { .crm-line { grid-template-columns: 1fr 1fr; } }

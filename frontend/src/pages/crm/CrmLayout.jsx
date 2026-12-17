@@ -4,7 +4,10 @@ import { crmMe, crmStatus } from "../../api/crm";
 import PageHeader from "../../components/PageHeader";
 import "../../styles/pages/crm.css";
 
-const TABS = [["/crm", "Home", true], ["/crm/leads", "Leads"], ["/crm/deals", "Deals"], ["/crm/companies", "Companies"], ["/crm/contacts", "Contacts"]];
+// [path, label, end, CRM object the person must be able to read]
+const TABS = [["/crm", "Home", true], ["/crm/leads", "Leads", false, "LEAD"], ["/crm/deals", "Deals", false, "DEAL"], ["/crm/companies", "Companies", false, "COMPANY"], ["/crm/contacts", "Contacts", false, "CONTACT"],
+  ["/crm/quotes", "Quotes", false, "QUOTE"], ["/crm/contracts", "Contracts", false, "CONTRACT"], ["/crm/products", "Products", false, "PRODUCT"],
+  ["/crm/campaigns", "Campaigns", false, "CAMPAIGN"], ["/crm/tickets", "Tickets", false, "TICKET"], ["/crm/articles", "Knowledge base", false, "KNOWLEDGE"]];
 
 export const CrmContext = { me: null };
 
@@ -37,7 +40,7 @@ export default function CrmLayout() {
     <div className="crm-page">
       <PageHeader title="CRM" description="Leads, deals, companies and contacts in one place." />
       <nav className="crm-tabs" aria-label="CRM sections">
-        {TABS.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => "crm-tab" + (isActive ? " active" : "")}>{label}</NavLink>)}
+        {TABS.filter(([, , , obj]) => !obj || can(obj, "READ")).map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => "crm-tab" + (isActive ? " active" : "")}>{label}</NavLink>)}
       </nav>
       <Outlet context={{ me: state.me, can }} />
     </div>

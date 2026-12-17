@@ -33,7 +33,7 @@ export default function CrmList({ kind }) {
     <section aria-label={cfg.title}>
       <div className="crm-toolbar">
         <input type="search" aria-label={cfg.search} placeholder={cfg.search} value={q} onChange={(e) => set({ q: e.target.value, page: "" })} />
-        {cfg.filters?.status && (
+        {cfg.filters?.status && kind !== "deals" && (
           <select aria-label="Status" value={status} onChange={(e) => set({ status: e.target.value, page: "" })}>
             <option value="">All statuses</option>
             {cfg.filters.status.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -44,7 +44,7 @@ export default function CrmList({ kind }) {
             <option value="">All scores</option><option value="HOT">Hot</option><option value="WARM">Warm</option><option value="COLD">Cold</option>
           </select>
         )}
-        {canCreate && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add {cfg.singular}</button>}
+        {canCreate && !cfg.noCreate && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add {cfg.singular}</button>}
       </div>
 
       {error && <p role="alert" className="crm-error">{error} <button type="button" className="btn-secondary" onClick={load}>Try again</button></p>}
@@ -101,7 +101,9 @@ export function CreateDialog({ kind, onClose, onCreated, extra }) {
         {cfg.fields.map((f) => (
           <label key={f.key} className="crm-field">
             <span>{f.label}{f.required ? " *" : ""}</span>
-            {f.options ? (
+            {f.textarea ? (
+              <textarea rows={4} value={values[f.key] || ""} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+            ) : f.options ? (
               <select value={values[f.key] || ""} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
                 <option value="">—</option>{f.options.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>

@@ -4,6 +4,7 @@ import { archiveRecord, completeActivity, convertLead, createActivity, getAudit,
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { KINDS, money } from "./crmConfig";
+import { DealQuotes } from "./QuoteViews";
 
 const ACTIVITY_TYPES = ["NOTE", "CALL", "EMAIL", "MEETING", "FOLLOW_UP"];
 
@@ -24,6 +25,7 @@ export default function CrmRecord() {
     try {
       setError("");
       setRec(await getRecord(kind, id));
+      if (cfg.noTimeline) return;
       const [t, h] = await Promise.all([
         getTimeline(cfg.type, id, { size: 50 }).catch(() => ({ items: [] })),
         (kind === "deals" ? getDealHistory(id) : getAudit(cfg.type, id)).catch(() => []),
@@ -55,6 +57,7 @@ export default function CrmRecord() {
         )}
       </dl>
 
+      {kind === "deals" && <DealQuotes deal={rec} can={can} />}
       <div className="crm-actions">
         {kind === "leads" && canUpdate && rec.status !== "CONVERTED" && rec.status !== "DISQUALIFIED" && (
           <>
@@ -67,6 +70,7 @@ export default function CrmRecord() {
         {rec.archived && <span className="crm-muted">Archived</span>}
       </div>
 
+      {cfg.noTimeline ? <GenericFacts rec={rec} cfg={cfg} /> : <>
       <div role="tablist" className="crm-tabs">
         <button role="tab" aria-selected={tab === "timeline"} className={"crm-tab" + (tab === "timeline" ? " active" : "")} onClick={() => setTab("timeline")}>Timeline</button>
         <button role="tab" aria-selected={tab === "history"} className={"crm-tab" + (tab === "history" ? " active" : "")} onClick={() => setTab("history")}>{kind === "deals" ? "Stage history" : "Change history"}</button>
@@ -95,8 +99,14 @@ export default function CrmRecord() {
             : <li key={h.id}><strong>{h.action}</strong> <span className="crm-muted">· {h.actor}</span> {Object.keys(h.changes || {}).join(", ")}</li>)}
         </ul>
       )}
+      </>}
     </article>
   );
+}
+
+function GenericFacts({ rec, cfg }) {
+  const keys = Object.keys(rec).filter((k) => !["id", "organizationId", "version", "customFields", "tags", "archived", "createdBy", "updatedBy", "updatedAt"].includes(k) && rec[k] != null && rec[k] !== "" && typeof rec[k] !== "object");
+  return <dl className="crm-facts" aria-label={`${cfg.singular} details`}>{keys.map((k) => <div key={k}><dt>{k}</dt><dd>{String(rec[k])}</dd></div>)}</dl>;
 }
 
 function ActivityForm({ links, onSaved }) {
