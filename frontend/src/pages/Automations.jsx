@@ -682,7 +682,9 @@ export default function Automations() {
   const { show: showToast } = useToast();
   const confirm = useConfirm();
 
-  const load = () => getAutomations().then(r => setAutomations(unwrapList(r)));
+  const load = () => getAutomations()
+    .then(r => setAutomations(unwrapList(r)))
+    .catch(() => showToast("Couldn't load automations.", "error"));
   useEffect(() => { load(); }, []);
 
   const handleSave = async (form) => {

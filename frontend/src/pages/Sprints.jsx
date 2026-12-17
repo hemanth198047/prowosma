@@ -881,9 +881,13 @@ export default function Sprints() {
   const confirm = useConfirm();
 
   const load = async () => {
-    const [sr, tr] = await Promise.all([getSprints(), getTasks()]);
-    setSprints(unwrapList(sr));
-    setAllTasks(unwrapList(tr) || []);
+    try {
+      const [sr, tr] = await Promise.all([getSprints(), getTasks()]);
+      setSprints(unwrapList(sr));
+      setAllTasks(unwrapList(tr) || []);
+    } catch {
+      showToast("Couldn't load sprints.", "error");
+    }
   };
 
   useEffect(() => {

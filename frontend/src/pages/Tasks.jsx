@@ -612,14 +612,18 @@ export default function Tasks() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const [taskRes, projRes, memberRes, goalRes] = await Promise.all([
-        getTasks(), getProjects(), getTeamMembers(), getGoals(),
-      ]);
-      setTasks(unwrapList(taskRes));
-      setProjects(unwrapList(projRes));
-      setTeamMembers(unwrapList(memberRes));
-      setGoals(unwrapList(goalRes));
-      setExpandedGoals(new Set(unwrapList(goalRes).length > 0 ? [unwrapList(goalRes)[0].id] : []));
+      try {
+        const [taskRes, projRes, memberRes, goalRes] = await Promise.all([
+          getTasks(), getProjects(), getTeamMembers(), getGoals(),
+        ]);
+        setTasks(unwrapList(taskRes));
+        setProjects(unwrapList(projRes));
+        setTeamMembers(unwrapList(memberRes));
+        setGoals(unwrapList(goalRes));
+        setExpandedGoals(new Set(unwrapList(goalRes).length > 0 ? [unwrapList(goalRes)[0].id] : []));
+      } catch (err) {
+        showToast(apiErrorMessage(err, "Couldn't load tasks."), "error");
+      }
     };
     fetchData();
   }, []);

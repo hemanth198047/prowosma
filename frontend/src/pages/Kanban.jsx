@@ -18,6 +18,7 @@ import DueTag from "../components/ui/DueTag";
 import PriorityTag from "../components/ui/PriorityTag";
 import { isTaskOverdue } from "../utils/overdue";
 import { FolderKanban as IcFolderKanban } from "lucide-react";
+import { useToast } from "../components/ToastContext";
 // C-4: WIP limits per column
 const COLUMNS = [
   { id:"TODO",        label:"To do",       color:"var(--brand-500)", bg:"var(--brand-50)", wipLimit:null },
@@ -124,13 +125,18 @@ export default function Kanban() {
     Object.fromEntries(COLUMNS.map(c => [c.id, c.wipLimit]))
   );
   const navigate = useNavigate();
+  const { show: showToast } = useToast();
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint:{ distance:8 } }));
 
   const load = async () => {
-    const [tr, pr] = await Promise.all([getTasks(), getProjects()]);
-    setTasks(unwrapList(tr));
-    setProjects(unwrapList(pr));
+    try {
+      const [tr, pr] = await Promise.all([getTasks(), getProjects()]);
+      setTasks(unwrapList(tr));
+      setProjects(unwrapList(pr));
+    } catch {
+      showToast("Couldn't load the board.", "error");
+    }
   };
 
   useEffect(() => {

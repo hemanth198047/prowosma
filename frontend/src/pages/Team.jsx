@@ -279,14 +279,18 @@ export default function Team() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const [memberRes, taskRes, projRes] = await Promise.all([
-        getTeamMembers(),
-        getTasks(),
-        getProjects(),
-      ]);
-      setMembers(unwrapList(memberRes));
-      setTasks(unwrapList(taskRes));
-      setProjects(unwrapList(projRes));
+      try {
+        const [memberRes, taskRes, projRes] = await Promise.all([
+          getTeamMembers(),
+          getTasks(),
+          getProjects(),
+        ]);
+        setMembers(unwrapList(memberRes));
+        setTasks(unwrapList(taskRes));
+        setProjects(unwrapList(projRes));
+      } catch (e) {
+        toast(apiErrorMessage(e, "Couldn't load the team."), "error");
+      }
     };
     fetchData();
   }, [activeWorkspace?.id]);

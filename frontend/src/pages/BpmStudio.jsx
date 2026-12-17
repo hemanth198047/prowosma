@@ -761,7 +761,9 @@ export default function BpmStudio() {
     Promise.all([
       api.getProcesses().then(r => setProcesses(unwrapList(r))),
       api.getInstances().then(r => setInstances(unwrapList(r))),
-    ]).finally(() => setLoading(false));
+    ])
+      .catch(() => toast("Couldn't load processes.", "error"))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);

@@ -345,9 +345,13 @@ export default function KpiTracker() {
   const confirm = useConfirm();
 
   const load = async () => {
-    const [kr, gr] = await Promise.all([getKpis(), getGoals()]);
-    setKpis(unwrapList(kr));
-    setGoals(unwrapList(gr));
+    try {
+      const [kr, gr] = await Promise.all([getKpis(), getGoals()]);
+      setKpis(unwrapList(kr));
+      setGoals(unwrapList(gr));
+    } catch {
+      showToast("Couldn't load KPIs.", "error");
+    }
   };
 
   useEffect(() => {

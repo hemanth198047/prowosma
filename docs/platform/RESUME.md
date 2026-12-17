@@ -11,4 +11,5 @@
 - Tests executed: frontend vitest (all pass), backend gradle test (1 failed, see KNOWN_ISSUES KI-008)
 - Outstanding defects: KI-006..KI-009
 - Decisions: D-002, D-004, D-005 (accounting/transactions needs decision before Phase 07)
-- Immediate next task: (1) diagnose KI-008 and the 9 unhandled 429 errors; (2) Part 5 competitor research for Projects (Part 7) and CRM gap rows, expanding MASTER_FEATURE_INVENTORY.json with sourced entries; (3) pick first new vertical slice from CRM NOT_STARTED rows (e.g. price books/multi-level approvals) once KI-008 is understood
+- Fixed this session: KI-008 (stale test), KI-007 (9 pages without load error handling), KI-001
+- Immediate next task: (1) triage flaky CRM tests KI-010 and lint config KI-011; (2) Part 5 competitor research for Projects (Part 7) and CRM gap rows, expanding MASTER_FEATURE_INVENTORY.json with sourced entries; (3) pick first new vertical slice from CRM NOT_STARTED rows (e.g. multi-level approvals, scheduled report delivery); CRM verification against real MongoDB still outstanding

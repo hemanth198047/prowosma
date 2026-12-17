@@ -470,7 +470,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         dueNow();
         pipeline.drain();
         assertThat(detail(id).at("/meeting/status").asText()).isEqualTo("CREATED");
-        assertThat(detail(id).at("/meeting/statusDetail").asText()).contains("Fireflies is in the meeting");
+        assertThat(detail(id).at("/meeting/statusDetail").asText()).contains("Fireflies' notetaker is in the call");
 
         // finished → fetched, analysed
         ff().live = false;

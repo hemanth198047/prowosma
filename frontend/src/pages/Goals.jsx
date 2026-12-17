@@ -1860,8 +1860,12 @@ export default function Goals() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const res = await getGoals();
-      setGoals(unwrapList(res));
+      try {
+        const res = await getGoals();
+        setGoals(unwrapList(res));
+      } catch (err) {
+        showToast(apiErrorMessage(err, "Couldn't load goals."), "error");
+      }
     };
     fetchData();
   }, [activeWorkspace?.id]);

@@ -114,8 +114,12 @@ export default function Categories() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const res = await getCategories();
-      setCategories(unwrapList(res));
+      try {
+        const res = await getCategories();
+        setCategories(unwrapList(res));
+      } catch (err) {
+        showToast(apiErrorMessage(err, "Couldn't load categories."), "error");
+      }
     };
     fetchData();
   }, []);
