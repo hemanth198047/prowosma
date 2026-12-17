@@ -1,0 +1,149 @@
+package com.prowosma.backend.accounting.app;
+
+import com.prowosma.backend.accounting.core.*;
+import com.prowosma.backend.accounting.model.*;
+import com.prowosma.backend.config.WorkspaceContext;
+import com.prowosma.backend.repository.TeamMemberRepository;
+import com.prowosma.backend.repository.WorkspaceRepository;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/** Fiscal years, the period lock date, the base currency and who has which accounting role. */
+@Component
+public class AccPeriods {
+    private final MongoTemplate mongo;
+    private final AccAudit audit;
+    private final WorkspaceRepository workspaces;
+    private final TeamMemberRepository members;
+
+    public AccPeriods(MongoTemplate mongo, AccAudit audit, WorkspaceRepository workspaces, TeamMemberRepository members) {
+        this.mongo = mongo; this.audit = audit; this.workspaces = workspaces; this.members = members;
+    }
+
+    private static Criteria org(AccContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
+
+    // ── fiscal years ──
+    public List<AccFiscalYear> years(AccContext.Ctx c) {
+        c.require(AccAction.READ);
+        return mongo.find(Query.query(org(c)).with(Sort.by("startDate")), AccFiscalYear.class);
+    }
+
+    public AccFiscalYear createYear(AccContext.Ctx c, String name, String start, String end) {
+        c.require(AccAction.MANAGE_PERIODS);
+        if (name == null || name.isBlank() || name.trim().length() > 60) throw AccException.invalid("NAME", "Give the fiscal year a name of up to 60 characters, for example FY 2026-27.");
+        LocalDate s = PostingGate.parse(start, "start date"), e = PostingGate.parse(end, "end date");
+        if (!e.isAfter(s)) throw AccException.invalid("YEAR_DATES", "The end date must be after the start date.");
+        if (ChronoUnit.DAYS.between(s, e) + 1 > 366) throw AccException.invalid("YEAR_LENGTH", "A fiscal year can't be longer than 366 days.");
+        for (AccFiscalYear y : years(c)) {
+            if (!(e.toString().compareTo(y.getStartDate()) < 0 || s.toString().compareTo(y.getEndDate()) > 0))
+                throw AccException.conflict("YEAR_OVERLAP", "These dates overlap the fiscal year " + y.getName() + " (" + y.getStartDate() + " to " + y.getEndDate() + ").");
+        }
+        AccFiscalYear y = new AccFiscalYear();
+        y.setOrganizationId(c.org()); y.setName(name.trim()); y.setStartDate(s.toString()); y.setEndDate(e.toString()); y.setCreatedBy(c.email());
+        y.setCreatedAt(Instant.now()); y.setUpdatedAt(y.getCreatedAt());
+        try { mongo.insert(y); } catch (DuplicateKeyException ex) { throw AccException.conflict("DUPLICATE_YEAR", "A fiscal year named " + y.getName() + " already exists."); }
+        audit.record(c, "FISCAL_YEAR_CREATED", "FISCAL_YEAR", y.getId(), Map.of("name", y.getName(), "start", y.getStartDate(), "end", y.getEndDate()));
+        return y;
+    }
+
+    public AccFiscalYear setYearStatus(AccContext.Ctx c, String id, String status) {
+        c.require(AccAction.MANAGE_PERIODS);
+        if (!"OPEN".equals(status) && !"CLOSED".equals(status)) throw AccException.invalid("STATUS", "Status must be OPEN or CLOSED.");
+        AccFiscalYear y = id == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), AccFiscalYear.class);
+        if (y == null) throw AccException.notFound("fiscal year");
+        if (!status.equals(y.getStatus())) {
+            String from = y.getStatus();
+            y.setStatus(status); y.setUpdatedAt(Instant.now());
+            try { y = mongo.save(y); } catch (org.springframework.dao.OptimisticLockingFailureException ex) { throw AccException.conflict("CHANGED", "Someone else changed this year. Reload and try again."); }
+            audit.record(c, "FISCAL_YEAR_" + status, "FISCAL_YEAR", y.getId(), Map.of("from", from, "to", status));
+        }
+        return y;
+    }
+
+    public List<PostingGate.Year> gateYears(AccContext.Ctx c) {
+        List<PostingGate.Year> out = new ArrayList<>();
+        for (AccFiscalYear y : years(c)) out.add(new PostingGate.Year(y.getName(), y.getStartDate(), y.getEndDate(), "OPEN".equals(y.getStatus())));
+        return out;
+    }
+
+    // ── settings ──
+    public AccSettings settings(AccContext.Ctx c) {
+        c.require(AccAction.READ);
+        AccSettings s = mongo.findOne(Query.query(org(c)), AccSettings.class);
+        if (s == null) { s = new AccSettings(); s.setOrganizationId(c.org()); }
+        return s;
+    }
+
+    public AccSettings setLockDate(AccContext.Ctx c, String date) {
+        c.require(AccAction.MANAGE_PERIODS);
+        String d = date == null || date.isBlank() ? null : PostingGate.parse(date, "lock date").toString();
+        AccSettings s = settings(c);
+        String before = s.getPeriodLockDate();
+        s.setPeriodLockDate(d);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "LOCK_DATE_CHANGED", "SETTINGS", saved.getId(), mapOf("from", before, "to", d));
+        return saved;
+    }
+
+    public AccSettings setCurrency(AccContext.Ctx c, String currency) {
+        c.require(AccAction.MANAGE_PERIODS);
+        if (!AccMoney.validCurrency(currency)) throw AccException.invalid("CURRENCY", "Use a three-letter currency code such as INR or USD.");
+        String cur = currency.toUpperCase(Locale.ROOT);
+        AccSettings s = settings(c);
+        if (cur.equals(s.getBaseCurrency())) return s;
+        if (mongo.exists(Query.query(org(c)), AccJournalEntry.class)) throw AccException.conflict("CURRENCY_FIXED", "The currency can't change once an entry has been posted.");
+        String before = s.getBaseCurrency();
+        s.setBaseCurrency(cur);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "BASE_CURRENCY_CHANGED", "SETTINGS", saved.getId(), mapOf("from", before, "to", cur));
+        return saved;
+    }
+
+    private AccSettings saveSettings(AccContext.Ctx c, AccSettings s) {
+        s.setUpdatedBy(c.email()); s.setUpdatedAt(Instant.now());
+        try { return mongo.save(s); }
+        catch (DuplicateKeyException | org.springframework.dao.OptimisticLockingFailureException e) { throw AccException.conflict("CHANGED", "Someone else changed the settings at the same time. Reload and try again."); }
+    }
+
+    // ── who may do what ──
+    public List<AccMemberRole> memberRoles(AccContext.Ctx c) {
+        c.require(AccAction.MANAGE_MEMBERS);
+        return mongo.find(Query.query(org(c)).with(Sort.by("email")), AccMemberRole.class);
+    }
+
+    /** role = ACCOUNTANT, VIEWER, or NONE to remove. Only people who are already members of the workspace can be given a role. */
+    public void setMemberRole(AccContext.Ctx c, String email, String role) {
+        c.require(AccAction.MANAGE_MEMBERS);
+        String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        if (e.isEmpty()) throw AccException.invalid("EMAIL", "Enter the person's email address.");
+        boolean owner = workspaces.findById(c.org()).map(w -> e.equalsIgnoreCase(w.getOwnerEmail())).orElse(false);
+        boolean member = owner || !members.findAllByEmailAndOrganizationId(e, c.org()).isEmpty();
+        if (!member) throw AccException.invalid("NOT_A_MEMBER", e + " isn't a member of this workspace. Invite them to the workspace first.");
+        Query q = Query.query(org(c).and("email").is(e));
+        if (role == null || "NONE".equalsIgnoreCase(role)) {
+            mongo.remove(q, AccMemberRole.class);
+            audit.record(c, "MEMBER_ROLE_REMOVED", "MEMBER", e, Map.of("email", e));
+            return;
+        }
+        AccRole r = AccRole.parse(role);
+        if (r == null || r == AccRole.ACC_ADMIN) throw AccException.invalid("ROLE", "Choose ACCOUNTANT or VIEWER. Workspace owners and admins already have full access.");
+        AccMemberRole m = mongo.findOne(q, AccMemberRole.class);
+        if (m == null) { m = new AccMemberRole(); m.setOrganizationId(c.org()); m.setEmail(e); }
+        m.setRole(r.name()); m.setGrantedBy(c.email()); m.setGrantedAt(Instant.now());
+        try { mongo.save(m); } catch (DuplicateKeyException ex) { /* a concurrent grant for the same person: the other one wins */ }
+        audit.record(c, "MEMBER_ROLE_SET", "MEMBER", e, Map.of("email", e, "role", r.name()));
+    }
+
+    private static Map<String, Object> mapOf(String k1, Object v1, String k2, Object v2) {
+        Map<String, Object> m = new LinkedHashMap<>(); m.put(k1, v1); m.put(k2, v2); return m;
+    }
+}

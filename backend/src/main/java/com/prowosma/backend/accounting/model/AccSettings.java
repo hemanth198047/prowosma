@@ -1,0 +1,22 @@
+package com.prowosma.backend.accounting.model;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.mapping.Document;
+
+import java.time.Instant;
+
+@Data
+@Document("acc_settings")
+public class AccSettings {
+    @Id private String id;
+    private String organizationId;
+    /** The currency every entry is posted in until multi-currency accounting exists. Fixed once the first entry is posted. */
+    private String baseCurrency = "INR";
+    /** Entries dated on or before this day can't be posted (ISO yyyy-MM-dd), or null. */
+    private String periodLockDate;
+    private String updatedBy;
+    private Instant updatedAt;
+    @Version private Long version;
+}

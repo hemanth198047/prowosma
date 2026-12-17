@@ -1,0 +1,44 @@
+package com.prowosma.backend.accounting.app;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.Index;
+import org.springframework.stereotype.Component;
+
+/**
+ * Indexes for the accounting collections. The unique ones are part of the accounting rules, not just speed: they stop a duplicate account code,
+ * a duplicate journal number and, above all, the same posting key being posted twice, even when two requests race.
+ */
+@Component
+public class AccIndexes {
+    private static final Logger log = LoggerFactory.getLogger(AccIndexes.class);
+    private final MongoTemplate mongo;
+    public AccIndexes(MongoTemplate mongo) { this.mongo = mongo; }
+
+    private static Index on(boolean unique, String... fields) {
+        Index i = new Index(); for (String f : fields) i.on(f, Sort.Direction.ASC);
+        return unique ? i.unique() : i;
+    }
+
+    @EventListener(ContextRefreshedEvent.class)
+    public void ensureAll() {
+        try {
+            mongo.indexOps("acc_accounts").ensureIndex(on(true, "organizationId", "code"));
+            mongo.indexOps("acc_fiscal_years").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("acc_settings").ensureIndex(on(true, "organizationId"));
+            mongo.indexOps("acc_member_roles").ensureIndex(on(true, "organizationId", "email"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(true, "organizationId", "idempotencyKey"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(true, "organizationId", "number"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "date"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "lines.accountId", "date"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "reversesId"));
+            mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
+        } catch (RuntimeException e) {
+            log.warn("Accounting indexes could not be ensured: {}", e.getMessage());
+        }
+    }
+}

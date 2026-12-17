@@ -1,0 +1,121 @@
+package com.prowosma.backend.accounting.web;
+
+import com.prowosma.backend.accounting.app.*;
+import com.prowosma.backend.accounting.core.*;
+import com.prowosma.backend.accounting.model.*;
+import com.prowosma.backend.config.WorkspaceContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+/**
+ * REST API of native accounting, under /api/accounting. The workspace comes from the session; request bodies never carry it.
+ * Errors leave as {code, message, ...detail} with a status a client can act on (400 invalid, 403 not allowed, 404 not found, 409 conflict).
+ * There is deliberately no PUT or DELETE for journal entries: posted entries are immutable.
+ */
+@RestController
+@RequestMapping("/api/accounting")
+public class AccountingController {
+    private final AccContext context;
+    private final AccFeature feature;
+    private final WorkspaceContext workspace;
+    private final AccChart chart;
+    private final AccPeriods periods;
+    private final AccJournals journals;
+    private final AccReports reports;
+
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports;
+    }
+
+    private AccContext.Ctx ctx(Authentication auth) {
+        if (auth == null) throw new AccException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
+        return context.of(auth.getName());
+    }
+
+    /** Never 404s, so the app can decide whether to show the Accounting menu item. */
+    @GetMapping("/status")
+    public Map<String, Object> status(Authentication auth) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean on = feature.isOn(workspace.getWorkspaceId());
+        out.put("enabled", on);
+        if (on && auth != null) {
+            try { AccContext.Ctx c = context.of(auth.getName()); out.put("role", c.role().name()); out.put("allowed", true); }
+            catch (AccException e) { out.put("allowed", false); out.put("reason", e.getMessage()); }
+        }
+        return out;
+    }
+
+    @GetMapping("/me")
+    public Map<String, Object> me(Authentication auth) {
+        AccContext.Ctx c = ctx(auth);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("email", c.email()); out.put("role", c.role().name());
+        out.put("can", c.role().actions().stream().map(Enum::name).sorted().toList());
+        return out;
+    }
+
+    // ── chart of accounts ──
+    @GetMapping("/accounts") public List<AccAccount> accounts(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return chart.list(ctx(a), includeInactive); }
+    @GetMapping("/accounts/{id}") public AccAccount account(Authentication a, @PathVariable String id) { return chart.get(ctx(a), id); }
+    @PostMapping("/accounts") public ResponseEntity<AccAccount> createAccount(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(chart.create(ctx(a), b)); }
+    @PutMapping("/accounts/{id}") public AccAccount updateAccount(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return chart.update(ctx(a), id, b); }
+    @PostMapping("/accounts/seed-default") public ResponseEntity<List<AccAccount>> seed(Authentication a) { return ResponseEntity.status(HttpStatus.CREATED).body(chart.seedDefault(ctx(a))); }
+
+    // ── fiscal years, lock date, currency ──
+    @GetMapping("/fiscal-years") public List<AccFiscalYear> years(Authentication a) { return periods.years(ctx(a)); }
+    @PostMapping("/fiscal-years")
+    public ResponseEntity<AccFiscalYear> createYear(Authentication a, @RequestBody Map<String, Object> b) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(periods.createYear(ctx(a), str(b.get("name")), str(b.get("startDate")), str(b.get("endDate"))));
+    }
+    @PutMapping("/fiscal-years/{id}/status") public AccFiscalYear yearStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return periods.setYearStatus(ctx(a), id, str(b.get("status"))); }
+    @GetMapping("/settings") public AccSettings settings(Authentication a) { return periods.settings(ctx(a)); }
+    @PutMapping("/settings/lock-date") public AccSettings lockDate(Authentication a, @RequestBody Map<String, Object> b) { return periods.setLockDate(ctx(a), str(b.get("lockDate"))); }
+    @PutMapping("/settings/currency") public AccSettings currency(Authentication a, @RequestBody Map<String, Object> b) { return periods.setCurrency(ctx(a), str(b.get("currency"))); }
+
+    // ── who may do what ──
+    @GetMapping("/members") public List<AccMemberRole> members(Authentication a) { return periods.memberRoles(ctx(a)); }
+    @PutMapping("/members") public Map<String, Object> setMember(Authentication a, @RequestBody Map<String, Object> b) { periods.setMemberRole(ctx(a), str(b.get("email")), str(b.get("role"))); return Map.of("ok", true); }
+
+    // ── journal entries (no update, no delete) ──
+    public record LineBody(String accountId, BigDecimal debit, BigDecimal credit, String description) {}
+    public record PostBody(String date, String memo, String reference, String idempotencyKey, List<LineBody> lines) {}
+    public record ReverseBody(String date, String memo) {}
+
+    @GetMapping("/journals")
+    public AccJournals.Page list(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to, @RequestParam(required = false) String accountId,
+                                 @RequestParam(required = false) String q, @RequestParam(required = false) String kind, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
+        return journals.list(ctx(a), from, to, accountId, q, kind, page, size);
+    }
+    @GetMapping("/journals/{id}") public AccJournals.Row journal(Authentication a, @PathVariable String id) { return journals.get(ctx(a), id); }
+
+    @PostMapping("/journals")
+    public ResponseEntity<AccJournalEntry> post(Authentication a, @RequestBody PostBody b, @RequestHeader(value = "Idempotency-Key", required = false) String headerKey) {
+        List<JournalRules.LineIn> lines = new ArrayList<>();
+        if (b.lines() != null) for (LineBody l : b.lines()) lines.add(l == null ? null : new JournalRules.LineIn(l.accountId(), l.debit(), l.credit(), l.description()));
+        String key = headerKey != null && !headerKey.isBlank() ? headerKey : b.idempotencyKey();
+        return ResponseEntity.status(HttpStatus.CREATED).body(journals.post(ctx(a), b.date(), b.memo(), b.reference(), key, lines));
+    }
+
+    @PostMapping("/journals/{id}/reverse")
+    public ResponseEntity<AccJournalEntry> reverse(Authentication a, @PathVariable String id, @RequestBody ReverseBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(journals.reverse(ctx(a), id, b.date(), b.memo())); }
+
+    // ── reports ──
+    @GetMapping("/reports/general-ledger")
+    public AccReports.Ledger ledger(Authentication a, @RequestParam String accountId, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.generalLedger(ctx(a), accountId, from, to); }
+    @GetMapping("/reports/trial-balance")
+    public AccReports.TrialBalance trial(Authentication a, @RequestParam(required = false) String asOf, @RequestParam(defaultValue = "false") boolean includeZero) { return reports.trialBalance(ctx(a), asOf, includeZero); }
+
+    @ExceptionHandler(AccException.class)
+    public ResponseEntity<Map<String, Object>> handle(AccException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", e.getCode()); body.put("message", e.getMessage()); body.putAll(e.getDetail());
+        return ResponseEntity.status(e.getStatus()).body(body);
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+}
