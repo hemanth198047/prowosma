@@ -1,0 +1,5 @@
+# Known Issues
+- KI-001: `frontend/node_modules` is committed as a symlink pointing to an absolute path (`/home/claude/prowosma/frontend/node_modules` in this checkout). Tracked file should be removed from Git and node_modules ignored; not changed yet (needs your OK).
+- KI-002: Root .gitignore only ignores `.prowosma-run/`; `.idea/`, `backend/uploads`, build output are tracked or unignored. Review.
+- KI-003: 187 TODO/FIXME occurrences across backend/frontend/mobile src; to triage in TECHNICAL_DEBT.md.
+- KI-004: Duplicate requirements copy at backend/docs/platform/.

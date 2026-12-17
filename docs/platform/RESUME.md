@@ -1,0 +1,14 @@
+# RESUME
+- Phase: 01 — audit/research/gap analysis
+- Module: platform documentation
+- Branch: setup/project-memory (not pushed yet)
+- Completed: docs/platform/MASTER_REQUIREMENTS.md (+ INDEX), CLAUDE.md, memory files initialised
+- Pending: all product features
+- Last completed feature ID: none
+- Next feature ID: none (inventory not yet generated)
+- Files modified: CLAUDE.md (new), docs/platform/* (new)
+- Database changes: none
+- Tests executed: none
+- Outstanding defects: see KNOWN_ISSUES.md
+- Decisions: see DECISIONS.md (MongoDB/JS stack differs from prompt)
+- Immediate next task: write the six Part 4 audit documents, then seed MASTER_FEATURE_INVENTORY.json from research.
