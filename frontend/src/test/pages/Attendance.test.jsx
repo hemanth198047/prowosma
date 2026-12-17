@@ -21,7 +21,7 @@ import { resetAttendanceEnabled, resetMyAttendance } from "../../hooks/useAttend
 
 const me = (over = {}) => ({ data: {
   state: "OFF", log: null, date: "2026-11-18", timezone: "UTC", shift: { name: "Standard", start: "10:00", end: "19:00", days: ["MON"], graceMinutes: 15 },
-  today: { dayType: "WORKDAY" }, rules: { locationMode: "OFF", idleMinutes: 0 }, canManage: false, isManager: false, ...over,
+  today: { dayType: "WORKDAY" }, rules: { locationMode: "OFF", idleMinutes: 0, overtimeEnabled: true }, canManage: false, isManager: false, ...over,
 } });
 const sundayLog = { id: "l7", date: "2026-11-15", dayType: "WEEKEND", state: "OFF", workMode: "ON_LOCATION", projectName: "Ad shoot",
   sessions: [{ in: "2026-11-15T09:00:00Z", out: "2026-11-15T16:00:00Z" }], breaks: [], workedMinutes: 420, breakMinutes: 0,
@@ -62,6 +62,14 @@ describe("Attendance page", () => {
     expect(screen.getByText("Clock-out missed")).toBeInTheDocument();
     expect(screen.getByText("11")).toBeInTheDocument();                      // casual leave left
     expect(screen.getByText(/Casual leave · 2026-11-20/)).toBeInTheDocument();
+  });
+
+  it("hides everything about overtime for a company that doesn't track it", async () => {
+    api.getMyAttendance.mockResolvedValue(me({ rules: { locationMode: "OFF", idleMinutes: 0, overtimeEnabled: false } }));
+    show();
+    expect(await screen.findByText("Late 22 min")).toBeInTheDocument();
+    expect(screen.queryByText("Overtime")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Claim overtime" })).not.toBeInTheDocument();
   });
 
   it("claims overtime and cancels a pending request", async () => {

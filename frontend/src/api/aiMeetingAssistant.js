@@ -52,6 +52,12 @@ export const attachUmaTranscript = (id, file) => {
 };
 export const registerUmaLink = (data) => client.post(`${BASE}/meetings/link`, data);
 
+export const attachUmaTranscriptText = (id, text) => client.post(`${BASE}/meetings/${id}/transcript`, { text });
+export const changeUmaMeetingDetails = (id, data) => client.put(`${BASE}/meetings/${id}/details`, data);
+export const setUmaMeetingProject = (id, projectId, wholeSeries) => client.put(`${BASE}/meetings/${id}/project`, { projectId: projectId || "", wholeSeries: !!wholeSeries });
+export const cancelUmaSeries = (id) => client.post(`${BASE}/meetings/${id}/series/cancel`);
+export const closeUmaMeeting  = (id, reason) => client.post(`${BASE}/meetings/${id}/close`, { reason });
+export const reopenUmaMeeting = (id) => client.post(`${BASE}/meetings/${id}/reopen`);
 export const retryUmaMeeting      = (id) => client.post(`${BASE}/meetings/${id}/retry`);
 export const regenerateUmaMeeting = (id) => client.post(`${BASE}/meetings/${id}/regenerate`);
 export const startedUmaMeeting    = (id) => client.post(`${BASE}/meetings/${id}/started`);
@@ -125,6 +131,7 @@ export const logUmaRisk            = (id, findingId, body)   => client.post(`${B
 export const getUmaSimilarTasks    = (id, actionId)          => client.get(`${BASE}/meetings/${id}/actions/${actionId}/similar`, fresh);
 export const linkUmaActionToTask   = (id, actionId, taskId)  => client.post(`${BASE}/meetings/${id}/actions/${actionId}/link`, { taskId });
 export const getUmaContinuity      = (id)                    => client.get(`${BASE}/meetings/${id}/continuity`, fresh);
+export const getUmaBrief           = (meetingId)             => client.get(`${BASE}/brief`, { params: { meetingId: meetingId || undefined }, ...fresh });
 export const getUmaPrepare         = (projectId)             => client.get(`${BASE}/prepare`, { params: { projectId: projectId || undefined }, ...fresh });
 export const getUmaOpenActions     = (projectId, limit = 100) => client.get(`${BASE}/actions`, { params: { projectId: projectId || undefined, limit }, ...fresh });
 export const getUmaTrends          = (days = 30)             => client.get(`${BASE}/trends`, { params: { days }, ...fresh });

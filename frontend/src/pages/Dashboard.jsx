@@ -22,6 +22,9 @@ import {
 
 import MeetingPulseCard from "../components/MeetingPulseCard";
 import AttendanceCard from "../components/AttendanceCard";
+import OverdueImpactCard from "../components/OverdueImpactCard";
+import { getOverdueImpact } from "../api/overdue";
+import SpotlightCard from "../components/spotlight/SpotlightCard";
 
 import "../styles/pages/dashboard.css";
 import "../styles/pages/dashboard-v3.css";
@@ -204,7 +207,18 @@ function WorkOverview({ projects, goals, dashTasks, navigate, onExpand }) {
   const [taskTab, setTaskTab] = useState(null);
   const tt = taskTab || firstTaskTab;
   const openTasks = dashTasks.active.length + dashTasks.overdue.length + dashTasks.today.length;
-  const TABS = [["projects", "Projects", projects.length], ["goals", "Goals", goals.length], ["tasks", "Tasks", openTasks]];
+  // "Impact of Overdue tasks" sits right after Tasks, only when the person has late work; its number is theirs, not the workspace's.
+  const [impactCount, setImpactCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const load = () => getOverdueImpact({ scope: "mine", limit: 1 })
+      .then((r) => { if (live) setImpactCount((r?.data?.total || 0) + (r?.data?.projects?.length || 0)); }).catch(() => {});
+    load();
+    window.addEventListener("uma:changed", load);
+    return () => { live = false; window.removeEventListener("uma:changed", load); };
+  }, []);
+  const TABS = [["projects", "Projects", projects.length], ["goals", "Goals", goals.length], ["tasks", "Tasks", openTasks],
+    ...(impactCount > 0 ? [["impact", "Impact of Overdue tasks", impactCount]] : [])];
   // As many rows as fit in the space the card has (the dashboard doesn't scroll); the rest are behind "Show all".
   const panelRef = useRef(null);
   const [fit, setFit] = useState(6);
@@ -231,18 +245,21 @@ function WorkOverview({ projects, goals, dashTasks, navigate, onExpand }) {
           {TABS.map(([k, l, n]) => (
             <button key={k} type="button" role="tab" id={`dz-tab-${k}`} aria-selected={tab === k} aria-controls="dz-work-panel"
               className={"dz-tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
-              {l}<span className="dz-tab-n">{n}</span>
+              {l}<span className={"dz-tab-n" + (k === "impact" ? " dz-tab-n--alert" : "")}>{n}</span>
             </button>
           ))}
         </div>
-        <Tip text="Show full details">
-          <button type="button" className="dz-expand" onClick={() => onExpand(tab, tt)} aria-label={`Show all ${tab} in detail`}>
-            <Maximize2 size={14} aria-hidden="true" />
-          </button>
-        </Tip>
+        {tab !== "impact" && (
+          <Tip text="Show full details">
+            <button type="button" className="dz-expand" onClick={() => onExpand(tab, tt)} aria-label={`Show all ${tab} in detail`}>
+              <Maximize2 size={14} aria-hidden="true" />
+            </button>
+          </Tip>
+        )}
       </header>
 
       <div id="dz-work-panel" ref={panelRef} className="dz-work-panel" role="tabpanel" aria-labelledby={`dz-tab-${tab}`}>
+        {tab === "impact" && <OverdueImpactCard where="tab" limit={10} />}
         {tab === "projects" && (projects.length ? (
           <ul className="dz-ov-list">
             {projects.slice(0, LIMIT).map(p => (
@@ -673,6 +690,7 @@ export default function Dashboard() {
           <ChartsPanel summary={summary} navigate={navigate} />
           <AiHub summary={summary} totalOverdue={totalOverdue} completionRate={completionRate} navigate={navigate} tiles={aiTiles} />
           <AttendanceCard />
+          <SpotlightCard />
           <div className="dz-pulse"><MeetingPulseCard /></div>
         </div>
       </div>

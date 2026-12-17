@@ -8,7 +8,7 @@ import {
   FileStack, Gauge, Presentation, PiggyBank, Shuffle, Clock, Users, Building2,
   MessageSquare, History, Workflow, Zap, ArrowLeftRight, Plug, Download,
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
-  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock,
+  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -45,6 +45,7 @@ export const NAV_GROUPS = [
     { to: "/knowledge-graph", label: "Knowledge graph", icon: Network },
   ] },
   { id: "insights", label: "Insights", icon: LineChart, items: [
+    { to: "/insights", label: "Reports & Analytics", icon: LineChart },
     { to: "/analytics", label: "Analytics", icon: LineChart },
     { to: "/reports", label: "Reports", icon: FileStack },
     { to: "/kpis", label: "KPI tracker", icon: Gauge },
@@ -57,6 +58,7 @@ export const NAV_GROUPS = [
     { to: "/team", label: "Members", icon: Users },
     // Attendance: only listed when the workspace's "attendance" flag is on.
     { to: "/attendance", label: "Attendance", icon: AlarmClock, gate: { flag: "attendance" } },
+    { to: "/spotlight", label: "Spotlight", icon: Award },
     { to: "/org-chart", label: "Org chart", icon: Building2 },
     { to: "/channels", label: "Channels", icon: MessageSquare },
     { to: "/activity", label: "Activity log", icon: History },

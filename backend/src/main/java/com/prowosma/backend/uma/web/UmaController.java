@@ -127,13 +127,13 @@ public class UmaController {
     }
 
     public record ScheduleBody(String title, String start, Integer durationMinutes, String timezone, List<String> attendees, String description,
-                               String projectId, Boolean autoFireflies, String platform) {}
+                               String projectId, Boolean autoFireflies, String platform, String repeat, Integer occurrences) {}
 
     /** Creates a Google Meet (Google Calendar) or Teams (Outlook) meeting and invites the attendees. */
     @PostMapping("/meetings/schedule")
     public ResponseEntity<UmaMeeting> schedule(@RequestBody ScheduleBody b, Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.scheduleMeeting(ctx(auth), b.title(), instant(b.start()), b.durationMinutes(),
-                b.timezone(), b.attendees(), b.description(), b.projectId(), Boolean.TRUE.equals(b.autoFireflies()), b.platform()));
+                b.timezone(), b.attendees(), b.description(), b.projectId(), Boolean.TRUE.equals(b.autoFireflies()), b.platform(), b.repeat(), b.occurrences()));
     }
 
     /** What is on the caller's Google Calendar between from and to (ISO instants). */
@@ -291,6 +291,26 @@ public class UmaController {
     @PostMapping("/meetings/{id}/started") public UmaMeeting started(@PathVariable String id, Authentication auth) { return service.startedFromProwosma(ctx(auth), id); }
     @PostMapping("/meetings/{id}/stop") public UmaMeeting stop(@PathVariable String id, Authentication auth) { return service.stop(ctx(auth), id); }
     @PostMapping("/meetings/{id}/cancel") public UmaMeeting cancel(@PathVariable String id, Authentication auth) { return service.cancel(ctx(auth), id); }
+    public record DetailsBody(String start, Integer durationMinutes, String meetingUrl) {}
+    public record CloseBody(String reason) {}
+    /** "It happened at another time or on another link": change the time, length or link and look again. */
+    @PutMapping("/meetings/{id}/details")
+    public UmaMeeting details(@PathVariable String id, @RequestBody DetailsBody b, Authentication auth) {
+        return service.changeDetails(ctx(auth), id, b.start() == null || b.start().isBlank() ? null : instant(b.start()), b.durationMinutes(), b.meetingUrl());
+    }
+    /** Close a meeting by hand: NOT_HELD (didn't take place) or NO_RECORD (took place, nothing to process). */
+    @PostMapping("/meetings/{id}/close")
+    public UmaMeeting close(@PathVariable String id, @RequestBody CloseBody b, Authentication auth) { return service.close(ctx(auth), id, b.reason()); }
+    /** Cancels this meeting and every later one of its repeating series that is still waiting (Google Calendar is left alone). */
+    @PostMapping("/meetings/{id}/series/cancel")
+    public java.util.Map<String, Object> cancelSeries(@PathVariable String id, Authentication auth) { return java.util.Map.of("cancelled", service.cancelSeries(ctx(auth), id)); }
+    public record ProjectLinkBody(String projectId, Boolean wholeSeries) {}
+    /** Link a meeting (and optionally its whole repeating series) to a project, or unlink it. */
+    @PutMapping("/meetings/{id}/project")
+    public UmaMeeting linkProject(@PathVariable String id, @RequestBody ProjectLinkBody b, Authentication auth) {
+        return service.setProject(ctx(auth), id, b.projectId(), Boolean.TRUE.equals(b.wholeSeries()));
+    }
+    @PostMapping("/meetings/{id}/reopen") public UmaMeeting reopen(@PathVariable String id, Authentication auth) { return service.reopen(ctx(auth), id); }
     @PostMapping("/meetings/{id}/complete") public UmaMeeting complete(@PathVariable String id, Authentication auth) { return service.complete(ctx(auth), id); }
 
     @DeleteMapping("/meetings/{id}")
@@ -441,6 +461,9 @@ public class UmaController {
     public Map<String, Object> continuity(@PathVariable String id, Authentication auth) { return follow.continuity(ctx(auth), id); }
 
     /** "Where do we stand" for a project before a meeting. */
+    /** The ready-made brief for the next meeting (or the named one). */
+    @GetMapping("/brief")
+    public Map<String, Object> brief(@RequestParam(required = false) String meetingId, Authentication auth) { return follow.brief(ctx(auth), meetingId); }
     @GetMapping("/prepare")
     public Map<String, Object> prepare(@RequestParam(required = false) String projectId, Authentication auth) { return follow.prepare(ctx(auth), projectId); }
 

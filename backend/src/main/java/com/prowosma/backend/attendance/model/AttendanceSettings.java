@@ -31,6 +31,11 @@ public class AttendanceSettings {
     private int endOfDayReminderMinutes = 15;
     /** Close a session nobody clocked out of after this many hours (it is flagged for a correction). */
     private int autoClockOutHours = 16;
+    /**
+     * Whether this company tracks overtime at all. Off by default: many companies have no overtime concept (or work
+     * Saturdays as an ordinary day), so nothing is called overtime, claimed or turned into comp-off until an admin opts in.
+     */
+    private boolean overtimeEnabled = false;
     /** Overtime starts after this many worked minutes in a day (breaks excluded). */
     private int overtimeAfterMinutes = 540;
     /** All work on a weekend or holiday is overtime and can earn comp-off. */

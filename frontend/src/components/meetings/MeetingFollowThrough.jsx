@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { BookCheck, History, Link2, Loader2, NotebookPen, Pencil, ShieldAlert } from "lucide-react";
 import {
   createUmaNotes, editUmaSummary, restoreUmaSummary, logUmaDecision, logUmaRisk, getUmaSimilarTasks,
-  linkUmaActionToTask, getUmaContinuity, getUmaPrepare, getUmaOpenActions, getUmaTrends,
+  linkUmaActionToTask, getUmaContinuity, getUmaOpenActions, getUmaTrends,
 } from "../../api/aiMeetingAssistant";
 import { useToast } from "../ToastContext";
 import DueTag from "../ui/DueTag";
@@ -322,28 +322,6 @@ export function MeetingContinuity({ meetingId }) {
   useEffect(() => { getUmaContinuity(meetingId).then((r) => setData(r.data)).catch(() => setData(null)); }, [meetingId]);
   if (!data?.projectId) return null;
   return <ContinuityBody data={data} title="Where this project stands" />;
-}
-
-export function WhereWeStand({ projects }) {
-  const [projectId, setProjectId] = useState("");
-  const [data, setData] = useState(null);
-  useEffect(() => {
-    if (!projectId) return;
-    getUmaPrepare(projectId).then((r) => setData(r.data)).catch(() => setData(null));
-  }, [projectId]);
-  return (
-    <section className="mft-prepare" aria-label="Prepare for a meeting">
-      <div className="mft-prepare-head">
-        <h2 className="pg-section-title">Before your next meeting</h2>
-        <select value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
-          <option value="">Choose a project…</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </div>
-      {!projectId && <p className="uma-hint">See what changed since the project's last meeting and what is still open.</p>}
-      {projectId && data && data.projectId === projectId && <ContinuityBody data={data} title="Where we stand" />}
-    </section>
-  );
 }
 
 /* ── Open action items across meetings ─────────────────────────────── */

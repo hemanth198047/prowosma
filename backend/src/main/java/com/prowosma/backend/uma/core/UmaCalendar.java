@@ -30,7 +30,7 @@ public class UmaCalendar {
     public UmaCalendar(UmaGoogleHttp http, UmaGoogleAuth auth) { this.http = http; this.auth = auth; }
 
     public record Event(String id, String title, Instant start, Instant end, String meetUrl, String htmlLink, String status,
-                        List<String> attendees, String organizer) {}
+                        List<String> attendees, String organizer, String recurringEventId) {}
 
     public void requireCalendar(String org, String email) {
         if (!auth.active(org, email)) throw new UmaException(HttpStatus.CONFLICT, "GOOGLE_NOT_CONNECTED", "Your Google account isn't connected.",
@@ -43,6 +43,12 @@ public class UmaCalendar {
     /** Creates the event with a new Meet link and sends Google's invitations to the attendees. */
     public Event createMeeting(String org, String email, String title, Instant start, Instant end, String timezone,
                                List<String> attendees, String description) {
+        return createMeeting(org, email, title, start, end, timezone, attendees, description, null);
+    }
+
+    /** As above; with a rule such as RRULE:FREQ=WEEKLY;COUNT=4 the event repeats, and every occurrence uses the same Meet link. */
+    public Event createMeeting(String org, String email, String title, Instant start, Instant end, String timezone,
+                               List<String> attendees, String description, String rrule) {
         requireCalendar(org, email);
         String token = auth.accessToken(org, email);
         String tz = validZone(timezone);
@@ -51,6 +57,7 @@ public class UmaCalendar {
         if (description != null && !description.isBlank()) body.put("description", description);
         body.putObject("start").put("dateTime", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(start.atZone(ZoneId.of(tz)))).put("timeZone", tz);
         body.putObject("end").put("dateTime", DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(end.atZone(ZoneId.of(tz)))).put("timeZone", tz);
+        if (rrule != null && !rrule.isBlank()) body.putArray("recurrence").add(rrule);
         ArrayNode att = body.putArray("attendees");
         for (String a : attendees) att.addObject().put("email", a);
         body.putObject("conferenceData").putObject("createRequest").put("requestId", UUID.randomUUID().toString())
@@ -148,7 +155,7 @@ public class UmaCalendar {
         List<String> att = new ArrayList<>();
         for (JsonNode a : n.path("attendees")) if (a.hasNonNull("email")) att.add(a.get("email").asText());
         return new Event(n.path("id").asText(null), n.path("summary").asText(null), time(n.path("start")), time(n.path("end")),
-                meet, n.path("htmlLink").asText(null), n.path("status").asText(null), att, n.path("organizer").path("email").asText(null));
+                meet, n.path("htmlLink").asText(null), n.path("status").asText(null), att, n.path("organizer").path("email").asText(null), n.path("recurringEventId").asText(null));
     }
 
     private static Instant time(JsonNode t) {

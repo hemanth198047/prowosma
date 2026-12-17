@@ -185,12 +185,10 @@ function MemberForm({ initial, onSave, onCancel, saving, isOwner }) {
 }
 
 function AssignModal({ task, members, onSave, onCancel }) {
-  const [selected, setSelected] = useState(task.assigneeIds || []);
+  // One assignee: pick someone to replace whoever it was; pick them again to leave the task unassigned.
+  const [selected, setSelected] = useState((task.assigneeIds || []).slice(0, 1));
 
-  const toggle = (id) =>
-    setSelected((s) =>
-      s.includes(id) ? s.filter((x) => x !== id) : [...s, id],
-    );
+  const toggle = (id) => setSelected((s) => (s.includes(id) ? [] : [id]));
 
   return (
     <div className="modal-overlay" onClick={onCancel} role="button" tabIndex={0} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); (onCancel)?.(e); } }}>

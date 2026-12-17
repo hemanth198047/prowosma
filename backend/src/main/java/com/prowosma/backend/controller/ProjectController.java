@@ -54,7 +54,7 @@ public class ProjectController {
         }
         var result = projectService.getAllPaged(pr, status);
         return PagedResponse.of(new org.springframework.data.domain.PageImpl<>(
-                visibility.redact(result.getContent()), pr, result.getTotalElements()));
+                visibility.redact(projectService.withTaskCounts(new java.util.ArrayList<>(result.getContent()))), pr, result.getTotalElements()));
     }
 
     @GetMapping("/{id}")
@@ -68,7 +68,7 @@ public class ProjectController {
             @ApiResponse(responseCode = "500", description = "Internal server error")
     })
     public Project getById(@PathVariable String id) {
-        return visibility.redact(projectService.getById(id));
+        return visibility.redact(projectService.withTaskCount(projectService.getById(id)));
     }
 
     @PostMapping
@@ -212,7 +212,7 @@ public class ProjectController {
     })
     public List<Project> getSubProjects(@PathVariable String id) {
         projectService.getById(id);
-        return visibility.redact(projectService.getSubProjects(id));
+        return visibility.redact(projectService.withTaskCounts(new java.util.ArrayList<>(projectService.getSubProjects(id))));
     }
 
     @GetMapping("/roots")
@@ -226,7 +226,7 @@ public class ProjectController {
             @ApiResponse(responseCode = "500", description = "Internal server error")
     })
     public List<Project> getRootProjects() {
-        return visibility.redact(projectService.getRootProjects());
+        return visibility.redact(projectService.withTaskCounts(new java.util.ArrayList<>(projectService.getRootProjects())));
     }
 
     // ── Budget tracking ───────────────────────────────────────────

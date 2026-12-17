@@ -30,6 +30,7 @@ public class UmaMeeting {
     private UmaStatus status = UmaStatus.CREATED;
     private String statusDetail;                  // plain-language line for people
     private String errorCode;                     // set while FAILED
+    private String closedReason;                  // set when a person closed the meeting by hand: NOT_HELD (it didn't take place) | NO_RECORD (it took place, nothing to process)
     private String recoveryHint;                  // what the person can do
     private UmaStatus failedStage;               // where to resume on retry
     private int progressPercent;                  // 0-100 while working
@@ -41,6 +42,10 @@ public class UmaMeeting {
     private Recording recording;
     private FirefliesLink fireflies;
     private Instant meetingEndAt;             // when it is planned to end (scheduled / calendar meetings)
+    private String seriesId;                     // set on every meeting of a repeating series
+    private String seriesFrequency;               // WEEKDAYS | WEEKLY | BIWEEKLY | MONTHLY
+    private Integer seriesIndex;                  // 1-based position in the series
+    private Integer seriesSize;                   // number of meetings the series was created with
     private String calendarEventId;           // Google Calendar event this meeting came from or created
     private Instant invitesResentAt;         // last time someone pressed "Resend invites" (limits how often)
     private String calendarLink;              // the event in Google Calendar
@@ -50,7 +55,7 @@ public class UmaMeeting {
     private boolean autoFireflies;            // send the Fireflies notetaker automatically when it starts
     private boolean firefliesOptOut;          // someone switched it off for this meeting on purpose: starting the meeting won't switch it back on
     // What Prowosma has seen of the meeting itself (from Google Meet, or from Fireflies being in it)
-    private String liveState;                 // null (not seen yet) | IN_PROGRESS | ENDED
+    private String liveState;                 // null (nothing known) | NOT_STARTED (Google: no person has joined) | IN_PROGRESS (a person was seen in the call) | ENDED
     private Instant startedAt;
     private Instant endedAt;
     private String liveSource;                // "Google Meet" | "Fireflies"

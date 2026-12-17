@@ -28,9 +28,13 @@ export function projectState(p) {
 
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 
-/** Past its due date and not finished. */
+/**
+ * Past its due date and not finished. A project with no tasks has nothing that can be late, so it is never
+ * overdue (taskCount comes from the API; when it's missing we can't tell, so the date rule applies).
+ */
 export function isOverdue(p, now = new Date()) {
   if (!p?.dueDate || ["done", "archived"].includes(projectState(p))) return false;
+  if (p.taskCount === 0) return false;
   const due = new Date(p.dueDate);
   if (Number.isNaN(due.getTime())) return false;
   return startOfDay(due) < startOfDay(now);
@@ -77,7 +81,8 @@ export function dueLabel(p, now = new Date(), locale) {
   const days = daysUntilDue(p, now);
   if (days === null) return "No due date";
   const done = projectState(p) === "done";
-  if (!done && days < 0) return days === -1 ? "1 day overdue" : `${-days} days overdue`;
+  const empty = p?.taskCount === 0;
+  if (!done && !empty && days < 0) return days === -1 ? "1 day overdue" : `${-days} days overdue`;
   if (!done && days === 0) return "Due today";
   if (!done && days === 1) return "Due tomorrow";
   const d = new Date(p.dueDate);

@@ -1,0 +1,40 @@
+/* Status Overview tab on the Reports page. Uses the shared theme variables so dark mode and white-label themes apply. */
+.ss-filters { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 16px; }
+.ss-filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ss-filter-label { font-size: 12px; font-weight: 600; color: var(--gray-500); margin-right: 2px; }
+.ss-chip { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--gray-500); font-size: 12px; cursor: pointer; }
+.ss-chip:hover { border-color: var(--brand-400); color: var(--brand-500); }
+.ss-chip[aria-pressed="true"] { background: rgba(99,102,241,.1); border-color: rgba(99,102,241,.3); color: var(--brand-500); font-weight: 600; }
+.ss-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--gray-500); }
+.ss-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ss-tile { display: block; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); color: inherit; text-decoration: none; }
+a.ss-tile:hover { border-color: var(--brand-400); }
+.ss-tile-num { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.ss-tile-label { font-size: 12px; color: var(--gray-500); margin-top: 2px; }
+.ss-tile--bad .ss-tile-num { color: var(--danger); }
+.ss-dist { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.ss-card { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); padding: 14px; }
+.ss-card h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.ss-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--border); }
+.ss-bar > span { display: block; min-width: 2px; }
+.ss-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12px; }
+.ss-legend a, .ss-legend span.ss-lg { display: inline-flex; gap: 6px; align-items: center; color: inherit; text-decoration: none; }
+.ss-legend a:hover { text-decoration: underline; }
+.ss-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.ss-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); }
+.ss-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ss-table th, .ss-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.ss-table th { font-size: 12px; color: var(--gray-500); font-weight: 600; }
+.ss-table td.num, .ss-table th.num { text-align: right; }
+.ss-table a { color: var(--brand-500); text-decoration: none; }
+.ss-table a:hover { text-decoration: underline; }
+.ss-bad { color: var(--danger); font-weight: 600; }
+.ss-zero { color: var(--gray-400); }
+.ss-expand { border: 0; background: none; cursor: pointer; padding: 0 6px 0 0; color: var(--gray-500); }
+.ss-progress { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--border); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.ss-progress > span { display: block; height: 100%; background: var(--success); }
+.ss-sub td { background: rgba(99,102,241,.03); font-size: 12px; }
+.ss-empty { padding: 28px; text-align: center; color: var(--gray-500); }
+.ss-note { font-size: 12px; color: var(--gray-500); margin-top: 8px; }
+.ss-actions { display: flex; gap: 8px; margin-left: auto; }
+@media (max-width: 640px) { .ss-table th, .ss-table td { padding: 6px 8px; } }

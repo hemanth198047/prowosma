@@ -183,10 +183,10 @@ function TaskTableRow({ task, projects, teamMembers, selected, highlighted, onTo
 
   const assignees = (task.assigneeIds || []).map((id) => teamMembers.find((m) => m.id === id)).filter(Boolean);
 
-  const toggleAssignee = (memberId) => {
-    const current = task.assigneeIds || [];
-    const next = current.includes(memberId) ? current.filter((id) => id !== memberId) : [...current, memberId];
-    save({ assigneeIds: next });
+  // One assignee: choosing someone replaces whoever it was; "Unassigned" clears it.
+  const pickAssignee = (memberId) => {
+    save({ assigneeIds: memberId ? [memberId] : [] });
+    setAssigneeMenuOpen(false);
   };
 
   const cellStyle = { padding: "6px 10px", borderBottom: "1px solid var(--border)", verticalAlign: "middle" };
@@ -280,9 +280,13 @@ function TaskTableRow({ task, projects, teamMembers, selected, highlighted, onTo
             border: "1px solid var(--card-border)", borderRadius: "var(--radius-md)", boxShadow: "var(--elevation-2)",
             zIndex: 20, maxHeight: 200, overflowY: "auto",
           }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", cursor: "pointer", fontSize: 12, color: "var(--gray-500)" }}>
+              <input type="radio" name={`assignee-${task.id}`} checked={(task.assigneeIds || []).length === 0} onChange={() => pickAssignee("")} />
+              Unassigned
+            </label>
             {teamMembers.map((m) => (
               <label key={m.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", cursor: "pointer", fontSize: 12 }}>
-                <input type="checkbox" checked={(task.assigneeIds || []).includes(m.id)} onChange={() => toggleAssignee(m.id)} />
+                <input type="radio" name={`assignee-${task.id}`} checked={(task.assigneeIds || [])[0] === m.id} onChange={() => pickAssignee(m.id)} />
                 {m.name}
               </label>
             ))}

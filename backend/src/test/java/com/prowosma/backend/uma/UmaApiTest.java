@@ -22,6 +22,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -30,6 +31,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Universal Meeting Assistant, end to end through the HTTP API with an embedded database.
@@ -76,6 +79,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
     @Autowired com.prowosma.backend.uma.core.UmaGoogleHttp umaGoogleHttp;
     UmaGoogleHttpFake cal() { return (UmaGoogleHttpFake) umaGoogleHttp; }
     @Autowired UmaFakes.Ai ai;
+    @MockitoBean com.prowosma.backend.service.EmailService mailServer;
 
     String raviId;
 
@@ -685,7 +689,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         String id = json(r).get("id").asText();
         assertThat(mongoTemplate.getCollection("uma_jobs").countDocuments(new org.bson.Document("type", "FIREFLIES_JOIN"))).isZero();
         assertThat(mongoTemplate.getCollection("uma_jobs").countDocuments(new org.bson.Document("type", "FETCH_GOOGLE").append("status", "QUEUED"))).isEqualTo(1);
-        assertThat(detail(id).get("statusLabel").asText()).isEqualTo("Waiting for transcript");
+        assertThat(detail(id).get("statusLabel").asText()).isEqualTo("Start not confirmed");
         MvcResult noGoogle = mvc.perform(as(post(BASE + "/meetings/instant"), memberToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
                 .content("{}")).andReturn();
         assertThat(json(noGoogle).get("code").asText()).isEqualTo("GOOGLE_NOT_CONNECTED");
@@ -760,7 +764,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
                 .isBefore(start.plus(java.time.Duration.ofMinutes(10)));
 
         JsonNode d = detail(id);
-        assertThat(d.get("statusLabel").asText()).isEqualTo("Waiting for transcript");
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Start not confirmed");
         assertThat(d.at("/capture/pending").toString()).contains("FETCH_FIREFLIES");
         assertThat(json(mvc.perform(as(get(BASE + "/dashboard"), ownerToken(), workspaceId)).andReturn()).at("/inProgress/0/id").asText()).isEqualTo(id);
 
@@ -806,7 +810,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
     }
 
     @Test
-    void firefliesBeingInTheCall_marksTheMeetingInProgress_andLeavingMarksItEnded() throws Exception {
+    void firefliesBeingInTheCall_doesNotByItselfMarkTheMeetingStarted_andLeavingMarksItEnded() throws Exception {
         enable(ownerToken(), workspaceId);
         connectFireflies();
         MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
@@ -816,11 +820,166 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         dueNow(); pipeline.drain();                                          // Fireflies sent
         dueNow(); pipeline.drain();                                          // Fireflies: in the call
         JsonNode d = detail(id);
-        assertThat(d.get("statusLabel").asText()).isEqualTo("In progress");
+        // a notetaker can sit in an empty call, so this is not "started": only a person seen in the call counts
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Notetaker in the call");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOTETAKER_ONLY");
         assertThat(d.at("/capture/firefliesInMeeting").asBoolean()).isTrue();
+        assertThat(d.at("/capture/startedAt").isNull() || d.at("/capture/startedAt").isMissingNode()).as("no start time was invented").isTrue();
+        assertThat(d.at("/meeting/statusDetail").asText()).contains("can't confirm that anyone else has joined");
         ff().live = false;                                                   // left; transcript ready right away in this script
         dueNow(); pipeline.drain();
         assertThat(detail(id).at("/meeting/status").asText()).isEqualTo("REVIEW_READY");
+    }
+
+    @Test
+    void aMeetingWhosePlatformCantShowWhoIsInTheCall_saysItsStartIsNotConfirmed() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectFireflies();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("url", "https://zoom.us/j/123456789", "meetingAt", java.time.Instant.now().minusSeconds(120).toString(), "autoFireflies", true)))).andReturn();
+        String id = json(link).get("id").asText();
+        ff().live = false;
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("UNCONFIRMED");
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Start not confirmed");
+    }
+
+    @Test
+    void googleMeet_aCallWithOnlyTheNotetaker_hasNotStarted_untilAPersonJoins() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"Empty room\"}")).andReturn();
+        String id = json(link).get("id").asText();
+        java.time.Instant t0 = java.time.Instant.now().minusSeconds(120);
+        gg().start = t0;
+        gg().participants = "[" + UmaGoogleFake.bot("p2", "Fireflies.ai Notetaker Java", t0) + "]";
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Nobody has joined yet");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
+        assertThat(d.at("/capture/startedAt").isNull() || d.at("/capture/startedAt").isMissingNode()).isTrue();
+
+        gg().participants = "[" + UmaGoogleFake.person("p1", "Java Developer", t0, null) + "," + UmaGoogleFake.bot("p2", "Fireflies.ai Notetaker Java", t0) + "]";
+        dueNow(); pipeline.drain();
+        d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("In progress");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(d.at("/capture/startedAt").asText()).isNotBlank();
+    }
+
+    @Test
+    void googleMeet_whenGoogleHasNoRecordOfTheCall_saysNobodyHasJoined() throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        MvcResult link = mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"Nobody came\"}")).andReturn();
+        String id = json(link).get("id").asText();
+        gg().nobodyYet = true;
+        dueNow(); pipeline.drain();
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Nobody has joined yet");
+        assertThat(d.at("/capture/phase").asText()).isEqualTo("NOT_STARTED");
+    }
+
+    @Test
+    void scheduleARepeatingMeeting_makesOneCalendarSeries_andAMeetingForEveryOccurrence() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant start = java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+        MvcResult r = mvc.perform(as(post(BASE + "/meetings/schedule"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("title", "Weekly sync", "start", start.toString(), "durationMinutes", 30,
+                        "timezone", "Asia/Kolkata", "repeat", "WEEKLY", "occurrences", 3)))).andReturn();
+        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(201);
+        JsonNode first = json(r);
+        assertThat(first.get("seriesId").asText()).isEqualTo("ev-new");
+        assertThat(first.get("seriesIndex").asInt()).isEqualTo(1);
+        UmaGoogleHttpFake.Req created = cal().requests.stream().filter(q -> "POST".equals(q.method()) && q.url().contains("/events")).findFirst().orElseThrow();
+        assertThat(created.body()).contains("RRULE:FREQ=WEEKLY;COUNT=3");
+        long inSeries = json(mvc.perform(as(get(BASE + "/dashboard"), ownerToken(), workspaceId)).andReturn()).findValues("seriesId").stream()
+                .filter(n -> "ev-new".equals(n.asText())).count();
+        assertThat(inSeries).as("one meeting for every occurrence").isGreaterThanOrEqualTo(3);
+
+        mvc.perform(as(post(BASE + "/meetings/" + first.get("id").asText() + "/series/cancel"), ownerToken(), workspaceId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cancelled").value(3));
+    }
+
+    @Test
+    void scheduleARepeatingMeeting_refusesAWeekdayPatternStartingOnAWeekend() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant sat = java.time.ZonedDateTime.now(java.time.ZoneId.of("UTC")).plusDays(14)
+                .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY)).toInstant();
+        MvcResult r = mvc.perform(as(post(BASE + "/meetings/schedule"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("title", "Standup", "start", sat.toString(), "timezone", "UTC", "repeat", "WEEKDAYS", "occurrences", 5)))).andReturn();
+        assertThat(json(r).get("code").asText()).isEqualTo("WEEKDAY_START");
+    }
+
+    @Test
+    void theBriefForTheNextMeeting_picksTheSoonestUpcomingMeetingByItself_andSaysWhenThereIsNoHistory() throws Exception {
+        String id = waitingMeetLink("Planning call");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"start\":\"" + java.time.Instant.now().plusSeconds(3600) + "\"}")).andExpect(status().isOk());
+        JsonNode b = json(mvc.perform(as(get(BASE + "/brief"), ownerToken(), workspaceId)).andReturn());
+        assertThat(b.at("/next/id").asText()).isEqualTo(id);
+        assertThat(b.get("reason").asText()).isEqualTo("NO_CONTEXT");   // no project and no series: nothing earlier to compare with
+        assertThat(b.get("headline").asText()).contains("Planning call");
+    }
+
+    @Test
+    void linkingAMeetingToAProject_works_andRefusesAProjectThatDoesNotExist() throws Exception {
+        String id = waitingMeetLink("Sales sync");
+        com.prowosma.backend.model.Project p = new com.prowosma.backend.model.Project();
+        p.setOrganizationId(workspaceId); p.setName("Sales");
+        p = mongoTemplate.save(p);
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"" + p.getId() + "\"}")).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/projectId").asText()).isEqualTo(p.getId());
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"nope\"}")).andExpect(status().isNotFound());
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/project"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectId\":\"\"}")).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/projectId").isMissingNode() || detail(id).at("/meeting/projectId").isNull()).isTrue();
+    }
+
+    private String waitingMeetLink(String title) throws Exception {
+        enable(ownerToken(), workspaceId);
+        connectGoogle();
+        return json(mvc.perform(as(post(BASE + "/meetings/link"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://meet.google.com/abc-defg-hij\",\"title\":\"" + title + "\"}")).andReturn()).get("id").asText();
+    }
+
+    @Test
+    void closingAMeetingAsNotHeld_stopsTheChecksAndSaysSo_andItCanBeReopened() throws Exception {
+        String id = waitingMeetLink("Never happened");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/close"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"NOT_HELD\"}")).andExpect(status().isOk());
+        JsonNode d = detail(id);
+        assertThat(d.get("statusLabel").asText()).isEqualTo("Didn't take place");
+        assertThat(d.at("/meeting/closedReason").asText()).isEqualTo("NOT_HELD");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/reopen"), ownerToken(), workspaceId)).andExpect(status().isOk());
+        assertThat(detail(id).at("/meeting/status").asText()).isEqualTo("CREATED");
+        assertThat(detail(id).at("/meeting/closedReason").isMissingNode() || detail(id).at("/meeting/closedReason").isNull()).isTrue();
+    }
+
+    @Test
+    void closing_withAnUnknownReason_isRefused() throws Exception {
+        String id = waitingMeetLink("Odd reason");
+        mvc.perform(as(post(BASE + "/meetings/" + id + "/close"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"WHATEVER\"}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void changingTheLinkAndTime_forgetsTheOldCallAndChecksAgain() throws Exception {
+        String id = waitingMeetLink("Wrong link");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"meetingUrl\":\"https://meet.google.com/xyz-abcd-efg\",\"durationMinutes\":45}")).andExpect(status().isOk());
+        JsonNode m = detail(id).get("meeting");
+        assertThat(m.get("meetingUrl").asText()).contains("xyz-abcd-efg");
+        assertThat(m.get("status").asText()).isEqualTo("CREATED");
+        mvc.perform(as(put(BASE + "/meetings/" + id + "/details"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isBadRequest());
     }
 
     private long notetakerRequests() { return ff().requests.stream().filter(b -> b.contains("addToLiveMeeting")).count(); }
@@ -949,6 +1108,189 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         assertThat(r.getResponse().getStatus()).isEqualTo(409);
         assertThat(json(r).get("code").asText()).isEqualTo("GOOGLE_NOT_CONNECTED");
     }
+
+    // ── scheduling: our own invitation e-mails, resend, calendar listing, validation ──
+
+    java.time.Instant inOneHour() { return java.time.Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MINUTES); }
+
+    MvcResult schedule(String token, Map<String, Object> body) throws Exception {
+        return mvc.perform(as(post(BASE + "/meetings/schedule"), token, workspaceId).contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsString(body))).andReturn();
+    }
+
+    java.util.Set<String> mailedTo(int calls) {
+        org.mockito.ArgumentCaptor<String> to = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.timeout(5000).times(calls)).sendHtmlEmail(to.capture(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+        return to.getAllValues().stream().map(String::toLowerCase).collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test
+    void scheduling_alsoEmailsEveryGuestOurselves_exceptTheOrganizerAndGmailGuests_withTheTimeInTheOrganizersZone() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant start = inOneHour();
+        MvcResult r = schedule(ownerToken(), Map.of("title", "Titan test", "start", start.toString(), "durationMinutes", 30, "timezone", "Asia/Kolkata",
+                "attendees", List.of("a@wilmarcs.services", "B@wilmarcs.services", "c@wilmarcs.services", "someone@gmail.com", ownerEmail)));
+        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(201);
+        assertThat(mailedTo(3)).containsExactlyInAnyOrder("a@wilmarcs.services", "b@wilmarcs.services", "c@wilmarcs.services");
+        org.mockito.ArgumentCaptor<String> subject = org.mockito.ArgumentCaptor.forClass(String.class), html = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.atLeastOnce()).sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), subject.capture(), html.capture());
+        assertThat(subject.getValue()).contains("Titan test");
+        assertThat(html.getValue()).contains("https://meet.google.com/abc-defg-hij").contains("IST");
+        // and the calendar still got the whole list, so Google's own invitation goes out too
+        assertThat(cal().requests.stream().filter(q -> "POST".equals(q.method()) && q.url().contains("/events")).findFirst().orElseThrow().body())
+                .contains("a@wilmarcs.services").contains("someone@gmail.com");
+    }
+
+    @Test
+    void scheduling_aMailServerFailure_doesNotLoseTheMeeting() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenThrow(new RuntimeException("smtp down"));
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        MvcResult r = schedule(ownerToken(), Map.of("title", "Still saved", "start", inOneHour().toString(), "attendees", List.of("a@x.test")));
+        assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(201);
+        assertThat(mongoTemplate.getCollection("uma_meetings").countDocuments(new org.bson.Document("title", "Still saved"))).isEqualTo(1);
+    }
+
+    @Test
+    void scheduling_rulesAreEnforced_andNothingIsCreatedWhenARuleFails() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        java.time.Instant ok = inOneHour();
+        assertThat(json(schedule(ownerToken(), Map.of("title", "x", "start", ok.minusSeconds(7200).toString()))).get("code").asText()).isEqualTo("IN_THE_PAST");
+        assertThat(json(schedule(ownerToken(), Map.of("title", "x", "start", ok.toString(), "durationMinutes", 1))).get("code").asText()).isEqualTo("BAD_DURATION");
+        assertThat(json(schedule(ownerToken(), Map.of("title", "x", "start", ok.toString(), "durationMinutes", 721))).get("code").asText()).isEqualTo("BAD_DURATION");
+        assertThat(json(schedule(ownerToken(), Map.of("title", "x", "start", ok.toString(), "attendees", List.of("a@x.test", "oops")))).get("code").asText()).isEqualTo("BAD_EMAIL");
+        List<String> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 101; i++) many.add("p" + i + "@x.test");
+        assertThat(json(schedule(ownerToken(), Map.of("title", "x", "start", ok.toString(), "attendees", many))).get("code").asText()).isEqualTo("TOO_MANY");
+        assertThat(schedule(ownerToken(), Map.of("title", "x", "start", ok.toString(), "autoFireflies", true)).getResponse().getStatus()).as("Fireflies not connected").isEqualTo(409);
+        MvcResult noTime = schedule(ownerToken(), Map.of("title", "x"));
+        assertThat(noTime.getResponse().getStatus()).isEqualTo(400);
+        assertThat(cal().requests.stream().noneMatch(q -> "POST".equals(q.method()) && q.url().contains("/events"))).as("Google was never asked").isTrue();
+        assertThat(mongoTemplate.getCollection("uma_meetings").countDocuments()).isZero();
+    }
+
+    @Test
+    void scheduling_aGuestListWithDuplicatesAndCapitals_isCleaned() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        MvcResult r = schedule(ownerToken(), Map.of("title", "Dupes", "start", inOneHour().toString(), "attendees", List.of("Ann@X.test", "ann@x.test", " ANN@x.test ", "")));
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        assertThat(json(r).get("attendees")).hasSize(1);
+        assertThat(json(r).get("attendees").get(0).asText()).isEqualTo("ann@x.test");
+    }
+
+    @Test
+    void resend_addsWhoeverIsMissingFromTheCalendarEvent_andEmailsTheRest_onceAMinute() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        MvcResult r = schedule(ownerToken(), Map.of("title", "Resend me", "start", inOneHour().toString(), "attendees", List.of("a@acme.test", "b@acme.test", "g@gmail.com")));
+        String id = json(r).get("id").asText();
+        mailedTo(2);
+        org.mockito.Mockito.clearInvocations(mailServer);
+        cal().requests.clear();
+        // Google's event only has the organizer: the three guests were "lost" on the way
+        MvcResult res = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), ownerToken(), workspaceId)).andReturn();
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode out = json(res);
+        List<String> added = new java.util.ArrayList<>(); out.get("addedToCalendar").forEach(n -> added.add(n.asText()));
+        List<String> emailed = new java.util.ArrayList<>(); out.get("emailed").forEach(n -> emailed.add(n.asText()));
+        assertThat(added).containsExactlyInAnyOrder("a@acme.test", "b@acme.test", "g@gmail.com");
+        assertThat(emailed).containsExactlyInAnyOrder("a@acme.test", "b@acme.test");          // the gmail guest gets Google's own invitation
+        assertThat(out.get("failed")).isEmpty();
+        assertThat(cal().requests.stream().anyMatch(q -> "PATCH".equals(q.method()) && q.url().contains("sendUpdates=all") && q.body().contains("g@gmail.com"))).isTrue();
+        // straight away again
+        MvcResult again = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), ownerToken(), workspaceId)).andReturn();
+        assertThat(again.getResponse().getStatus()).isEqualTo(429);
+        assertThat(json(again).get("code").asText()).isEqualTo("TOO_SOON");
+    }
+
+    @Test
+    void resend_whenGoogleCantBeUpdated_theEmailsStillGoOut_andTheNoteSaysWhy() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        String id = json(schedule(ownerToken(), Map.of("title", "Calendar down", "start", inOneHour().toString(), "attendees", List.of("a@acme.test", "g@gmail.com")))).get("id").asText();
+        mailedTo(1);
+        org.mockito.Mockito.clearInvocations(mailServer);
+        cal().calendarStatus = 500;
+        MvcResult res = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), ownerToken(), workspaceId)).andReturn();
+        assertThat(res.getResponse().getStatus()).as(res.getResponse().getContentAsString()).isEqualTo(200);
+        JsonNode out = json(res);
+        assertThat(out.get("addedToCalendar")).isEmpty();
+        assertThat(out.get("calendarNote").asText()).isNotBlank();
+        List<String> emailed = new java.util.ArrayList<>(); out.get("emailed").forEach(n -> emailed.add(n.asText()));
+        assertThat(emailed).containsExactlyInAnyOrder("a@acme.test", "g@gmail.com");     // Google couldn't be updated, so nobody is skipped
+    }
+
+    @Test
+    void resend_canBeNarrowedToSomePeople_andRefusesWhenThereIsNobody() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        String id = json(schedule(ownerToken(), Map.of("title", "Narrow", "start", inOneHour().toString(), "attendees", List.of("a@acme.test", "b@acme.test")))).get("id").asText();
+        mailedTo(2);
+        org.mockito.Mockito.clearInvocations(mailServer);
+        MvcResult res = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), ownerToken(), workspaceId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"emails\":[\"B@acme.test\"]}")).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json(res).get("emailed")).hasSize(1);
+        assertThat(json(res).get("emailed").get(0).asText()).isEqualTo("b@acme.test");
+        String solo = json(schedule(ownerToken(), Map.of("title", "Solo", "start", inOneHour().plusSeconds(7200).toString(), "attendees", List.of(ownerEmail)))).get("id").asText();
+        MvcResult none = mvc.perform(as(post(BASE + "/meetings/" + solo + "/resend-invites"), ownerToken(), workspaceId)).andReturn();
+        assertThat(none.getResponse().getStatus()).isEqualTo(400);
+        assertThat(json(none).get("code").asText()).isEqualTo("NO_ONE");
+        MvcResult missing = mvc.perform(as(post(BASE + "/meetings/does-not-exist/resend-invites"), ownerToken(), workspaceId)).andReturn();
+        assertThat(missing.getResponse().getStatus()).isIn(403, 404);
+    }
+
+    @Test
+    void resend_isRefusedForOtherPeoplesMeetings_andOtherWorkspaces() throws Exception {
+        enable(ownerToken(), workspaceId);
+        signInGoogle();
+        String id = json(schedule(ownerToken(), Map.of("title", "Mine", "start", inOneHour().toString(), "attendees", List.of("a@acme.test")))).get("id").asText();
+        org.mockito.Mockito.clearInvocations(mailServer);
+        MvcResult other = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), otherOwnerToken(), otherWorkspaceId)).andReturn();
+        assertThat(other.getResponse().getStatus()).isIn(403, 404);
+        MvcResult member = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), memberToken(), workspaceId)).andReturn();
+        assertThat(member.getResponse().getStatus()).as(member.getResponse().getContentAsString()).isIn(403, 404);
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.after(300).never()).sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void googleCalendarListing_showsTheEvents_rejectsBadRanges_andNeedsAConnection() throws Exception {
+        enable(ownerToken(), workspaceId);
+        java.time.Instant from = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES), to = from.plusSeconds(86400 * 7L);
+        MvcResult notYet = mvc.perform(as(get(BASE + "/google-calendar/events").param("from", from.toString()).param("to", to.toString()), ownerToken(), workspaceId)).andReturn();
+        assertThat(notYet.getResponse().getStatus()).isEqualTo(409);
+        signInGoogle();
+        cal().calendarItems = "[" + UmaGoogleHttpFake.event("e1", "Board sync", from.plusSeconds(3600), from.plusSeconds(5400), "https://meet.google.com/zzz-zzzz-zzz", "confirmed") + ","
+                + UmaGoogleHttpFake.event("e2", "Cancelled one", from.plusSeconds(7200), from.plusSeconds(9000), null, "cancelled") + "]";
+        MvcResult ok = mvc.perform(as(get(BASE + "/google-calendar/events").param("from", from.toString()).param("to", to.toString()), ownerToken(), workspaceId)).andReturn();
+        assertThat(ok.getResponse().getStatus()).as(ok.getResponse().getContentAsString()).isEqualTo(200);
+        assertThat(json(ok)).hasSize(1);
+        assertThat(json(ok).get(0).get("title").asText()).isEqualTo("Board sync");
+        assertThat(json(ok).get(0).get("meetUrl").asText()).isEqualTo("https://meet.google.com/zzz-zzzz-zzz");
+        for (String[] bad : new String[][]{{to.toString(), from.toString()}, {from.toString(), from.plusSeconds(86400L * 90).toString()}}) {
+            MvcResult r = mvc.perform(as(get(BASE + "/google-calendar/events").param("from", bad[0]).param("to", bad[1]), ownerToken(), workspaceId)).andReturn();
+            assertThat(r.getResponse().getStatus()).isEqualTo(400);
+            assertThat(json(r).get("code").asText()).isEqualTo("BAD_RANGE");
+        }
+        cal().calendarStatus = 500;
+        MvcResult down = mvc.perform(as(get(BASE + "/google-calendar/events").param("from", from.toString()).param("to", to.toString()), ownerToken(), workspaceId)).andReturn();
+        assertThat(down.getResponse().getStatus()).as("Google failing is reported plainly").isBetween(400, 599);
+        assertThat(down.getResponse().getContentAsString()).doesNotContain("tok-123");
+    }
+
 
     void dueNow() {
         mongoTemplate.updateMulti(new Query(Criteria.where("status").is("QUEUED")),

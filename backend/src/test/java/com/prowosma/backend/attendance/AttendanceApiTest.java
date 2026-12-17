@@ -77,6 +77,8 @@ class AttendanceApiTest extends TwoWorkspaceTestBase {
 
     void enable() throws Exception {
         call(post("/api/admin/features"), ownerToken(), "{\"key\":\"attendance\",\"enabled\":true}", 200);
+        // Overtime is off unless a company opts in; these tests exercise a company that does.
+        settings("{\"overtimeEnabled\":true}");
     }
 
     void settings(String patch) throws Exception {

@@ -153,7 +153,15 @@ public class UmaGoogleMeet {
             if (conf.end() == null && !stuckOpen) {
                 List<GoogleMeetApi.Attendee> everyone = api.listAttendance(token, conf.name());
                 List<GoogleMeetApi.Attendee> people = everyone.stream().filter(a -> !isNotetaker(a)).toList();
-                boolean allLeft = !people.isEmpty() && people.stream().allMatch(a -> a.lastLeft() != null);
+                // A meeting has started only when a person has been seen in it. A call that exists but lists nobody, or only a notetaker, has not started.
+                if (people.isEmpty()) {
+                    List<String> bots = everyone.stream().map(GoogleMeetApi.Attendee::displayName).filter(Objects::nonNull).toList();
+                    String note = bots.isEmpty()
+                            ? "Google has a record of this call but doesn't list anyone in it yet. Prowosma counts a meeting as started once a person is seen in it."
+                            : "Only " + String.join(", ", bots) + " (a notetaker) has joined so far. Prowosma counts a meeting as started once a person joins.";
+                    return Check.waitLive(note, Duration.ofMinutes(1), "NOT_STARTED", null, null);
+                }
+                boolean allLeft = people.stream().allMatch(a -> a.lastLeft() != null);
                 if (!allLeft) return Check.waitLive("The meeting is in progress.", Duration.ofMinutes(1), "IN_PROGRESS", conf.start(), null);
                 Instant lastLeft = people.stream().map(GoogleMeetApi.Attendee::lastLeft).max(Instant::compareTo).orElse(now);
                 if (now.isBefore(lastLeft.plus(REJOIN_GRACE)))

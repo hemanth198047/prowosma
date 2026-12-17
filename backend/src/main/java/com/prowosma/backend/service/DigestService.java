@@ -95,7 +95,8 @@ public class DigestService {
 
         List<Project> overdueProjects = projectRepo.findByOrganizationId(orgId).stream()
             .filter(p -> p.getDueDate() != null && p.getDueDate().isBefore(now)
-                && !com.prowosma.backend.model.Task.isFinished(p.getStatus()))
+                && !com.prowosma.backend.model.Task.isFinished(p.getStatus())
+                && taskRepo.countByProjectId(p.getId()) > 0)   // a project with no tasks isn't late
             .collect(Collectors.toList());
 
         List<Goal> overdueGoals = goalRepo.findByOrganizationId(orgId).stream()

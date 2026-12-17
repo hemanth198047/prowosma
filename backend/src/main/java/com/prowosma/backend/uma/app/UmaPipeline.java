@@ -179,11 +179,8 @@ public class UmaPipeline {
                 return;
             }
         }
-        if (live && !"ENDED".equals(m.getLiveState())) {
-            m.setLiveState("IN_PROGRESS");
-            if (m.getLiveSource() == null) m.setLiveSource("Fireflies");
-            if (m.getStartedAt() == null) m.setStartedAt(Instant.now());
-        }
+        // The notetaker being in the call doesn't mean the meeting started: it can sit in an empty call. Only Google's attendance (a person seen
+        // in the call) marks a meeting as in progress; Fireflies alone leaves the start unconfirmed and says so.
         if (preparing && !"ENDED".equals(m.getLiveState())) {          // Fireflies has left and is writing the transcript
             m.setLiveState("ENDED"); m.setLiveSource("Fireflies");
             if (m.getEndedAt() == null) m.setEndedAt(Instant.now());
@@ -205,7 +202,8 @@ public class UmaPipeline {
             queue.pollAgain(job, Duration.ofMinutes(1));
             return;
         }
-        m.setStatusDetail(live ? "Fireflies is in the meeting."
+        m.setStatusDetail(live ? ("IN_PROGRESS".equals(m.getLiveState()) ? "Fireflies is in the meeting."
+                    : "Fireflies' notetaker is in the call. Prowosma can't confirm that anyone else has joined, so the meeting isn't counted as started.")
                 : preparing || "ENDED".equals(m.getLiveState()) ? "Fireflies is preparing the transcript."
                 : since.compareTo(Duration.ofHours(1)) < 0 ? "Waiting to hear from Fireflies."
                 : "Fireflies hasn't produced a transcript. Very short meetings, or meetings where the notetaker wasn't let in, may not get one.");
@@ -236,7 +234,10 @@ public class UmaPipeline {
             default -> {
                 UmaMeeting fresh = store.meeting(org, m.getId()).orElse(m);
                 // Google is the authority on whether the call itself is running.
-                if ("IN_PROGRESS".equals(c.live())) {
+                if ("NOT_STARTED".equals(c.live())) {
+                    // Google can tell us nobody has joined. Say so, but never undo a start or an end we already saw.
+                    if (fresh.getLiveState() == null || "NOT_STARTED".equals(fresh.getLiveState())) { fresh.setLiveState("NOT_STARTED"); fresh.setLiveSource("Google Meet"); }
+                } else if ("IN_PROGRESS".equals(c.live())) {
                     fresh.setLiveState("IN_PROGRESS"); fresh.setLiveSource("Google Meet");
                     fresh.setEndedAt(null);                                  // someone came back after everyone had left
                     if (c.startedAt() != null) fresh.setStartedAt(c.startedAt());

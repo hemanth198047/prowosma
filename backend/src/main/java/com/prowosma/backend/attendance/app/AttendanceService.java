@@ -191,7 +191,7 @@ public class AttendanceService {
         }
         todayPlan.put("onLeave", leaveOn(c.org(), c.email(), today) != null);
         out.put("today", todayPlan);
-        out.put("rules", Map.of("askWorkMode", s.isAskWorkMode(), "locationMode", s.getLocationMode(), "idleMinutes", s.getIdleMinutes(),
+        out.put("rules", Map.of("overtimeEnabled", s.isOvertimeEnabled(), "askWorkMode", s.isAskWorkMode(), "locationMode", s.getLocationMode(), "idleMinutes", s.getIdleMinutes(),
                 "idleAction", s.getIdleAction(), "endOfDayReminderMinutes", s.getEndOfDayReminderMinutes(),
                 "workModes", WORK_MODES, "breakTypes", BREAK_TYPES));
         out.put("canManage", c.admin());
@@ -805,6 +805,7 @@ public class AttendanceService {
         s.setIdleAction(ia);
         s.setEndOfDayReminderMinutes(range(in.getEndOfDayReminderMinutes(), 0, 600, "End-of-day reminder"));
         s.setAutoClockOutHours(range(in.getAutoClockOutHours(), 4, 24, "Automatic clock-out"));
+        s.setOvertimeEnabled(in.isOvertimeEnabled());
         s.setOvertimeAfterMinutes(range(in.getOvertimeAfterMinutes(), 60, 1440, "Overtime after"));
         s.setWeekendHolidayOvertime(in.isWeekendHolidayOvertime());
         s.setCompOffEnabled(in.isCompOffEnabled());

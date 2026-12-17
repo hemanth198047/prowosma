@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   NotesDialog, SummaryEditor, DecisionLogButton, RaidLogButton, LinkTaskControl,
-  MeetingContinuity, WhereWeStand, OpenActionsList, MeetingTrends, meetingTypeLabel,
+  MeetingContinuity, OpenActionsList, MeetingTrends, meetingTypeLabel,
 } from "../components/meetings/MeetingFollowThrough";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -25,6 +25,12 @@ import {
   getUmaMicrosoft, getUmaAutomationSettings, saveUmaWorkspaceAutomation, saveUmaMyPreferences, decideUmaProject,
   deleteUmaMeetings, previewUmaCleanup, clearUmaOldMeetings, resendUmaInvites,
 } from "../api/aiMeetingAssistant";
+import ProjectLinker from "../components/meetings/ProjectLinker";
+import NextMeetingBrief from "../components/meetings/NextMeetingBrief";
+import OverdueImpactCard from "../components/OverdueImpactCard";
+import { MeetingRecovery, MeetingQuickFixes, ClosedNote } from "../components/meetings/MeetingRecovery";
+import { closedNote } from "../utils/meetingRecovery";
+import { REPEAT_OPTIONS, MAX_REPEATS, seriesText, repeatPayload } from "../utils/meetingRepeat";
 import AiMeetingRecorder from "../components/AiMeetingRecorder";
 import AiMeetingConnections from "../components/AiMeetingConnections";
 import "../styles/pages/ai-meeting-assistant.css";
@@ -57,7 +63,7 @@ const isTranscriptFile = (f) => !!f && TRANSCRIPT_EXT.test(f.name || "");
 const MAX_TRANSCRIPT_MB = 25;
 
 function Pill({ status, label }) {
-  const tone = ["Waiting for transcript", "Scheduled", "In progress", "Getting transcript"].includes(label) ? "info" : TONE[status] || "neutral";
+  const tone = ["Waiting for transcript", "Scheduled", "In progress", "Getting transcript", "Nobody has joined yet", "Notetaker in the call", "Start not confirmed"].includes(label) ? "info" : TONE[status] || "neutral";
   return <span className={`uma-pill uma-pill--${tone}`}><span className="uma-dot" aria-hidden="true" />{label || status}</span>;
 }
 
@@ -422,22 +428,25 @@ function PlatformPicker({ value, onChange, disabled }) {
   );
 }
 
-function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
+function ScheduleDialog({ onClose, onDone, projects, openConnections, initial = {} }) {
   const { show: toast } = useToast();
   const pf = usePlatforms();
   const ff = pf.ff;
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial.title || "");
   const [at, setAt] = useState(() => {
     const d = new Date(Date.now() + 60 * 60000); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
   const [minutes, setMinutes] = useState(30);
   const [people, setPeople] = useState("");
-  const [description, setDescription] = useState("");
-  const [projectId, setProjectId] = useState("");
+  const [description, setDescription] = useState(initial.description || "");
+  const [projectId, setProjectId] = useState(initial.projectId || "");
   const [autoFf, setAutoFf] = useState(true);
+  const [repeat, setRepeat] = useState("NONE");
+  const [repeatCount, setRepeatCount] = useState(4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canRepeat = pf.platform !== "MS_TEAMS";
   const submit = async (e) => {
     e.preventDefault();
     setError("");
@@ -446,9 +455,11 @@ function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
     try {
       const attendees = people.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
       const r = await scheduleUmaMeeting({ title: title.trim(), start: new Date(at).toISOString(), durationMinutes: Number(minutes), timezone: tz(),
-        attendees, description: description.trim() || undefined, projectId: projectId || undefined, autoFireflies: !!ff?.connected && autoFf, platform: pf.platform });
+        attendees, description: description.trim() || undefined, projectId: projectId || undefined, autoFireflies: !!ff?.connected && autoFf, platform: pf.platform,
+        ...(canRepeat ? repeatPayload(repeat, repeatCount) : {}) });
       const cal = CALENDAR_NAME[pf.platform];
-      toast(attendees.length ? `Meeting created in ${cal} and ${attendees.length} invitation${attendees.length === 1 ? "" : "s"} sent.` : `Meeting created in ${cal}.`, "success");
+      const series = canRepeat && repeat !== "NONE" ? ` (${repeatPayload(repeat, repeatCount).occurrences} meetings)` : "";
+      toast(attendees.length ? `Meeting${series} created in ${cal} and ${attendees.length} invitation${attendees.length === 1 ? "" : "s"} sent.` : `Meeting created in ${cal}.`, "success");
       onDone(r.data);
     } catch (err) {
       setError(apiErrorMessage(err, "The meeting couldn't be created."));
@@ -482,6 +493,21 @@ function ScheduleDialog({ onClose, onDone, projects, openConnections }) {
               </select>
             </label>
           </div>
+          {canRepeat ? (
+            <div className="uma-row2">
+              <label className="uma-field"><span>Repeat</span>
+                <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+                  {REPEAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
+              {repeat !== "NONE" && (
+                <label className="uma-field"><span>Number of meetings <em>(including the first)</em></span>
+                  <input type="number" min={2} max={MAX_REPEATS} value={repeatCount} onChange={(e) => setRepeatCount(e.target.value)} />
+                </label>
+              )}
+            </div>
+          ) : <p className="uma-fine">Repeating meetings are available for Google Meet. For Teams, schedule each meeting separately.</p>}
+          {canRepeat && repeat !== "NONE" && <p className="uma-fine">One repeating event is created in your calendar with one meeting link. Each meeting gets its own notetaker, transcript and summary.</p>}
           <label className="uma-field"><span>Invite <em>(email addresses, separated by commas or spaces)</em></span>
             <textarea rows={2} value={people} onChange={(e) => setPeople(e.target.value)} placeholder="priya@company.com, ravi@company.com" />
           </label>
@@ -712,7 +738,7 @@ function MeetingRow({ m, select }) {
       {pickable && <input type="checkbox" className="uma-mrow-check" checked={select.selected.has(m.id)} onChange={() => select.toggle(m.id)} aria-label={`Select ${m.title}`} />}
       <Link to={`/meetings/${m.id}`} className="uma-mrow-title">{m.title}</Link>
       <span className="uma-mrow-meta">
-        {SOURCE[m.source] || m.source}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{m.durationMs ? ` · ${minutes(m.durationMs)}` : ""}
+        {SOURCE[m.source] || m.source}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{m.durationMs ? ` · ${minutes(m.durationMs)}` : ""}{seriesText(m) ? ` · ${seriesText(m)}` : ""}
       </span>
       {m.joinable && m.meetingUrl && (
         <a className="btn-primary pg-btn uma-mrow-join" href={m.meetingUrl} target="_blank" rel="noreferrer noopener" aria-label={`Join ${m.title}`}>
@@ -878,7 +904,14 @@ function Dashboard({ openDialog, projects = [] }) {
   const [selected, setSelected] = useState(() => new Set());
   const [clearing, setClearing] = useState(false);
   const select = picking ? { selected, toggle: (id) => setSelected((s0) => { const n = new Set(s0); n.has(id) ? n.delete(id) : n.add(id); return n; }) } : null;
-  const load = useCallback(() => getUmaDashboard().then((r) => { setData(r.data); setError(""); })
+  // The list fields are always arrays, whatever the server sent (an older server, an error body): a missing one must never blank the page.
+  const load = useCallback(() => getUmaDashboard().then((r) => {
+    const d = r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data : {};
+    const list = (k) => (Array.isArray(d[k]) ? d[k] : []);
+    setData({ ...d, upcoming: list("upcoming"), inProgress: list("inProgress"), recent: list("recent"), awaitingReview: list("awaitingReview"),
+      pendingActions: list("pendingActions"), failed: list("failed") });
+    setError("");
+  })
     .catch((e) => setError(apiErrorMessage(e, "The meeting list couldn't be loaded."))), []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -933,8 +966,8 @@ function Dashboard({ openDialog, projects = [] }) {
           )}
         </div>
       ) : (
-        <div className="uma-columns">
-          <div>
+        <div className="uma-board">
+          <div className="uma-board-main">
             <MeetingsToolbar data={data} picking={picking} setPicking={setPicking} selected={selected} setSelected={setSelected}
               onClear={() => setClearing(true)} onDeleted={load} />
             <MeetingTimeline data={data} select={select} />
@@ -945,10 +978,11 @@ function Dashboard({ openDialog, projects = [] }) {
           </aside>
         </div>
       )}
-      <div className="mft-home-grid">
-        <WhereWeStand projects={projects.filter(OPEN_PROJECT)} />
+      <div className="uma-lower">
+        <OverdueImpactCard where="meetings" />
         <MeetingTrends />
       </div>
+      <NextMeetingBrief projects={projects} />
     </>
   );
 }
@@ -1414,7 +1448,7 @@ function Detail({ id, team, projects }) {
           <h1>{m.title}</h1>
           <p>
             <Pill status={m.status} label={d.statusLabel} />
-            <span className="uma-sub">{SOURCE[m.source] || m.source}{m.provider && m.provider !== "OTHER" && d.provider ? ` · ${d.provider.name}` : ""}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}</span>
+            <span className="uma-sub">{SOURCE[m.source] || m.source}{m.provider && m.provider !== "OTHER" && d.provider ? ` · ${d.provider.name}` : ""}{m.meetingAt ? ` · ${when(m.meetingAt)}` : ""}{seriesText(m) ? ` · ${seriesText(m)}` : ""}</span>
           </p>
         </div>
         <div className="pg-title-actions">
@@ -1477,10 +1511,16 @@ function Detail({ id, team, projects }) {
         <MeetingPanel m={m} d={d} id={id} ffConnected={ffConnected} busy={busy} run={run} nowTick={nowTick}
           onRecord={() => setRecordNow(true)} onAdd={() => setAddRecording(true)} />
       )}
+      {m.status !== "CANCELLED" && <ProjectLinker meeting={m} projects={projects} canManage={d.canManage} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />}
       {m.status === "FAILED" && canAddContent && (
-        <div className="uma-add-content">
-          <button type="button" className="btn-primary pg-btn" onClick={() => setAddRecording(true)}><Upload size={14} aria-hidden="true" />Add the recording or transcript</button>
-        </div>
+        <MeetingRecovery meeting={m} canManage={d.canManage} ffConnected={ffConnected}
+          onAddContent={() => setAddRecording(true)} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
+      )}
+      {m.status === "CREATED" && (
+        <MeetingQuickFixes meeting={m} canManage={d.canManage} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
+      )}
+      {closedNote(m) && (
+        <ClosedNote text={closedNote(m)} canManage={d.canManage} meetingId={id} onChanged={() => { load(); window.dispatchEvent(new Event("uma:changed")); }} />
       )}
       {m.status === "CAPTURING" && (
         <div className="uma-working" role="status">
@@ -1561,8 +1601,10 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
   const [resending, setResending] = useState(false);
   const c = d.capture || {};
   const future = m.meetingAt && new Date(m.meetingAt) > new Date(nowTick);
-  const phase = c.phase || (future ? "SCHEDULED" : c.pending?.length ? "STARTED" : "NONE");
-  const live = phase === "SCHEDULED" || phase === "STARTED" || phase === "IN_PROGRESS";
+  // A meeting counts as started only once a person has been seen in it. Until then we say what we actually know.
+  const phase = c.phase || (future ? "SCHEDULED" : c.pending?.length ? "UNCONFIRMED" : "NONE");
+  const waitingForPeople = phase === "NOT_STARTED" || phase === "NOTETAKER_ONLY" || phase === "UNCONFIRMED";
+  const live = phase === "SCHEDULED" || phase === "IN_PROGRESS" || waitingForPeople;
   const ffAuto = ffConnected && m.autoFireflies;
   const isMeet = /meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i.test(m.meetingUrl || "");
 
@@ -1571,11 +1613,15 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
     headline = `Starts ${when(m.meetingAt)}.`;
     detail.push(ffAuto ? "Fireflies' notetaker joins by itself when it starts. In Google Meet, click Admit when it asks to join."
       : ffConnected ? "Nothing will record it unless you switch Fireflies on below." : "To have it recorded, connect Fireflies (Connections) or record it from this browser.");
-  } else if (phase === "STARTED") {
-    headline = "The meeting time has started.";
+  } else if (waitingForPeople) {
+    headline = phase === "NOT_STARTED" ? "Nobody has joined yet."
+      : phase === "NOTETAKER_ONLY" ? "Only the notetaker is in the call."
+      : "Not confirmed as started.";
+    detail.push(phase === "NOT_STARTED" ? `The scheduled time${m.meetingAt ? ` (${when(m.meetingAt)})` : ""} has passed, but no person has been seen in the call. Prowosma counts a meeting as started only once someone joins.`
+      : phase === "NOTETAKER_ONLY" ? "A notetaker is in the call, but Prowosma can't confirm that anyone else has joined, so the meeting isn't counted as started."
+      : "The scheduled time has passed, but Prowosma can't see who is in this call, so it can't tell whether the meeting has started. It can only see this for Google Meet calls with your Google account connected.");
     if (c.firefliesJoining) detail.push("Fireflies' notetaker is on its way. In Google Meet, click Admit when it asks to join.");
-    else if (c.firefliesSent) detail.push("Fireflies' notetaker was sent. If it's waiting to be let in, click Admit in Google Meet.");
-    if (c.googleWatching) detail.push("Prowosma asks Google Meet every minute whether the call is running.");
+    else if (c.firefliesSent && phase !== "NOTETAKER_ONLY") detail.push("Fireflies' notetaker was sent. If it's waiting to be let in, click Admit in Google Meet.");
   } else if (phase === "IN_PROGRESS") {
     headline = `In progress${c.startedAt ? ` since ${hhmm(c.startedAt)}` : ""}.`;
     if (c.firefliesInMeeting) detail.push("Fireflies is in the call, taking notes.");
@@ -1590,7 +1636,7 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
     detail.push("Nothing is set to capture it automatically. Add the recording or transcript below.");
   }
   const steps = [
-    ["Meeting", phase === "ENDED" ? "done" : phase === "IN_PROGRESS" || phase === "STARTED" ? "now" : "next"],
+    ["Meeting", phase === "ENDED" ? "done" : phase === "IN_PROGRESS" ? "now" : "next"],
     ["Transcript", phase === "ENDED" ? "now" : "next"],
     ["Summary", "next"],
   ];
@@ -1644,7 +1690,7 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
               <span>Fireflies joins by itself</span>
             </label>
           )}
-          {(phase === "STARTED" || phase === "IN_PROGRESS") && ffConnected && m.meetingUrl && !c.firefliesInMeeting && (
+          {(waitingForPeople || phase === "IN_PROGRESS") && ffConnected && m.meetingUrl && !c.firefliesInMeeting && (
             <button type="button" className="uma-link" disabled={busy}
               onClick={() => run(() => sendUmaNotetaker(id), "Fireflies is on its way. Click Admit in Google Meet when it asks.")}>Fireflies didn't arrive? Send it now</button>
           )}
@@ -1664,12 +1710,23 @@ function MeetingPanel({ m, d, id, ffConnected, busy, run, nowTick, onRecord, onA
 export default function AiMeetingAssistant() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   // /meetings?add=notes&projectId=… (from a project, the search palette or the dashboard) opens that form straight away.
   const [dialog, setDialog] = useState(() => {
     const add = search.get("add");
-    return !id && ["notes", "schedule", "import", "upload", "record", "link", "instant"].includes(add) ? add : null;
+    return !id && ["notes", "schedule", "import", "upload", "record", "link", "instant", "fireflies"].includes(add) ? add : null;
   });
+  // A link to this same page with ?add=… (such as "Schedule a check-in" in the overdue card) must open the form too, not only a fresh page load.
+  const addParam = search.get("add");
+  useEffect(() => {
+    if (!id && ["notes", "schedule", "import", "upload", "record", "link", "instant", "fireflies"].includes(addParam)) setDialog(addParam);
+  }, [addParam, id, search]);
+  // Once the form is closed, drop ?add=… so the same link can open it again.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !dialog && addParam) setSearch((p) => { const n = new URLSearchParams(p); ["add", "title", "about", "projectId"].forEach((k) => n.delete(k)); return n; }, { replace: true });
+    wasOpen.current = !!dialog;
+  }, [dialog, addParam, setSearch]);
   const [team, setTeam] = useState([]);
   const [projects, setProjects] = useState([]);
   const [readiness, setReadiness] = useState(null);
@@ -1717,7 +1774,8 @@ export default function AiMeetingAssistant() {
       {dialog === "import" && <ImportDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "instant" && <InstantDialog projects={projects} onClose={() => setDialog(null)} onDone={done}
         openConnections={() => setDialog("connections")} />}
-      {dialog === "schedule" && <ScheduleDialog projects={projects} onClose={() => setDialog(null)} onDone={done}
+      {dialog === "schedule" && <ScheduleDialog projects={projects} initial={{ title: search.get("title") || "", projectId: startProject,
+        description: search.get("about") ? `To talk about: ${search.get("about")} (overdue)` : "" }} onClose={() => setDialog(null)} onDone={done}
         openConnections={() => setDialog("connections")} />}
       {dialog === "fireflies" && <FirefliesImportDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "connections" && <AiMeetingConnections isAdmin={isAdmin} onClose={() => setDialog(null)} onChanged={() => window.dispatchEvent(new Event("uma:changed"))} />}

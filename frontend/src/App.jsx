@@ -85,6 +85,8 @@ const WorkflowGuide = lazy(() => import('./pages/WorkflowGuide'));
 const WorkspaceSetup = lazy(() => import("./pages/WorkspaceSetup"));
 const Gantt = lazy(() => import("./pages/Gantt"));
 const Analytics = lazy(() => import("./pages/Analytics"));
+const Insights = lazy(() => import("./pages/Insights"));
+const Spotlight = lazy(() => import("./pages/Spotlight"));
 const DeveloperPortal = lazy(() => import("./pages/DeveloperPortal"));
 const TimeTracking = lazy(() => import("./pages/TimeTracking"));
 import ProfileSettings from "./pages/ProfileSettings";
@@ -107,6 +109,8 @@ import Sops      from "./pages/Sops";
 import { usePWA } from "./hooks/usePWA";
 import { Gem as IcGem } from "lucide-react";
 import { applyDesign, activeDesign, DESIGNS, DESIGN_CHANGED_EVENT } from "./utils/design";
+import AppVersion from "./components/AppVersion";
+import PageErrorBoundary from "./components/PageErrorBoundary";
 
 
 /* ── Classic / New design, in the user menu ─────────────────────── */
@@ -398,6 +402,8 @@ function AppShell() {
       "/calendar":          "Calendar",
       "/gantt":             "Gantt chart",
       "/analytics":         "Analytics",
+      "/insights":          "Reports & Analytics",
+      "/spotlight":         "Spotlight",
       "/reports":           "Reports",
       "/search":            "Search",
       "/team":              "Team",
@@ -436,6 +442,7 @@ function AppShell() {
                   <img src="/logo-icon.png" alt="" className="sb-brand-img" />
                   <span className="sb-brand-name">Prowosma</span>
                 </Link>
+                <AppVersion />
                 <button
                   className="menu-close"
                   onClick={() => setMenuOpen(false)}
@@ -512,6 +519,7 @@ function AppShell() {
               <main className={`main-content${isDocs ? " no-padding" : isDashboard ? " no-padding db-shell" : " page-scrollable"}`}>
                 <Breadcrumb />
                 {!isDocs && <NotificationPrompt />}
+                <PageErrorBoundary resetKey={location.pathname}>
                 <Suspense fallback={<PageSkeleton />}>
               {restricted && location.pathname !== "/" && !isPathAllowedForRestricted(location.pathname, accessCapabilities) ? (
                 <div className="empty-state" role="status">
@@ -754,6 +762,8 @@ function AppShell() {
                       </ProtectedRoute>
                     }
                   />
+                  <Route path="/spotlight" element={<ProtectedRoute><Spotlight /></ProtectedRoute>} />
+                  <Route path="/insights/:section?" element={<ProtectedRoute><Insights /></ProtectedRoute>} />
                   <Route
                     path="/analytics"
                     element={
@@ -797,6 +807,7 @@ function AppShell() {
                 </Routes>
               )}
               </Suspense>
+                </PageErrorBoundary>
               </main>
             </div>
           </div>

@@ -123,10 +123,10 @@ public class UmaService {
             Map<String, Object> row = summary(m);
             row.put("canManage", access.canManage(m, c.caller()));
             if (m.getStatus() == UmaStatus.CREATED && m.getMeetingAt() != null && m.getMeetingAt().isAfter(now)) upcoming.add(row);
-            else if (m.getStatus().isWorking() || Set.of("In progress", "Getting transcript", "Waiting for transcript").contains(String.valueOf(row.get("statusLabel")))) inProgress.add(row);
+            else if (m.getStatus().isWorking() || Set.of("In progress", "Getting transcript", "Nobody has joined yet", "Notetaker in the call", "Start not confirmed").contains(String.valueOf(row.get("statusLabel")))) inProgress.add(row);
             else if (m.getStatus() == UmaStatus.FAILED) failed.add(row);
             else if (m.getStatus() == UmaStatus.REVIEW_READY) review.add(row);
-            if (m.getStatus() != UmaStatus.CANCELLED && recent.size() < 50) recent.add(row);
+            if ((m.getStatus() != UmaStatus.CANCELLED || "NO_RECORD".equals(m.getClosedReason())) && recent.size() < 50) recent.add(row);
             if (m.getStatus() == UmaStatus.REVIEW_READY && pendingActions.size() < 25) {
                 store.insights(c.org(), m.getId()).ifPresent(ins -> ins.getActions().stream()
                         .filter(a -> "PENDING".equals(a.getStatus())).limit(25 - pendingActions.size())
@@ -162,6 +162,10 @@ public class UmaService {
         r.put("meetingAt", m.getMeetingAt());
         r.put("meetingEndAt", m.getMeetingEndAt());
         r.put("calendarEventId", m.getCalendarEventId());
+        r.put("seriesId", m.getSeriesId());
+        r.put("repeats", com.prowosma.backend.uma.core.UmaRecurrence.label(m.getSeriesFrequency()));
+        r.put("seriesIndex", m.getSeriesIndex());
+        r.put("seriesSize", m.getSeriesSize());
         r.put("createdAt", m.getCreatedAt());
         r.put("createdBy", m.getCreatedBy());
         r.put("durationMs", m.getRecording() == null ? null : m.getRecording().getDurationMs());
@@ -184,24 +188,34 @@ public class UmaService {
         return end == null || !now.isAfter(end.plusSeconds(30 * 60L));
     }
 
-    /** Where a meeting without content stands, in one word: SCHEDULED, IN_PROGRESS, ENDED, STARTED (should be running, nothing seen) or NONE. */
+    /**
+     * Where a meeting without content stands, in one word. A meeting counts as started only once a person has been seen in it:
+     * SCHEDULED (time not reached), IN_PROGRESS (a person was seen), ENDED, NOT_STARTED (time passed and Google says nobody has joined),
+     * NOTETAKER_ONLY (a notetaker is in the call; no one else confirmed), UNCONFIRMED (time passed; Prowosma can't see who is in this call) or NONE.
+     */
     String phase(UmaMeeting m) {
         if (m.getStatus() != UmaStatus.CREATED) return null;
         if ("ENDED".equals(m.getLiveState())) return "ENDED";
         if ("IN_PROGRESS".equals(m.getLiveState())) return "IN_PROGRESS";
         if (m.getMeetingAt() != null && m.getMeetingAt().isAfter(Instant.now())) return "SCHEDULED";
-        return automation.pendingCapture(m).isEmpty() ? "NONE" : "STARTED";
+        if (automation.pendingCapture(m).isEmpty()) return "NONE";
+        if (m.getFireflies() != null && m.getFireflies().isInMeeting()) return "NOTETAKER_ONLY";
+        return "NOT_STARTED".equals(m.getLiveState()) ? "NOT_STARTED" : "UNCONFIRMED";
     }
 
     /** What people see. */
     String label(UmaMeeting m) {
         String p = phase(m);
+        if (m.getStatus() == UmaStatus.CANCELLED && m.getClosedReason() != null)
+            return "NOT_HELD".equals(m.getClosedReason()) ? "Didn't take place" : "Closed without notes";
         if (p == null) return m.getStatus().label();
         return switch (p) {
             case "SCHEDULED" -> "Scheduled";
             case "IN_PROGRESS" -> "In progress";
             case "ENDED" -> "Getting transcript";
-            case "STARTED" -> "Waiting for transcript";
+            case "NOT_STARTED" -> "Nobody has joined yet";
+            case "NOTETAKER_ONLY" -> "Notetaker in the call";
+            case "UNCONFIRMED" -> "Start not confirmed";
             default -> m.getStatus().label();
         };
     }
@@ -217,6 +231,7 @@ public class UmaService {
         r.put("startedAt", m.getStartedAt());
         r.put("endedAt", m.getEndedAt());
         r.put("liveSource", m.getLiveSource());
+        r.put("liveState", m.getLiveState());
         r.put("firefliesJoining", types.contains(UmaPipeline.FIREFLIES_JOIN));
         r.put("firefliesSent", m.getFireflies() != null && m.getFireflies().getNotetakerSentAt() != null);
         r.put("firefliesInMeeting", m.getFireflies() != null && m.getFireflies().isInMeeting());
@@ -629,6 +644,15 @@ public class UmaService {
 
     public UmaMeeting scheduleMeeting(Ctx c, String title, Instant start, Integer durationMinutes, String timezone, List<String> attendees,
                                       String description, String projectId, boolean autoFireflies, String platform) {
+        return scheduleMeeting(c, title, start, durationMinutes, timezone, attendees, description, projectId, autoFireflies, platform, null, null);
+    }
+
+    /**
+     * As above; with a repeat pattern it creates ONE repeating Google Calendar event (one Meet link, one invitation) and a meeting here for
+     * every occurrence, so each one gets its own checks, notetaker and summary. Teams meetings can't repeat yet.
+     */
+    public UmaMeeting scheduleMeeting(Ctx c, String title, Instant start, Integer durationMinutes, String timezone, List<String> attendees,
+                                      String description, String projectId, boolean autoFireflies, String platform, String repeat, Integer occurrences) {
         String provider = platformFor(c, platform);
         access.requireCanCreate(c.caller());
         String t = cleanTitle(title);
@@ -647,6 +671,10 @@ public class UmaService {
         if (autoFireflies && fireflies.key(c.org()).isEmpty())
             throw new UmaException(HttpStatus.CONFLICT, "NO_FIREFLIES", "Fireflies isn't connected for this workspace.", "An admin connects it under Connections, or untick Fireflies.");
         Instant end = start.plusSeconds(minutes * 60L);
+        com.prowosma.backend.uma.core.UmaRecurrence.Spec rep = com.prowosma.backend.uma.core.UmaRecurrence.parse(repeat, occurrences, start, timezone);
+        if (rep != null && "MS_TEAMS".equals(provider))
+            throw new UmaException(HttpStatus.BAD_REQUEST, "NO_TEAMS_REPEAT", "Repeating meetings are available for Google Meet. For Teams, schedule each meeting separately.");
+        String seriesEventId = null;
         UmaMeeting m = newMeeting(c, t, "MEETING_LINK", projectId, start, timezone);
         if ("MS_TEAMS".equals(provider)) {
             com.prowosma.backend.uma.core.UmaTeams.Created ev = teams.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description);
@@ -655,19 +683,68 @@ public class UmaService {
             m.setCalendarEventId("ms:" + ev.eventId());
             m.setCalendarLink(ev.webLink());
         } else {
-            com.prowosma.backend.uma.core.UmaCalendar.Event ev = calendar.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description);
+            com.prowosma.backend.uma.core.UmaCalendar.Event ev = calendar.createMeeting(c.org(), c.caller().email(), t, start, end, timezone, people, description,
+                    rep == null ? null : com.prowosma.backend.uma.core.UmaRecurrence.rrule(rep));
             m.setProvider("GOOGLE_MEET");
             m.setMeetingUrl(ev.meetUrl());
-            m.setCalendarEventId(ev.id());
+            if (rep == null) m.setCalendarEventId(ev.id());
+            else { seriesEventId = ev.id(); m.setCalendarEventId(com.prowosma.backend.uma.core.UmaRecurrence.instanceId(ev.id(), start)); }
             m.setCalendarLink(ev.htmlLink());
         }
         m.setMeetingEndAt(end);
         m.setAttendees(people);
         m.setAutoFireflies(autoFireflies);
+        if (rep != null) {
+            m.setSeriesId(seriesEventId); m.setSeriesFrequency(rep.frequency()); m.setSeriesIndex(1); m.setSeriesSize(rep.occurrences());
+        }
         m = store.save(m);
-        store.audit(c.org(), m.getId(), c.caller().email(), "MEETING_SCHEDULED", people.size() + " invited");
+        store.audit(c.org(), m.getId(), c.caller().email(), "MEETING_SCHEDULED", people.size() + " invited" + (rep == null ? "" : ", repeats " + rep.frequency() + " x" + rep.occurrences()));
+        // The calendar sends its own invitation, but company mail servers (Titan / GoDaddy...) can drop it: also e-mail the guests ourselves.
+        // Guests on gmail.com are skipped for Google meetings: Google's own invitation always reaches them, and they would get it twice.
+        boolean google = !"MS_TEAMS".equals(provider);
+        List<String> guests = people.stream().filter(a -> !(google && com.prowosma.backend.service.MeetingNotifier.isGoogleMailbox(a))).toList();
+        try { notifier.inviteScheduled(t, start, end, timezone, m.getMeetingUrl(), "/meetings/" + m.getId(), guests, c.caller().email()); }
+        catch (RuntimeException ignored) { /* best effort: the calendar's own invitation still goes out */ }
         automation.plan(m);
+        if (rep != null) createLaterOccurrences(c, m, rep, seriesEventId, minutes);
         return store.meeting(c.org(), m.getId()).orElse(m);
+    }
+
+    /** The second and later meetings of a repeating series: same link, same people, each with its own start and its own automatic steps. */
+    private void createLaterOccurrences(Ctx c, UmaMeeting first, com.prowosma.backend.uma.core.UmaRecurrence.Spec rep, String seriesEventId, int minutes) {
+        List<Instant> starts = com.prowosma.backend.uma.core.UmaRecurrence.starts(rep, first.getMeetingAt(), first.getTimezone());
+        for (int i = 1; i < starts.size(); i++) {
+            Instant at = starts.get(i);
+            UmaMeeting o = newMeeting(c, first.getTitle(), "MEETING_LINK", first.getProjectId(), at, first.getTimezone());
+            o.setProvider(first.getProvider());
+            o.setMeetingUrl(first.getMeetingUrl());
+            o.setCalendarEventId(com.prowosma.backend.uma.core.UmaRecurrence.instanceId(seriesEventId, at));
+            o.setCalendarLink(first.getCalendarLink());
+            o.setMeetingEndAt(at.plusSeconds(minutes * 60L));
+            o.setAttendees(first.getAttendees());
+            o.setAutoFireflies(first.isAutoFireflies());
+            o.setSeriesId(seriesEventId); o.setSeriesFrequency(rep.frequency()); o.setSeriesIndex(i + 1); o.setSeriesSize(rep.occurrences());
+            o = store.save(o);
+            store.audit(c.org(), o.getId(), c.caller().email(), "MEETING_SCHEDULED", "occurrence " + (i + 1) + " of " + rep.occurrences());
+            automation.plan(o);
+        }
+    }
+
+    /**
+     * "Cancel this and the rest of the series" in Prowosma: this meeting and every later one that is still waiting. Meetings that already
+     * happened are untouched. The Google Calendar event is NOT deleted: the person does that in their calendar.
+     */
+    public int cancelSeries(Ctx c, String id) {
+        UmaMeeting m = manageable(c, id);
+        if (m.getSeriesId() == null) throw new UmaException(HttpStatus.BAD_REQUEST, "NOT_IN_SERIES", "This meeting isn't part of a repeating series.");
+        int n = 0;
+        for (UmaMeeting o : store.series(c.org(), m.getSeriesId())) {
+            if (o.getStatus() != UmaStatus.CREATED) continue;
+            if (o.getMeetingAt() != null && m.getMeetingAt() != null && o.getMeetingAt().isBefore(m.getMeetingAt())) continue;
+            cancel(c, o.getId());
+            n++;
+        }
+        return n;
     }
 
     /**
@@ -760,7 +837,9 @@ public class UmaService {
             catch (UmaException e) { calendarNote = e.getMessage(); }
             catch (RuntimeException e) { calendarNote = "Google Calendar couldn't be updated."; }
         }
-        List<String> mail = chosen.stream().filter(a -> !addedToCalendar.contains(a)).toList();
+        // Everyone also gets our own e-mail: Google's invitation to someone just added to the event may be dropped by a company mail server.
+        // Only gmail.com guests who were just added are skipped, since Google's invitation reliably reaches them.
+        List<String> mail = chosen.stream().filter(a -> !(addedToCalendar.contains(a) && com.prowosma.backend.service.MeetingNotifier.isGoogleMailbox(a))).toList();
         Map<String, Boolean> sent = notifier.resendInvite(m.getTitle(), m.getMeetingAt(), m.getMeetingEndAt(), m.getMeetingUrl(), "/meetings/" + m.getId(), mail, c.caller().email());
         List<String> emailed = new ArrayList<>(), failed = new ArrayList<>();
         sent.forEach((a, ok) -> (ok ? emailed : failed).add(a));
@@ -896,6 +975,101 @@ public class UmaService {
         m = store.transition(c.org(), id, UmaStatus.CANCELLED, c.caller().email(), "Cancelled.", "cancelled");
         store.audit(c.org(), id, c.caller().email(), "CANCELLED", null);
         return m;
+    }
+
+    /** A meeting nothing can be processed from: still waiting for content, or failed before any arrived. */
+    private static boolean withoutContent(UmaMeeting m) {
+        return m.getStatus() == UmaStatus.CREATED
+                || (m.getStatus() == UmaStatus.FAILED && m.getTranscript() == null && (m.getRecording() == null || m.getRecording().getFileKey() == null));
+    }
+
+    /**
+     * "It happened at another time / on another link": changes the time, the length or the link, forgets what was seen of the old call,
+     * and plans the automatic steps again. A meeting that needed attention goes back to waiting.
+     */
+    public UmaMeeting changeDetails(Ctx c, String id, Instant meetingAt, Integer durationMinutes, String url) {
+        UmaMeeting m = manageable(c, id);
+        if (!withoutContent(m))
+            throw new UmaException(HttpStatus.CONFLICT, "HAS_CONTENT", "This meeting already has its content, so its time and link can't be changed.");
+        boolean hasUrl = url != null && !url.isBlank();
+        if (meetingAt == null && durationMinutes == null && !hasUrl)
+            throw new UmaException(HttpStatus.BAD_REQUEST, "NOTHING_TO_CHANGE", "Give the time, the length or the link that should change.");
+        if (hasUrl) {
+            ProviderRegistry.Detected d = providers.detect(url);
+            m.setProvider(d.provider().id());
+            m.setMeetingUrl(d.url());
+        }
+        long keep = m.getMeetingAt() != null && m.getMeetingEndAt() != null ? m.getMeetingEndAt().getEpochSecond() - m.getMeetingAt().getEpochSecond() : -1;
+        if (meetingAt != null) m.setMeetingAt(meetingAt);
+        if (durationMinutes != null) {
+            if (durationMinutes < 1) throw new UmaException(HttpStatus.BAD_REQUEST, "INVALID_DURATION", "The meeting length must be at least a minute.");
+            m.setMeetingEndAt(m.getMeetingAt().plusSeconds(Math.min(durationMinutes, 720) * 60L));
+        } else if (meetingAt != null && keep > 0) {
+            m.setMeetingEndAt(meetingAt.plusSeconds(keep));
+        }
+        queue.cancel(c.org(), id);
+        m.setLiveState(null); m.setStartedAt(null); m.setEndedAt(null); m.setLiveSource(null);
+        if (m.getGoogle() != null) m.getGoogle().setChecks(0);
+        m.setErrorCode(null); m.setRecoveryHint(null); m.setFailedStage(null);
+        if (m.getStatus() == UmaStatus.FAILED) m = store.transition(c.org(), id, UmaStatus.CREATED, c.caller().email(), null, "details changed");
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "DETAILS_CHANGED", (meetingAt != null ? "time " : "") + (durationMinutes != null ? "length " : "") + (hasUrl ? "link" : ""));
+        automation.plan(m);
+        return store.meeting(c.org(), id).orElse(m);
+    }
+
+    /**
+     * Closes a meeting by hand so it stops asking for attention. NOT_HELD: it didn't take place (no-show, cancelled, moved). NO_RECORD: it took place
+     * but there is nothing to process. Both stop all automatic checks and keep the meeting in the list so the history stays honest.
+     */
+    public UmaMeeting close(Ctx c, String id, String reason) {
+        UmaMeeting m = manageable(c, id);
+        if (!"NOT_HELD".equals(reason) && !"NO_RECORD".equals(reason))
+            throw new UmaException(HttpStatus.BAD_REQUEST, "INVALID_REASON", "Say whether the meeting didn't take place or took place without anything to process.");
+        if (!withoutContent(m))
+            throw new UmaException(HttpStatus.CONFLICT, "HAS_CONTENT", "This meeting already has its content. Delete it instead if you don't want it.");
+        queue.cancel(c.org(), id);
+        String detail = "NOT_HELD".equals(reason) ? "Marked as not held: this meeting didn't take place." : "Closed without notes: this meeting took place but nothing was captured.";
+        m = store.transition(c.org(), id, UmaStatus.CANCELLED, c.caller().email(), detail, "closed: " + reason);
+        m.setClosedReason(reason);
+        m.setErrorCode(null); m.setRecoveryHint(null);
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "CLOSED", reason);
+        return m;
+    }
+
+    /**
+     * Links a meeting to a project (or unlinks it with an empty id). Tasks agreed in it go into that project, and the "Before your next meeting"
+     * brief uses it to find earlier meetings. With {@code wholeSeries} every meeting of its repeating series is linked, past and future, so a
+     * weekly meeting is linked once.
+     */
+    public UmaMeeting setProject(Ctx c, String id, String projectId, boolean wholeSeries) {
+        UmaMeeting m = manageable(c, id);
+        String p = blank(projectId);
+        if (p != null && !store.projectExists(c.org(), p))
+            throw new UmaException(HttpStatus.NOT_FOUND, "PROJECT_NOT_FOUND", "That project doesn't exist in this workspace.");
+        List<UmaMeeting> targets = wholeSeries && m.getSeriesId() != null ? store.series(c.org(), m.getSeriesId()) : List.of(m);
+        for (UmaMeeting t : targets) {
+            if (!t.getId().equals(m.getId()) && !access.canManage(t, c.caller())) continue;
+            t.setProjectId(p);
+            store.save(t);
+            store.audit(c.org(), t.getId(), c.caller().email(), p == null ? "PROJECT_UNLINKED" : "PROJECT_LINKED", p);
+        }
+        return store.meeting(c.org(), id).orElse(m);
+    }
+
+    /** Undo "didn't take place" / "closed without notes": the meeting waits for content again and its automatic steps are planned again. */
+    public UmaMeeting reopen(Ctx c, String id) {
+        UmaMeeting m = manageable(c, id);
+        if (m.getStatus() != UmaStatus.CANCELLED || m.getClosedReason() == null)
+            throw new UmaException(HttpStatus.CONFLICT, "NOT_CLOSED", "Only a meeting that was closed by hand can be reopened.");
+        m.setClosedReason(null);
+        m = store.transition(c.org(), id, UmaStatus.CREATED, c.caller().email(), "After the meeting, add its recording or transcript here.", "reopened");
+        m.setClosedReason(null);
+        m = store.save(m);
+        store.audit(c.org(), id, c.caller().email(), "REOPENED", null);
+        automation.plan(m);
+        return store.meeting(c.org(), id).orElse(m);
     }
 
     public UmaMeeting complete(Ctx c, String id) {

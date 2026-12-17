@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle, Archive, ArchiveRestore, Bot, CalendarDays, ChevronRight, Copy, Download, FileSpreadsheet,
@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { unwrapList } from "../api/client";
 import IntegrationPanel from "../components/IntegrationPanel";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import PeoplePicker from "../components/PeoplePicker";
 import { ProjectWorkButton, ProjectTimePanel } from "../components/WorkTimer";
 import { updateProjectTeam } from "../api/org";
@@ -23,6 +23,7 @@ import {
 import { getCategories, createCategory } from "../api/categories";
 import ActionMenu from "../components/ui/ActionMenu";
 import StatusPill from "../components/ui/StatusPill";
+import { statusText } from "../utils/statusText";
 import { usePeople } from "../context/PeopleContext";
 import { groupProjects, projectSummary, isOverdue, dueLabel } from "../utils/projectGroups";
 import "../styles/pages/projects.css";
@@ -43,6 +44,12 @@ import ProjectTeamModal from "../components/ProjectTeamModal";
 import CloneProjectDialog from "../components/CloneProjectDialog";
 import PersonAvatar from "../components/people/PersonAvatar";
 import { Target as IcTarget } from "lucide-react";
+import { suggestProject } from "../api/ai";
+import useAiFill from "../hooks/useAiFill";
+import FormTabs, { FormPanel } from "../components/forms/FormTabs";
+import AiFillBar from "../components/forms/AiFillBar";
+import { applyProject, otherTabs, PROJECT_LABEL, PROJECT_TAB } from "../utils/formAutofill";
+import "../styles/pages/task-form.css";
 
 const COLORS = [
   "var(--brand-500)",
@@ -54,6 +61,9 @@ const COLORS = [
   "#ec4899",
 ];
 const STATUS = ["ACTIVE", "PAUSED", "DONE"];
+// "IN PROGRESS", "in_progress" and "In progress" are one status (the Status Overview report links with the underscore form).
+const normStatus = (s) => String(s || "ACTIVE").trim().toUpperCase().replace(/[\s-]+/g, "_");
+const sameStatus = (a, b) => normStatus(a) === normStatus(b);
 
 function ProjectForm({
   initial,
@@ -80,7 +90,8 @@ function ProjectForm({
     },
   );
   const [saving, setSaving] = useState(false);
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const unmarkRef = useRef(() => {});
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); unmarkRef.current(k); };
   // The project team, chosen by name (stored as emails).
   const { people: directory, ensureLoaded } = usePeople();
   useEffect(() => { ensureLoaded(); }, [ensureLoaded]);
@@ -171,20 +182,45 @@ function ProjectForm({
     (p) => !p.parentProjectId && p.id !== initial?.id,
   );
 
+  // Compact tabs and "Fill with AI"
+  const [tab, setTab] = useState("basics");
+  const TABS = [["basics", "Basics"], ["organise", "Organise"], ["advanced", "Advanced"]];
+  const dots = {
+    organise: !!(form.parentProjectId || form.categoryId || form.linkedGoalId),
+    advanced: !!((form.projectType && form.projectType !== "DEFAULT") || form.teamCapacityPoints || form.isTemplate ||
+      (form.customFieldValues && Object.values(form.customFieldValues).some((v) => v != null && v !== ""))),
+  };
+  const ai = useAiFill({
+    call: () => suggestProject({ text: form.name, description: form.description || undefined }),
+    text: () => form.name,
+    snapshot: () => ({ form, team }),
+    restore: (snap) => { setForm(snap.form); setTeam(snap.team); },
+    run: (fields) => { const r = applyProject(form, team, fields); setForm(r.form); setTeam(r.team); return r.filled; },
+    describe: (filled) => {
+      const more = otherTabs(filled, PROJECT_TAB);
+      return `Filled in ${filled.map((k) => PROJECT_LABEL[k]).join(", ")}${more.length ? ` (also on the ${more.map((t) => t[0].toUpperCase() + t.slice(1)).join(" and ")} tab)` : ""}. Check them; nothing is saved until you press Save.`;
+    },
+  });
+  unmarkRef.current = ai.unmark;
+
   return (
     <div className="modal-overlay" onClick={onCancel} role="button" tabIndex={0} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); (onCancel)?.(e); } }}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="presentation">
+      <div className="modal tf-modal" onClick={(e) => e.stopPropagation()} role="presentation">
         <h2>{initial?.id ? "Edit Project" : initial?.parentProjectId ? "New Sub-Project" : "New Project"}</h2>
+        <FormTabs id="pf" label="Project details" tabs={TABS} tab={tab} setTab={setTab} dots={dots} />
+        <div className="tf-body">
+          <FormPanel id="pf" name="basics" tab={tab}>
         <div className="form-group">
-          <label htmlFor={"projects-name"}>Name *</label>
+          <label htmlFor={"projects-name"}>Name * {ai.chip("name")}</label>
           <input
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
             placeholder="Project name" id={"projects-name"}
           />
         </div>
+        <AiFillBar ai={ai} />
         <div className="form-group">
-          <label htmlFor={"projects-description"}>Description</label>
+          <label htmlFor={"projects-description"}>Description {ai.chip("description")}</label>
           <textarea
             value={form.description}
             onChange={(e) => set("description", e.target.value)}
@@ -193,12 +229,57 @@ function ProjectForm({
           />
         </div>
         <div className="form-group">
-          <PeoplePicker label="Team" people={teamOptions} value={team} onChange={setTeam}
+          <PeoplePicker label="Team" people={teamOptions} value={team} onChange={(v) => { setTeam(v); ai.unmark("team"); }}
             placeholder="Type a name to add someone…" />
-          <small className="pj-form-hint">They can always see this project and are told they were added.</small>
+          {ai.chip("team")} <small className="pj-form-hint">They can always see this project and are told they were added.</small>
         </div>
         <div className="form-group">
-          <label htmlFor={"projects-parent-project-optional"}>Parent Project (optional)</label>
+          <label htmlFor={"projects-due-date"}>Due Date {ai.chip("dueDate")}</label>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+            <DateTimePicker
+              value={form.dueDate}
+              onChange={(val) => set("dueDate", val)}
+              disabled={form.noDate || false}
+              label="Due date"
+            />
+            <label
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                whiteSpace: "nowrap",
+                width: "auto",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={form.noDate || false}
+                style={{ width: "auto" }}
+                onChange={(e) => {
+                  set("noDate", e.target.checked);
+                  if (e.target.checked) set("dueDate", "");
+                }} id={"projects-due-date"}
+              />
+              No date
+            </label>
+          </div>
+        </div>
+        <div className="form-group">
+          <label htmlFor={"projects-status-2"}>Status</label>
+          <select
+            value={form.status}
+            onChange={(e) => set("status", e.target.value)} id={"projects-status-2"}
+          >
+            {STATUS.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+          </FormPanel>
+          <FormPanel id="pf" name="organise" tab={tab}>
+        <div className="form-group">
+          <label htmlFor={"projects-parent-project-optional"}>Parent Project (optional) {ai.chip("parentProjectId")}</label>
           <select
             value={form.parentProjectId}
             onChange={(e) => set("parentProjectId", e.target.value)} id={"projects-parent-project-optional"}
@@ -212,7 +293,7 @@ function ProjectForm({
           </select>
         </div>
         <div className="form-group">
-          <label htmlFor={"projects-category"}>Category</label>
+          <label htmlFor={"projects-category"}>Category {ai.chip("categoryId")}</label>
           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
             <select
               value={form.categoryId}
@@ -325,7 +406,7 @@ function ProjectForm({
           )}
         </div>
         <div className="form-group">
-          <label htmlFor={"projects-link-to-goal-optional"}>Link to Goal (optional)</label>
+          <label htmlFor={"projects-link-to-goal-optional"}>Link to Goal (optional) {ai.chip("linkedGoalId")}</label>
           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
             <select
               value={form.linkedGoalId}
@@ -440,49 +521,6 @@ function ProjectForm({
           )}
         </div>
         <div className="form-group">
-          <label htmlFor={"projects-due-date"}>Due Date</label>
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <DateTimePicker
-              value={form.dueDate}
-              onChange={(val) => set("dueDate", val)}
-              disabled={form.noDate || false}
-              label="Due date"
-            />
-            <label
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                whiteSpace: "nowrap",
-                width: "auto",
-                cursor: "pointer",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={form.noDate || false}
-                style={{ width: "auto" }}
-                onChange={(e) => {
-                  set("noDate", e.target.checked);
-                  if (e.target.checked) set("dueDate", "");
-                }} id={"projects-due-date"}
-              />
-              No date
-            </label>
-          </div>
-        </div>
-        <div className="form-group">
-          <label htmlFor={"projects-status-2"}>Status</label>
-          <select
-            value={form.status}
-            onChange={(e) => set("status", e.target.value)} id={"projects-status-2"}
-          >
-            {STATUS.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-        <div className="form-group">
           <span id="projects-color-label" className="field-label">Color</span>
           <div className="color-picker" role="radiogroup" aria-labelledby="projects-color-label">
             {COLORS.map((c) => (
@@ -495,6 +533,8 @@ function ProjectForm({
             ))}
           </div>
         </div>
+          </FormPanel>
+          <FormPanel id="pf" name="advanced" tab={tab}>
         <CustomFieldValues
           entityType="PROJECT"
           values={form.customFieldValues || {}}
@@ -503,7 +543,7 @@ function ProjectForm({
         {/* Project type, template flag, capacity */}
         <div className="form-row">
           <div className="form-group">
-            <label htmlFor={"projects-project-type"}>Project Type</label>
+            <label htmlFor={"projects-project-type"}>Project Type {ai.chip("projectType")}</label>
             <select value={form.projectType||"DEFAULT"} onChange={e=>set("projectType",e.target.value)} id={"projects-project-type"}>
               {["DEFAULT","SCRUM","KANBAN","WATERFALL","CUSTOM"].map(t=>(
                 <option key={t}>{t}</option>
@@ -543,6 +583,8 @@ function ProjectForm({
         {initial?.id && (
           <IntegrationPanel entity={{ type:"project", id:initial.id, title:initial.name }} />
         )}
+          </FormPanel>
+        </div>
         <div className="form-actions">
           <button className="btn-secondary" onClick={onCancel}>
             Cancel
@@ -975,6 +1017,10 @@ export default function Projects() {
   const [filterCategory, setFilterCategory] = useState(
     searchParams.get("categoryId") || "",
   );
+  // ?status= comes from the Status Overview report ("Paused: 3"); "IN PROGRESS", "in_progress" and "In progress" are the same status.
+  const [filterStatus, setFilterStatus] = useState(
+    searchParams.get("status") || "",
+  );
   const [query, setQuery] = useState("");
   const [view, setViewState] = useState(readView);
   const [loaded, setLoaded] = useState(false);
@@ -1166,7 +1212,9 @@ export default function Projects() {
   const q = query.trim().toLowerCase();
   const filtered = rootProjects
     .filter((p) => !filterCategory || p.categoryId === filterCategory)
+    .filter((p) => !filterStatus || sameStatus(p.status, filterStatus))
     .filter((p) => !q || `${p.name ?? ""} ${p.description ?? ""}`.toLowerCase().includes(q));
+  const statusOptions = [...new Set([...rootProjects.map((p) => normStatus(p.status)), ...(filterStatus ? [normStatus(filterStatus)] : [])])];
   const sections = groupProjects(filtered);
   const summary = projectSummary(filtered);
 
@@ -1242,6 +1290,13 @@ export default function Projects() {
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )}
+          {statusOptions.length > 0 && (
+            <select className="pg-select" aria-label="Filter by status" value={filterStatus ? normStatus(filterStatus) : ""} onChange={(e) => setFilterStatus(e.target.value)}>
+              <option value="">All statuses</option>
+              {statusOptions.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
+            </select>
+          )}
+          <Link to="/reports" className="btn-secondary pg-btn">Status report</Link>
           <div className="pg-seg" role="group" aria-label="Layout">
             <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid size={14} aria-hidden="true" />Cards</button>
             <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={14} aria-hidden="true" />List</button>
