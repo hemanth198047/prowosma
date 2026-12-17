@@ -1,15 +1,15 @@
 # RESUME
-- Phase: 01 — audit/research/gap analysis (Part 4 audit docs written; Part 5 research not started)
-- Module: platform foundation
-- Branch: setup/project-memory (pushed; includes merged feature/prowosma-crm)
-- Completed: CLAUDE.md + master requirements + index + memory files; CRM merged; frontend baseline (125 files/1225 tests pass, 9 unhandled errors); backend baseline (1275 tests, 1 pre-existing failure KI-008); audit docs; inventory seeded with 34 CRM rows; sandbox build recipe in BUILD_IN_SANDBOX.md
-- Pending: all other modules; CRM verification against real MongoDB/browser; competitor research
-- Last completed feature ID: none verified complete
-- Next feature ID: CRM-001..CRM-034 verification pass, then CRM-gap rows with NOT_STARTED
-- Files modified: CLAUDE.md, .gitignore (node_modules/dist/build ignored), docs/platform/*, removed tracked symlink frontend/node_modules
-- Database changes: none
-- Tests executed: frontend vitest (all pass), backend gradle test (1 failed, see KNOWN_ISSUES KI-008)
-- Outstanding defects: KI-006..KI-009
-- Decisions: D-002, D-004, D-005 (accounting/transactions needs decision before Phase 07)
-- Fixed this session: KI-008 (stale test), KI-007 (9 pages without load error handling), KI-001
-- Immediate next task: (1) triage flaky CRM tests KI-010 and lint config KI-011; (2) Part 5 competitor research for Projects (Part 7) and CRM gap rows, expanding MASTER_FEATURE_INVENTORY.json with sourced entries; (3) pick first new vertical slice from CRM NOT_STARTED rows (e.g. multi-level approvals, scheduled report delivery); CRM verification against real MongoDB still outstanding
+- Phase: 01 complete (audit docs); first vertical slice in progress: Accounting foundation (Part 9)
+- Module: Accounting
+- Branch: setup/project-memory (pushed)
+- Completed: accounting backend (chart, fiscal years, lock date, immutable balanced journals, idempotent posting, reversal, ledger, trial balance, roles, audit) and UI (/accounting: journal, chart, ledger, trial balance, setup). Memory docs updated; inventory 46 rows.
+- Pending: ACC-008..012; verification against real MongoDB and a browser; CRM verification; every other module
+- Last completed feature ID: ACC-007 (IMPLEMENTED_UNVERIFIED, not VERIFIED_COMPLETE)
+- Next feature ID: ACC-012 (P&L, balance sheet, stored period balances) or ACC-008 (drafts); alternatively split stale CRM-009 after grepping code
+- Files modified: backend/.../accounting/** (new), AccountingCoreTest, AccountingApiTest, backend/build.gradle (test heap 1536m), frontend api/accounting.js, pages/accounting/**, App.jsx, navConfig.js, navConfig.test.js, Accounting.test.jsx, styles/pages/accounting.css, docs/platform/*, UMA testing-strategy doc line IM-02
+- Database changes: new Mongo collections acc_accounts, acc_fiscal_years, acc_settings, acc_journal_entries (unique indexes on organizationId+idempotencyKey and organizationId+number), acc_counters, acc_audit, acc_member_roles; created by AccIndexes at startup; no existing data touched
+- Tests executed: full backend (in-memory Mongo, SAML excluded), full frontend vitest, vite build
+- Test results: backend 1,317 tests 0 failed 1 skipped; frontend 1,243 pass; build OK. Playwright, real MongoDB, SAML/SSO not run
+- Outstanding defects: KI-005, KI-006 (blocked hosts), KI-009, KI-010 (not reproduced), KI-011, KI-012..KI-015
+- Important decisions: D-005 resolved (no transactions; single-document atomic posting + unique indexes)
+- Immediate next task: decide whether to open a PR from setup/project-memory into main; then ACC-012 or ACC-008

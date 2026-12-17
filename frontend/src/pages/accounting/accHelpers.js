@@ -1,0 +1,43 @@
+// Money on this page is handled as exact decimal text / integer minor units, never as floating point.
+export const DIGITS = { JPY: 0, KRW: 0, BHD: 3, KWD: 3, OMR: 3 };
+export const digits = (currency) => DIGITS[currency] ?? 2;
+
+/** "1,000.50" → 100050n (minor units). null when it isn't a valid non-negative amount with at most `d` decimals. */
+export function toMinor(text, d = 2) {
+  const t = String(text ?? "").trim().replace(/,/g, "");
+  if (t === "") return 0n;
+  const m = /^(\d+)(?:\.(\d*))?$/.exec(t);
+  if (!m) return null;
+  const frac = m[2] || "";
+  if (frac.length > d) return null;
+  return BigInt(m[1] + frac.padEnd(d, "0"));
+}
+
+export function fromMinor(minor, d = 2) {
+  const neg = minor < 0n;
+  const s = (neg ? -minor : minor).toString().padStart(d + 1, "0");
+  const body = d ? `${s.slice(0, -d)}.${s.slice(-d)}` : s;
+  return neg ? `-${body}` : body;
+}
+
+/** Plain display of an amount the server sent (a number or a string): grouped thousands, fixed decimals. */
+export function fmt(value, d = 2) {
+  if (value === null || value === undefined || value === "") return "";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+/** Totals for the entry form: { debit, credit, diff, balanced, valid } in minor units. */
+export function totals(lines, d = 2) {
+  let debit = 0n, credit = 0n, valid = true;
+  for (const l of lines) {
+    const dr = toMinor(l.debit, d), cr = toMinor(l.credit, d);
+    if (dr === null || cr === null) { valid = false; continue; }
+    debit += dr; credit += cr;
+  }
+  return { debit, credit, diff: debit - credit, balanced: valid && debit === credit && debit > 0n, valid };
+}
+
+export const today = () => new Date().toISOString().slice(0, 10);
+export const ROOT_LABEL = { ASSET: "Asset", LIABILITY: "Liability", EQUITY: "Equity", INCOME: "Income", EXPENSE: "Expense" };

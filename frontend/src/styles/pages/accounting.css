@@ -1,0 +1,10 @@
+.acc-page { display: flex; flex-direction: column; gap: 12px; }
+.acc-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.acc-form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.acc-lines input, .acc-lines select { width: 100%; }
+.acc-balance { font-weight: 600; }
+.acc-balance.ok { color: var(--success-text, #067647); }
+.acc-balance.bad { color: var(--danger-text, #b42318); }
+.acc-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--bg-input); border: 1px solid var(--border); }
+.acc-indent { display: inline-block; }

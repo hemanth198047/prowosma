@@ -1,0 +1,104 @@
+import { useCallback, useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { createFiscalYear, getAccMembers, getAccSettings, getFiscalYears, setAccMember, setBaseCurrency, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { useToast } from "../../components/ToastContext";
+
+const errText = (e, fallback) => e?.response?.data?.message || fallback;
+
+export default function SetupView() {
+  const { can } = useOutletContext();
+  const { show } = useToast();
+  const [years, setYears] = useState([]);
+  const [settings, setSettings] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [error, setError] = useState(false);
+  const [fy, setFy] = useState({ name: "", startDate: "", endDate: "" });
+  const [lock, setLock] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [member, setMember] = useState({ email: "", role: "ACCOUNTANT" });
+  const manage = can("MANAGE_PERIODS");
+  const people = can("MANAGE_MEMBERS");
+
+  const load = useCallback(async () => {
+    try {
+      setError(false);
+      const [y, s] = await Promise.all([getFiscalYears(), getAccSettings()]);
+      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setCurrency(s.baseCurrency || "");
+      if (people) setMembers(await getAccMembers());
+    } catch { setError(true); }
+  }, [people]);
+  useEffect(() => { load(); }, [load]);
+
+  const run = async (fn, ok) => {
+    try { await fn(); show(ok, "success"); load(); }
+    catch (err) { show(errText(err, "That didn't work."), "error"); }
+  };
+
+  return (
+    <div>
+      {error && <p role="alert" className="crm-error">Couldn't load the accounting setup.</p>}
+      <section className="crm-panel" aria-label="Fiscal years">
+        <h3>Fiscal years</h3>
+        <p className="crm-muted">Entries can only be dated inside an open fiscal year.</p>
+        <table className="crm-table">
+          <thead><tr><th>Name</th><th>Start</th><th>End</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {years.map((y) => (
+              <tr key={y.id}><td>{y.name}</td><td>{y.startDate}</td><td>{y.endDate}</td><td>{y.status}</td>
+                <td>{manage && <button className="btn" type="button" onClick={() => run(() => setFiscalYearStatus(y.id, y.status === "OPEN" ? "CLOSED" : "OPEN"), y.status === "OPEN" ? "Year closed." : "Year reopened.")}>{y.status === "OPEN" ? "Close year" : "Reopen"}</button>}</td></tr>
+            ))}
+            {!years.length && <tr><td colSpan={5} className="crm-muted">No fiscal years yet. Add one before posting entries.</td></tr>}
+          </tbody>
+        </table>
+        {manage && (
+          <form className="acc-form-grid" style={{ marginTop: 10 }} aria-label="Add fiscal year" onSubmit={(e) => { e.preventDefault(); run(() => createFiscalYear(fy), "Fiscal year added."); }}>
+            <label>Name<input value={fy.name} onChange={(e) => setFy({ ...fy, name: e.target.value })} required /></label>
+            <label>Start<input type="date" value={fy.startDate} onChange={(e) => setFy({ ...fy, startDate: e.target.value })} required /></label>
+            <label>End<input type="date" value={fy.endDate} onChange={(e) => setFy({ ...fy, endDate: e.target.value })} required /></label>
+            <button className="btn btn-primary" type="submit">Add year</button>
+          </form>
+        )}
+      </section>
+
+      <section className="crm-panel" aria-label="Period lock">
+        <h3>Lock date</h3>
+        <p className="crm-muted">Nothing can be posted on or before this date, so closed periods stay as reported.</p>
+        {manage ? (
+          <form className="crm-toolbar" onSubmit={(e) => { e.preventDefault(); run(() => setLockDate(lock), lock ? "Lock date set." : "Lock date cleared."); }}>
+            <input type="date" aria-label="Lock date" value={lock} onChange={(e) => setLock(e.target.value)} />
+            <button className="btn btn-primary" type="submit">Save</button>
+          </form>
+        ) : <p>{settings?.periodLockDate || "Not set"}</p>}
+      </section>
+
+      <section className="crm-panel" aria-label="Currency">
+        <h3>Currency</h3>
+        <p className="crm-muted">All entries are in the base currency. It can't be changed once an entry has been posted.</p>
+        {manage ? (
+          <form className="crm-toolbar" onSubmit={(e) => { e.preventDefault(); run(() => setBaseCurrency(currency), "Currency saved."); }}>
+            <input aria-label="Base currency" value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+            <button className="btn btn-primary" type="submit">Save</button>
+          </form>
+        ) : <p>{settings?.baseCurrency}</p>}
+      </section>
+
+      {people && (
+        <section className="crm-panel" aria-label="Access">
+          <h3>Who can use accounting</h3>
+          <p className="crm-muted">Workspace owners and admins always have full access. Everyone else needs a role here.</p>
+          <table className="crm-table">
+            <thead><tr><th>Person</th><th>Role</th></tr></thead>
+            <tbody>{members.map((m) => <tr key={m.email}><td>{m.email}</td><td>{m.role}</td></tr>)}{!members.length && <tr><td colSpan={2} className="crm-muted">No one has been given a role yet.</td></tr>}</tbody>
+          </table>
+          <form className="crm-toolbar" style={{ marginTop: 10 }} aria-label="Give access" onSubmit={(e) => { e.preventDefault(); run(() => setAccMember(member.email, member.role), "Role saved."); }}>
+            <input type="email" aria-label="Email" placeholder="name@company.com" value={member.email} onChange={(e) => setMember({ ...member, email: e.target.value })} required />
+            <select aria-label="Role" value={member.role} onChange={(e) => setMember({ ...member, role: e.target.value })}>
+              <option value="ACC_ADMIN">Accounting admin</option><option value="ACCOUNTANT">Accountant</option><option value="VIEWER">Viewer</option>
+            </select>
+            <button className="btn btn-primary" type="submit">Save role</button>
+          </form>
+        </section>
+      )}
+    </div>
+  );
+}

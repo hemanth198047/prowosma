@@ -142,6 +142,9 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// The suite keeps one Spring context per distinct test configuration alive; with the default 512 MB worker heap a full run
+	// ran out of memory ("Java heap space" while loading a context) once the accounting tests added another context.
+	maxHeapSize = '1536m'
 	finalizedBy jacocoTestReport
 }
 

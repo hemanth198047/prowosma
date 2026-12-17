@@ -168,7 +168,7 @@
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "STALE/MULTI-FEATURE ROW: bundles four features. Price books already exist (see CRM-033); e-signature (SignPage) and PDF quotes need checking against code before any is rebuilt. Split this row after grepping backend/frontend crm trees."
     },
     {
       "id": "CRM-010",
@@ -519,6 +519,246 @@
       "authors_status": "Implemented, verification pending (UI verified)",
       "research_confidence": "from-repo-docs (not competitor-researched)",
       "limitations": null
+    },
+    {
+      "id": "ACC-001",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Foundation",
+      "name": "Per-workspace accounting feature switch, roles (admin/accountant/viewer) and audit trail",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [
+        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting; role matrix, tenant isolation and audit tests",
+      "limitations": "Roles are workspace-level; no per-account or per-entity permissions"
+    },
+    {
+      "id": "ACC-002",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Chart of accounts",
+      "name": "Chart of accounts with 5 root types, group vs ledger accounts, parent/cycle rules, archive, starter chart",
+      "reference_products": [
+        "ERPNext",
+        "Xero"
+      ],
+      "source_urls": [
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
+      "limitations": "Code/type locked once an account has postings; no import/export of the chart; starter chart is generic, not jurisdiction-specific"
+    },
+    {
+      "id": "ACC-003",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Periods",
+      "name": "Fiscal years (no overlap, max 366 days) with open/closed status",
+      "reference_products": [
+        "ERPNext"
+      ],
+      "source_urls": [
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
+      "limitations": "No Period Closing Voucher (P&L to retained earnings) yet; short/odd years only as far as 366-day cap allows"
+    },
+    {
+      "id": "ACC-004",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Periods",
+      "name": "Lock date: nothing posts on or before it",
+      "reference_products": [
+        "Xero",
+        "Zoho"
+      ],
+      "source_urls": [
+        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
+        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
+      "limitations": "Race window: a lock-date change concurrent with a post is not serialised (no transactions in dev); documented in KNOWN_ISSUES"
+    },
+    {
+      "id": "ACC-005",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Journals",
+      "name": "Balanced manual journal entries: immutable, numbered, idempotent, decimal-exact, atomic single-document insert",
+      "reference_products": [
+        "Xero",
+        "ERPNext",
+        "Zoho"
+      ],
+      "source_urls": [
+        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)",
+        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting; includes 8-thread idempotency race",
+      "limitations": "Base currency only; no attachments; no draft/approval state; no recurring entries"
+    },
+    {
+      "id": "ACC-006",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Journals",
+      "name": "Reversal of a posted entry as a new linked entry (no edit or delete of posted records)",
+      "reference_products": [
+        "Zoho",
+        "Xero"
+      ],
+      "source_urls": [
+        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
+      "limitations": "Reversal is immediate; Zoho-style scheduled/auto reversal not built"
+    },
+    {
+      "id": "ACC-007",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Reports",
+      "name": "General ledger with opening and running balance, and trial balance as of a date",
+      "reference_products": [
+        "ERPNext",
+        "Xero"
+      ],
+      "source_urls": [
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
+      "limitations": "Computed in memory with a 50,000-entry limit; no export; no P&L or balance sheet yet"
+    },
+    {
+      "id": "ACC-008",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Journals",
+      "name": "Draft journals saved before posting, with submit/approve (maker-checker)",
+      "reference_products": [
+        "Xero"
+      ],
+      "source_urls": [
+        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Xero supports draft manual journals"
+    },
+    {
+      "id": "ACC-009",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Periods",
+      "name": "Period closing: transfer income/expense to retained earnings at year end",
+      "reference_products": [
+        "ERPNext"
+      ],
+      "source_urls": [
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "ERPNext Period Closing Voucher is the reference"
+    },
+    {
+      "id": "ACC-010",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Journals",
+      "name": "Scheduled/automatic reversal date on a journal",
+      "reference_products": [
+        "Zoho"
+      ],
+      "source_urls": [
+        "https://www.zoho.com/us/books/help/accountant/reverse-journals.html"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Zoho offers reverse journals with scheduling"
+    },
+    {
+      "id": "ACC-011",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Currency",
+      "name": "Multi-currency entries with exchange rates and revaluation",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [
+        "https://www.xero.com (via approvalmax.com / dext.com / chargebee.com help pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Needs a specialist-reviewed design; base currency is currently fixed once an entry exists"
+    },
+    {
+      "id": "ACC-012",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Reports",
+      "name": "Profit & loss, balance sheet, and scalable aggregation (stored period balances)",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [
+        "https://docs.frappe.io/erpnext (chart-of-accounts, fiscal-year, accounting-period, period-closing pages)"
+      ],
+      "date_researched": "2026-12-17",
+      "research_confidence": "medium (secondary summaries, paraphrased)",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Needed before the 50,000-entry in-memory report limit is reached"
     }
   ]
 }

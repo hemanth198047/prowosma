@@ -1,0 +1,30 @@
+import client from "./client";
+
+const unwrap = (r) => r.data;
+
+export const accStatus = () => client.get("/accounting/status").then(unwrap);
+export const accMe = () => client.get("/accounting/me").then(unwrap);
+
+export const getAccounts = (includeInactive = false) => client.get("/accounting/accounts", { params: { includeInactive } }).then(unwrap);
+export const createAccount = (body) => client.post("/accounting/accounts", body).then(unwrap);
+export const updateAccount = (id, body) => client.put(`/accounting/accounts/${id}`, body).then(unwrap);
+export const seedDefaultChart = () => client.post("/accounting/accounts/seed-default").then(unwrap);
+
+export const getFiscalYears = () => client.get("/accounting/fiscal-years").then(unwrap);
+export const createFiscalYear = (body) => client.post("/accounting/fiscal-years", body).then(unwrap);
+export const setFiscalYearStatus = (id, status) => client.put(`/accounting/fiscal-years/${id}/status`, { status }).then(unwrap);
+export const getAccSettings = () => client.get("/accounting/settings").then(unwrap);
+export const setLockDate = (lockDate) => client.put("/accounting/settings/lock-date", { lockDate: lockDate || null }).then(unwrap);
+export const setBaseCurrency = (currency) => client.put("/accounting/settings/currency", { currency }).then(unwrap);
+export const getAccMembers = () => client.get("/accounting/members").then(unwrap);
+export const setAccMember = (email, role) => client.put("/accounting/members", { email, role }).then(unwrap);
+
+export const listJournals = (params) => client.get("/accounting/journals", { params }).then(unwrap);
+export const getJournal = (id) => client.get(`/accounting/journals/${id}`).then(unwrap);
+// The idempotency key makes a double click or a retry after a lost response post once, not twice.
+export const postJournal = (body, idempotencyKey) =>
+  client.post("/accounting/journals", body, { headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined }).then(unwrap);
+export const reverseJournal = (id, body) => client.post(`/accounting/journals/${id}/reverse`, body).then(unwrap);
+
+export const getLedger = (params) => client.get("/accounting/reports/general-ledger", { params }).then(unwrap);
+export const getTrialBalance = (params) => client.get("/accounting/reports/trial-balance", { params }).then(unwrap);

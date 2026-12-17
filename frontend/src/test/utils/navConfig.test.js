@@ -22,7 +22,7 @@ const full = [...NAV_TOP, ...NAV_GROUPS.flatMap(g => g.items), ...NAV_BOTTOM];
 describe("navigation config", () => {
   it("keeps every link of the old full menu, once each", () => {
     // The CRM ("/crm") is also an addition. Meetings replaced "/meetings" and "/meeting-assistant" (one link); Attendance and Reports & Analytics (/insights) are the only additions.
-    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights" && r !== "/spotlight" && r !== "/crm");
+    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights" && r !== "/spotlight" && r !== "/crm" && r !== "/accounting");
     expect([...routes].sort()).toEqual([...OLD_FULL_MENU].sort());
   });
 
@@ -37,6 +37,11 @@ describe("navigation config", () => {
   it("lists the CRM once in the full menu and not in the restricted one (restricted access never includes it)", () => {
     expect(full.filter(i => i.to === "/crm")).toHaveLength(1);
     expect(NAV_RESTRICTED.some(i => i.to === "/crm")).toBe(false);
+  });
+
+  it("lists Accounting once in the full menu and not in the restricted one", () => {
+    expect(full.filter(i => i.to === "/accounting")).toHaveLength(1);
+    expect(NAV_RESTRICTED.some(i => i.to === "/accounting")).toBe(false);
   });
 
   it("lists Attendance under People and in the restricted menu, behind its feature flag", () => {

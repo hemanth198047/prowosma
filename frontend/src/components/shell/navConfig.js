@@ -8,7 +8,7 @@ import {
   FileStack, Gauge, Presentation, PiggyBank, Shuffle, Clock, Users, Building2,
   MessageSquare, History, Workflow, Zap, ArrowLeftRight, Plug, Download,
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
-  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake,
+  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake, Calculator,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -19,6 +19,8 @@ export const NAV_TOP = [
   { to: "/meetings", label: "Meetings", icon: Mic, gate: { can: "USE_MEETING_ASSISTANT", flag: "aiMeetingAssistant" } },
   // The CRM page checks its own switch (Admin Centre → Feature flags: crm) and the person's CRM role, and says so plainly when either is off.
   { to: "/crm", label: "CRM", icon: Handshake },
+  // Accounting checks its own switch (Feature flags: accounting) and the person's accounting role, and says so plainly when either is off.
+  { to: "/accounting", label: "Accounting", icon: Calculator },
 ];
 
 export const NAV_GROUPS = [

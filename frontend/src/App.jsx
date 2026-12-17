@@ -76,6 +76,12 @@ const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const AccountingLayout = lazy(() => import("./pages/accounting/AccountingLayout"));
+const AccJournals = lazy(() => import("./pages/accounting/JournalsView"));
+const AccChart = lazy(() => import("./pages/accounting/ChartView"));
+const AccLedger = lazy(() => import("./pages/accounting/ReportsView").then((m) => ({ default: m.LedgerView })));
+const AccTrialBalance = lazy(() => import("./pages/accounting/ReportsView").then((m) => ({ default: m.TrialBalanceView })));
+const AccSetup = lazy(() => import("./pages/accounting/SetupView"));
 const CrmSign = lazy(() => import("./pages/crm/SignPage"));
 const AiMeetingGoogleCallback = lazy(() => import("./pages/AiMeetingGoogleCallback"));
 const Attendance = lazy(() => import("./pages/Attendance"));
@@ -397,6 +403,7 @@ function AppShell() {
       "/change-requests":  "Change requests",
       "/meetings":          "Meetings",
       "/crm":               "CRM",
+      "/accounting":        "Accounting",
       "/meetings/earlier":  "Earlier meetings",
       "/meetings/earlier/assistant": "Earlier meetings",
       "/meeting-assistant": "Meetings",
@@ -548,6 +555,13 @@ function AppShell() {
               <Routes>
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
+                  <Route path="/accounting" element={<ProtectedRoute><AccountingLayout /></ProtectedRoute>}>
+                    <Route index element={<AccJournals />} />
+                    <Route path="accounts" element={<AccChart />} />
+                    <Route path="ledger" element={<AccLedger />} />
+                    <Route path="trial-balance" element={<AccTrialBalance />} />
+                    <Route path="setup" element={<AccSetup />} />
+                  </Route>
                   <Route path="/crm" element={<ProtectedRoute><CrmLayout /></ProtectedRoute>}>
                     <Route index element={<CrmHome />} />
                     <Route path="leads" element={<CrmList kind="leads" />} />

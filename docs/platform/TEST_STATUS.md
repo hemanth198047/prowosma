@@ -10,3 +10,9 @@
 | — | full backend suite re-run after the test fix | not repeated |
 
 Commands: `cd backend && sh ./gradlew test`; `cd frontend && npm ci && npx vitest run`.
+
+| 2026-12-17 | accounting backend `AccountingCoreTest` + `AccountingApiTest` (in-memory Mongo) | 42/42 pass |
+| 2026-12-17 | FULL backend `gradle test` after accounting + heap fix (in-memory Mongo, SAML excluded) | 1,317 tests, 0 failed, 1 skipped (an earlier run with the default 512 MB heap had 19 out-of-memory context failures, KI-013) |
+| 2026-12-17 | FULL frontend `vitest run` after accounting | 126 files, 1,243 tests, all pass; the two KI-010 CRM tests passed (not reproduced) |
+| 2026-12-17 | `vite build` with accounting pages | OK |
+| — | Real MongoDB, browser/Playwright, SAML/SSO | NOT run (blocked in sandbox, see KI-006) |
