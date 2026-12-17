@@ -27,5 +27,5 @@ Phase 1 (foundation) and Phase 2 (core CRM). See `CRM_FEATURE_COVERAGE.md` for e
 | Mongo models, indexes | Implemented, verification pending | Compile only; indexes never created against a live MongoDB |
 | Pipelines, companies, contacts (with duplicate detection), leads (scoring, assign, status, convert), deals (stage rules, history, board), activities/timeline, member roles, summary | Implemented, verification pending | Compile only; service-level tests against a real MongoDB still to run |
 | `/api/crm` controller | Implemented, verification pending | Compile only; no HTTP-level test run (no Gradle/Spring in this environment) |
-| Frontend CRM screens | Not implemented | Next step |
+| Frontend CRM: nav item, Home, lists (companies, contacts, leads, deals table), deals board, record page (timeline, history, lead convert, disqualify, log activity, archive), create dialogs with duplicate warning | Implemented and verified (UI against mocked API) | `Crm.test.jsx`: 16 passed; `vite build` passes; sidebar/smoke suites pass. Not seen in a browser; never run against the real backend |
 | Products/quotes, contracts, marketing, service, success, workflow, reports, AI, portal, integrations | Not implemented | Later phases |
