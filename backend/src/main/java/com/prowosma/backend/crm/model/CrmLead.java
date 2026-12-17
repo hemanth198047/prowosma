@@ -25,6 +25,8 @@ public class CrmLead extends CrmBase {
     private String companyName;
     private String website;
     private String domain;
+    /** The marketing campaign this lead came from, for attribution. */
+    private String campaignId;
     private String industry;
     private String country;
     /** WEBSITE_FORM | MANUAL | CSV_IMPORT | EMAIL | REFERRAL | ADVERTISEMENT | SOCIAL | EVENT | WEBINAR | PARTNER | PHONE_ENQUIRY | LANDING_PAGE | API | INTEGRATION | OTHER */

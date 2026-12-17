@@ -116,6 +116,14 @@ public class CrmStore {
         catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
+    /** Next number of a per-workspace sequence (quotes, contracts, tickets). Atomic, so two people never get the same number. */
+    public long nextNumber(String workspaceId, String key) {
+        org.bson.Document d = mongo.findAndModify(Query.query(Criteria.where("_id").is(workspaceId + ":" + key)),
+                new org.springframework.data.mongodb.core.query.Update().inc("seq", 1),
+                org.springframework.data.mongodb.core.FindAndModifyOptions.options().upsert(true).returnNew(true), org.bson.Document.class, "crm_counters");
+        return ((Number) d.get("seq")).longValue();
+    }
+
     public static Criteria and(Criteria... parts) {
         List<Criteria> real = new ArrayList<>();
         for (Criteria c : parts) if (c != null && !c.getCriteriaObject().isEmpty()) real.add(c);

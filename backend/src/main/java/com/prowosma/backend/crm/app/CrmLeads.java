@@ -12,7 +12,7 @@ import java.util.*;
 
 @Service
 public class CrmLeads {
-    static final Set<String> FIELDS = Set.of("firstName", "lastName", "email", "phone", "jobTitle", "companyName", "website", "industry", "country", "source", "budget", "currency", "notes", "tags", "customFields", "utm", "ownerEmail");
+    static final Set<String> FIELDS = Set.of("firstName", "lastName", "email", "phone", "jobTitle", "companyName", "website", "industry", "country", "source", "campaignId", "budget", "currency", "notes", "tags", "customFields", "utm", "ownerEmail");
     static final Set<String> STATUSES = Set.of("NEW", "ASSIGNED", "CONTACTED", "WORKING", "QUALIFIED", "NURTURING", "DISQUALIFIED", "CONVERTED", "REOPENED");
 
     private final CrmStore store;

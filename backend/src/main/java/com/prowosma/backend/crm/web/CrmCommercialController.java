@@ -1,0 +1,89 @@
+package com.prowosma.backend.crm.web;
+
+import com.prowosma.backend.crm.app.*;
+import com.prowosma.backend.crm.app.CrmStore;
+import com.prowosma.backend.crm.core.CrmException;
+import com.prowosma.backend.crm.model.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+/** Products, quotes, contracts, campaigns, tickets and the knowledge base, under /api/crm. Same session rules and error shape as {@link CrmController}. */
+@RestController
+@RequestMapping("/api/crm")
+public class CrmCommercialController {
+    private final CrmContext context;
+    private final CrmCommercial commercial;
+    private final CrmMarketing marketing;
+    private final CrmServiceDesk desk;
+
+    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk) {
+        this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk;
+    }
+
+    private CrmContext.Ctx ctx(Authentication auth) {
+        if (auth == null) throw new CrmException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
+        return context.of(auth.getName());
+    }
+
+    private static String s(Map<String, ?> b, String k) { Object v = b == null ? null : b.get(k); return v == null ? null : String.valueOf(v); }
+
+    // ── products ──
+    @GetMapping("/products") public CrmStore.Page<CrmProduct> products(Authentication a, @RequestParam(required = false) String q, @RequestParam(defaultValue = "false") boolean activeOnly, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) { return commercial.products(ctx(a), q, activeOnly, page, size); }
+    @PostMapping("/products") public ResponseEntity<CrmProduct> createProduct(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(commercial.createProduct(ctx(a), b)); }
+    @PatchMapping("/products/{id}") public CrmProduct updateProduct(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return commercial.updateProduct(ctx(a), id, b); }
+
+    // ── quotes ──
+    @GetMapping("/quotes") public CrmStore.Page<CrmQuote> quotes(Authentication a, @RequestParam(required = false) String dealId, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return commercial.quotes(ctx(a), dealId, status, page, size); }
+    @GetMapping("/quotes/{id}") public CrmQuote quote(Authentication a, @PathVariable String id) { return commercial.quote(ctx(a), id); }
+    @PostMapping("/quotes") public ResponseEntity<CrmQuote> createQuote(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(commercial.createQuote(ctx(a), b)); }
+    @PatchMapping("/quotes/{id}") public CrmQuote updateQuote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return commercial.updateQuote(ctx(a), id, b); }
+    @PostMapping("/quotes/{id}/submit") public CrmQuote submit(Authentication a, @PathVariable String id) { return commercial.submit(ctx(a), id); }
+    @PostMapping("/quotes/{id}/approve") public CrmQuote approve(Authentication a, @PathVariable String id) { return commercial.approve(ctx(a), id); }
+    @PostMapping("/quotes/{id}/reject") public CrmQuote reject(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return commercial.reject(ctx(a), id, b.get("reason")); }
+    @PostMapping("/quotes/{id}/reopen") public CrmQuote reopen(Authentication a, @PathVariable String id) { return commercial.reopen(ctx(a), id); }
+    @PostMapping("/quotes/{id}/sent") public CrmQuote sent(Authentication a, @PathVariable String id) { return commercial.markSent(ctx(a), id); }
+    @PostMapping("/quotes/{id}/accept") public CrmQuote accept(Authentication a, @PathVariable String id) { return commercial.decide(ctx(a), id, true, null); }
+    @PostMapping("/quotes/{id}/decline") public CrmQuote decline(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return commercial.decide(ctx(a), id, false, b.get("reason")); }
+    @PostMapping("/quotes/{id}/contract") public ResponseEntity<CrmContract> contractFromQuote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(commercial.createFromQuote(ctx(a), id, b)); }
+
+    // ── contracts ──
+    @GetMapping("/contracts") public CrmStore.Page<CrmContract> contracts(Authentication a, @RequestParam(required = false) String companyId, @RequestParam(required = false) String state, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return commercial.contracts(ctx(a), companyId, state, page, size); }
+    @GetMapping("/contracts/{id}") public CrmContract contract(Authentication a, @PathVariable String id) { return commercial.contract(ctx(a), id); }
+    @PatchMapping("/contracts/{id}") public CrmContract updateContract(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return commercial.updateContract(ctx(a), id, b); }
+    @PostMapping("/contracts/{id}/terminate") public CrmContract terminate(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return commercial.terminate(ctx(a), id, b.get("reason")); }
+    @PostMapping("/contracts/{id}/renewal") public ResponseEntity<CrmDeal> renewal(Authentication a, @PathVariable String id) { return ResponseEntity.status(HttpStatus.CREATED).body(commercial.startRenewal(ctx(a), id)); }
+
+    // ── campaigns ──
+    @GetMapping("/campaigns") public CrmStore.Page<CrmCampaign> campaigns(Authentication a, @RequestParam(required = false) String q, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return marketing.list(ctx(a), q, status, page, size); }
+    @GetMapping("/campaigns/{id}") public CrmCampaign campaign(Authentication a, @PathVariable String id) { return marketing.get(ctx(a), id); }
+    @GetMapping("/campaigns/{id}/performance") public Map<String, Object> performance(Authentication a, @PathVariable String id) { return marketing.performance(ctx(a), id); }
+    @PostMapping("/campaigns") public ResponseEntity<CrmCampaign> createCampaign(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(marketing.create(ctx(a), b)); }
+    @PatchMapping("/campaigns/{id}") public CrmCampaign updateCampaign(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return marketing.update(ctx(a), id, b); }
+
+    // ── tickets ──
+    @GetMapping("/tickets") public CrmStore.Page<CrmTicket> tickets(Authentication a, @RequestParam(required = false) String q, @RequestParam(required = false) String status, @RequestParam(required = false) String priority, @RequestParam(required = false) String companyId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return desk.tickets(ctx(a), q, status, priority, companyId, page, size); }
+    @GetMapping("/tickets/{id}") public CrmTicket ticket(Authentication a, @PathVariable String id) { return desk.ticket(ctx(a), id); }
+    @PostMapping("/tickets") public ResponseEntity<CrmTicket> createTicket(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(desk.create(ctx(a), b)); }
+    @PatchMapping("/tickets/{id}") public CrmTicket updateTicket(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return desk.update(ctx(a), id, b); }
+    @PostMapping("/tickets/{id}/status") public CrmTicket ticketStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return desk.setStatus(ctx(a), id, b.get("status"), b.get("resolution")); }
+    @PostMapping("/tickets/{id}/comments") public CrmTicket ticketComment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return desk.comment(ctx(a), id, s(b, "body"), Boolean.TRUE.equals(b.get("internal"))); }
+
+    // ── knowledge base ──
+    @GetMapping("/articles") public CrmStore.Page<CrmArticle> articles(Authentication a, @RequestParam(required = false) String q, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return desk.articles(ctx(a), q, page, size); }
+    @GetMapping("/articles/{id}") public CrmArticle article(Authentication a, @PathVariable String id) { return desk.article(ctx(a), id); }
+    @PostMapping("/articles") public ResponseEntity<CrmArticle> createArticle(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(desk.createArticle(ctx(a), b)); }
+    @PatchMapping("/articles/{id}") public CrmArticle updateArticle(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return desk.updateArticle(ctx(a), id, b); }
+    @PostMapping("/articles/{id}/publish") public CrmArticle publish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, true); }
+    @PostMapping("/articles/{id}/unpublish") public CrmArticle unpublish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, false); }
+
+    @ExceptionHandler(CrmException.class)
+    public ResponseEntity<Map<String, Object>> onCrm(CrmException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", e.getCode()); body.put("message", e.getMessage()); body.putAll(e.getDetail());
+        return ResponseEntity.status(e.getStatus()).body(body);
+    }
+}
