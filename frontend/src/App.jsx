@@ -76,6 +76,11 @@ const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const HrLayout = lazy(() => import("./pages/hr/HrLayout"));
+const HrDirectory = lazy(() => import("./pages/hr/DirectoryView"));
+const HrEmployee = lazy(() => import("./pages/hr/EmployeeView"));
+const HrSetup = lazy(() => import("./pages/hr/SetupView"));
+const HrChart = lazy(() => import("./pages/hr/OrgChartView"));
 const AccountingLayout = lazy(() => import("./pages/accounting/AccountingLayout"));
 const AccJournals = lazy(() => import("./pages/accounting/JournalsView"));
 const AccDrafts = lazy(() => import("./pages/accounting/DraftsView"));
@@ -418,6 +423,7 @@ function AppShell() {
       "/meetings":          "Meetings",
       "/crm":               "CRM",
       "/accounting":        "Accounting",
+      "/hr":                "HR",
       "/meetings/earlier":  "Earlier meetings",
       "/meetings/earlier/assistant": "Earlier meetings",
       "/meeting-assistant": "Meetings",
@@ -569,6 +575,12 @@ function AppShell() {
               <Routes>
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
+                  <Route path="/hr" element={<ProtectedRoute><HrLayout /></ProtectedRoute>}>
+                    <Route index element={<HrDirectory />} />
+                    <Route path="employees/:id" element={<HrEmployee />} />
+                    <Route path="org-chart" element={<HrChart />} />
+                    <Route path="setup" element={<HrSetup />} />
+                  </Route>
                   <Route path="/accounting" element={<ProtectedRoute><AccountingLayout /></ProtectedRoute>}>
                     <Route index element={<AccJournals />} />
                     <Route path="drafts" element={<AccDrafts />} />

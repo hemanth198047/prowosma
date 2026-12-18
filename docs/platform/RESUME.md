@@ -1,4 +1,12 @@
 # RESUME
+## CURRENT MODULE: HR (Phase 09, Part 10). Accounting is in maintenance (see the older checkpoints below).
+- Branch: setup/project-memory. No PR to main until the user says all features are done.
+- Done: HR core slice, HR-001..HR-008 plus partial self-service (IMPLEMENTED_UNVERIFIED): departments, designations, employees, lifecycle history, org chart, three visibility tiers, hierarchy lock, one-way sync to TeamMember (D-007). Backend `hr/**`, frontend `pages/hr/**`, `api/hr.js`, route /hr, nav item, Admin Centre flag `hr`.
+- Tests: HrApiTest 14, Hr.test.jsx 18, frontend full 1,322 pass. Never run: real MongoDB, browser, multi-instance lock, SAML.
+- Last feature ID: HR-008. Next: HR leave and holidays (HR-016, new slice), or HR-012 self-service requests, or onboarding/offboarding checklists (HR-010/HR-011). Then Phase 10 payroll.
+- Also still open: ACC-011 multi-currency, ACC-012 remainder, ACC-020 statement import, KI-017 flag-list test, stale CRM-009 row.
+- Known issues: KI-032 added (HR scope).
+
 - Phase: 01 complete (audit docs); first vertical slice in progress: Accounting foundation (Part 9)
 - Module: Accounting
 - Branch: setup/project-memory (pushed)

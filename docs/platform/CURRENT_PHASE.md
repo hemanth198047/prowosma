@@ -6,3 +6,6 @@
 
 ## Update 2026-12-17
 Phase 01 audit docs done. First vertical slice built: Accounting foundation (Part 9), see IMPLEMENTATION_STATUS.md. Next: close accounting gaps (ACC-008..012) or continue with the next module per MASTER_PLAN.md.
+
+## Update 2026-12-18 (later)
+Accounting is broad enough to pause. Now in Phase 09 (HR, Part 10): core slice built. See RESUME.md (top section) for next steps.

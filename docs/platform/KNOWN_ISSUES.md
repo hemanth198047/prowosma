@@ -44,3 +44,6 @@ Manual entries only. The job uses the server date, not each workspace timezone, 
 
 ## KI-031 Cash flow v1 scope
 Direct method only, classification by counterpart account type (income/expense/control/tax = operating, other assets = investing, equity/other liabilities = financing), no per-account override and no indirect method. A cash account that is also used as a counterpart elsewhere is treated as cash. CSV is built in the browser; the actual download has only been tested with a mocked Blob.
+
+## KI-032 HR core v1 scope
+No teams, contracts, documents, onboarding checklist, promotions or salary, leave, or self-service requests. Sensitive fields are access-controlled but not encrypted. The hierarchy lock has a 15 s lease and was only tested in-process against in-memory Mongo, not across several app instances on a real MongoDB. A renamed department or designation is not pushed to `TeamMember`. An HR administrator who isn't an employee has no profile. The old org chart page (`/org-chart`) and the new HR chart (`/hr/org-chart`) both exist. Terminating someone sets their manager to none but keeps the department. History cannot be corrected, only appended to.

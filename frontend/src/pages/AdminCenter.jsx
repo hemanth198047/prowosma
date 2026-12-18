@@ -641,6 +641,7 @@ const DEFAULT_FLAGS = [
   { key:"portfolio_view",    label:"Portfolio View",       desc:"Cross-project health and analytics",      group:"Insights" },
   { key:"crm",               label:"CRM",                 desc:"Leads, deals, companies, contacts and the sales tools around them", group:"Business" },
   { key:"accounting",        label:"Accounting",          desc:"Chart of accounts, journal entries, ledger and trial balance", group:"Business" },
+  { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
 ];
 
 function FeatureFlags() {
