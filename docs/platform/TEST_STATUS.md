@@ -55,3 +55,6 @@ Backend full: 1,404 tests, 0 failures, 1 skipped (HrDocumentApiTest 5, local-dis
 
 ## After leave accrual and carry-over
 Backend full: 1,411 tests, 0 failures, 1 skipped (HrLeaveAccrualApiTest 7 incl. concurrent carry-over). Frontend 135 files / 1,344 tests, all passed this run; vite build OK. In-memory Mongo only; no browser. Accrual tests depend on today's date (they compute the expected months from it).
+
+## After payroll slice 1
+Backend full: 1,420 tests, 0 failures, 1 skipped (HrPayrollApiTest 9 incl. concurrent calculate and approve). Frontend 136 files / 1,353 tests, all passed; vite build OK. In-memory Mongo only; no browser; amounts hand-worked in the test comments.

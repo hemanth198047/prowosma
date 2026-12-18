@@ -263,6 +263,21 @@ public class HrLeave {
         });
     }
 
+    /** Working days of approved UNPAID leave that fall between the two dates (inclusive). A half day counts as 0.5. Used by payroll for loss of pay. */
+    public BigDecimal unpaidLeaveDays(String org, String employeeId, LocalDate from, LocalDate to) {
+        Map<String, Boolean> paid = new HashMap<>();
+        long halves = 0;
+        for (HrLeaveRequest r : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("status").is("APPROVED").and("fromDate").lte(to.toString()).and("toDate").gte(from.toString())), HrLeaveRequest.class)) {
+            boolean isPaid = paid.computeIfAbsent(r.getTypeId(), k -> { HrLeaveType t = mongo.findOne(Query.query(Criteria.where("_id").is(k)), HrLeaveType.class); return t == null || t.isPaid(); });
+            if (isPaid) continue;
+            if (r.isHalfDay()) { halves += 1; continue; }
+            LocalDate a = LocalDate.parse(r.getFromDate()).isBefore(from) ? from : LocalDate.parse(r.getFromDate());
+            LocalDate z = LocalDate.parse(r.getToDate()).isAfter(to) ? to : LocalDate.parse(r.getToDate());
+            halves += 2 * countDays(org, a, z);
+        }
+        return days(halves);
+    }
+
     private Map<String, Object> view(HrContext.Ctx c, HrLeaveRequest r, HrEmployee e) {
         boolean sees = e.getId().equals(c.employeeId()) || hr.canManage(c, e);
         Map<String, Object> m = new LinkedHashMap<>();

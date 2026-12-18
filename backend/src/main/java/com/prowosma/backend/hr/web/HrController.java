@@ -23,8 +23,10 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrLeave leave;
     private final com.prowosma.backend.hr.app.HrChecklists lists;
     private final com.prowosma.backend.hr.app.HrDocuments docs;
+    private final com.prowosma.backend.hr.payroll.HrPayroll pay;
+    private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs) { this.lists = lists; this.docs = docs; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers) { this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -38,7 +40,7 @@ public class HrController {
         boolean on = feature.isOn(workspace.getWorkspaceId());
         out.put("enabled", on);
         if (on && auth != null) {
-            try { HrContext.Ctx c = context.of(auth.getName()); out.put("allowed", true); out.put("admin", c.admin()); out.put("employeeId", c.employeeId()); }
+            try { HrContext.Ctx c = context.of(auth.getName()); out.put("allowed", true); out.put("admin", c.admin()); out.put("employeeId", c.employeeId()); out.put("payroll", pay.access(c)); }
             catch (HrException e) { out.put("allowed", false); out.put("reason", e.getMessage()); }
         }
         return out;
@@ -116,6 +118,28 @@ public class HrController {
                 .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
     }
     @DeleteMapping("/documents/{id}") public Map<String, Object> removeDocument(Authentication a, @PathVariable String id) { docs.remove(ctx(a), id); return Map.of("ok", true); }
+
+    // ── payroll: every one of these answers 404 when the payroll switch is off, and 403/404 to anyone but payroll administrators (employees see only their own approved payslips)
+    @GetMapping("/payroll/settings") public Map<String, Object> paySettings(Authentication a) { return pay.getSettings(ctx(a)); }
+    @PutMapping("/payroll/settings") public Map<String, Object> savePaySettings(Authentication a, @RequestBody Map<String, Object> b) { return pay.saveSettings(ctx(a), b); }
+    @GetMapping("/payroll/admins") public List<String> payAdmins(Authentication a) { return pay.admins(ctx(a)); }
+    @PutMapping("/payroll/admins") public Map<String, Object> payAdmin(Authentication a, @RequestBody Map<String, Object> b) {
+        HrContext.Ctx c = ctx(a);
+        pay.grant(c, b.get("email") == null ? null : String.valueOf(b.get("email")), Boolean.parseBoolean(String.valueOf(b.get("admin"))), e -> teamMembers.findAllByEmailAndOrganizationId(e, c.org()).stream().findAny().isPresent());
+        return Map.of("ok", true);
+    }
+    @GetMapping("/payroll/components") public List<Map<String, Object>> payComponents(Authentication a) { return pay.components(ctx(a)); }
+    @PostMapping("/payroll/components") public ResponseEntity<Map<String, Object>> addPayComponent(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.saveComponent(ctx(a), null, b)); }
+    @PutMapping("/payroll/components/{id}") public Map<String, Object> editPayComponent(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.saveComponent(ctx(a), id, b); }
+    @GetMapping("/payroll/employees/{id}/assignments") public List<Map<String, Object>> payAssignments(Authentication a, @PathVariable String id) { return pay.assignments(ctx(a), id); }
+    @PostMapping("/payroll/employees/{id}/assignments") public ResponseEntity<Map<String, Object>> addPayAssignment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addAssignment(ctx(a), id, b)); }
+    @GetMapping("/payroll/runs") public List<Map<String, Object>> payRuns(Authentication a) { return pay.runs(ctx(a)); }
+    @GetMapping("/payroll/runs/{month}") public Map<String, Object> payRun(Authentication a, @PathVariable String month) { return pay.run(ctx(a), month); }
+    @PostMapping("/payroll/runs/{month}/calculate") public Map<String, Object> calculatePay(Authentication a, @PathVariable String month) { return pay.calculate(ctx(a), month); }
+    @PostMapping("/payroll/runs/{month}/approve") public Map<String, Object> approvePay(Authentication a, @PathVariable String month) { return pay.approve(ctx(a), month); }
+    @GetMapping("/payroll/runs/{month}/payslips") public List<Map<String, Object>> runPayslips(Authentication a, @PathVariable String month) { return pay.payslips(ctx(a), month); }
+    @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
+    @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 
     @ExceptionHandler(HrException.class)
     public ResponseEntity<Map<String, Object>> handle(HrException e) {

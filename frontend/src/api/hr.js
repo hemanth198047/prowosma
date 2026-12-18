@@ -48,3 +48,19 @@ export const downloadEmployeeDocument = (docId) => client.get(`/hr/documents/${d
 export const deleteEmployeeDocument = (docId) => client.delete(`/hr/documents/${docId}`).then(unwrap);
 
 export const carryOverLeave = (year) => client.post("/hr/leave/carry-over", { year }).then(unwrap);
+
+// Payroll (separate switch and separate access from HR)
+export const getPaySettings = () => client.get("/hr/payroll/settings").then(unwrap);
+export const savePaySettings = (body) => client.put("/hr/payroll/settings", body).then(unwrap);
+export const getPayAdmins = () => client.get("/hr/payroll/admins").then(unwrap);
+export const setPayAdmin = (email, admin) => client.put("/hr/payroll/admins", { email, admin }).then(unwrap);
+export const getPayComponents = () => client.get("/hr/payroll/components").then(unwrap);
+export const savePayComponent = (id, body) => (id ? client.put(`/hr/payroll/components/${id}`, body) : client.post("/hr/payroll/components", body)).then(unwrap);
+export const getPayAssignments = (employeeId) => client.get(`/hr/payroll/employees/${employeeId}/assignments`).then(unwrap);
+export const addPayAssignment = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/assignments`, body).then(unwrap);
+export const getPayRuns = () => client.get("/hr/payroll/runs").then(unwrap);
+export const getPayRun = (month) => client.get(`/hr/payroll/runs/${month}`).then(unwrap);
+export const calculatePayRun = (month) => client.post(`/hr/payroll/runs/${month}/calculate`).then(unwrap);
+export const approvePayRun = (month) => client.post(`/hr/payroll/runs/${month}/approve`).then(unwrap);
+export const getRunPayslips = (month) => client.get(`/hr/payroll/runs/${month}/payslips`).then(unwrap);
+export const getMyPayslips = () => client.get("/hr/payroll/my-payslips").then(unwrap);

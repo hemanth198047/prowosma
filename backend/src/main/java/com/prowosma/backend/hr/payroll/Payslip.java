@@ -1,0 +1,44 @@
+package com.prowosma.backend.hr.payroll;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One employee's pay for one month. Written by a calculation, replaced by a recalculation, never edited after approval. Id: org:YYYY-MM:employee. */
+@Data
+@Document("pay_slips")
+public class Payslip {
+    @Id private String id;
+    private String organizationId;
+    private String runId;
+    private String month;
+    private String employeeId;
+    private String employeeNumber;
+    private String employeeName;
+    private int daysInMonth;
+    private int employedDays;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal lopDays = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal payableDays = BigDecimal.ZERO;
+    private String assignmentId;
+    private List<Line> lines = new ArrayList<>();
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal gross = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalDeductions = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal net = BigDecimal.ZERO;
+
+    @Data
+    public static class Line {
+        private String componentId;
+        private String name;
+        private String kind;
+        /** How the amount was worked out, in words, e.g. "40% of basic 3,000.00". */
+        private String basis;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
+    }
+}

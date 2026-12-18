@@ -1,0 +1,29 @@
+package com.prowosma.backend.hr.payroll;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/** A pay component: an earning or a deduction, fixed per employee or a percentage. Basic salary isn't a component; it is on the pay assignment. */
+@Data
+@Document("pay_components")
+public class PayComponent {
+    @Id private String id;
+    private String organizationId;
+    private String name;
+    /** EARNING or DEDUCTION. */
+    private String kind;
+    /** FIXED (amount set per employee), PERCENT_OF_BASIC, or PERCENT_OF_GROSS (deductions only). */
+    private String calc;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal percent;
+    private boolean taxable = true;
+    private boolean active = true;
+    private int sortOrder;
+}

@@ -1,0 +1,259 @@
+package com.prowosma.backend.hr;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prowosma.backend.tenant.TwoWorkspaceTestBase;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+/** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
+class HrPayrollApiTest extends TwoWorkspaceTestBase {
+    static final String BASE = "/api/hr";
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "workspace_configs"};
+    @Autowired ObjectMapper om;
+    String me;
+    static final String M = "2025-03";
+
+    MvcResult call(MockHttpServletRequestBuilder b, String token, String ws, String body) throws Exception {
+        b.header("Authorization", authHeader(token)).header("X-Workspace-Id", ws);
+        if (body != null) b.contentType(MediaType.APPLICATION_JSON).content(body);
+        return mvc.perform(b).andReturn();
+    }
+    String raw(MvcResult r) throws Exception { return r.getResponse().getContentAsString(); }
+    JsonNode json(MvcResult r) throws Exception { return om.readTree(raw(r)); }
+    int status(MvcResult r) { return r.getResponse().getStatus(); }
+    JsonNode owner(MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
+        MvcResult r = call(b, ownerToken(), workspaceId, body);
+        assertThat(status(r)).as(raw(r)).isEqualTo(expect);
+        return raw(r).isBlank() ? null : json(r);
+    }
+    MvcResult asMember(MockHttpServletRequestBuilder b, String body) throws Exception { return call(b, memberToken(), workspaceId, body); }
+    String hire(String first, String email, String joinDate) throws Exception {
+        return owner(post(BASE + "/employees"), "{\"firstName\":\"" + first + "\",\"lastName\":\"T\",\"workEmail\":\"" + email + "\",\"joinDate\":\"" + joinDate + "\"}", 201).get("id").asText();
+    }
+    String comp(String name, String kind, String calc, String percent) throws Exception {
+        return owner(post(BASE + "/payroll/components"), "{\"name\":\"" + name + "\",\"kind\":\"" + kind + "\",\"calc\":\"" + calc + "\"" + (percent == null ? "" : ",\"percent\":" + percent) + "}", 201).get("id").asText();
+    }
+    String hra, transport, pf, ins, welfare;
+    String standardItems() { return "[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + transport + "\",\"amount\":\"1550.00\"},{\"componentId\":\"" + pf + "\"},{\"componentId\":\"" + ins + "\",\"amount\":\"500.00\"},{\"componentId\":\"" + welfare + "\"}]"; }
+    JsonNode assign(String emp, String month, String basic, String items) throws Exception {
+        return owner(post(BASE + "/payroll/employees/" + emp + "/assignments"), "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"" + basic + "\",\"items\":" + items + "}", 201);
+    }
+    Map<String, JsonNode> slips(String month) throws Exception {
+        Map<String, JsonNode> out = new HashMap<>();
+        for (JsonNode s : owner(get(BASE + "/payroll/runs/" + month + "/payslips"), null, 200)) out.put(s.get("employeeId").asText(), s);
+        return out;
+    }
+    void eq(JsonNode n, String field, String expected) { assertThat(n.get(field).decimalValue()).as(field).isEqualByComparingTo(expected); }
+    JsonNode line(JsonNode slip, String name) { for (JsonNode l : slip.get("lines")) if (name.equals(l.get("name").asText())) return l; throw new AssertionError("no line " + name); }
+    JsonNode calc(String month) throws Exception { return owner(post(BASE + "/payroll/runs/" + month + "/calculate"), null, 200); }
+
+    @BeforeEach
+    void reset() throws Exception {
+        for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
+        me = hire("Me", memberEmail, "2020-01-05");
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        hra = comp("HRA", "EARNING", "PERCENT_OF_BASIC", "40");
+        transport = comp("Transport", "EARNING", "FIXED", null);
+        pf = comp("Retirement fund", "DEDUCTION", "PERCENT_OF_BASIC", "12");
+        ins = comp("Insurance", "DEDUCTION", "FIXED", null);
+        welfare = comp("Welfare", "DEDUCTION", "PERCENT_OF_GROSS", "1");
+    }
+
+    @Test void handWorkedAmountsForFullMonthLossOfPayJoinerLeaverAndRounding() throws Exception {
+        String unpaid = owner(post(BASE + "/leave-types"), "{\"name\":\"Unpaid\",\"daysPerYear\":0,\"paid\":false}", 201).get("id").asText();
+        String a = hire("Full", "a@corp.test", "2020-01-05"), b = hire("Lop", "b@corp.test", "2020-01-05"), cc = hire("Joiner", "c@corp.test", "2025-03-16");
+        String d = hire("Odd", "d@corp.test", "2025-03-20"), e = hire("Leaver", "e@corp.test", "2020-01-05"), gone = hire("Gone", "gone@corp.test", "2020-01-05");
+        for (String x : List.of(a, b, cc, e)) assign(x, M, "31000.00", standardItems());
+        assign(d, M, "10000.00", standardItems());
+        assign(gone, "2025-01", "9000.00", "[]");
+        owner(post(BASE + "/employees/" + e + "/terminate"), "{\"exitDate\":\"2025-03-10\"}", 200);
+        owner(post(BASE + "/employees/" + gone + "/terminate"), "{\"exitDate\":\"2025-02-20\"}", 200);
+        var lr = new com.prowosma.backend.hr.model.HrLeaveRequest();      // Mon 10 to Wed 12 March 2025: 3 working days of unpaid leave
+        lr.setOrganizationId(workspaceId); lr.setEmployeeId(b); lr.setTypeId(unpaid); lr.setFromDate("2025-03-10"); lr.setToDate("2025-03-12"); lr.setHalves(6); lr.setStatus("APPROVED");
+        mongoTemplate.insert(lr);
+        var pending = new com.prowosma.backend.hr.model.HrLeaveRequest();  // a pending request must not cost anything
+        pending.setOrganizationId(workspaceId); pending.setEmployeeId(a); pending.setTypeId(unpaid); pending.setFromDate("2025-03-17"); pending.setToDate("2025-03-18"); pending.setHalves(4); pending.setStatus("PENDING");
+        mongoTemplate.insert(pending);
+
+        JsonNode run = calc(M);
+        assertThat(run.get("status").asText()).isEqualTo("CALCULATED"); assertThat(run.get("employeeCount").asInt()).isEqualTo(5);
+        Map<String, JsonNode> s = slips(M);
+        // full month: 31,000 + 40% HRA 12,400 + transport 1,550 = 44,950; retirement 12% of basic 3,720 + insurance 500 + welfare 1% of gross 449.50 = 4,669.50
+        eq(s.get(a), "gross", "44950.00"); eq(s.get(a), "totalDeductions", "4669.50"); eq(s.get(a), "net", "40280.50");
+        eq(line(s.get(a), "Basic"), "amount", "31000.00"); eq(line(s.get(a), "Welfare"), "amount", "449.50");
+        // 3 unpaid days: payable 28/31 -> basic 28,000, HRA 11,200, transport 1,400, gross 40,600; retirement 3,360 + 500 + welfare 406 = 4,266
+        eq(s.get(b), "lopDays", "3"); eq(s.get(b), "payableDays", "28"); eq(s.get(b), "gross", "40600.00"); eq(s.get(b), "totalDeductions", "4266.00"); eq(s.get(b), "net", "36334.00");
+        // joined 16 March: 16 of 31 days -> basic 16,000, HRA 6,400, transport 800; the fixed insurance is not prorated
+        eq(s.get(cc), "gross", "23200.00"); eq(line(s.get(cc), "Insurance"), "amount", "500.00"); eq(s.get(cc), "employedDays", "16");
+        // joined 20 March: 12 of 31 days; 10,000 * 12/31 = 3,870.967... -> 3,870.97; HRA 40% of that = 1,548.388 -> 1,548.39
+        eq(line(s.get(d), "Basic"), "amount", "3870.97"); eq(line(s.get(d), "HRA"), "amount", "1548.39");
+        // left 10 March: 10 of 31 days
+        eq(line(s.get(e), "Basic"), "amount", "10000.00");
+        assertThat(s).doesNotContainKey(gone);
+        // totals reconcile with the payslips
+        BigDecimal net = BigDecimal.ZERO, gross = BigDecimal.ZERO;
+        for (JsonNode x : s.values()) { net = net.add(x.get("net").decimalValue()); gross = gross.add(x.get("gross").decimalValue()); }
+        eq(run, "totalNet", net.toPlainString()); eq(run, "totalGross", gross.toPlainString());
+        // every line says how it was worked out
+        assertThat(line(s.get(a), "HRA").get("basis").asText()).contains("40% of basic 31000.00");
+        // calculating again gives the same figures, and doesn't duplicate payslips
+        calc(M);
+        assertThat(slips(M)).hasSize(5);
+        eq(slips(M).get(b), "net", "36334.00");
+    }
+
+    @Test void peopleWithoutPayAreSkippedOutLoudAndNegativePayRefusesTheWholeRun() throws Exception {
+        String a = hire("Paid", "a@corp.test", "2020-01-05"), nopay = hire("Nopay", "np@corp.test", "2020-01-05");
+        assign(a, M, "20000.00", "[]");
+        JsonNode run = calc(M);
+        assertThat(run.get("skipped").toString()).contains(nopay).contains("NO_PAY_ASSIGNMENT");
+        assertThat(run.get("skipped").toString()).as("the member's own record has no pay either").contains(me);
+        String neg = hire("Neg", "neg@corp.test", "2020-01-05");
+        assign(neg, M, "1000.00", "[{\"componentId\":\"" + ins + "\",\"amount\":\"5000.00\"}]");
+        MvcResult r = call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null);
+        assertThat(status(r)).isEqualTo(409); assertThat(raw(r)).contains("NEGATIVE_NET");
+        assertThat(slips(M)).as("the earlier good calculation is untouched").hasSize(1);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("status").asText()).isEqualTo("CALCULATED");
+    }
+
+    @Test void approvalNeedsADifferentPersonUnlessTheWorkspaceSaysOtherwise() throws Exception {
+        assign(hire("Paid", "a@corp.test", "2020-01-05"), M, "20000.00", "[]");
+        calc(M);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("can't also approve");
+        assertThat(status(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null))).as("not a payroll administrator").isEqualTo(403);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        JsonNode done = json(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null));
+        assertThat(done.get("status").asText()).isEqualTo("APPROVED"); assertThat(done.get("approvedBy").asText()).isEqualTo(memberEmail);
+        // a single-admin workspace can turn the control off
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        assign(hire("Two", "t@corp.test", "2020-01-05"), "2025-04", "10000.00", "[]");
+        calc("2025-04");
+        owner(post(BASE + "/payroll/runs/2025-04/approve"), null, 200);
+    }
+
+    @Test void anApprovedRunCannotBeRecalculatedOrQuietlyRevised() throws Exception {
+        String a = hire("Paid", "a@corp.test", "2020-01-05");
+        assign(a, M, "20000.00", "[]");
+        calc(M);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("RUN_APPROVED");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 409);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-02\",\"monthlyBasic\":\"99999.00\"}"))).contains("PAYROLL_LOCKED");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"" + M + "\",\"monthlyBasic\":\"99999.00\"}"))).contains("PAYROLL_LOCKED");
+        assign(a, "2025-04", "25000.00", "[]");                         // a raise is a new version from a later month
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"26000.00\"}"))).contains("REVISION_EXISTS");
+        assertThat(owner(get(BASE + "/payroll/employees/" + a + "/assignments"), null, 200).size()).isEqualTo(2);
+        eq(slips(M).get(a), "net", "20000.00");                         // the approved payslip is as it was
+        calc("2025-04");
+        eq(slips("2025-04").get(a), "net", "25000.00");                  // the raise applies from April
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"USD\"}", 409);
+    }
+
+    @Test void salaryIsVisibleOnlyToPayrollAdminsAndToEmployeesForTheirOwnApprovedPayslips() throws Exception {
+        String boss = me;
+        String rep = hire("Report", "report@corp.test", "2020-01-05");
+        owner(put(BASE + "/employees/" + rep), "{\"managerId\":\"" + boss + "\"}", 200);
+        assign(boss, M, "50000.00", "[]"); assign(rep, M, "30000.00", "[]");
+        calc(M);
+        String bossSlip = slips(M).get(boss).get("id").asText(), repSlip = slips(M).get(rep).get("id").asText();
+        // before approval an employee sees nothing
+        assertThat(status(asMember(get(BASE + "/payroll/payslips/" + bossSlip), null))).isEqualTo(404);
+        assertThat(asMember(get(BASE + "/payroll/my-payslips"), null).getResponse().getContentAsString()).isEqualTo("[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(asMember(get(BASE + "/payroll/my-payslips"), null))).contains("50000.00").doesNotContain("30000");
+        assertThat(status(asMember(get(BASE + "/payroll/payslips/" + bossSlip), null))).isEqualTo(200);
+        assertThat(status(asMember(get(BASE + "/payroll/payslips/" + repSlip), null))).as("a manager doesn't see their report's pay").isEqualTo(404);
+        assertThat(status(asMember(get(BASE + "/payroll/employees/" + rep + "/assignments"), null))).isEqualTo(404);
+        assertThat(status(asMember(get(BASE + "/payroll/employees/" + boss + "/assignments"), null))).as("own pay history").isEqualTo(200);
+        for (String path : List.of("/payroll/runs", "/payroll/runs/" + M, "/payroll/runs/" + M + "/payslips", "/payroll/components", "/payroll/settings", "/payroll/admins"))
+            assertThat(status(asMember(get(BASE + path), null))).as(path).isIn(403, 404);
+        assertThat(status(asMember(post(BASE + "/payroll/runs/" + M + "/calculate"), null))).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/components"), "{\"name\":\"x\",\"kind\":\"EARNING\",\"calc\":\"FIXED\"}"))).isEqualTo(403);
+        // an HR administrator is not a payroll administrator
+        owner(put(BASE + "/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        assertThat(status(asMember(get(BASE + "/payroll/runs"), null))).isEqualTo(403);
+        assertThat(status(asMember(get(BASE + "/payroll/runs/" + M + "/payslips"), null))).isEqualTo(403);
+        // salary never shows up in the HR record, the directory, the org chart or the history
+        for (String path : List.of("/employees/" + rep, "/employees", "/org-chart", "/employees/" + rep + "/history", "/employees/" + boss + "/history"))
+            assertThat(raw(call(get(BASE + path), ownerToken(), workspaceId, null))).as(path).doesNotContain("30000").doesNotContain("50000").doesNotContain("monthlyBasic").doesNotContain("\"net\"");
+        // only a workspace admin hands out payroll access
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        assertThat(status(asMember(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":false}"))).isEqualTo(403);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"nobody@nowhere.test\",\"admin\":true}", 400);
+    }
+
+    @Test void simultaneousCalculationsLeaveOneConsistentRunAndOnlyOneApprovalWins() throws Exception {
+        for (int i = 0; i < 5; i++) assign(hire("P" + i, "p" + i + "@corp.test", "2020-01-05"), M, "10000.00", "[]");
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        List<Future<Integer>> fs = new ArrayList<>();
+        for (int i = 0; i < 4; i++) fs.add(pool.submit(() -> status(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))));
+        int ok = 0; for (Future<Integer> f : fs) { int st = f.get(90, TimeUnit.SECONDS); assertThat(st).isIn(200, 409); if (st == 200) ok++; }
+        assertThat(ok).isGreaterThanOrEqualTo(1);
+        assertThat(slips(M)).hasSize(5);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("status").asText()).isEqualTo("CALCULATED");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        List<Future<Integer>> as = new ArrayList<>();
+        for (int i = 0; i < 4; i++) as.add(pool.submit(() -> status(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))));
+        int approved = 0; for (Future<Integer> f : as) if (f.get(90, TimeUnit.SECONDS) == 200) approved++;
+        pool.shutdown();
+        assertThat(approved).isEqualTo(1);
+    }
+
+    @Test void inputsAreValidated() throws Exception {
+        String a = hire("Paid", "a@corp.test", "2020-01-05");
+        owner(post(BASE + "/payroll/components"), "{\"name\":\"Bad\",\"kind\":\"EARNING\",\"calc\":\"PERCENT_OF_GROSS\",\"percent\":5}", 400);
+        owner(post(BASE + "/payroll/components"), "{\"name\":\"Bad\",\"kind\":\"EARNING\",\"calc\":\"PERCENT_OF_BASIC\",\"percent\":150}", 400);
+        owner(post(BASE + "/payroll/components"), "{\"name\":\"Bad\",\"kind\":\"EARNING\",\"calc\":\"PERCENT_OF_BASIC\"}", 400);
+        owner(post(BASE + "/payroll/components"), "{\"name\":\"Bad\",\"kind\":\"EARNING\",\"calc\":\"FIXED\",\"percent\":5}", 400);
+        owner(post(BASE + "/payroll/components"), "{\"name\":\"HRA\",\"kind\":\"EARNING\",\"calc\":\"FIXED\"}", 409);
+        owner(put(BASE + "/payroll/components/" + hra), "{\"percent\":50}", 409);
+        owner(put(BASE + "/payroll/components/" + hra), "{\"taxable\":false}", 200);
+        owner(post(BASE + "/payroll/employees/" + a + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"100.123\"}", 400);
+        owner(post(BASE + "/payroll/employees/" + a + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"-5\"}", 400);
+        owner(post(BASE + "/payroll/employees/" + a + "/assignments"), "{\"effectiveMonth\":\"March\",\"monthlyBasic\":\"100\"}", 400);
+        owner(post(BASE + "/payroll/employees/" + a + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"100\",\"items\":[{\"componentId\":\"" + transport + "\"}]}", 400);       // fixed needs an amount
+        owner(post(BASE + "/payroll/employees/" + a + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"100\",\"items\":[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + hra + "\"}]}", 400);
+        owner(post(BASE + "/payroll/employees/nobody/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"100\"}", 404);
+        owner(post(BASE + "/payroll/runs/" + YearMonth.now().plusMonths(1) + "/calculate"), null, 400);
+        owner(post(BASE + "/payroll/runs/2025-13/calculate"), null, 400);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"XYZZY\"}", 400);
+    }
+
+    @Test void aMissingCurrencyIsRefusedNotDefaulted() throws Exception {
+        mongoTemplate.remove(new Query(), "pay_settings");
+        String a = hire("Paid", "a@corp.test", "2020-01-05");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"100\"}"))).contains("CURRENCY_MISSING");
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("CURRENCY_MISSING");
+    }
+
+    @Test void workspacesAreIsolatedAndPayrollHasItsOwnSwitch() throws Exception {
+        String a = hire("Paid", "a@corp.test", "2020-01-05");
+        assign(a, M, "20000.00", "[]"); calc(M);
+        String slip = slips(M).get(a).get("id").asText();
+        assertThat(status(call(get(BASE + "/payroll/payslips/" + slip), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        assertThat(status(call(get(BASE + "/payroll/runs/" + M), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        assertThat(status(call(get(BASE + "/payroll/employees/" + a + "/assignments"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        assertThat(json(call(get(BASE + "/payroll/components"), otherOwnerToken(), otherWorkspaceId, null)).size()).isZero();
+        owner(post("/api/admin/features"), "{\"key\":\"payroll\",\"enabled\":false}", 200);
+        MvcResult off = call(get(BASE + "/payroll/runs"), ownerToken(), workspaceId, null);
+        assertThat(status(off)).isEqualTo(404); assertThat(raw(off)).contains("FEATURE_DISABLED");
+        assertThat(status(call(get(BASE + "/employees"), ownerToken(), workspaceId, null))).as("HR itself stays on").isEqualTo(200);
+        assertThat(owner(get(BASE + "/status"), null, 200).get("payroll").get("enabled").asBoolean()).isFalse();
+    }
+}

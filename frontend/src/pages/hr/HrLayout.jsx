@@ -6,7 +6,7 @@ import "../../styles/pages/crm.css";
 import "../../styles/pages/accounting.css";
 
 // [path, label, end, administrators only]
-const TABS = [["/hr", "Directory", true, false], ["/hr/org-chart", "Org chart", false, false], ["/hr/leave", "Leave", false, false], ["/hr/tasks", "My tasks", false, false], ["/hr/setup", "Departments and designations", false, true], ["/hr/leave-setup", "Leave setup", false, true], ["/hr/checklist-setup", "Checklist setup", false, true]];
+const TABS = [["/hr", "Directory", true, false], ["/hr/org-chart", "Org chart", false, false], ["/hr/leave", "Leave", false, false], ["/hr/tasks", "My tasks", false, false], ["/hr/payslips", "My payslips", false, false, "payroll"], ["/hr/payroll", "Payroll", false, false, "payrollAdmin"], ["/hr/setup", "Departments and designations", false, true], ["/hr/leave-setup", "Leave setup", false, true], ["/hr/checklist-setup", "Checklist setup", false, true]];
 
 /** Checks the feature switch and the caller's access once, then shows the sub-pages. */
 export default function HrLayout() {
@@ -34,9 +34,9 @@ export default function HrLayout() {
     <div className="acc-page">
       <PageHeader title="HR" description="People, departments, reporting lines and employment history." />
       <nav className="crm-tabs" aria-label="HR sections">
-        {TABS.filter(([, , , adminOnly]) => admin || !adminOnly).map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => "crm-tab" + (isActive ? " active" : "")}>{label}</NavLink>)}
+        {TABS.filter(([, , , adminOnly, pay]) => (admin || !adminOnly) && (!pay || (pay === "payroll" ? state.status.payroll?.enabled : state.status.payroll?.admin))).map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => "crm-tab" + (isActive ? " active" : "")}>{label}</NavLink>)}
       </nav>
-      <Outlet context={{ admin, myEmployeeId: state.status.employeeId }} />
+      <Outlet context={{ admin, myEmployeeId: state.status.employeeId, payroll: state.status.payroll }} />
     </div>
   );
 }

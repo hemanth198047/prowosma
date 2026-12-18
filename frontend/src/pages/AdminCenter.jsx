@@ -642,6 +642,7 @@ const DEFAULT_FLAGS = [
   { key:"crm",               label:"CRM",                 desc:"Leads, deals, companies, contacts and the sales tools around them", group:"Business" },
   { key:"accounting",        label:"Accounting",          desc:"Chart of accounts, journal entries, ledger and trial balance", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
+  { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];
 
 function FeatureFlags() {

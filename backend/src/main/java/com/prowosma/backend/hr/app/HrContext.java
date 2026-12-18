@@ -32,7 +32,7 @@ public class HrContext {
     }
 
     /** {@code employeeId} is the caller's own employee record, or null when they have none. */
-    public record Ctx(String org, String email, boolean admin, String employeeId) {
+    public record Ctx(String org, String email, boolean admin, String employeeId, boolean workspaceAdmin) {
         public void requireAdmin() { if (!admin) throw HrException.forbidden("Only HR administrators can do that."); }
     }
 
@@ -55,6 +55,6 @@ public class HrContext {
         boolean admin = "OWNER".equals(role) || "ADMIN".equals(role)
                 || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("email").is(e).and("role").is("HR_ADMIN")), HrMemberRole.class);
         HrEmployee own = mongo.findOne(Query.query(Criteria.where("organizationId").is(org).and("workEmail").is(e)), HrEmployee.class);
-        return new Ctx(org, e, admin, own == null ? null : own.getId());
+        return new Ctx(org, e, admin, own == null ? null : own.getId(), "OWNER".equals(role) || "ADMIN".equals(role));
     }
 }

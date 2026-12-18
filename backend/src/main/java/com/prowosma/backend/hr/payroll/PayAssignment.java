@@ -1,0 +1,34 @@
+package com.prowosma.backend.hr.payroll;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One version of an employee's pay. Append-only: a raise is a new version effective from a later month. Id: org:employee:YYYY-MM. */
+@Data
+@Document("pay_assignments")
+public class PayAssignment {
+    @Id private String id;
+    private String organizationId;
+    private String employeeId;
+    /** First day of the month it takes effect, e.g. 2027-04-01. */
+    private String effectiveFrom;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal monthlyBasic;
+    private List<Item> items = new ArrayList<>();
+    private String note;
+    private String createdBy;
+    private Instant createdAt;
+
+    @Data
+    public static class Item {
+        private String componentId;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
+    }
+}

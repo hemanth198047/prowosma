@@ -1,0 +1,414 @@
+package com.prowosma.backend.hr.payroll;
+
+import com.prowosma.backend.hr.app.HrContext;
+import com.prowosma.backend.hr.app.HrFeature;
+import com.prowosma.backend.hr.app.HrLeave;
+import com.prowosma.backend.hr.core.HrException;
+import com.prowosma.backend.hr.model.HrEmployee;
+import com.prowosma.backend.accounting.core.AccMoney;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+
+/**
+ * Payroll: components, pay assignments, monthly runs and payslips. See DECISIONS D-008.
+ * Calculation is separate from payment: nothing here pays anyone. No statutory deduction (EPF, ESI, professional tax, TDS, gratuity, bonus) is calculated,
+ * because no official rate has been fetched and cited; a deduction like that has to be set up by hand as an ordinary component.
+ */
+@Service
+public class HrPayroll {
+    static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    static final long CLAIM_MS = 5 * 60_000L;
+    private final MongoTemplate mongo;
+    private final HrFeature feature;
+    private final HrLeave leave;
+
+    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave) { this.mongo = mongo; this.feature = feature; this.leave = leave; }
+
+    private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
+
+    // ───────────────────────── access ─────────────────────────
+    public boolean isPayrollAdmin(HrContext.Ctx c) {
+        return c.workspaceAdmin() || mongo.exists(Query.query(Criteria.where("_id").is(c.org() + ":" + c.email())), PayrollAdmin.class);
+    }
+
+    private void requireOn(HrContext.Ctx c) {
+        if (!feature.payrollOn(c.org())) throw new HrException(HttpStatus.NOT_FOUND, "FEATURE_DISABLED", "Payroll isn't turned on for this workspace. An admin can turn it on under Admin Centre → Feature flags (payroll).");
+    }
+
+    private void requireAdmin(HrContext.Ctx c) {
+        requireOn(c);
+        if (!isPayrollAdmin(c)) throw HrException.forbidden("Only payroll administrators can do that.");
+    }
+
+    public Map<String, Object> access(HrContext.Ctx c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        boolean on = feature.payrollOn(c.org());
+        m.put("enabled", on); m.put("admin", on && isPayrollAdmin(c)); m.put("workspaceAdmin", c.workspaceAdmin());
+        return m;
+    }
+
+    public List<String> admins(HrContext.Ctx c) {
+        requireOn(c);
+        if (!c.workspaceAdmin()) throw HrException.forbidden("Only a workspace owner or admin can see this.");
+        List<String> out = new ArrayList<>();
+        for (PayrollAdmin a : mongo.find(Query.query(org(c.org())).with(Sort.by("email")), PayrollAdmin.class)) out.add(a.getEmail());
+        return out;
+    }
+
+    public void grant(HrContext.Ctx c, String email, boolean on, java.util.function.Predicate<String> isMember) {
+        requireOn(c);
+        if (!c.workspaceAdmin()) throw HrException.forbidden("Only a workspace owner or admin can grant payroll access.");
+        String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        if (e.isEmpty()) throw HrException.invalid("INVALID_EMAIL", "Enter an email address.");
+        if (on) {
+            if (!isMember.test(e)) throw HrException.invalid("NOT_A_MEMBER", "That person isn't a member of this workspace.");
+            PayrollAdmin a = new PayrollAdmin(); a.setId(c.org() + ":" + e); a.setOrganizationId(c.org()); a.setEmail(e);
+            try { mongo.insert(a); } catch (DuplicateKeyException already) { /* idempotent */ }
+        } else mongo.remove(Query.query(Criteria.where("_id").is(c.org() + ":" + e)), PayrollAdmin.class);
+    }
+
+    // ───────────────────────── settings ─────────────────────────
+    private PaySettings settings(String org) { PaySettings s = mongo.findOne(Query.query(Criteria.where("_id").is(org)), PaySettings.class); if (s == null) { s = new PaySettings(); s.setId(org); s.setOrganizationId(org); } return s; }
+
+    public Map<String, Object> getSettings(HrContext.Ctx c) {
+        requireAdmin(c);
+        PaySettings s = settings(c.org());
+        return Map.of("currency", s.getCurrency() == null ? "" : s.getCurrency(), "requireSeparateApprover", s.isRequireSeparateApprover());
+    }
+
+    public Map<String, Object> saveSettings(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        PaySettings s = settings(c.org());
+        if (b.containsKey("currency")) {
+            String cur = String.valueOf(b.get("currency")).trim().toUpperCase(Locale.ROOT);
+            if (!AccMoney.validCurrency(cur)) throw HrException.invalid("INVALID_CURRENCY", "Enter a three-letter currency code such as INR.");
+            if (!cur.equals(s.getCurrency()) && mongo.exists(Query.query(org(c.org())), PayrollRun.class)) throw HrException.conflict("CURRENCY_LOCKED", "The currency can't be changed once a payroll run exists.");
+            if (!cur.equals(s.getCurrency()) && (mongo.exists(Query.query(org(c.org())), PayAssignment.class))) throw HrException.conflict("CURRENCY_LOCKED", "The currency can't be changed once pay has been set up for anyone.");
+            s.setCurrency(cur);
+        }
+        if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
+        mongo.save(s);
+        return getSettings(c);
+    }
+
+    private String currency(String org) {
+        String cur = settings(org).getCurrency();
+        if (cur == null || cur.isBlank()) throw HrException.conflict("CURRENCY_MISSING", "Set the payroll currency in payroll settings first.");
+        return cur;
+    }
+
+    // ───────────────────────── money helpers ─────────────────────────
+    static BigDecimal money(Object o, String field, String currency, boolean allowZero) {
+        BigDecimal d;
+        try { d = new BigDecimal(String.valueOf(o).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_AMOUNT", field + " must be a number."); }
+        if (d.signum() < 0 || (!allowZero && d.signum() == 0)) throw HrException.invalid("INVALID_AMOUNT", field + (allowZero ? " can't be negative." : " must be more than zero."));
+        if (d.stripTrailingZeros().scale() > AccMoney.digits(currency)) throw HrException.invalid("INVALID_AMOUNT", field + " can have at most " + AccMoney.digits(currency) + " decimal places.");
+        if (d.compareTo(new BigDecimal("1000000000")) > 0) throw HrException.invalid("INVALID_AMOUNT", field + " is too large.");
+        return d.setScale(AccMoney.digits(currency), RoundingMode.UNNECESSARY);
+    }
+
+    static BigDecimal round(BigDecimal v, String currency) { return v.setScale(AccMoney.digits(currency), RoundingMode.HALF_UP); }
+
+    // ───────────────────────── components ─────────────────────────
+    public List<Map<String, Object>> components(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayComponent p : mongo.find(Query.query(org(c.org())).with(Sort.by("kind", "sortOrder", "name")), PayComponent.class)) out.add(componentView(p));
+        return out;
+    }
+
+    private Map<String, Object> componentView(PayComponent p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.getId()); m.put("name", p.getName()); m.put("kind", p.getKind()); m.put("calc", p.getCalc()); m.put("percent", p.getPercent()); m.put("taxable", p.isTaxable()); m.put("active", p.isActive()); m.put("sortOrder", p.getSortOrder());
+        return m;
+    }
+
+    public Map<String, Object> saveComponent(HrContext.Ctx c, String id, Map<String, Object> b) {
+        requireAdmin(c);
+        PayComponent p;
+        if (id == null) { p = new PayComponent(); p.setOrganizationId(c.org()); }
+        else {
+            p = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayComponent.class);
+            if (p == null) throw HrException.notFound("component");
+            for (String k : List.of("kind", "calc", "percent")) if (b.containsKey(k) && !String.valueOf(b.get(k)).equals(String.valueOf(k.equals("percent") ? (p.getPercent() == null ? "null" : p.getPercent().toPlainString()) : k.equals("kind") ? p.getKind() : p.getCalc())))
+                throw HrException.conflict("COMPONENT_FIXED", "A component's kind, method and percentage can't change, because payslips already refer to it. Add a new component instead.");
+        }
+        if (id == null || b.containsKey("name")) { String n = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim(); if (n.isEmpty() || n.length() > 80) throw HrException.invalid("INVALID_NAME", "Enter a name of at most 80 characters."); p.setName(n); }
+        if (id == null) {
+            String kind = String.valueOf(b.get("kind")), calc = String.valueOf(b.get("calc"));
+            if (!kind.equals("EARNING") && !kind.equals("DEDUCTION")) throw HrException.invalid("INVALID_KIND", "The kind must be EARNING or DEDUCTION.");
+            if (!Set.of("FIXED", "PERCENT_OF_BASIC", "PERCENT_OF_GROSS").contains(calc)) throw HrException.invalid("INVALID_CALC", "The method must be FIXED, PERCENT_OF_BASIC or PERCENT_OF_GROSS.");
+            if (calc.equals("PERCENT_OF_GROSS") && kind.equals("EARNING")) throw HrException.invalid("INVALID_CALC", "An earning can't be a percentage of gross, because gross is made of earnings.");
+            p.setKind(kind); p.setCalc(calc);
+            if (calc.equals("FIXED")) { if (b.get("percent") != null && !String.valueOf(b.get("percent")).isBlank()) throw HrException.invalid("INVALID_PERCENT", "A fixed component has no percentage."); }
+            else {
+                BigDecimal pc;
+                try { pc = new BigDecimal(String.valueOf(b.get("percent")).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_PERCENT", "Enter a percentage."); }
+                if (pc.signum() <= 0 || pc.compareTo(HUNDRED) > 0 || pc.stripTrailingZeros().scale() > 4) throw HrException.invalid("INVALID_PERCENT", "The percentage must be above 0 and at most 100, with at most 4 decimals.");
+                p.setPercent(pc.stripTrailingZeros().scale() < 0 ? pc.setScale(0) : pc.stripTrailingZeros());
+            }
+        }
+        if (b.containsKey("taxable")) p.setTaxable(Boolean.parseBoolean(String.valueOf(b.get("taxable"))));
+        if (b.containsKey("active")) p.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        if (b.containsKey("sortOrder")) { try { p.setSortOrder(Integer.parseInt(String.valueOf(b.get("sortOrder")).trim())); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_ORDER", "The order must be a whole number."); } }
+        mongo.save(p);
+        return componentView(p);
+    }
+
+    // ───────────────────────── pay assignments ─────────────────────────
+    private HrEmployee employee(HrContext.Ctx c, String id) {
+        HrEmployee e = id == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrEmployee.class);
+        if (e == null) throw HrException.notFound("employee");
+        return e;
+    }
+
+    private Map<String, Object> assignmentView(PayAssignment a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy());
+        return m;
+    }
+
+    public List<Map<String, Object>> assignments(HrContext.Ctx c, String employeeId) {
+        requireOn(c);
+        employee(c, employeeId);
+        if (!isPayrollAdmin(c) && !employeeId.equals(c.employeeId())) throw HrException.notFound("employee");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayAssignment a : mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId)).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")), PayAssignment.class)) out.add(assignmentView(a));
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
+        YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
+        String from = ym.atDay(1).toString();
+        if (mongo.exists(Query.query(org(c.org()).and("status").is("APPROVED").and("month").gte(ym.toString())), PayrollRun.class))
+            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
+        PayAssignment a = new PayAssignment();
+        a.setId(c.org() + ":" + employeeId + ":" + ym); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setEffectiveFrom(from);
+        a.setMonthlyBasic(money(b.get("monthlyBasic"), "Basic salary", cur, false));
+        String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
+        if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        a.setNote(note == null || note.isEmpty() ? null : note);
+        Set<String> seen = new HashSet<>();
+        if (b.get("items") instanceof List<?> raw) {
+            if (raw.size() > 50) throw HrException.invalid("INVALID_ITEMS", "At most 50 components.");
+            for (Object o : raw) {
+                if (!(o instanceof Map<?, ?> m)) throw HrException.invalid("INVALID_ITEMS", "Each component needs an id.");
+                String cid = String.valueOf(m.get("componentId"));
+                if (!seen.add(cid)) throw HrException.invalid("DUPLICATE_COMPONENT", "A component can be used only once.");
+                PayComponent p = mongo.findOne(Query.query(org(c.org()).and("_id").is(cid)), PayComponent.class);
+                if (p == null) throw HrException.invalid("COMPONENT_NOT_FOUND", "A component doesn't exist.");
+                if (!p.isActive()) throw HrException.invalid("COMPONENT_INACTIVE", "\"" + p.getName() + "\" is switched off.");
+                PayAssignment.Item it = new PayAssignment.Item(); it.setComponentId(cid);
+                if (p.getCalc().equals("FIXED")) it.setAmount(money(m.get("amount"), "The amount for " + p.getName(), cur, true));
+                a.getItems().add(it);
+            }
+        }
+        a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        try { mongo.insert(a); } catch (DuplicateKeyException dup) { throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Pay history is never edited: make the change effective from a later month."); }
+        return assignmentView(a);
+    }
+
+    private static YearMonth month(Object o, String field) {
+        try { return YearMonth.parse(String.valueOf(o).trim()); } catch (DateTimeParseException | NullPointerException e) { throw HrException.invalid("INVALID_MONTH", field + " must be a month like 2027-04."); }
+    }
+
+    // ───────────────────────── runs ─────────────────────────
+    private String runId(String org, YearMonth ym) { return org + ":payroll:" + ym; }
+
+    private Map<String, Object> runView(PayrollRun r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId()); m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("currency", r.getCurrency()); m.put("employeeCount", r.getEmployeeCount());
+        m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet());
+        m.put("calculatedBy", r.getCalculatedBy()); m.put("approvedBy", r.getApprovedBy());
+        List<Map<String, Object>> sk = new ArrayList<>();
+        for (PayrollRun.Skip s : r.getSkipped()) sk.add(Map.of("employeeId", s.getEmployeeId(), "name", s.getName(), "reason", s.getReason()));
+        m.put("skipped", sk);
+        return m;
+    }
+
+    public List<Map<String, Object>> runs(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayrollRun r : mongo.find(Query.query(org(c.org())).with(Sort.by(Sort.Direction.DESC, "month")).limit(60), PayrollRun.class)) out.add(runView(r));
+        return out;
+    }
+
+    public Map<String, Object> run(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(runId(c.org(), month(monthText, "month")))), PayrollRun.class);
+        if (r == null) throw HrException.notFound("payroll run");
+        return runView(r);
+    }
+
+    public Map<String, Object> calculate(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        YearMonth ym = month(monthText, "month");
+        if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "Payroll can't be run for a month that hasn't started.");
+        String cur = currency(c.org());
+        String id = runId(c.org(), ym);
+        PayrollRun fresh = new PayrollRun(); fresh.setId(id); fresh.setOrganizationId(c.org()); fresh.setMonth(ym.toString()); fresh.setCurrency(cur);
+        try { mongo.insert(fresh); } catch (DuplicateKeyException exists) { /* the run for this month already exists */ }
+        long now = System.currentTimeMillis();
+        PayrollRun claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).orOperator(Criteria.where("status").in("DRAFT", "CALCULATED"), Criteria.where("status").is("CALCULATING").and("calculatingSince").lt(now - CLAIM_MS))),
+                new Update().set("status", "CALCULATING").set("calculatingSince", now), FindAndModifyOptions.options().returnNew(false), PayrollRun.class);
+        if (claimed == null) {
+            PayrollRun cur2 = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayrollRun.class);
+            if (cur2 != null && "APPROVED".equals(cur2.getStatus())) throw HrException.conflict("RUN_APPROVED", "Payroll for " + ym + " is approved and can't be recalculated.");
+            throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " is being calculated by someone else right now.");
+        }
+        String before = claimed.getStatus();
+        try {
+            List<Payslip> slips = new ArrayList<>();
+            List<PayrollRun.Skip> skipped = new ArrayList<>();
+            List<String> negatives = new ArrayList<>();
+            calculateAll(c.org(), ym, cur, id, slips, skipped, negatives);
+            if (!negatives.isEmpty()) throw HrException.conflict("NEGATIVE_NET", "Deductions are more than earnings for: " + String.join(", ", negatives) + ". Fix their pay setup and calculate again.").with("employees", negatives);
+            mongo.remove(Query.query(org(c.org()).and("runId").is(id)), Payslip.class);
+            BigDecimal g = BigDecimal.ZERO, d = BigDecimal.ZERO, n = BigDecimal.ZERO;
+            for (Payslip p : slips) { mongo.insert(p); g = g.add(p.getGross()); d = d.add(p.getTotalDeductions()); n = n.add(p.getNet()); }
+            PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATING")),
+                    new Update().set("status", "CALCULATED").set("calculatedBy", c.email()).set("calculatedAt", Instant.now()).set("employeeCount", slips.size()).set("currency", cur)
+                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
+                    FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
+            if (done == null) throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " was changed by someone else while calculating.");
+            return runView(done);
+        } catch (RuntimeException ex) {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATING")), new Update().set("status", before), PayrollRun.class);
+            throw ex;
+        }
+    }
+
+    private void calculateAll(String org, YearMonth ym, String cur, String runId, List<Payslip> slips, List<PayrollRun.Skip> skipped, List<String> negatives) {
+        LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
+        int dim = ym.lengthOfMonth();
+        Map<String, PayComponent> comps = new HashMap<>();
+        for (PayComponent p : mongo.find(Query.query(org(org)), PayComponent.class)) comps.put(p.getId(), p);
+        for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(last.toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class)) {
+            if ("TERMINATED".equals(e.getStatus()) && e.getExitDate() != null && e.getExitDate().compareTo(first.toString()) < 0) continue;
+            String name = (e.getFirstName() + " " + e.getLastName()).trim();
+            PayAssignment a = mongo.findOne(Query.query(org(org).and("employeeId").is(e.getId()).and("effectiveFrom").lte(first.toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
+            if (a == null) { PayrollRun.Skip s = new PayrollRun.Skip(); s.setEmployeeId(e.getId()); s.setName(name); s.setReason("NO_PAY_ASSIGNMENT"); skipped.add(s); continue; }
+            LocalDate start = LocalDate.parse(e.getJoinDate()).isAfter(first) ? LocalDate.parse(e.getJoinDate()) : first;
+            LocalDate end = e.getExitDate() != null && LocalDate.parse(e.getExitDate()).isBefore(last) ? LocalDate.parse(e.getExitDate()) : last;
+            int employed = (int) (end.toEpochDay() - start.toEpochDay() + 1);
+            if (employed <= 0) continue;
+            BigDecimal lop = leave.unpaidLeaveDays(org, e.getId(), start, end);
+            BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
+            Payslip p = new Payslip();
+            p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
+            p.setDaysInMonth(dim); p.setEmployedDays(employed); p.setLopDays(lop); p.setPayableDays(payable); p.setAssignmentId(a.getId());
+            BigDecimal factor = payable;
+            String proration = "payable " + payable.stripTrailingZeros().toPlainString() + " of " + dim + " days";
+            BigDecimal basic = round(a.getMonthlyBasic().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur);
+            p.getLines().add(line(null, "Basic", "EARNING", "monthly basic " + a.getMonthlyBasic().toPlainString() + ", " + proration, basic));
+            BigDecimal gross = basic;
+            List<PayAssignment.Item> items = new ArrayList<>(a.getItems());
+            items.removeIf(i -> comps.get(i.getComponentId()) == null || !comps.get(i.getComponentId()).isActive());
+            items.sort(Comparator.comparing((PayAssignment.Item i) -> comps.get(i.getComponentId()).getKind()).thenComparingInt(i -> comps.get(i.getComponentId()).getSortOrder()).thenComparing(i -> comps.get(i.getComponentId()).getName()));
+            for (PayAssignment.Item i : items) {
+                PayComponent pc = comps.get(i.getComponentId());
+                if (!pc.getKind().equals("EARNING")) continue;
+                BigDecimal amt; String basis;
+                if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur); basis = "monthly " + i.getAmount().toPlainString() + ", " + proration; }
+                else { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
+                p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
+            }
+            BigDecimal ded = BigDecimal.ZERO;
+            for (PayAssignment.Item i : items) {
+                PayComponent pc = comps.get(i.getComponentId());
+                if (!pc.getKind().equals("DEDUCTION")) continue;
+                BigDecimal amt; String basis;
+                if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount(), cur); basis = "fixed " + i.getAmount().toPlainString() + " (not prorated)"; }
+                else if (pc.getCalc().equals("PERCENT_OF_BASIC")) { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
+                else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
+                p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
+            }
+            p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
+            if (p.getNet().signum() < 0) { negatives.add(e.getEmployeeNumber() + " " + name); continue; }
+            slips.add(p);
+        }
+    }
+
+    private static Payslip.Line line(String cid, String name, String kind, String basis, BigDecimal amount) {
+        Payslip.Line l = new Payslip.Line(); l.setComponentId(cid); l.setName(name); l.setKind(kind); l.setBasis(basis); l.setAmount(amount); return l;
+    }
+
+    public Map<String, Object> approve(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        String id = runId(c.org(), month(monthText, "month"));
+        PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayrollRun.class);
+        if (r == null) throw HrException.notFound("payroll run");
+        if (!"CALCULATED".equals(r.getStatus())) throw HrException.conflict("NOT_CALCULATED", "Only a calculated run can be approved (this one is " + r.getStatus() + ").");
+        if (settings(c.org()).isRequireSeparateApprover() && c.email().equalsIgnoreCase(r.getCalculatedBy()))
+            throw HrException.forbidden("The person who calculated payroll can't also approve it. Ask another payroll administrator, or turn off \"separate approver\" in payroll settings.");
+        PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
+                new Update().set("status", "APPROVED").set("approvedBy", c.email()).set("approvedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
+        if (done == null) throw HrException.conflict("RUN_CHANGED", "This run was recalculated or approved by someone else. Reload and check it again.");
+        return runView(done);
+    }
+
+    // ───────────────────────── payslips ─────────────────────────
+    private Map<String, Object> slipView(Payslip p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.getId()); m.put("month", p.getMonth()); m.put("employeeId", p.getEmployeeId()); m.put("employeeNumber", p.getEmployeeNumber()); m.put("employee", p.getEmployeeName());
+        m.put("daysInMonth", p.getDaysInMonth()); m.put("employedDays", p.getEmployedDays()); m.put("lopDays", p.getLopDays()); m.put("payableDays", p.getPayableDays());
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (Payslip.Line l : p.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("kind", l.getKind()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); lines.add(x); }
+        m.put("lines", lines); m.put("gross", p.getGross()); m.put("totalDeductions", p.getTotalDeductions()); m.put("net", p.getNet());
+        PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(p.getRunId())), PayrollRun.class);
+        m.put("currency", r == null ? null : r.getCurrency()); m.put("runStatus", r == null ? null : r.getStatus());
+        return m;
+    }
+
+    public List<Map<String, Object>> payslips(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(runId(c.org(), month(monthText, "month")))).with(Sort.by("employeeNumber")), Payslip.class)) out.add(slipView(p));
+        return out;
+    }
+
+    /** The caller's own payslips from approved runs, newest first. */
+    public List<Map<String, Object>> mine(HrContext.Ctx c) {
+        requireOn(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (c.employeeId() == null) return out;
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "month")).limit(60), Payslip.class)) {
+            Map<String, Object> v = slipView(p);
+            if ("APPROVED".equals(v.get("runStatus"))) out.add(v);
+        }
+        return out;
+    }
+
+    public Map<String, Object> payslip(HrContext.Ctx c, String id) {
+        requireOn(c);
+        Payslip p = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), Payslip.class);
+        if (p == null) throw HrException.notFound("payslip");
+        Map<String, Object> v = slipView(p);
+        if (isPayrollAdmin(c)) return v;
+        if (p.getEmployeeId().equals(c.employeeId()) && "APPROVED".equals(v.get("runStatus"))) return v;
+        throw HrException.notFound("payslip");
+    }
+}

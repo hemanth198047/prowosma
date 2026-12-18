@@ -22,6 +22,12 @@ public class HrFeature {
         return configs.findByWorkspaceId(workspaceId).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get(FLAG))).orElse(true);
     }
 
+    /** Payroll has its own switch (Feature flags: payroll) on top of hr, so salary data can stay off while the rest of HR is on. */
+    public boolean payrollOn(String workspaceId) {
+        if (!isOn(workspaceId)) return false;
+        return configs.findByWorkspaceId(workspaceId).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get("payroll"))).orElse(true);
+    }
+
     public void require(String workspaceId) {
         if (!isOn(workspaceId)) throw new HrException(HttpStatus.NOT_FOUND, "FEATURE_DISABLED", "HR isn't turned on for this workspace. An admin can turn it on under Admin Centre → Feature flags (" + FLAG + ").");
     }

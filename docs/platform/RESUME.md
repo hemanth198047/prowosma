@@ -1,4 +1,15 @@
 # RESUME
+## CURRENT MODULE: PAYROLL (Phase 10, Part 12) slice 1 done. HR (Phase 09) is complete for its v1 scope.
+- Branch: setup/project-memory. No PR to main until the user says all features are done.
+- Done 2026-12-18: payroll slice 1 (PAY-001/002 partial, PAY-004..007 IMPLEMENTED_UNVERIFIED): `hr/payroll/HrPayroll` + models (pay_components, pay_assignments, pay_settings, pay_admins, pay_runs, pay_slips), endpoints `/api/hr/payroll/*`, separate `payroll` flag and separate payroll-admin access (HR admins get no salary), UI tabs Payroll and My payslips, Admin Centre flag. Rules in DECISIONS D-008.
+- Files modified: backend hr/payroll/*, HrContext (Ctx gained workspaceAdmin), HrFeature.payrollOn, HrLeave.unpaidLeaveDays, HrIndexes, HrController; frontend api/hr.js, pages/hr/PayrollView.jsx, HrLayout, App.jsx, AdminCenter flag; docs.
+- Database changes: new collections pay_* (indexes created at startup by HrIndexes; unique only on pay_components organizationId+name). No existing data touched.
+- Tests: HrPayrollApiTest 9 (hand-worked amounts, LOP, joiner/leaver, rounding, negative net, maker-checker, immutability, concurrency, privacy, isolation, flag), Payroll.test.jsx 9. Backend full 1,420 tests, 0 failures, 1 skipped. Frontend 136 files / 1,353 pass; vite build OK. In-memory Mongo only; no real Mongo, browser, SAML.
+- NOT built (honest): no statutory deductions (EPF, ESI, PT, TDS, gratuity, bonus stay BLOCKED/NOT_STARTED until official rules are fetched and cited), no accounting journal, no bank file, no POSTED status, no payslip PDF/email, no arrears, one-offs, loans, FnF.
+- Last feature ID: PAY-007. Next: payroll slice 2 = PAY-014 journal on posting (key `payroll:<runId>`, new journal kind PAYROLL, guards), PAY-015 bank file as GENERATED_NOT_RELEASED, PAY-016 reconciliation. Then PAY-009 one-offs, PAY-008 arrears, TDS from fetched rules.
+- Known issues: KI-038 added (payroll v1 scope).
+- Earlier HR checkpoint below still applies.
+
 ## CURRENT MODULE: HR (Phase 09, Part 10). Accounting is in maintenance (see the older checkpoints below).
 - Branch: setup/project-memory. No PR to main until the user says all features are done.
 - Done: HR core slice, HR-001..HR-008 plus partial self-service (IMPLEMENTED_UNVERIFIED): departments, designations, employees, lifecycle history, org chart, three visibility tiers, hierarchy lock, one-way sync to TeamMember (D-007). Backend `hr/**`, frontend `pages/hr/**`, `api/hr.js`, route /hr, nav item, Admin Centre flag `hr`.
