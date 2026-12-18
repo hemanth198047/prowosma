@@ -153,6 +153,8 @@ public class HrController {
     @PostMapping("/payroll/employees/{id}/loans") public ResponseEntity<Map<String, Object>> addPayLoan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addLoan(ctx(a), id, b)); }
     @PostMapping("/payroll/loans/{id}/cancel") public Map<String, Object> cancelPayLoan(Authentication a, @PathVariable String id) { return pay.cancelLoan(ctx(a), id); }
     @PostMapping("/payroll/loan-instalments/{id}/defer") public Map<String, Object> deferPayLoan(Authentication a, @PathVariable String id) { return pay.deferInstalment(ctx(a), id); }
+    @PostMapping("/payroll/employees/{id}/arrears/preview") public Map<String, Object> previewArrears(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.arrears(ctx(a), id, b, false); }
+    @PostMapping("/payroll/employees/{id}/arrears") public Map<String, Object> applyArrears(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.arrears(ctx(a), id, b, true); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

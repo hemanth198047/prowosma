@@ -22,6 +22,8 @@ public class PayAdjustment {
     private String name;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     private String note;
+    /** Set on arrears: employee:revisedFrom:targetMonth, so the same arrears can't be applied twice. */
+    private String arrearsKey;
     private boolean voided;
     private String voidedBy;
     private Instant voidedAt;

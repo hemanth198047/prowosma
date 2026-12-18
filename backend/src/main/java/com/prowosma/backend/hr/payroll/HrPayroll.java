@@ -226,15 +226,8 @@ public class HrPayroll {
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
-        requireAdmin(c);
-        String cur = currency(c.org());
-        HrEmployee e = employee(c, employeeId);
-        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
-        YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
+    private PayAssignment buildAssignment(HrContext.Ctx c, String cur, String employeeId, YearMonth ym, Map<String, Object> b) {
         String from = ym.atDay(1).toString();
-        if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
-            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
         PayAssignment a = new PayAssignment();
         a.setId(c.org() + ":" + employeeId + ":" + ym); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setEffectiveFrom(from);
         a.setMonthlyBasic(money(b.get("monthlyBasic"), "Basic salary", cur, false));
@@ -256,6 +249,19 @@ public class HrPayroll {
                 a.getItems().add(it);
             }
         }
+        return a;
+    }
+
+    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
+        YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
+        String from = ym.atDay(1).toString();
+        if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
+            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
+        PayAssignment a = buildAssignment(c, cur, employeeId, ym, b);
         a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
         try { mongo.insert(a); } catch (DuplicateKeyException dup) { throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Pay history is never edited: make the change effective from a later month."); }
         return assignmentView(a);
@@ -335,7 +341,6 @@ public class HrPayroll {
 
     private void calculateAll(String org, YearMonth ym, String cur, String runId, List<Payslip> slips, List<PayrollRun.Skip> skipped, List<String> negatives) {
         LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
-        int dim = ym.lengthOfMonth();
         Map<String, PayComponent> comps = new HashMap<>();
         for (PayComponent p : mongo.find(Query.query(org(org)), PayComponent.class)) comps.put(p.getId(), p);
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(last.toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class)) {
@@ -343,54 +348,64 @@ public class HrPayroll {
             String name = (e.getFirstName() + " " + e.getLastName()).trim();
             PayAssignment a = mongo.findOne(Query.query(org(org).and("employeeId").is(e.getId()).and("effectiveFrom").lte(first.toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
             if (a == null) { PayrollRun.Skip s = new PayrollRun.Skip(); s.setEmployeeId(e.getId()); s.setName(name); s.setReason("NO_PAY_ASSIGNMENT"); skipped.add(s); continue; }
-            LocalDate start = LocalDate.parse(e.getJoinDate()).isAfter(first) ? LocalDate.parse(e.getJoinDate()) : first;
-            LocalDate end = e.getExitDate() != null && LocalDate.parse(e.getExitDate()).isBefore(last) ? LocalDate.parse(e.getExitDate()) : last;
-            int employed = (int) (end.toEpochDay() - start.toEpochDay() + 1);
-            if (employed <= 0) continue;
-            BigDecimal lop = leave.unpaidLeaveDays(org, e.getId(), start, end);
-            BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
-            Payslip p = new Payslip();
-            p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
-            p.setDaysInMonth(dim); p.setEmployedDays(employed); p.setLopDays(lop); p.setPayableDays(payable); p.setAssignmentId(a.getId());
-            BigDecimal factor = payable;
-            String proration = "payable " + payable.stripTrailingZeros().toPlainString() + " of " + dim + " days";
-            BigDecimal basic = round(a.getMonthlyBasic().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur);
-            p.getLines().add(line(null, "Basic", "EARNING", "monthly basic " + a.getMonthlyBasic().toPlainString() + ", " + proration, basic));
-            BigDecimal gross = basic;
-            List<PayAssignment.Item> items = new ArrayList<>(a.getItems());
-            items.removeIf(i -> comps.get(i.getComponentId()) == null || !comps.get(i.getComponentId()).isActive());
-            items.sort(Comparator.comparing((PayAssignment.Item i) -> comps.get(i.getComponentId()).getKind()).thenComparingInt(i -> comps.get(i.getComponentId()).getSortOrder()).thenComparing(i -> comps.get(i.getComponentId()).getName()));
-            for (PayAssignment.Item i : items) {
-                PayComponent pc = comps.get(i.getComponentId());
-                if (!pc.getKind().equals("EARNING")) continue;
-                BigDecimal amt; String basis;
-                if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur); basis = "monthly " + i.getAmount().toPlainString() + ", " + proration; }
-                else { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
-                p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
-            }
-            List<PayAdjustment> oneOffs = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)).with(Sort.by("createdAt")), PayAdjustment.class);
-            for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING")) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
-            BigDecimal ded = BigDecimal.ZERO;
-            for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
-            for (PayLoanInstalment li : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
-                PayLoan loan = mongo.findOne(Query.query(Criteria.where("_id").is(li.getLoanId())), PayLoan.class);
-                if (loan == null) continue;
-                Payslip.Line l = line(null, loan.getKind().equals("ADVANCE") ? "Advance recovery" : "Loan recovery", "DEDUCTION", "repayment " + li.getSeq() + " of " + loan.getKind().toLowerCase(Locale.ROOT) + " " + loan.getPrincipal().toPlainString() + " (not prorated)", round(li.getAmount(), cur));
-                l.setSource("LOAN"); p.getLines().add(l); ded = ded.add(l.getAmount());
-            }
-            for (PayAssignment.Item i : items) {
-                PayComponent pc = comps.get(i.getComponentId());
-                if (!pc.getKind().equals("DEDUCTION")) continue;
-                BigDecimal amt; String basis;
-                if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount(), cur); basis = "fixed " + i.getAmount().toPlainString() + " (not prorated)"; }
-                else if (pc.getCalc().equals("PERCENT_OF_BASIC")) { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
-                else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
-                p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
-            }
-            p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
+            Payslip p = buildSlip(org, ym, cur, runId, e, a, comps, true);
+            if (p == null) continue;
             if (p.getNet().signum() < 0) { negatives.add(e.getEmployeeNumber() + " " + name); continue; }
             slips.add(p);
         }
+    }
+
+    /** Works out one person's pay for one month from one pay version. With extras off it leaves out one-offs and loan recovery, which is how arrears compare two versions of pay. Null if the person wasn't employed in the month. */
+    private Payslip buildSlip(String org, YearMonth ym, String cur, String runId, HrEmployee e, PayAssignment a, Map<String, PayComponent> comps, boolean extras) {
+        LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
+        int dim = ym.lengthOfMonth();
+        String name = (e.getFirstName() + " " + e.getLastName()).trim();
+        LocalDate start = LocalDate.parse(e.getJoinDate()).isAfter(first) ? LocalDate.parse(e.getJoinDate()) : first;
+        LocalDate end = e.getExitDate() != null && LocalDate.parse(e.getExitDate()).isBefore(last) ? LocalDate.parse(e.getExitDate()) : last;
+        int employed = (int) (end.toEpochDay() - start.toEpochDay() + 1);
+        if (employed <= 0) return null;
+        BigDecimal lop = leave.unpaidLeaveDays(org, e.getId(), start, end);
+        BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
+        Payslip p = new Payslip();
+        p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
+        p.setDaysInMonth(dim); p.setEmployedDays(employed); p.setLopDays(lop); p.setPayableDays(payable); p.setAssignmentId(a.getId());
+        BigDecimal factor = payable;
+        String proration = "payable " + payable.stripTrailingZeros().toPlainString() + " of " + dim + " days";
+        BigDecimal basic = round(a.getMonthlyBasic().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur);
+        p.getLines().add(line(null, "Basic", "EARNING", "monthly basic " + a.getMonthlyBasic().toPlainString() + ", " + proration, basic));
+        BigDecimal gross = basic;
+        List<PayAssignment.Item> items = new ArrayList<>(a.getItems());
+        items.removeIf(i -> comps.get(i.getComponentId()) == null || !comps.get(i.getComponentId()).isActive());
+        items.sort(Comparator.comparing((PayAssignment.Item i) -> comps.get(i.getComponentId()).getKind()).thenComparingInt(i -> comps.get(i.getComponentId()).getSortOrder()).thenComparing(i -> comps.get(i.getComponentId()).getName()));
+        for (PayAssignment.Item i : items) {
+            PayComponent pc = comps.get(i.getComponentId());
+            if (!pc.getKind().equals("EARNING")) continue;
+            BigDecimal amt; String basis;
+            if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount().multiply(factor).divide(BigDecimal.valueOf(dim), cur.length() + 10, RoundingMode.HALF_UP), cur); basis = "monthly " + i.getAmount().toPlainString() + ", " + proration; }
+            else { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
+            p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
+        }
+        List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)).with(Sort.by("createdAt")), PayAdjustment.class);
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING")) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
+        BigDecimal ded = BigDecimal.ZERO;
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
+        for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
+            PayLoan loan = mongo.findOne(Query.query(Criteria.where("_id").is(li.getLoanId())), PayLoan.class);
+            if (loan == null) continue;
+            Payslip.Line l = line(null, loan.getKind().equals("ADVANCE") ? "Advance recovery" : "Loan recovery", "DEDUCTION", "repayment " + li.getSeq() + " of " + loan.getKind().toLowerCase(Locale.ROOT) + " " + loan.getPrincipal().toPlainString() + " (not prorated)", round(li.getAmount(), cur));
+            l.setSource("LOAN"); p.getLines().add(l); ded = ded.add(l.getAmount());
+        }
+        for (PayAssignment.Item i : items) {
+            PayComponent pc = comps.get(i.getComponentId());
+            if (!pc.getKind().equals("DEDUCTION")) continue;
+            BigDecimal amt; String basis;
+            if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount(), cur); basis = "fixed " + i.getAmount().toPlainString() + " (not prorated)"; }
+            else if (pc.getCalc().equals("PERCENT_OF_BASIC")) { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
+            else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
+            p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
+        }
+        p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
+        return p;
     }
 
     private static Payslip.Line line(String cid, String name, String kind, String basis, BigDecimal amount) {
@@ -513,6 +528,57 @@ public class HrPayroll {
         extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setChangedAt(Instant.now());
         mongo.insert(extra);
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
+    }
+
+    // ───────────────────────── arrears ─────────────────────────
+    /**
+     * Pay revised back to an earlier month after those months were approved. For each paid month from effectiveFrom up to the month before targetMonth, works the month out
+     * again with the revised pay and with the pay version actually used, ignoring one-offs and loans on both sides, and turns the difference in net pay into a one-off in targetMonth.
+     * Nothing already approved is touched. The revised pay for months from targetMonth on is set separately as a normal pay version.
+     */
+    public Map<String, Object> arrears(HrContext.Ctx c, String employeeId, Map<String, Object> b, boolean apply) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        YearMonth from = month(b.get("effectiveFrom"), "effectiveFrom"), target = month(b.get("targetMonth"), "targetMonth");
+        if (!from.isBefore(target)) throw HrException.invalid("INVALID_RANGE", "The arrears must be paid in a month after the first revised month.");
+        if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        requireOpenMonth(c, target.toString());
+        PayAssignment revised = buildAssignment(c, cur, employeeId, from, b);
+        Map<String, PayComponent> comps = new HashMap<>();
+        for (PayComponent p : mongo.find(Query.query(org(c.org())), PayComponent.class)) comps.put(p.getId(), p);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        List<PayAdjustment> toAdd = new ArrayList<>();
+        String key = employeeId + ":" + from + ":" + target;
+        for (YearMonth m = from; m.isBefore(target); m = m.plusMonths(1)) {
+            Map<String, Object> row = new LinkedHashMap<>(); row.put("month", m.toString());
+            Payslip slip = mongo.findOne(Query.query(org(c.org()).and("_id").is(c.org() + ":" + m + ":" + employeeId)), Payslip.class);
+            PayrollRun run = slip == null ? null : mongo.findOne(Query.query(Criteria.where("_id").is(slip.getRunId())), PayrollRun.class);
+            PayAssignment old = slip == null ? null : mongo.findOne(Query.query(Criteria.where("_id").is(slip.getAssignmentId())), PayAssignment.class);
+            if (run == null || old == null || !("APPROVED".equals(run.getStatus()) || "POSTED".equals(run.getStatus()))) { row.put("skipped", "NOT_PAID_THIS_MONTH"); rows.add(row); continue; }
+            Payslip was = buildSlip(c.org(), m, cur, run.getId(), e, old, comps, false), now = buildSlip(c.org(), m, cur, run.getId(), e, revised, comps, false);
+            if (was == null || now == null) { row.put("skipped", "NOT_EMPLOYED"); rows.add(row); continue; }
+            BigDecimal delta = now.getNet().subtract(was.getNet());
+            row.put("oldNet", was.getNet()); row.put("revisedNet", now.getNet()); row.put("difference", delta);
+            rows.add(row); total = total.add(delta);
+            if (delta.signum() != 0) {
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString());
+                a.setKind(delta.signum() > 0 ? "EARNING" : "DEDUCTION"); a.setName((delta.signum() > 0 ? "Arrears for " : "Arrears recovery for ") + m); a.setAmount(delta.abs());
+                a.setNote("Pay revised from " + from + ": net " + was.getNet().toPlainString() + " became " + now.getNet().toPlainString()); a.setArrearsKey(key); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+                toAdd.add(a);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("employeeId", employeeId); out.put("targetMonth", target.toString()); out.put("months", rows); out.put("totalNet", total); out.put("applied", false);
+        if (apply) {
+            if (mongo.exists(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(false)), PayAdjustment.class))
+                throw HrException.conflict("ARREARS_EXIST", "These arrears are already in " + target + ". Void them first if they need redoing.");
+            if (toAdd.isEmpty()) throw HrException.conflict("NO_DIFFERENCE", "The revised pay makes no difference to any paid month.");
+            for (PayAdjustment a : toAdd) mongo.insert(a);
+            out.put("applied", true); out.put("adjustments", toAdd.size());
+        }
+        return out;
     }
 
     // ───────────────────────── one-off earnings and deductions ─────────────────────────

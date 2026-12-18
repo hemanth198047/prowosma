@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -55,6 +55,8 @@ export default function PayrollView() {
   const [accts, setAccts] = useState([]);
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
+  const [ar, setAr] = useState({ effectiveFrom: "", targetMonth: monthNow(), monthlyBasic: "", amounts: {} });
+  const [arPrev, setArPrev] = useState(null);
   const [loans, setLoans] = useState([]);
   const [lf, setLf] = useState({ kind: "ADVANCE", principal: "", instalments: "1", firstMonth: monthNow() });
   const [adjs, setAdjs] = useState([]);
@@ -90,6 +92,7 @@ export default function PayrollView() {
     } catch (e) { show(errText(e, "Couldn't create the bank file."), "error"); }
   };
   const reconcile = async () => { try { setRecon(await getPayRecon(month)); } catch (e) { show(errText(e, "Couldn't reconcile."), "error"); } };
+  const arBody = () => ({ effectiveFrom: ar.effectiveFrom, targetMonth: ar.targetMonth, monthlyBasic: ar.monthlyBasic, items: fixed.filter((c) => (c.calc !== "FIXED" ? ar.amounts[c.id] === "on" : ar.amounts[c.id])).map((c) => (c.calc === "FIXED" ? { componentId: c.id, amount: ar.amounts[c.id] } : { componentId: c.id })) });
   const showSlips = async () => { try { setSlips(await getRunPayslips(month)); } catch (e) { show(errText(e, "Couldn't load payslips."), "error"); } };
 
   return (
@@ -154,6 +157,26 @@ export default function PayrollView() {
             <button className="btn" type="submit">Save bank details</button>
           </form>
         </>}
+      </section>
+      <section>
+        <h3>Arrears</h3>
+        <p className="muted">When pay is revised back to a month that is already approved, those months stay as they were. Enter the revised pay and the first month it applies from; payroll works out the net difference for each paid month and adds it to the month you choose as a one-off. Set the revised pay for that month onward as a normal pay version too.</p>
+        {emp ? <form className="crm-panel acc-form-grid" aria-label="Arrears" onSubmit={async (e) => { e.preventDefault(); try { setArPrev(await previewPayArrears(emp, arBody())); } catch (x) { show(errText(x, "Couldn't work out arrears."), "error"); } }}>
+          <label>Revised from<input type="month" required aria-label="Revised from" value={ar.effectiveFrom} onChange={(e) => setAr({ ...ar, effectiveFrom: e.target.value })} /></label>
+          <label>Pay the arrears in<input type="month" required aria-label="Pay the arrears in" value={ar.targetMonth} onChange={(e) => setAr({ ...ar, targetMonth: e.target.value })} /></label>
+          <label>Revised monthly basic<input required inputMode="decimal" aria-label="Revised monthly basic" value={ar.monthlyBasic} onChange={(e) => setAr({ ...ar, monthlyBasic: e.target.value })} /></label>
+          {fixed.map((c) => c.calc === "FIXED"
+            ? <label key={c.id}>{c.name} (revised monthly)<input inputMode="decimal" value={ar.amounts[c.id] || ""} onChange={(e) => setAr({ ...ar, amounts: { ...ar.amounts, [c.id]: e.target.value } })} /></label>
+            : <label key={c.id}><input type="checkbox" checked={ar.amounts[c.id] === "on"} onChange={(e) => setAr({ ...ar, amounts: { ...ar.amounts, [c.id]: e.target.checked ? "on" : "" } })} /> {c.name} (revised)</label>)}
+          <button className="btn" type="submit">Work out arrears</button>
+        </form> : <p className="muted">Choose a person under Pay setup first.</p>}
+        {arPrev && <div className="crm-panel" aria-label="Arrears result">
+          <table className="crm-table"><thead><tr><th>Month</th><th className="acc-num">Net paid</th><th className="acc-num">Net on revised pay</th><th className="acc-num">Difference</th></tr></thead>
+            <tbody>{arPrev.months.map((m) => <tr key={m.month}><td>{m.month}</td>{m.skipped ? <td colSpan="3" className="muted">Not included: {m.skipped === "NOT_PAID_THIS_MONTH" ? "no approved payslip" : "not employed"}</td> : <><td className="acc-num">{m.oldNet}</td><td className="acc-num">{m.revisedNet}</td><td className="acc-num">{m.difference}</td></>}</tr>)}</tbody></table>
+          <p><strong>Total {arPrev.totalNet}</strong></p>
+          {arPrev.applied ? <p role="status">Added to {arPrev.targetMonth}. Recalculate that month to include it.</p>
+            : <button className="btn" type="button" onClick={async () => { try { setArPrev(await applyPayArrears(emp, arBody())); loadAdj(); show("Arrears added.", "success"); } catch (x) { show(errText(x, "Couldn't add arrears."), "error"); } }}>Add to {arPrev.targetMonth}</button>}
+        </div>}
       </section>
       <section>
         <h3>One-off earnings and deductions</h3>

@@ -76,3 +76,5 @@ export const getPayLoans = () => client.get("/hr/payroll/loans").then(unwrap);
 export const addPayLoan = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/loans`, body).then(unwrap);
 export const cancelPayLoan = (id) => client.post(`/hr/payroll/loans/${id}/cancel`).then(unwrap);
 export const deferPayInstalment = (id) => client.post(`/hr/payroll/loan-instalments/${id}/defer`).then(unwrap);
+export const previewPayArrears = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/arrears/preview`, body).then(unwrap);
+export const applyPayArrears = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/arrears`, body).then(unwrap);

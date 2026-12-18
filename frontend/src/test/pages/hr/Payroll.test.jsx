@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -95,7 +95,7 @@ describe("Payroll", () => {
     await screen.findByRole("option", { name: "Asha Rao" });
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
     fireEvent.change(await screen.findByLabelText(/Monthly basic/), { target: { value: "31000.00" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /HRA/ }));
+    fireEvent.click(screen.getAllByRole("checkbox", { name: /HRA/ })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
     await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "31000.00", items: [{ componentId: "c1" }] }));
     fireEvent.change(screen.getByLabelText("Grant payroll access to (email)"), { target: { value: "n@x.test" } });
@@ -187,5 +187,22 @@ describe("Payroll", () => {
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     expect(await screen.findByText("CLOSED")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Defer next" })).toBeNull();
+  });
+
+  it("previews arrears per month, then adds them to the chosen month", async () => {
+    const preview = { employeeId: "e1", targetMonth: month, totalNet: "5120.00", applied: false, months: [{ month: "2024-12", skipped: "NOT_PAID_THIS_MONTH" }, { month: "2025-01", oldNet: "12800.00", revisedNet: "15360.00", difference: "2560.00" }] };
+    api.previewPayArrears.mockResolvedValue(preview); api.applyPayArrears.mockResolvedValue({ ...preview, applied: true });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Revised from"), { target: { value: "2024-12" } });
+    fireEvent.change(screen.getByLabelText("Revised monthly basic"), { target: { value: "12000.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Work out arrears" }));
+    expect(await screen.findByText(/no approved payslip/)).toBeTruthy();
+    expect(screen.getByText("2560.00")).toBeTruthy();
+    expect(api.applyPayArrears).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: `Add to ${month}` }));
+    await waitFor(() => expect(api.applyPayArrears).toHaveBeenCalledWith("e1", { effectiveFrom: "2024-12", targetMonth: month, monthlyBasic: "12000.00", items: [] }));
+    expect(await screen.findByText(/Recalculate that month to include it/)).toBeTruthy();
   });
 });

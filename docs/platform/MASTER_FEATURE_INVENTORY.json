@@ -1428,10 +1428,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Approved payslips are immutable; corrections need a supplementary run"
+      "limitations": "Approved payslips are immutable; corrections need a supplementary run",
+      "notes": "Pay revised back to approved months: per-month net difference (both sides recomputed with the same leave and proration, ignoring one-offs and loans), previewed then added to an open month as one-off lines; approved months untouched; not applied twice. Net only (no gross/deduction split), nothing for statutory effects or revisions to leave/attendance, revised pay for later months is a separate normal pay version."
     },
     {
       "id": "PAY-009",

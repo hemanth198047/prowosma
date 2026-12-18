@@ -1,4 +1,9 @@
 # RESUME
+## PAYROLL: PAY-008 arrears done (2026-12-19)
+- `HrPayroll.arrears` (preview + apply), calculation refactored into `buildSlip` (extras on/off) and `buildAssignment`; PayAdjustment.arrearsKey blocks duplicates; endpoints employees/{id}/arrears[/preview]; UI Arrears section.
+- Tests: HrPayrollApiTest 12 (hand-worked: basic 10,000 -> 12,000 gives net 12,800 -> 15,360, +2,560 per month; downward revision gives deductions), Payroll.test.jsx 17. Backend full 1,434 pass / 0 fail / 1 skipped; frontend 1,361 pass; build OK.
+- Next: PAY-013 full and final settlement (settle outstanding loans, unpaid salary to exit date), then PAY-010 overtime, PAY-012 reimbursements, PAY-019 analytics; statutory rules/TDS stay blocked until official sources are fetched.
+
 ## PAYROLL: PAY-011 loans and advances done (2026-12-18, late night)
 - `PayLoan`, `PayLoanInstalment` (pay_loans, pay_loan_instalments); instalments are PENDING until the month's run is approved, then DEDUCTED (also re-settled on post for crash recovery); defer appends an instalment; cancel drops pending ones; loan closes when none pending. Payslip line source=LOAN; run.totalLoanRecovery; journal credits a separate `loanRecoveryAccountId` (asset) so the deductions-payable account is not polluted; reconciliation accounts for it. STALE_RUN guard also covers instalments.
 - Tests: HrPayrollPostingApiTest now 11 (loan 10000.00/3 = 3333.33, 3333.33, 3333.34; journal split), Payroll.test.jsx 16. Backend full 1,433 pass / 0 fail / 1 skipped. Frontend: one test failed in one full run (name not captured), the rerun passed 1,360/1,360: logged KI-040. Build OK.

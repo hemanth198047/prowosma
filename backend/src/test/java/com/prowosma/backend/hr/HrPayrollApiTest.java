@@ -305,4 +305,34 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         adj(a, "DEDUCTION", "Too much", "5000.00");
         assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("NEGATIVE_NET");
     }
+
+    @Test void arrearsAreTheNetDifferenceForEachPaidMonthAndLandInTheTargetMonthOnce() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        String items = "[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + pf + "\"}]";
+        assign(a, "2025-01", "10000.00", items);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        for (String m : List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        eq(slips("2025-01").get(a), "net", "12800.00");                        // 10,000 + 40% HRA 4,000 - 12% retirement 1,200
+        String body = "{\"effectiveFrom\":\"2024-12\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"12000.00\",\"items\":" + items + "}";
+        JsonNode prev = owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), body, 200);
+        assertThat(prev.get("months").get(0).get("skipped").asText()).as("December was never paid").isEqualTo("NOT_PAID_THIS_MONTH");
+        // revised: 12,000 + 4,800 - 1,440 = 15,360, i.e. 2,560 more for each of January and February
+        eq(prev.get("months").get(1), "difference", "2560.00"); eq(prev, "totalNet", "5120.00"); assertThat(prev.get("applied").asBoolean()).isFalse();
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).size()).as("a preview writes nothing").isZero();
+        owner(post(BASE + "/payroll/employees/" + a + "/arrears"), body, 200);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, body))).contains("ARREARS_EXIST");
+        assign(a, M, "12000.00", items);                                          // the revised pay from March itself is a normal pay version
+        calc(M);
+        eq(slips(M).get(a), "net", "20480.00");                                   // 15,360 + 2,560 + 2,560
+        assertThat(line(slips(M).get(a), "Arrears for 2025-01").get("kind").asText()).isEqualTo("EARNING");
+        eq(slips("2025-01").get(a), "net", "12800.00");                           // approved months are untouched
+        // a revision downward is recovered as a deduction
+        String down = "{\"effectiveFrom\":\"2025-01\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"9000.00\",\"items\":" + items + "}";
+        JsonNode d = owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), down, 200);
+        eq(d, "totalNet", "-2560.00");                                            // 9,000 + 3,600 - 1,080 = 11,520: 1,280 less in each month
+        owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), "{\"effectiveFrom\":\"2025-03\",\"targetMonth\":\"2025-03\",\"monthlyBasic\":\"1.00\"}", 400);
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), down))).isEqualTo(403);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, down))).contains("PAYROLL_LOCKED");
+    }
 }
