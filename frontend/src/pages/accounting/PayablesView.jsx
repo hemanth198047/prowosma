@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { discardBill, getAccounts, getAccSettings, getPayablesAgeing, getVendors, getBill, postBill, listBills, recordPayment, saveVendor, saveBill, voidBill } from "../../api/accounting";
+import NoteForm from "./NoteForm";
 import { useToast } from "../../components/ToastContext";
 import { digits, fmt, fromMinor, lineMinor, today, toMinor } from "./accHelpers";
 
@@ -173,6 +174,7 @@ export function BillsView() {
   const [error, setError] = useState(false);
   const [editing, setEditing] = useState(null);
   const [paymentFor, setPaymentFor] = useState(null);
+  const [noteFor, setNoteFor] = useState(null);
   const currency = settings.baseCurrency || "INR";
   const d = digits(currency);
 
@@ -204,6 +206,7 @@ export function BillsView() {
         {maker && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}>New bill</button>}
       </div>
       {editing && <BillForm key={editing.id || "new"} vendors={vendors} expense={expense} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
+      {noteFor && <NoteForm key={noteFor.bill.id} sales={false} documentId={noteFor.bill.id} label={noteFor.bill.label} outstandingMinor={noteFor.outstandingMinor} accounts={expense} currency={currency} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
       {paymentFor && <PaymentForm key={paymentFor.bill.id} view={paymentFor} banks={banks} currency={currency} onDone={() => { setPaymentFor(null); load(); }} />}
       {error && <p role="alert" className="crm-error">Couldn't load bills.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>
@@ -225,6 +228,7 @@ export function BillsView() {
                   </>}
                   {maker && i.status === "ISSUED" && <>
                     {!v.paid && <button className="btn" type="button" onClick={() => setPaymentFor(v)}>Record payment</button>}
+                    {!v.paid && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Debit note</button>}
                     {i.paidMinor === 0 && <button className="btn" type="button" onClick={() => window.confirm(`Void ${i.label}? This posts a reversing entry.`) && act(() => voidBill(i.id, today()), "Bill voided.")}>Void</button>}
                   </>}
                 </td>

@@ -30,9 +30,10 @@ public class AccountingController {
     private final AccDrafts drafts;
     private final AccReceivables receivables;
     private final AccPayables payables;
+    private final AccNotes notes;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -150,6 +151,15 @@ public class AccountingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(receivables.receive(ctx(a), id, b.date(), b.amount(), b.bankAccountId(), b.reference(), key)); }
     @GetMapping("/reports/receivables-ageing") public AccReceivables.Ageing ageing(Authentication a, @RequestParam(required = false) String asOf) { return receivables.ageing(ctx(a), asOf); }
     @PutMapping("/settings/receivables-account") public AccSettings receivablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setReceivablesAccount(ctx(a), str(b.get("accountId"))); }
+
+    // ── credit and debit notes ──
+    public record NoteBody(String date, BigDecimal amount, String accountId, String reason) {}
+    @GetMapping("/invoices/{id}/credit-notes") public List<AccNote> creditNotes(Authentication a, @PathVariable String id) { return notes.list(ctx(a), "SALES", id); }
+    @PostMapping("/invoices/{id}/credit-notes") public ResponseEntity<AccNote> creditNote(Authentication a, @PathVariable String id, @RequestBody NoteBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "SALES", id, b.date(), b.amount(), b.accountId(), b.reason(), key)); }
+    @GetMapping("/bills/{id}/debit-notes") public List<AccNote> debitNotes(Authentication a, @PathVariable String id) { return notes.list(ctx(a), "PURCHASE", id); }
+    @PostMapping("/bills/{id}/debit-notes") public ResponseEntity<AccNote> debitNote(Authentication a, @PathVariable String id, @RequestBody NoteBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "PURCHASE", id, b.date(), b.amount(), b.accountId(), b.reason(), key)); }
 
     // ── payables ──
     public record BillBody(String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<InvLine> lines) {}

@@ -95,7 +95,7 @@ public class AccJournals {
         c.require(AccAction.POST_JOURNAL);
         AccJournalEntry orig = load(c, id);
         if ("REVERSAL".equals(orig.getKind())) throw AccException.conflict("REVERSAL_OF_REVERSAL", "This entry is already a reversal. Post a new entry instead.");
-        if (List.of("INVOICE", "RECEIPT", "BILL", "PAYMENT").contains(orig.getKind())) throw AccException.conflict("SUBLEDGER_ENTRY", "This entry came from an invoice, bill, receipt or payment. Void the invoice or bill instead of reversing the entry.");
+        if (List.of("INVOICE", "RECEIPT", "BILL", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE").contains(orig.getKind())) throw AccException.conflict("SUBLEDGER_ENTRY", "This entry came from an invoice, bill, receipt or payment. Void the invoice or bill instead of reversing the entry.");
         if ("CLOSING".equals(orig.getKind())) throw AccException.conflict("CLOSING_ENTRY", "A closing entry is undone by reopening the fiscal year, not by reversing it here.");
         return reverseEntry(c, orig, date, memo);
     }

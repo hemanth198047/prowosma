@@ -6,7 +6,7 @@ import { ToastContext } from "../../../components/ToastContext";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -416,6 +416,23 @@ describe("receivables", () => {
     expect(id).toBe("i1");
     expect(body).toMatchObject({ amount: "100.30", bankAccountId: "a1" });
     expect(typeof key).toBe("string");
+  });
+
+  it("raises a credit note against an issued invoice with an income account", async () => {
+    api.listInvoices.mockResolvedValue([INV()]);
+    api.createCreditNote.mockResolvedValue({ id: "n1" });
+    app("/accounting/invoices");
+    fireEvent.click(await screen.findByRole("button", { name: "Credit note" }));
+    fireEvent.change(screen.getByLabelText("Income account to adjust"), { target: { value: "a2" } });
+    fireEvent.change(screen.getByLabelText("Note amount"), { target: { value: "10,5" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Returned" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record credit note" }));
+    expect(await screen.findByText("Enter an amount above zero.")).toBeTruthy();   // a decimal comma is refused
+    fireEvent.change(screen.getByLabelText("Note amount"), { target: { value: "10.50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record credit note" }));
+    await waitFor(() => expect(api.createCreditNote).toHaveBeenCalledTimes(1));
+    expect(api.createCreditNote.mock.calls[0][0]).toBe("i1");
+    expect(api.createCreditNote.mock.calls[0][1]).toMatchObject({ amount: "10.50", accountId: "a2", reason: "Returned" });
   });
 
   it("shows the ageing buckets and the ledger reconciliation, or the warning", async () => {

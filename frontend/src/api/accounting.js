@@ -65,3 +65,7 @@ export const voidBill = (id, date) => client.post(`/accounting/bills/${id}/void`
 export const recordPayment = (id, body, key) => client.post(`/accounting/bills/${id}/payments`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
 export const getPayablesAgeing = (params) => client.get("/accounting/reports/payables-ageing", { params }).then(unwrap);
 export const setPayablesAccount = (accountId) => client.put("/accounting/settings/payables-account", { accountId }).then(unwrap);
+export const listCreditNotes = (invoiceId) => client.get(`/accounting/invoices/${invoiceId}/credit-notes`).then(unwrap);
+export const createCreditNote = (invoiceId, body, key) => client.post(`/accounting/invoices/${invoiceId}/credit-notes`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
+export const listDebitNotes = (billId) => client.get(`/accounting/bills/${billId}/debit-notes`).then(unwrap);
+export const createDebitNote = (billId, body, key) => client.post(`/accounting/bills/${billId}/debit-notes`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);

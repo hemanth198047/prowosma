@@ -272,6 +272,9 @@ public class AccReceivables {
     public record AgeRow(String partyId, String partyName, BigDecimal current, BigDecimal d1to30, BigDecimal d31to60, BigDecimal d61to90, BigDecimal over90, BigDecimal total) {}
     public record Ageing(String asOf, String currency, List<AgeRow> rows, AgeRow totals, BigDecimal ledgerBalance, boolean reconciled, String note) {}
 
+    private AccNotes notes;
+    @org.springframework.beans.factory.annotation.Autowired public void setNotes(AccNotes notes) { this.notes = notes; }
+
     public Ageing ageing(AccContext.Ctx c, String asOfText) {
         c.require(AccAction.READ);
         AccSettings s = periods.settings(c);
@@ -283,6 +286,7 @@ public class AccReceivables {
         Map<String, String> names = new HashMap<>();
         Map<String, Long> receiptsTo = new HashMap<>();
         for (AccReceipt r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccReceipt.class)) receiptsTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
+        notes.notedTo(c, "SALES", ao).forEach((k, v) -> receiptsTo.merge(k, v, Long::sum));
         for (AccInvoice i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccInvoice.class)) {
             long out = i.getTotalMinor() - receiptsTo.getOrDefault(i.getId(), 0L);
             if (out <= 0) continue;

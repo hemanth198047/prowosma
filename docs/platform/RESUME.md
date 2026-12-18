@@ -25,3 +25,11 @@
 - Tests: backend full 1,345 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingPayablesApiTest 10. Frontend full 1,273 pass; Payables.test.jsx 8; vite build OK.
 - Not verified: real MongoDB, browser/Playwright, SAML.
 - Open: no tax, debit notes, payment runs, vendor refunds (KI-025).
+
+## Checkpoint: credit and debit notes (ACC-019)
+- Last completed: ACC-019 (IMPLEMENTED_UNVERIFIED). Next: ACC-018 tax (needs a design decision on tax codes/rates per jurisdiction), then ACC-020 bank reconciliation.
+- Files: backend accounting/{model/AccNote; app/AccNotes; AccReceivables/AccPayables ageing include notes; AccJournals reverse guard CREDIT_NOTE/DEBIT_NOTE; AccIndexes; web/AccountingController}; frontend NoteForm.jsx, buttons in Invoices/Bills views, api wrappers.
+- DB: collection acc_notes (non-unique org+side+documentId, unique org+idempotencyKey); counters ":creditnote" and ":debitnote".
+- Tests: backend full 1,350 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingNotesApiTest 5. Frontend full 1,276 pass; build OK.
+- Not verified: real MongoDB, browser/Playwright, SAML.
+- Behaviour: a note reduces outstanding; a document with any note/payment can't be voided.

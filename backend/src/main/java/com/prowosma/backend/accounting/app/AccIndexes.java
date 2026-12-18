@@ -47,6 +47,8 @@ public class AccIndexes {
             mongo.indexOps("acc_bills").ensureIndex(on(false, "organizationId", "status", "issueDate"));
             mongo.indexOps("acc_payments").ensureIndex(on(false, "organizationId", "billId"));
             mongo.indexOps("acc_payments").ensureIndex(on(true, "organizationId", "idempotencyKey"));
+            mongo.indexOps("acc_notes").ensureIndex(on(false, "organizationId", "side", "documentId"));
+            mongo.indexOps("acc_notes").ensureIndex(on(true, "organizationId", "idempotencyKey"));
             mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
         } catch (RuntimeException e) {
             log.warn("Accounting indexes could not be ensured: {}", e.getMessage());

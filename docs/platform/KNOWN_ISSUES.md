@@ -26,3 +26,6 @@
 
 ## KI-025 Payables v1 scope
 No tax, debit notes, payment runs or vendor refunds; ageing report unpaginated; same in-memory-Mongo-only verification as KI-022.
+
+## KI-026 Notes v1 scope
+Notes are partial amounts against one document with one adjusting account; no tax split, no cash refund, no list screen of notes (only via API), no unapplied/standalone notes.

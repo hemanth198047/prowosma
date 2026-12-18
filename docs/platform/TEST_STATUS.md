@@ -25,3 +25,6 @@ Commands: `cd backend && sh ./gradlew test`; `cd frontend && npm ci && npx vites
 
 ## After accounts payable
 Backend 1,345 tests (0 failures, 1 skipped); frontend 127 files / 1,273 tests; vite build OK. In-memory Mongo only.
+
+## After credit/debit notes
+Backend 1,350 (0 failures, 1 skipped); frontend 127 files / 1,276 tests; vite build OK. In-memory Mongo only.

@@ -877,7 +877,7 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
-      "status": "NOT_STARTED",
+      "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
       "evidence": null,
       "limitations": "Needed to correct a paid invoice"

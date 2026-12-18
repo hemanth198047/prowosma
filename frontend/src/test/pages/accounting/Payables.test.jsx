@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(),
   getVendors: vi.fn(), saveVendor: vi.fn(), listBills: vi.fn(), getBill: vi.fn(), saveBill: vi.fn(), discardBill: vi.fn(), postBill: vi.fn(), voidBill: vi.fn(),
-  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(),
+  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(), createDebitNote: vi.fn(), createCreditNote: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -135,5 +135,37 @@ describe("payables", () => {
     api.listBills.mockRejectedValue(new Error("x"));
     app("/accounting/bills");
     expect(await screen.findByText("Couldn't load bills.")).toBeTruthy();
+  });
+
+  it("raises a debit note against a posted bill with an expense account, a reason and an idempotency key", async () => {
+    api.listBills.mockResolvedValue([BILL()]);
+    api.createDebitNote.mockResolvedValue({ id: "n1" });
+    app("/accounting/bills");
+    fireEvent.click(await screen.findByRole("button", { name: "Debit note" }));
+    expect(screen.getByLabelText("Note amount").value).toBe("400.30");
+    fireEvent.change(screen.getByLabelText("Expense account to adjust"), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText("Note amount"), { target: { value: "50.25" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "   " } });   // blank text passes the browser's required check
+    fireEvent.click(screen.getByRole("button", { name: "Record debit note" }));
+    expect(await screen.findByText("Give a reason for the note.")).toBeTruthy();
+    expect(api.createDebitNote).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Short delivery" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record debit note" }));
+    await waitFor(() => expect(api.createDebitNote).toHaveBeenCalledTimes(1));
+    const [id, body, key] = api.createDebitNote.mock.calls[0];
+    expect(id).toBe("b1");
+    expect(body).toMatchObject({ amount: "50.25", accountId: "e1", reason: "Short delivery" });
+    expect(typeof key).toBe("string");
+  });
+
+  it("shows the server's reason when a debit note is refused", async () => {
+    api.listBills.mockResolvedValue([BILL()]);
+    api.createDebitNote.mockRejectedValue({ response: { data: { message: "That is more than is still owed on BILL-000001." } } });
+    app("/accounting/bills");
+    fireEvent.click(await screen.findByRole("button", { name: "Debit note" }));
+    fireEvent.change(screen.getByLabelText("Expense account to adjust"), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record debit note" }));
+    expect(await screen.findByText(/more than is still owed/)).toBeTruthy();
   });
 });

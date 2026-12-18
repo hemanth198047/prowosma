@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { discardInvoice, getAccounts, getAccSettings, getAgeing, getCustomers, getInvoice, issueInvoice, listInvoices, recordReceipt, saveCustomer, saveInvoice, voidInvoice } from "../../api/accounting";
+import NoteForm from "./NoteForm";
 import { useToast } from "../../components/ToastContext";
 import { digits, fmt, fromMinor, lineMinor, today, toMinor } from "./accHelpers";
 
@@ -171,6 +172,7 @@ export function InvoicesView() {
   const [error, setError] = useState(false);
   const [editing, setEditing] = useState(null);
   const [receiptFor, setReceiptFor] = useState(null);
+  const [noteFor, setNoteFor] = useState(null);
   const currency = settings.baseCurrency || "INR";
   const d = digits(currency);
 
@@ -202,6 +204,7 @@ export function InvoicesView() {
         {maker && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}>New invoice</button>}
       </div>
       {editing && <InvoiceForm key={editing.id || "new"} customers={customers} income={income} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
+      {noteFor && <NoteForm key={noteFor.invoice.id} sales={true} documentId={noteFor.invoice.id} label={noteFor.invoice.label} outstandingMinor={noteFor.outstandingMinor} accounts={income} currency={currency} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
       {receiptFor && <ReceiptForm key={receiptFor.invoice.id} view={receiptFor} banks={banks} currency={currency} onDone={() => { setReceiptFor(null); load(); }} />}
       {error && <p role="alert" className="crm-error">Couldn't load invoices.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>
@@ -223,6 +226,7 @@ export function InvoicesView() {
                   </>}
                   {maker && i.status === "ISSUED" && <>
                     {!v.paid && <button className="btn" type="button" onClick={() => setReceiptFor(v)}>Record receipt</button>}
+                    {!v.paid && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Credit note</button>}
                     {i.paidMinor === 0 && <button className="btn" type="button" onClick={() => window.confirm(`Void ${i.label}? This posts a reversing entry.`) && act(() => voidInvoice(i.id, today()), "Invoice voided.")}>Void</button>}
                   </>}
                 </td>
