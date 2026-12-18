@@ -742,7 +742,7 @@
       "module": "Accounting",
       "master_part": 9,
       "category": "Reports",
-      "name": "Profit & loss and balance sheet (done); stored period balances and scalable aggregation (not started)",
+      "name": "Profit & loss, balance sheet, cash flow and CSV export (done); stored period balances and scalable aggregation (not started)",
       "reference_products": [
         "ERPNext"
       ],
@@ -753,8 +753,8 @@
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "UNVERIFIED",
-      "evidence": "backend AccountingApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
-      "limitations": "P&L and balance sheet are computed in memory (50,000-entry cap), single currency, no comparatives or cash-flow statement, no export. Balance sheet shows unclosed earnings inside equity until the year is closed."
+      "evidence": "backend AccountingApiTest and AccountingCashFlowApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
+      "limitations": "Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entries in memory (50,000 cap, KI-012); stored period balances not built. Ageing and tax summary have no CSV button yet."
     },
     {
       "id": "ACC-013",

@@ -153,4 +153,63 @@ public class AccReports {
         BigDecimal right = l.total().add(e.total()).add(earnings);
         return new BalanceSheet(t, cur, a, l, e, AccMoney.fit(earnings, cur), AccMoney.fit(right, cur), a.total().compareTo(AccMoney.fit(right, cur)) == 0);
     }
+
+    public record CashRow(String accountId, String code, String name, BigDecimal amount) {}
+    public record CashSection(String key, String title, List<CashRow> rows, BigDecimal total) {}
+    public record CashFlow(String from, String to, String currency, BigDecimal opening, List<CashSection> sections, BigDecimal netChange, BigDecimal closing, boolean reconciled) {}
+
+    /**
+     * Direct-method cash flow. Every entry that touches a cash account is explained by its other lines: for each non-cash line, minus its
+     * (debit minus credit) is the cash that moved because of it, and those amounts add up to the entry's net cash movement exactly. Transfers
+     * between cash accounts cancel out. Counterparts are grouped as operating (income, expenses, receivables, payables, tax), financing
+     * (equity and other liabilities) or investing (other assets). Opening plus net change must equal the cash accounts' closing balance.
+     */
+    public CashFlow cashFlow(AccContext.Ctx c, String from, String to) {
+        c.require(AccAction.READ);
+        com.prowosma.backend.accounting.model.AccSettings settings = periods.settings(c);
+        List<String> cashIds = settings.getCashAccountIds() == null ? List.of() : settings.getCashAccountIds();
+        if (cashIds.isEmpty()) throw AccException.conflict("CASH_NOT_SET", "Choose the bank and cash accounts in Setup before running the cash flow statement.");
+        String t = to == null || to.isBlank() ? LocalDate.now().toString() : PostingGate.parse(to, "to date").toString();
+        String f = from == null || from.isBlank() ? t.substring(0, 4) + "-01-01" : PostingGate.parse(from, "from date").toString();
+        if (f.compareTo(t) > 0) throw AccException.invalid("RANGE", "The from date is after the to date.");
+        String cur = settings.getBaseCurrency();
+        Map<String, AccAccount> accounts = accountsById(c);
+        java.util.Set<String> cash = new java.util.HashSet<>(cashIds);
+        java.util.Set<String> operatingControl = new java.util.HashSet<>();
+        if (settings.getReceivablesAccountId() != null) operatingControl.add(settings.getReceivablesAccountId());
+        if (settings.getPayablesAccountId() != null) operatingControl.add(settings.getPayablesAccountId());
+        for (com.prowosma.backend.accounting.model.AccTaxCode tc : mongo.find(Query.query(org(c)), com.prowosma.backend.accounting.model.AccTaxCode.class)) operatingControl.add(tc.getAccountId());
+
+        Criteria cr = org(c).and("lines.accountId").in(cash).and("date").lte(t);
+        if (mongo.count(Query.query(cr), AccJournalEntry.class) > LIMIT) throw AccException.conflict("TOO_LARGE", "There are too many entries for one report. Choose an earlier date.");
+        BigDecimal opening = BigDecimal.ZERO, closing = BigDecimal.ZERO;
+        Map<String, BigDecimal> byAccount = new HashMap<>();
+        for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
+            boolean before = e.getDate().compareTo(f) < 0;
+            for (AccJournalEntry.Line l : e.getLines()) {
+                BigDecimal net = l.getDebit().subtract(l.getCredit());
+                if (cash.contains(l.getAccountId())) { closing = closing.add(net); if (before) opening = opening.add(net); }
+                else if (!before) byAccount.merge(l.getAccountId(), net.negate(), BigDecimal::add);
+            }
+        }
+        Map<String, List<CashRow>> rows = new java.util.LinkedHashMap<>();
+        Map<String, BigDecimal> totals = new HashMap<>();
+        for (String k : List.of("OPERATING", "INVESTING", "FINANCING")) { rows.put(k, new ArrayList<>()); totals.put(k, BigDecimal.ZERO); }
+        for (AccAccount a : accounts.values().stream().sorted(java.util.Comparator.comparing(AccAccount::getCode)).toList()) {
+            BigDecimal v = byAccount.get(a.getId());
+            if (v == null || v.signum() == 0) continue;
+            String k;
+            if (operatingControl.contains(a.getId()) || "INCOME".equals(a.getRootType()) || "EXPENSE".equals(a.getRootType())) k = "OPERATING";
+            else if ("ASSET".equals(a.getRootType())) k = "INVESTING";
+            else k = "FINANCING";
+            rows.get(k).add(new CashRow(a.getId(), a.getCode(), a.getName(), AccMoney.fit(v, cur)));
+            totals.merge(k, v, BigDecimal::add);
+        }
+        String[][] titles = {{"OPERATING", "Operating activities"}, {"INVESTING", "Investing activities"}, {"FINANCING", "Financing activities"}};
+        List<CashSection> sections = new ArrayList<>();
+        BigDecimal net = BigDecimal.ZERO;
+        for (String[] ti : titles) { sections.add(new CashSection(ti[0], ti[1], rows.get(ti[0]), AccMoney.fit(totals.get(ti[0]), cur))); net = net.add(totals.get(ti[0])); }
+        BigDecimal opening2 = opening;
+        return new CashFlow(f, t, cur, AccMoney.fit(opening2, cur), sections, AccMoney.fit(net, cur), AccMoney.fit(closing, cur), opening2.add(net).compareTo(closing) == 0);
+    }
 }

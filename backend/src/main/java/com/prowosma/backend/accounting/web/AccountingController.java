@@ -175,6 +175,11 @@ public class AccountingController {
     @GetMapping("/tax-codes") public List<AccTaxCode> taxCodes(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return tax.list(ctx(a), includeInactive); }
     @PostMapping("/tax-codes") public ResponseEntity<AccTaxCode> createTaxCode(Authentication a, @RequestBody TaxBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(tax.create(ctx(a), b.name(), b.kind(), b.rate(), b.accountId())); }
     @PutMapping("/tax-codes/{id}") public AccTaxCode updateTaxCode(Authentication a, @PathVariable String id, @RequestBody TaxBody b) { return tax.setActive(ctx(a), id, b.active() == null || b.active()); }
+    @GetMapping("/reports/cash-flow") public AccReports.CashFlow cashFlow(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.cashFlow(ctx(a), from, to); }
+    @PutMapping("/settings/cash-accounts") public AccSettings cashAccounts(Authentication a, @RequestBody Map<String, Object> b) {
+        List<String> ids = new ArrayList<>();
+        if (b.get("accountIds") instanceof List<?> l) for (Object o : l) ids.add(o == null ? null : o.toString());
+        return periods.setCashAccounts(ctx(a), ids); }
     @GetMapping("/reports/tax-summary") public AccTax.Summary taxSummary(Authentication a, @RequestParam String from, @RequestParam String to) { return tax.summary(ctx(a), from, to); }
 
     // ── credit and debit notes ──

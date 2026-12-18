@@ -134,6 +134,23 @@ public class AccPeriods {
         return saved;
     }
 
+    public AccSettings setCashAccounts(AccContext.Ctx c, java.util.List<String> accountIds) {
+        c.require(AccAction.MANAGE_PERIODS);
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>(accountIds == null ? java.util.List.<String>of() : accountIds);
+        if (ids.size() > 50) throw AccException.invalid("CASH_ACCOUNTS", "Choose at most 50 cash accounts.");
+        AccSettings s = settings(c);
+        for (String id : ids) {
+            com.prowosma.backend.accounting.model.AccAccount a = id == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), com.prowosma.backend.accounting.model.AccAccount.class);
+            if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "Choose accounts from this workspace's chart.");
+            if (a.isGroup() || !"ASSET".equals(a.getRootType())) throw AccException.invalid("CASH_ACCOUNTS", a.getCode() + " " + a.getName() + " isn't a bank or cash account. Cash accounts are asset accounts that aren't groups.");
+            if (id.equals(s.getReceivablesAccountId()) || id.equals(s.getPayablesAccountId())) throw AccException.invalid("CASH_ACCOUNTS", a.getCode() + " is a control account and can't be a cash account.");
+        }
+        s.setCashAccountIds(new java.util.ArrayList<>(ids));
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "CASH_ACCOUNTS_SET", "SETTINGS", saved.getId(), mapOf("count", String.valueOf(ids.size()), "", ""));
+        return saved;
+    }
+
     public AccSettings setPayablesAccount(AccContext.Ctx c, String accountId) {
         c.require(AccAction.MANAGE_PERIODS);
         AccSettings s = settings(c);

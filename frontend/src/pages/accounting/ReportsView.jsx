@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getAccounts, getAccSettings, getBalanceSheet, getLedger, getProfitAndLoss, getTrialBalance } from "../../api/accounting";
 import { digits, fmt, ROOT_LABEL, today } from "./accHelpers";
+import CsvButton from "./CsvButton";
+import { N } from "./csv";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 
@@ -39,6 +41,7 @@ export function LedgerView() {
         <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit" disabled={!accountId}>Run</button>
+        {data && <CsvButton filename={`general-ledger-${data.account.code}.csv`} rows={() => [["Date", "Entry", "Memo", "Description", "Debit", "Credit", "Balance"], ["", "", "", "Opening balance", "", "", N(data.opening)], ...data.rows.map((r) => [r.date, r.label, r.memo, r.description, N(r.debit), N(r.credit), N(r.balance)]), ["", "", "", "Closing balance", N(data.totalDebit), N(data.totalCredit), N(data.closing)]]} />}
       </form>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
@@ -79,6 +82,7 @@ export function TrialBalanceView() {
         <label>As of <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
         <label><input type="checkbox" checked={includeZero} onChange={(e) => setIncludeZero(e.target.checked)} /> Include zero balances</label>
         <button className="btn btn-primary" type="submit">Run</button>
+        {data && <CsvButton filename={`trial-balance-${data.asOf}.csv`} rows={() => [["Code", "Account", "Type", "Debit", "Credit"], ...data.rows.map((r) => [r.code, r.name, ROOT_LABEL[r.rootType], N(r.debit), N(r.credit)]), ["", "Total", "", N(data.totalDebit), N(data.totalCredit)]]} />}
       </form>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
@@ -130,6 +134,7 @@ export function ProfitAndLossView() {
         <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit">Run</button>
+        {data && <CsvButton filename={`profit-and-loss-${data.from}-to-${data.to}.csv`} rows={() => [["Section", "Code", "Account", "Amount"], ...data.income.rows.map((r) => ["Income", r.code, r.name, N(r.amount)]), ["Income", "", "Total income", N(data.income.total)], ...data.expense.rows.map((r) => ["Expenses", r.code, r.name, N(r.amount)]), ["Expenses", "", "Total expenses", N(data.expense.total)], ["", "", Number(data.netProfit) < 0 ? "Net loss" : "Net profit", N(data.netProfit)]]} />}
       </form>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
@@ -164,6 +169,7 @@ export function BalanceSheetView() {
       <form className="crm-toolbar" onSubmit={run} aria-label="Balance sheet filters">
         <label>As of <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit">Run</button>
+        {data && <CsvButton filename={`balance-sheet-${data.asOf}.csv`} rows={() => [["Section", "Code", "Account", "Amount"], ...[["Assets", data.assets], ["Liabilities", data.liabilities], ["Equity", data.equity]].flatMap(([n, s]) => [...s.rows.map((r) => [n, r.code, r.name, N(r.amount)]), [n, "", `Total ${n.toLowerCase()}`, N(s.total)]]), ["Equity", "", "Current earnings", N(data.earnings)], ["", "", "Total liabilities and equity", N(data.totalLiabilitiesAndEquity)]]} />}
       </form>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (

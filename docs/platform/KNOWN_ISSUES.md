@@ -38,3 +38,9 @@ Manual ticking only: no statement import, auto-matching or bank feeds; no way to
 
 ## KI-029 Scheduled reversal v1 scope
 Manual entries only. The job uses the server date, not each workspace timezone, and runs in-process hourly (several servers are safe because items are claimed atomically). No notification when a reversal fails; it appears under Scheduled reversals with the reason. The two-step flow (post, then schedule) can leave a posted entry unscheduled if the second call fails; the user is told and can schedule it again.
+
+## KI-030 Second timing flake in the full frontend run
+`CrmMore.test.jsx > creates a book from the products in its currency` failed once in a full run (59 ms) and passes alone twice. Same family as KI-019: tests that depend on async timing when the machine is loaded. Not investigated further.
+
+## KI-031 Cash flow v1 scope
+Direct method only, classification by counterpart account type (income/expense/control/tax = operating, other assets = investing, equity/other liabilities = financing), no per-account override and no indirect method. A cash account that is also used as a counterpart elsewhere is treated as cash. CSV is built in the browser; the actual download has only been tested with a mocked Blob.

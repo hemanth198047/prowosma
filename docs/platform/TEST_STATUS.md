@@ -37,3 +37,6 @@ Backend 1,359 (0 failures, 1 skipped); frontend 129 files / 1,289 tests; vite bu
 
 ## After scheduled reversals
 Backend 1,364 (0 failures, 1 skipped); frontend 130 files, 1,296 tests, 1 known flaky failure in the full run (KI-019) that passes alone; vite build OK.
+
+## After cash flow and CSV
+Backend 1,368 (0 failures, 1 skipped); frontend 131 files / 1,304 tests, 2 known timing flakes in the full run that pass alone; vite build OK.

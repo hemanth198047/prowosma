@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setPayablesAccount, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setPayablesAccount, setCashAccounts, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -9,6 +9,7 @@ export default function SetupView() {
   const { can } = useOutletContext();
   const { show } = useToast();
   const [apAccount, setApAccount] = useState("");
+  const [cashIds, setCashIds] = useState([]);
   const [years, setYears] = useState([]);
   const [settings, setSettings] = useState(null);
   const [members, setMembers] = useState([]);
@@ -30,7 +31,7 @@ export default function SetupView() {
       setError(false);
       const [y, s] = await Promise.all([getFiscalYears(), getAccSettings()]);
       if (manage) { try { const all = await getAccounts(); setEquity(all.filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); setAssets(all.filter((a) => a.rootType === "ASSET" && !a.group && a.active)); setLiabilities(all.filter((a) => a.rootType === "LIABILITY" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
-      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setArAccount(s.receivablesAccountId || ""); setApAccount(s.payablesAccountId || ""); setCurrency(s.baseCurrency || "");
+      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setArAccount(s.receivablesAccountId || ""); setApAccount(s.payablesAccountId || ""); setCashIds(s.cashAccountIds || []); setCurrency(s.baseCurrency || "");
       if (people) setMembers(await getAccMembers());
     } catch { setError(true); }
   }, [people, manage]);
@@ -135,6 +136,21 @@ export default function SetupView() {
             <button className="btn btn-primary" type="submit" disabled={!apAccount}>Save</button>
           </form>
         ) : <p>{settings?.payablesAccountId ? "Set" : "Not set"}</p>}
+      </section>
+
+      <section className="crm-panel" aria-label="Cash accounts">
+        <h3>Cash accounts</h3>
+        <p className="crm-muted">The bank and cash accounts that count as cash in the cash flow statement.</p>
+        {manage ? (
+          <form onSubmit={(e) => { e.preventDefault(); run(() => setCashAccounts(cashIds), "Cash accounts saved."); }}>
+            {assets.filter((a) => a.id !== settings?.receivablesAccountId).map((a) => (
+              <label key={a.id} style={{ display: "block" }}>
+                <input type="checkbox" checked={cashIds.includes(a.id)} onChange={(e) => setCashIds((ids) => (e.target.checked ? [...ids, a.id] : ids.filter((x) => x !== a.id)))} /> {a.code} · {a.name}
+              </label>
+            ))}
+            <button className="btn btn-primary" type="submit" style={{ marginTop: 8 }}>Save cash accounts</button>
+          </form>
+        ) : <p>{(settings?.cashAccountIds || []).length ? `${settings.cashAccountIds.length} chosen` : "Not set"}</p>}
       </section>
 
       <section className="crm-panel" aria-label="Draft approval">

@@ -22,6 +22,8 @@ public class AccSettings {
     private String receivablesAccountId;
     /** The control account that bills credit and payments debit. Fixed once the first bill is posted. */
     private String payablesAccountId;
+    /** The asset accounts that count as cash for the cash flow statement (bank accounts, cash in hand). */
+    private java.util.List<String> cashAccountIds = new java.util.ArrayList<>();
     private String updatedBy;
     private Instant updatedAt;
     @Version private Long version;

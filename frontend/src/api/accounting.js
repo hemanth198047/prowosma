@@ -81,3 +81,5 @@ export const scheduleReversal = (entryId, date) => client.post(`/accounting/jour
 export const listScheduledReversals = (status) => client.get("/accounting/scheduled-reversals", { params: status ? { status } : undefined }).then(unwrap);
 export const cancelScheduledReversal = (id) => client.delete(`/accounting/scheduled-reversals/${id}`).then(unwrap);
 export const runScheduledReversals = () => client.post("/accounting/scheduled-reversals/run").then(unwrap);
+export const getCashFlow = (params) => client.get("/accounting/reports/cash-flow", { params }).then(unwrap);
+export const setCashAccounts = (accountIds) => client.put("/accounting/settings/cash-accounts", { accountIds }).then(unwrap);

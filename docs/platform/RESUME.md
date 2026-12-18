@@ -55,3 +55,10 @@
 - Behaviour: hourly job (app.accounting.reversal-sweep-ms, app.accounting.jobs-enabled) plus "Run due reversals now"; claims items atomically; reversal idempotent; failures kept as FAILED with reason.
 - Tests: backend full 1,364 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingScheduledReversalApiTest 5. Frontend: accounting 70 pass; full run 1,295/1,296 with the known flaky RecordMeetingPanel test failing once (KI-019; passes alone, twice); build OK.
 - Not verified: real MongoDB, browser/Playwright, SAML, the hourly job running unattended in a real deployment.
+
+## Checkpoint: cash flow and CSV export (ACC-012, partial)
+- Last completed: cash flow statement (direct method, cash accounts chosen in Setup) and CSV download on ledger, trial balance, P&L, balance sheet, cash flow. ACC-012 remains PARTIALLY_IMPLEMENTED (stored period balances / scalable aggregation not built; PDF/XLSX export not built; ageing and tax summary lack CSV).
+- Next: ACC-011 multi-currency (needs a deliberate design first), or ACC-012 stored period balances; then the next module in MASTER_PLAN.md (accounting is otherwise broad: ledger, periods, drafts, close, AR, AP, notes, tax, reconciliation, scheduled reversal).
+- Files: backend AccReports.cashFlow, AccSettings.cashAccountIds, AccPeriods.setCashAccounts, controller; frontend CashFlowView.jsx, csv.js, CsvButton.jsx, ReportsView buttons, Setup cash accounts section, api, tab/route.
+- Tests: backend full 1,368 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingCashFlowApiTest 4. Frontend full 1,302/1,304 with two timing flakes under full-suite load (RecordMeetingPanel KI-019, CrmMore "creates a book" KI-030), both pass alone twice; accounting subset 78 pass; build OK.
+- Not verified: real MongoDB, browser/Playwright (including the actual file download in a browser), SAML.
