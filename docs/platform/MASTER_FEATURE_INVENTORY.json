@@ -1062,10 +1062,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signature, versioning, expiry reminders or employee uploads. Contract terms (dates, pay) are not modelled."
     },
     {
       "id": "HR-010",
@@ -1077,10 +1077,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "Upload, list, download and remove with type allow-list, 10 MB limit, authorised download by document id. No versions, expiry dates, bulk upload, or employee upload."
     },
     {
       "id": "HR-011",

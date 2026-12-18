@@ -37,3 +37,12 @@ export const cancelChecklist = (id) => client.post(`/hr/checklists/${id}/cancel`
 export const getMyTasks = () => client.get("/hr/tasks").then(unwrap);
 export const completeTask = (id, note) => client.post(`/hr/tasks/${id}/complete`, { note }).then(unwrap);
 export const reopenTask = (id) => client.post(`/hr/tasks/${id}/reopen`).then(unwrap);
+
+export const getEmployeeDocuments = (id) => client.get(`/hr/employees/${id}/documents`).then(unwrap);
+export const uploadEmployeeDocument = (id, file, category, title) => {
+  const form = new FormData();
+  form.append("file", file); form.append("category", category); if (title) form.append("title", title);
+  return client.post(`/hr/employees/${id}/documents`, form).then(unwrap);
+};
+export const downloadEmployeeDocument = (docId) => client.get(`/hr/documents/${docId}/download`, { responseType: "blob" }).then((r) => r.data);
+export const deleteEmployeeDocument = (docId) => client.delete(`/hr/documents/${docId}`).then(unwrap);

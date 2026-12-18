@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  hrStatus: vi.fn(), getEmployee: vi.fn(), getEmployeeHistory: vi.fn(), getEmployeeChecklists: vi.fn(), getChecklistTemplates: vi.fn(), saveChecklistTemplate: vi.fn(),
+  hrStatus: vi.fn(), getEmployee: vi.fn(), getEmployeeHistory: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), saveChecklistTemplate: vi.fn(),
   startChecklist: vi.fn(), cancelChecklist: vi.fn(), getMyTasks: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
   getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), listEmployees: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(),
 }));
@@ -37,6 +37,7 @@ beforeEach(() => {
   api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1" });
   api.getEmployee.mockResolvedValue(PERSON);
   api.getEmployeeHistory.mockResolvedValue([]);
+  api.getEmployeeDocuments.mockRejectedValue({ response: { status: 404 } });
   api.getEmployeeChecklists.mockResolvedValue([LIST]);
   api.getChecklistTemplates.mockResolvedValue([{ id: "t1", name: "Standard onboarding", kind: "ONBOARDING", active: true, items: [{}, {}] }]);
 });

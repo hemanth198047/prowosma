@@ -39,6 +39,7 @@ public class HrIndexes {
             mongo.indexOps("hr_checklists").ensureIndex(on(false, "organizationId", "employeeId"));
             mongo.indexOps("hr_checklist_tasks").ensureIndex(on(false, "organizationId", "checklistId", "position"));
             mongo.indexOps("hr_checklist_tasks").ensureIndex(on(false, "organizationId", "done", "dueDate"));
+            mongo.indexOps("hr_documents").ensureIndex(on(false, "organizationId", "employeeId", "uploadedAt"));
             mongo.indexOps("hr_member_roles").ensureIndex(on(true, "organizationId", "email"));
         } catch (RuntimeException e) {
             log.warn("hr indexes could not be created: {}", e.getClass().getSimpleName());

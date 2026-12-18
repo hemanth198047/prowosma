@@ -53,3 +53,8 @@ Fixed Saturday/Sunday weekends; one holiday list per workspace (no branches or c
 
 ## KI-034 HR checklists v1 scope
 A checklist is started by HR by hand and isn't started automatically on hire or exit; there are no reminders, notifications or due-date escalation; a task has one owner role, not a named person; tasks can't be added to a started checklist (cancel and start another template). A checklist is created in two steps (the checklist, then its tasks) and cleaned up if the second fails, but a crash in between would leave an empty checklist that HR can cancel. "My tasks" reads up to 2,000 open tasks and filters them in memory. In-memory Mongo only.
+
+## KI-035 HR documents v1 scope
+Files use the shared file storage (local disk or S3 with its server-side encryption and optional malware scan, which is fail-open by default: see virus-scan.fail-closed). Local-disk files are not encrypted. Upload type is judged by file extension and size, not by file content; the served type comes from the extension allow-list. The whole upload is read into the scanner and the store, with no streaming limit beyond 10 MB. Deleting a record also deletes the file, but a failed file delete leaves an orphan file behind (logged only). Local-disk and S3 paths were exercised only on local disk; S3 never ran. The 'Download' button builds a blob in the browser, never exercised in a real browser. Removing an employee isn't possible, so their documents stay for the life of the record.
+## KI-036 CrmTools Duplicates test is timing-sensitive in the full frontend run
+`CrmTools.test.jsx > Duplicates > says so when there are none...` failed once in a full run and passed alone twice. Same family as KI-019/KI-030.

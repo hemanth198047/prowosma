@@ -22,8 +22,9 @@ public class HrController {
     private final HrService hr;
     private final com.prowosma.backend.hr.app.HrLeave leave;
     private final com.prowosma.backend.hr.app.HrChecklists lists;
+    private final com.prowosma.backend.hr.app.HrDocuments docs;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists) { this.lists = lists; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs) { this.lists = lists; this.docs = docs; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -99,6 +100,21 @@ public class HrController {
     @GetMapping("/tasks") public List<Map<String, Object>> tasks(Authentication a) { return lists.myTasks(ctx(a)); }
     @PostMapping("/tasks/{id}/complete") public Map<String, Object> completeTask(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return lists.complete(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/tasks/{id}/reopen") public Map<String, Object> reopenTask(Authentication a, @PathVariable String id) { return lists.reopen(ctx(a), id); }
+
+    @GetMapping("/employees/{id}/documents") public List<Map<String, Object>> documents(Authentication a, @PathVariable String id) { return docs.list(ctx(a), id); }
+    @PostMapping(value = "/employees/{id}/documents", consumes = "multipart/form-data")
+    public ResponseEntity<Map<String, Object>> upload(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                                      @RequestParam(required = false) String category, @RequestParam(required = false) String title) {
+        return ResponseEntity.status(201).body(docs.upload(ctx(a), id, file, category, title));
+    }
+    @GetMapping("/documents/{id}/download")
+    public ResponseEntity<org.springframework.core.io.InputStreamResource> download(Authentication a, @PathVariable String id) {
+        com.prowosma.backend.hr.app.HrDocuments.Download d = docs.download(ctx(a), id);
+        String safe = d.name().replaceAll("[^A-Za-z0-9._ -]", "_");
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
+    }
+    @DeleteMapping("/documents/{id}") public Map<String, Object> removeDocument(Authentication a, @PathVariable String id) { docs.remove(ctx(a), id); return Map.of("ok", true); }
 
     @ExceptionHandler(HrException.class)
     public ResponseEntity<Map<String, Object>> handle(HrException e) {

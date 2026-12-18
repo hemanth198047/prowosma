@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), listEmployees: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), createEmployee: vi.fn(), getEmployee: vi.fn(),
-  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
+  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 
@@ -39,6 +39,7 @@ beforeEach(() => {
   api.getHrDesignations.mockResolvedValue([{ id: "g1", title: "Engineer", active: true }]);
   api.getEmployee.mockResolvedValue(PERSON);
   api.getEmployeeHistory.mockResolvedValue([]);
+  api.getEmployeeDocuments.mockRejectedValue({ response: { status: 404 } });
   api.getEmployeeChecklists.mockResolvedValue([]);
   api.getChecklistTemplates.mockResolvedValue([]);
 });

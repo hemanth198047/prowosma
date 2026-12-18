@@ -6,3 +6,6 @@ node_modules/
 frontend/dist/
 backend/build/
 backend/.gradle/
+
+# runtime upload directory (local file storage)
+backend/uploads/

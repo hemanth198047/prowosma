@@ -4,10 +4,11 @@ import { confirmEmployee, getEmployee, getEmployeeHistory, getHrDepartments, get
 import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
+import DocumentsSection from "./DocumentsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = { FULL_TIME: "Full time", PART_TIME: "Part time", CONTRACT: "Contract", INTERN: "Intern" };
-const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company", ONBOARDING_STARTED: "Onboarding started", OFFBOARDING_STARTED: "Offboarding started", LEAVE_ADJUSTED: "Leave balance adjusted" };
+const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company", ONBOARDING_STARTED: "Onboarding started", OFFBOARDING_STARTED: "Offboarding started", LEAVE_ADJUSTED: "Leave balance adjusted", DOCUMENT_ADDED: "Document added", DOCUMENT_REMOVED: "Document removed" };
 const PERSONAL_FIELDS = [["dateOfBirth", "Date of birth", "date"], ["personalPhone", "Personal phone", "text"], ["address", "Address", "text"], ["emergencyContactName", "Emergency contact", "text"], ["emergencyContactPhone", "Emergency contact phone", "text"]];
 const FIELD_LABEL = { dateOfBirth: "date of birth", personalPhone: "personal phone", address: "address", emergencyContactName: "emergency contact", emergencyContactPhone: "emergency contact phone", nationalId: "national ID" };
 
@@ -119,6 +120,7 @@ export default function EmployeeView() {
           {formError && <div role="alert" className="acc-error">{formError}</div>}
         </form>
       )}
+      <DocumentsSection employeeId={id} admin={admin} />
       <ChecklistsSection employeeId={id} admin={admin} />
       {history && (
         <section aria-label="Employment history">

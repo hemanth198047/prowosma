@@ -49,3 +49,6 @@ Backend full: 1,392 tests, 0 failures, 1 skipped. HrLeaveApiTest 10 (balance rac
 
 ## After HR checklists
 Backend full: 1,399 tests, 0 failures, 1 skipped (HrChecklistApiTest 7). Frontend 134 files / 1,338 tests, all passed this run (Checklists.test.jsx 8); vite build OK. In-memory Mongo only; no browser.
+
+## After HR documents
+Backend full: 1,404 tests, 0 failures, 1 skipped (HrDocumentApiTest 5, local-disk storage only; the test deletes its files). Frontend 135 files / 1,343 tests; 1 failure in the full run (KI-036, passes alone twice); vite build OK. In-memory Mongo; no browser; S3 never run.
