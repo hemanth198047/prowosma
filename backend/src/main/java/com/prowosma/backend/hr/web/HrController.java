@@ -138,6 +138,14 @@ public class HrController {
     @PostMapping("/payroll/runs/{month}/calculate") public Map<String, Object> calculatePay(Authentication a, @PathVariable String month) { return pay.calculate(ctx(a), month); }
     @PostMapping("/payroll/runs/{month}/approve") public Map<String, Object> approvePay(Authentication a, @PathVariable String month) { return pay.approve(ctx(a), month); }
     @GetMapping("/payroll/runs/{month}/payslips") public List<Map<String, Object>> runPayslips(Authentication a, @PathVariable String month) { return pay.payslips(ctx(a), month); }
+    @PostMapping("/payroll/runs/{month}/post") public Map<String, Object> postPay(Authentication a, @PathVariable String month) { return pay.post(ctx(a), month); }
+    @GetMapping("/payroll/runs/{month}/reconciliation") public Map<String, Object> payRecon(Authentication a, @PathVariable String month) { return pay.reconciliation(ctx(a), month); }
+    @GetMapping("/payroll/runs/{month}/bank-file") public ResponseEntity<byte[]> payBankFile(Authentication a, @PathVariable String month) {
+        com.prowosma.backend.hr.payroll.HrPayroll.BankFile f = pay.bankFile(ctx(a), month);
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + f.name() + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store").contentType(org.springframework.http.MediaType.parseMediaType("text/csv; charset=utf-8")).body(f.bytes());
+    }
+    @GetMapping("/payroll/bank-accounts") public List<Map<String, Object>> payBanks(Authentication a) { return pay.bankAccounts(ctx(a)); }
+    @PutMapping("/payroll/employees/{id}/bank") public Map<String, Object> savePayBank(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.saveBank(ctx(a), id, b); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

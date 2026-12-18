@@ -1518,10 +1518,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Planned next: one PAYROLL journal on posting, idempotent per run"
+      "limitations": "Planned next: one PAYROLL journal on posting, idempotent per run",
+      "notes": "One PAYROLL journal per approved run (expense=gross, net payable, deductions payable), key payroll:<runId>, month-end date, same books currency only; not reversible by hand. Tested on in-memory Mongo."
     },
     {
       "id": "PAY-015",
@@ -1533,10 +1534,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action"
+      "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action",
+      "notes": "CSV only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. Bank details held by payroll (masked in views). No bank-specific formats (NEFT/ACH/SEPA)."
     },
     {
       "id": "PAY-016",
@@ -1548,10 +1550,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements."
     },
     {
       "id": "PAY-017",

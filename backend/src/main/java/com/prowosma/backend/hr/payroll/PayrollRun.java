@@ -18,7 +18,7 @@ public class PayrollRun {
     @Id private String id;
     private String organizationId;
     private String month;
-    /** DRAFT, CALCULATING, CALCULATED or APPROVED. */
+    /** DRAFT, CALCULATING, CALCULATED, APPROVED or POSTED. */
     private String status = "DRAFT";
     private String currency;
     private long calculatingSince;
@@ -30,6 +30,17 @@ public class PayrollRun {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalGross = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalDeductions = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalNet = BigDecimal.ZERO;
+    private String postedBy;
+    private Instant postedAt;
+    private String entryId;
+    private String entryLabel;
+    private String postedDate;
+    /** Set when a bank file has been generated. Generating a file never releases money: GENERATED_NOT_RELEASED is the only state this system sets. */
+    private String bankFileStatus;
+    private Instant bankFileAt;
+    private String bankFileBy;
+    private int bankFileCount;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal bankFileTotal;
     private List<Skip> skipped = new ArrayList<>();
 
     @Data

@@ -5,7 +5,15 @@ import com.prowosma.backend.hr.app.HrFeature;
 import com.prowosma.backend.hr.app.HrLeave;
 import com.prowosma.backend.hr.core.HrException;
 import com.prowosma.backend.hr.model.HrEmployee;
+import com.prowosma.backend.accounting.app.AccContext;
+import com.prowosma.backend.accounting.app.AccJournals;
+import com.prowosma.backend.accounting.app.AccPeriods;
+import com.prowosma.backend.accounting.core.AccException;
 import com.prowosma.backend.accounting.core.AccMoney;
+import com.prowosma.backend.accounting.core.JournalRules;
+import com.prowosma.backend.accounting.model.AccAccount;
+import com.prowosma.backend.accounting.model.AccJournalEntry;
+import java.nio.charset.StandardCharsets;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -37,7 +45,13 @@ public class HrPayroll {
     private final HrFeature feature;
     private final HrLeave leave;
 
-    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave) { this.mongo = mongo; this.feature = feature; this.leave = leave; }
+    private final AccContext accCtx;
+    private final AccJournals journals;
+    private final AccPeriods periods;
+
+    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods) {
+        this.mongo = mongo; this.feature = feature; this.leave = leave; this.accCtx = accCtx; this.journals = journals; this.periods = periods;
+    }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
@@ -88,7 +102,10 @@ public class HrPayroll {
     public Map<String, Object> getSettings(HrContext.Ctx c) {
         requireAdmin(c);
         PaySettings s = settings(c.org());
-        return Map.of("currency", s.getCurrency() == null ? "" : s.getCurrency(), "requireSeparateApprover", s.isRequireSeparateApprover());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover());
+        m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId());
+        return m;
     }
 
     public Map<String, Object> saveSettings(HrContext.Ctx c, Map<String, Object> b) {
@@ -102,6 +119,19 @@ public class HrPayroll {
             s.setCurrency(cur);
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
+        for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}}) {
+            if (!b.containsKey(f[0])) continue;
+            String id = b.get(f[0]) == null ? "" : String.valueOf(b.get(f[0])).trim();
+            if (!id.isEmpty()) {
+                AccAccount a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), AccAccount.class);
+                if (a == null) throw HrException.invalid("ACCOUNT_UNKNOWN", "That account doesn't exist in this workspace's chart.");
+                if (a.isGroup() || !a.isActive()) throw HrException.invalid("ACCOUNT_UNUSABLE", a.getCode() + " " + a.getName() + " is a group or archived account.");
+                if (!f[1].equals(a.getRootType())) throw HrException.invalid("ACCOUNT_TYPE", a.getCode() + " " + a.getName() + " must be a " + f[1].toLowerCase(Locale.ROOT) + " account.");
+            }
+            String v = id.isEmpty() ? null : id;
+            switch (f[0]) { case "expenseAccountId" -> s.setExpenseAccountId(v); case "netPayableAccountId" -> s.setNetPayableAccountId(v); default -> s.setDeductionsPayableAccountId(v); }
+        }
+        if (s.getNetPayableAccountId() != null && s.getNetPayableAccountId().equals(s.getDeductionsPayableAccountId())) throw HrException.invalid("ACCOUNT_SAME", "Net pay and deductions need different payable accounts, so each can be reconciled on its own.");
         mongo.save(s);
         return getSettings(c);
     }
@@ -203,7 +233,7 @@ public class HrPayroll {
         if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
         YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
         String from = ym.atDay(1).toString();
-        if (mongo.exists(Query.query(org(c.org()).and("status").is("APPROVED").and("month").gte(ym.toString())), PayrollRun.class))
+        if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
             throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
         PayAssignment a = new PayAssignment();
         a.setId(c.org() + ":" + employeeId + ":" + ym); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setEffectiveFrom(from);
@@ -243,6 +273,8 @@ public class HrPayroll {
         m.put("id", r.getId()); m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("currency", r.getCurrency()); m.put("employeeCount", r.getEmployeeCount());
         m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet());
         m.put("calculatedBy", r.getCalculatedBy()); m.put("approvedBy", r.getApprovedBy());
+        m.put("postedBy", r.getPostedBy()); m.put("entryId", r.getEntryId()); m.put("entryLabel", r.getEntryLabel()); m.put("postedDate", r.getPostedDate());
+        m.put("bankFileStatus", r.getBankFileStatus()); m.put("bankFileCount", r.getBankFileCount()); m.put("bankFileTotal", r.getBankFileTotal());
         List<Map<String, Object>> sk = new ArrayList<>();
         for (PayrollRun.Skip s : r.getSkipped()) sk.add(Map.of("employeeId", s.getEmployeeId(), "name", s.getName(), "reason", s.getReason()));
         m.put("skipped", sk);
@@ -276,7 +308,7 @@ public class HrPayroll {
                 new Update().set("status", "CALCULATING").set("calculatingSince", now), FindAndModifyOptions.options().returnNew(false), PayrollRun.class);
         if (claimed == null) {
             PayrollRun cur2 = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayrollRun.class);
-            if (cur2 != null && "APPROVED".equals(cur2.getStatus())) throw HrException.conflict("RUN_APPROVED", "Payroll for " + ym + " is approved and can't be recalculated.");
+            if (cur2 != null && ("APPROVED".equals(cur2.getStatus()) || "POSTED".equals(cur2.getStatus()))) throw HrException.conflict("RUN_APPROVED", "Payroll for " + ym + " is approved and can't be recalculated.");
             throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " is being calculated by someone else right now.");
         }
         String before = claimed.getStatus();
@@ -370,6 +402,128 @@ public class HrPayroll {
         return runView(done);
     }
 
+    // ───────────────────────── bank details ─────────────────────────
+    private static final java.util.regex.Pattern ACCT = java.util.regex.Pattern.compile("[A-Za-z0-9 -]{4,34}"), CODE = java.util.regex.Pattern.compile("[A-Za-z0-9-]{3,20}"), HOLDER = java.util.regex.Pattern.compile("[\\p{L}][\\p{L} .'-]{1,79}");
+
+    private static String mask(String n) { String d = n.replaceAll("[^A-Za-z0-9]", ""); return "****" + d.substring(Math.max(0, d.length() - 4)); }
+
+    /** Masked: the full number is only ever written to a bank file. */
+    public List<Map<String, Object>> bankAccounts(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayBankAccount b : mongo.find(Query.query(org(c.org())), PayBankAccount.class)) out.add(Map.of("employeeId", b.getEmployeeId(), "holderName", b.getHolderName(), "accountMasked", mask(b.getAccountNumber()), "bankCode", b.getBankCode()));
+        return out;
+    }
+
+    public Map<String, Object> saveBank(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        employee(c, employeeId);
+        String holder = b.get("holderName") == null ? "" : String.valueOf(b.get("holderName")).trim(), acct = b.get("accountNumber") == null ? "" : String.valueOf(b.get("accountNumber")).trim(), code = b.get("bankCode") == null ? "" : String.valueOf(b.get("bankCode")).trim();
+        if (!HOLDER.matcher(holder).matches()) throw HrException.invalid("INVALID_HOLDER", "Enter the account holder's name (letters, spaces, dots, hyphens).");
+        if (!ACCT.matcher(acct).matches()) throw HrException.invalid("INVALID_ACCOUNT", "The account number must be 4 to 34 letters and digits.");
+        if (!CODE.matcher(code).matches()) throw HrException.invalid("INVALID_BANK_CODE", "Enter the bank or branch code (3 to 20 letters and digits).");
+        PayBankAccount x = new PayBankAccount(); x.setId(c.org() + ":" + employeeId); x.setOrganizationId(c.org()); x.setEmployeeId(employeeId);
+        x.setHolderName(holder); x.setAccountNumber(acct); x.setBankCode(code); x.setUpdatedBy(c.email()); x.setUpdatedAt(Instant.now());
+        mongo.save(x);
+        return Map.of("employeeId", employeeId, "holderName", holder, "accountMasked", mask(acct), "bankCode", code);
+    }
+
+    // ───────────────────────── posting to accounting ─────────────────────────
+    private PayrollRun loadRun(HrContext.Ctx c, String monthText) {
+        PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(runId(c.org(), month(monthText, "month")))), PayrollRun.class);
+        if (r == null) throw HrException.notFound("payroll run");
+        return r;
+    }
+
+    /** Posts one balanced journal for an approved run: expense = gross, net payable = net, deductions payable = deductions. Asking again returns the same entry. */
+    public Map<String, Object> post(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        PayrollRun r = loadRun(c, monthText);
+        if ("POSTED".equals(r.getStatus())) return runView(r);
+        if (!"APPROVED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "Only an approved run can be posted (this one is " + r.getStatus() + ").");
+        PaySettings s = settings(c.org());
+        if (s.getExpenseAccountId() == null || s.getNetPayableAccountId() == null || s.getDeductionsPayableAccountId() == null)
+            throw HrException.conflict("ACCOUNTS_MISSING", "Choose the salary expense, net pay payable and deductions payable accounts in payroll settings first.");
+        if (r.getTotalGross().signum() <= 0) throw HrException.conflict("EMPTY_RUN", "There is nothing to post: the run has no pay.");
+        AccJournalEntry e;
+        try {
+            AccContext.Ctx ac = accCtx.of(c.email());
+            String base = periods.settings(ac).getBaseCurrency();
+            if (!base.equals(r.getCurrency())) throw HrException.conflict("CURRENCY_MISMATCH", "Payroll is in " + r.getCurrency() + " but the books are kept in " + base + ". Accounting has no currency conversion for payroll.");
+            List<JournalRules.LineIn> lines = new ArrayList<>();
+            String label = "Payroll " + r.getMonth();
+            lines.add(new JournalRules.LineIn(s.getExpenseAccountId(), r.getTotalGross(), BigDecimal.ZERO, label + " salaries"));
+            if (r.getTotalNet().signum() > 0) lines.add(new JournalRules.LineIn(s.getNetPayableAccountId(), BigDecimal.ZERO, r.getTotalNet(), label + " net pay"));
+            if (r.getTotalDeductions().signum() > 0) lines.add(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), BigDecimal.ZERO, r.getTotalDeductions(), label + " deductions"));
+            String date = YearMonth.parse(r.getMonth()).atEndOfMonth().toString();
+            e = journals.postSystem(ac, "PAYROLL", date, label, r.getMonth(), "payroll:" + r.getId(), lines);
+        } catch (AccException ex) {
+            throw new HrException(ex.getStatus(), ex.getCode(), ex.getMessage());
+        }
+        PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(r.getId()).and("status").is("APPROVED")),
+                new Update().set("status", "POSTED").set("postedBy", c.email()).set("postedAt", Instant.now()).set("entryId", e.getId()).set("entryLabel", e.getLabel()).set("postedDate", e.getDate()),
+                FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
+        if (done == null) done = mongo.findOne(Query.query(Criteria.where("_id").is(r.getId())), PayrollRun.class);
+        return runView(done);
+    }
+
+    // ───────────────────────── bank file ─────────────────────────
+    private static String csv(String v) {
+        String s = v == null ? "" : v;
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) s = "'" + s;       // a spreadsheet must not run a name as a formula
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    public record BankFile(String name, byte[] bytes) {}
+
+    /** A CSV of who to pay and how much. This only produces a file: nothing is sent to a bank and nobody is marked paid. */
+    public BankFile bankFile(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        PayrollRun r = loadRun(c, monthText);
+        if (!"APPROVED".equals(r.getStatus()) && !"POSTED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "A bank file can only be made from an approved run.");
+        StringBuilder sb = new StringBuilder("employee_number,name,account_holder,account_number,bank_code,amount,currency,reference\r\n");
+        List<String> missing = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO; int n = 0;
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) {
+            if (p.getNet().signum() == 0) continue;
+            PayBankAccount b = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + p.getEmployeeId())), PayBankAccount.class);
+            if (b == null) { missing.add(p.getEmployeeNumber() + " " + p.getEmployeeName()); continue; }
+            sb.append(csv(p.getEmployeeNumber())).append(',').append(csv(p.getEmployeeName())).append(',').append(csv(b.getHolderName())).append(',').append(csv(b.getAccountNumber())).append(',').append(csv(b.getBankCode())).append(',')
+              .append(p.getNet().toPlainString()).append(',').append(r.getCurrency()).append(',').append(csv("Salary " + r.getMonth())).append("\r\n");
+            total = total.add(p.getNet()); n++;
+        }
+        if (!missing.isEmpty()) throw HrException.conflict("MISSING_BANK_DETAILS", "No bank details for: " + String.join(", ", missing) + ". Add them and generate the file again.").with("employees", missing);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("bankFileStatus", "GENERATED_NOT_RELEASED").set("bankFileAt", Instant.now()).set("bankFileBy", c.email()).set("bankFileCount", n).set("bankFileTotal", total), PayrollRun.class);
+        return new BankFile("payroll-" + r.getMonth() + ".csv", sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    // ───────────────────────── reconciliation ─────────────────────────
+    public Map<String, Object> reconciliation(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        PayrollRun r = loadRun(c, monthText);
+        BigDecimal slipNet = BigDecimal.ZERO, slipGross = BigDecimal.ZERO, slipDed = BigDecimal.ZERO, payable = BigDecimal.ZERO;
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) { slipNet = slipNet.add(p.getNet()); slipGross = slipGross.add(p.getGross()); slipDed = slipDed.add(p.getTotalDeductions()); if (p.getNet().signum() != 0) payable = payable.add(p.getNet()); }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("month", r.getMonth()); m.put("status", r.getStatus());
+        m.put("payslipNet", slipNet); m.put("runNet", r.getTotalNet()); m.put("payslipGross", slipGross); m.put("payslipDeductions", slipDed);
+        boolean ok = slipNet.compareTo(r.getTotalNet()) == 0 && slipGross.compareTo(r.getTotalGross()) == 0 && slipDed.compareTo(r.getTotalDeductions()) == 0;
+        PaySettings s = settings(c.org());
+        if (r.getEntryId() != null) {
+            AccJournalEntry e = mongo.findOne(Query.query(org(c.org()).and("_id").is(r.getEntryId())), AccJournalEntry.class);
+            BigDecimal net = BigDecimal.ZERO, ded = BigDecimal.ZERO, exp = BigDecimal.ZERO;
+            if (e != null) for (AccJournalEntry.Line l : e.getLines()) {
+                if (l.getAccountId().equals(s.getNetPayableAccountId())) net = net.add(l.getCredit());
+                else if (l.getAccountId().equals(s.getDeductionsPayableAccountId())) ded = ded.add(l.getCredit());
+                else exp = exp.add(l.getDebit());
+            }
+            m.put("journalExpense", exp); m.put("journalNetPayable", net); m.put("journalDeductionsPayable", ded);
+            ok = ok && e != null && exp.compareTo(slipGross) == 0 && net.compareTo(slipNet) == 0 && ded.compareTo(slipDed) == 0;
+        } else m.put("journalExpense", null);
+        if (r.getBankFileTotal() != null) { m.put("bankFileTotal", r.getBankFileTotal()); ok = ok && r.getBankFileTotal().compareTo(payable) == 0; }
+        m.put("reconciled", ok);
+        return m;
+    }
+
     // ───────────────────────── payslips ─────────────────────────
     private Map<String, Object> slipView(Payslip p) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -390,6 +544,8 @@ public class HrPayroll {
         return out;
     }
 
+    private static boolean isFinal(Map<String, Object> v) { return "APPROVED".equals(v.get("runStatus")) || "POSTED".equals(v.get("runStatus")); }
+
     /** The caller's own payslips from approved runs, newest first. */
     public List<Map<String, Object>> mine(HrContext.Ctx c) {
         requireOn(c);
@@ -397,7 +553,7 @@ public class HrPayroll {
         if (c.employeeId() == null) return out;
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "month")).limit(60), Payslip.class)) {
             Map<String, Object> v = slipView(p);
-            if ("APPROVED".equals(v.get("runStatus"))) out.add(v);
+            if (isFinal(v)) out.add(v);
         }
         return out;
     }
@@ -408,7 +564,7 @@ public class HrPayroll {
         if (p == null) throw HrException.notFound("payslip");
         Map<String, Object> v = slipView(p);
         if (isPayrollAdmin(c)) return v;
-        if (p.getEmployeeId().equals(c.employeeId()) && "APPROVED".equals(v.get("runStatus"))) return v;
+        if (p.getEmployeeId().equals(c.employeeId()) && isFinal(v)) return v;
         throw HrException.notFound("payslip");
     }
 }

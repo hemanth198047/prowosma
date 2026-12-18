@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { addPayAssignment, approvePayRun, calculatePayRun, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { getAccounts } from "../../api/accounting";
+import { addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -51,6 +52,10 @@ export default function PayrollView() {
   const [pa, setPa] = useState({ effectiveMonth: monthNow(), monthlyBasic: "", amounts: {} });
   const [newAdmin, setNewAdmin] = useState("");
   const [currency, setCurrency] = useState("");
+  const [accts, setAccts] = useState([]);
+  const [banks, setBanks] = useState([]);
+  const [recon, setRecon] = useState(null);
+  const [bk, setBk] = useState({ holderName: "", accountNumber: "", bankCode: "" });
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +63,8 @@ export default function PayrollView() {
       const [r, c, s] = await Promise.all([getPayRuns(), getPayComponents(), getPaySettings()]);
       setRuns(r); setComps(c); setSettings(s); setCurrency(s.currency);
       try { setAdmins(await getPayAdmins()); } catch { setAdmins([]); }
+      try { setAccts(await getAccounts()); } catch { setAccts([]); }
+      try { setBanks(await getPayBanks()); } catch { setBanks([]); }
       const p = await listEmployees({ size: 100 }); setPeople(p.items || []);
     } catch { setError(true); }
   }, []);
@@ -68,6 +75,14 @@ export default function PayrollView() {
   const act = async (fn, ok) => { try { const r = await fn(); show(ok, "success"); load(); return r; } catch (e) { show(errText(e, "That didn't work."), "error"); return null; } };
   const run = runs.find((r) => r.month === month);
   const fixed = comps.filter((c) => c.active);
+  const bankFile = async () => {
+    try {
+      const blob = await downloadBankFile(month);
+      const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `payroll-${month}.csv`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); show("Bank file created. Nothing has been sent to a bank.", "success"); load();
+    } catch (e) { show(errText(e, "Couldn't create the bank file."), "error"); }
+  };
+  const reconcile = async () => { try { setRecon(await getPayRecon(month)); } catch (e) { show(errText(e, "Couldn't reconcile."), "error"); } };
   const showSlips = async () => { try { setSlips(await getRunPayslips(month)); } catch (e) { show(errText(e, "Couldn't load payslips."), "error"); } };
 
   return (
@@ -81,13 +96,19 @@ export default function PayrollView() {
           <label>Month<input aria-label="Month" type="month" value={month} onChange={(e) => { setMonth(e.target.value); setSlips(null); }} /></label>
           <button className="btn" type="button" disabled={!!run && run.status === "APPROVED"} onClick={() => act(() => calculatePayRun(month), "Payroll calculated.")}>{run ? "Recalculate" : "Calculate"}</button>
           <button className="btn" type="button" disabled={!run || run.status !== "CALCULATED"} onClick={() => act(() => approvePayRun(month), "Payroll approved.")}>Approve</button>
+          <button className="btn" type="button" disabled={!run || run.status !== "APPROVED"} onClick={() => act(() => postPayRun(month), "Posted to accounting.")}>Post to accounting</button>
+          <button className="btn" type="button" disabled={!run || !["APPROVED", "POSTED"].includes(run.status)} onClick={bankFile}>Download bank file</button>
+          <button className="btn" type="button" disabled={!run} onClick={reconcile}>Reconcile</button>
           <button className="btn" type="button" disabled={!run} onClick={showSlips}>View payslips</button>
         </div>
         {run && <div className="crm-panel" aria-label="Run summary">
           <p><strong>{run.status}</strong> · {run.employeeCount} people · gross {run.totalGross} · deductions {run.totalDeductions} · net {run.totalNet} {run.currency}</p>
           {run.calculatedBy && <p className="muted">Calculated by {run.calculatedBy}{run.approvedBy ? `, approved by ${run.approvedBy}` : ""}</p>}
+          {run.entryLabel && <p className="muted">Journal {run.entryLabel} dated {run.postedDate}, posted by {run.postedBy}</p>}
+          {run.bankFileStatus === "GENERATED_NOT_RELEASED" && <p className="muted">Bank file created for {run.bankFileCount} people, total {run.bankFileTotal}. It has not been sent or released by this system.</p>}
           {run.skipped.length > 0 && <p role="alert">Not included, no pay set up: {run.skipped.map((s) => s.name).join(", ")}</p>}
         </div>}
+        {recon && <div className="crm-panel" role="status" aria-label="Reconciliation"><p><strong>{recon.reconciled ? "Reconciled" : "Does not reconcile"}</strong>: payslips net {recon.payslipNet}, run net {recon.runNet}{recon.journalNetPayable != null ? `, journal net payable ${recon.journalNetPayable}` : ", not posted yet"}{recon.bankFileTotal != null ? `, bank file ${recon.bankFileTotal}` : ", no bank file yet"}</p></div>}
         {slips && (slips.length === 0 ? <p className="muted">No payslips.</p> : slips.map((s) => <Payslip key={s.id} slip={s} />))}
       </section>
       <section>
@@ -118,6 +139,13 @@ export default function PayrollView() {
           </form>
           <table className="crm-table"><thead><tr><th>Effective from</th><th className="acc-num">Basic</th><th>Components</th><th>By</th></tr></thead>
             <tbody>{history.map((h) => <tr key={h.id}><td>{h.effectiveFrom}</td><td className="acc-num">{h.monthlyBasic}</td><td>{h.items.length}</td><td>{h.createdBy}</td></tr>)}</tbody></table>
+          <form className="crm-panel acc-form-grid" aria-label="Bank details" onSubmit={async (e) => { e.preventDefault(); if (await act(() => savePayBank(emp, bk), "Bank details saved.")) setBk({ holderName: "", accountNumber: "", bankCode: "" }); }}>
+            <p className="muted">{banks.find((b) => b.employeeId === emp) ? `On file: ${banks.find((b) => b.employeeId === emp).accountMasked}. Saving replaces it.` : "No bank details yet. They are used only to build the bank file."}</p>
+            <label>Account holder<input required value={bk.holderName} onChange={(e) => setBk({ ...bk, holderName: e.target.value })} /></label>
+            <label>Account number<input required autoComplete="off" value={bk.accountNumber} onChange={(e) => setBk({ ...bk, accountNumber: e.target.value })} /></label>
+            <label>Bank or branch code<input required value={bk.bankCode} onChange={(e) => setBk({ ...bk, bankCode: e.target.value })} /></label>
+            <button className="btn" type="submit">Save bank details</button>
+          </form>
         </>}
       </section>
       <section>
@@ -125,6 +153,9 @@ export default function PayrollView() {
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>
           <label>Currency<input value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} /></label>
           <button className="btn" type="submit">Save currency</button>
+          {[["expenseAccountId", "Salary expense account", "EXPENSE"], ["netPayableAccountId", "Net pay payable account", "LIABILITY"], ["deductionsPayableAccountId", "Deductions payable account", "LIABILITY"]].map(([k, label, type]) => (
+            <label key={k}>{label}<select aria-label={label} value={settings[k] || ""} onChange={(e) => act(() => savePaySettings({ [k]: e.target.value }), "Settings saved.")}><option value="">Not set</option>{accts.filter((a) => a.rootType === type && !a.group && a.active).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
+          ))}
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>
         </form>}
         {payroll.workspaceAdmin && <>

@@ -19,4 +19,8 @@ public class PaySettings {
     private String organizationId;
     private String currency;
     private boolean requireSeparateApprover = true;
+    /** Accounts the payroll journal posts to. All three must be set before a run can be posted. */
+    private String expenseAccountId;
+    private String netPayableAccountId;
+    private String deductionsPayableAccountId;
 }

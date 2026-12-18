@@ -1,0 +1,200 @@
+package com.prowosma.backend.hr;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prowosma.backend.tenant.TwoWorkspaceTestBase;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+/** Payroll posting, bank file and reconciliation. Original: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
+class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
+    static final String BASE = "/api/hr";
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
+    @Autowired ObjectMapper om;
+    String me;
+    static final String M = "2025-03";
+
+    MvcResult call(MockHttpServletRequestBuilder b, String token, String ws, String body) throws Exception {
+        b.header("Authorization", authHeader(token)).header("X-Workspace-Id", ws);
+        if (body != null) b.contentType(MediaType.APPLICATION_JSON).content(body);
+        return mvc.perform(b).andReturn();
+    }
+    String raw(MvcResult r) throws Exception { return r.getResponse().getContentAsString(); }
+    JsonNode json(MvcResult r) throws Exception { return om.readTree(raw(r)); }
+    int status(MvcResult r) { return r.getResponse().getStatus(); }
+    JsonNode owner(MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
+        MvcResult r = call(b, ownerToken(), workspaceId, body);
+        assertThat(status(r)).as(raw(r)).isEqualTo(expect);
+        return raw(r).isBlank() ? null : json(r);
+    }
+    MvcResult asMember(MockHttpServletRequestBuilder b, String body) throws Exception { return call(b, memberToken(), workspaceId, body); }
+    String hire(String first, String email, String joinDate) throws Exception {
+        return owner(post(BASE + "/employees"), "{\"firstName\":\"" + first + "\",\"lastName\":\"T\",\"workEmail\":\"" + email + "\",\"joinDate\":\"" + joinDate + "\"}", 201).get("id").asText();
+    }
+    String comp(String name, String kind, String calc, String percent) throws Exception {
+        return owner(post(BASE + "/payroll/components"), "{\"name\":\"" + name + "\",\"kind\":\"" + kind + "\",\"calc\":\"" + calc + "\"" + (percent == null ? "" : ",\"percent\":" + percent) + "}", 201).get("id").asText();
+    }
+    String hra, transport, pf, ins, welfare;
+    String standardItems() { return "[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + transport + "\",\"amount\":\"1550.00\"},{\"componentId\":\"" + pf + "\"},{\"componentId\":\"" + ins + "\",\"amount\":\"500.00\"},{\"componentId\":\"" + welfare + "\"}]"; }
+    JsonNode assign(String emp, String month, String basic, String items) throws Exception {
+        return owner(post(BASE + "/payroll/employees/" + emp + "/assignments"), "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"" + basic + "\",\"items\":" + items + "}", 201);
+    }
+    Map<String, JsonNode> slips(String month) throws Exception {
+        Map<String, JsonNode> out = new HashMap<>();
+        for (JsonNode s : owner(get(BASE + "/payroll/runs/" + month + "/payslips"), null, 200)) out.put(s.get("employeeId").asText(), s);
+        return out;
+    }
+    void eq(JsonNode n, String field, String expected) { assertThat(n.get(field).decimalValue()).as(field).isEqualByComparingTo(expected); }
+    JsonNode line(JsonNode slip, String name) { for (JsonNode l : slip.get("lines")) if (name.equals(l.get("name").asText())) return l; throw new AssertionError("no line " + name); }
+    JsonNode calc(String month) throws Exception { return owner(post(BASE + "/payroll/runs/" + month + "/calculate"), null, 200); }
+
+    static final String ACC = "/api/accounting";
+    Map<String, String> ids = new HashMap<>();
+    String a1, a2;
+
+    void bank(String emp, String acct) throws Exception {
+        owner(put(BASE + "/payroll/employees/" + emp + "/bank"), "{\"holderName\":\"Holder Name\",\"accountNumber\":\"" + acct + "\",\"bankCode\":\"BNK0001\"}", 200);
+    }
+    void accounts() throws Exception {
+        owner(post(ACC + "/accounts/seed-default"), null, 201);
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2025\",\"startDate\":\"2025-01-01\",\"endDate\":\"2025-12-31\"}", 201);
+        for (JsonNode a : owner(get(ACC + "/accounts"), null, 200)) ids.put(a.get("code").asText(), a.get("id").asText());
+        owner(put(BASE + "/payroll/settings"), "{\"expenseAccountId\":\"" + ids.get("5200") + "\",\"netPayableAccountId\":\"" + ids.get("2300") + "\",\"deductionsPayableAccountId\":\"" + ids.get("2200") + "\"}", 200);
+    }
+    void approvedRun() throws Exception {
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+    }
+
+    @BeforeEach
+    void reset() throws Exception {
+        for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
+        ids.clear();
+        me = hire("Me", memberEmail, "2020-01-05");
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        hra = comp("HRA", "EARNING", "PERCENT_OF_BASIC", "40"); transport = comp("Transport", "EARNING", "FIXED", null);
+        pf = comp("Retirement fund", "DEDUCTION", "PERCENT_OF_BASIC", "12"); ins = comp("Insurance", "DEDUCTION", "FIXED", null); welfare = comp("Welfare", "DEDUCTION", "PERCENT_OF_GROSS", "1");
+        a1 = hire("Ann", "ann@corp.test", "2020-01-05"); a2 = hire("Bob", "bob@corp.test", "2020-01-05");
+        assign(a1, M, "31000.00", standardItems());       // gross 44,950.00, deductions 4,669.50, net 40,280.50
+        assign(a2, M, "20000.00", "[]");                  // gross, net 20,000.00
+    }
+
+    @Test void postingWritesOneBalancedPayrollJournalAndReconciles() throws Exception {
+        accounts(); approvedRun();
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        assertThat(posted.get("status").asText()).isEqualTo("POSTED"); assertThat(posted.get("postedDate").asText()).isEqualTo("2025-03-31");
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        assertThat(entry.get("kind").asText()).isEqualTo("PAYROLL");
+        // gross 64,950.00 = net 60,280.50 + deductions 4,669.50
+        BigDecimal dr = BigDecimal.ZERO, crNet = BigDecimal.ZERO, crDed = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) {
+            dr = dr.add(l.get("debit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("2300"))) crNet = crNet.add(l.get("credit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("2200"))) crDed = crDed.add(l.get("credit").decimalValue());
+        }
+        assertThat(dr).isEqualByComparingTo("64950.00"); assertThat(crNet).isEqualByComparingTo("60280.50"); assertThat(crDed).isEqualByComparingTo("4669.50");
+        JsonNode rec = owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200);
+        assertThat(rec.get("reconciled").asBoolean()).isTrue(); eq(rec, "journalNetPayable", "60280.50"); eq(rec, "payslipNet", "60280.50");
+        // asking again returns the same entry, not a second one
+        assertThat(owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200).get("entryId").asText()).isEqualTo(posted.get("entryId").asText());
+        assertThat(mongoTemplate.getCollection("acc_journal_entries").countDocuments(new org.bson.Document("kind", "PAYROLL"))).isEqualTo(1);
+        // the entry can't be reversed by hand, and the run is now frozen
+        assertThat(raw(call(post(ACC + "/journals/" + posted.get("entryId").asText() + "/reverse"), ownerToken(), workspaceId, "{\"date\":\"2025-04-01\",\"memo\":\"x\"}"))).contains("PAYROLL_ENTRY");
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("RUN_APPROVED");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a1 + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"" + M + "\",\"monthlyBasic\":\"1.00\"}"))).contains("PAYROLL_LOCKED");
+    }
+
+    @Test void postingIsRefusedUntilItIsSafe() throws Exception {
+        calc(M);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("NOT_APPROVED");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("ACCOUNTS_MISSING");
+        owner(post(ACC + "/accounts/seed-default"), null, 201);
+        for (JsonNode a : owner(get(ACC + "/accounts"), null, 200)) ids.put(a.get("code").asText(), a.get("id").asText());
+        owner(put(BASE + "/payroll/settings"), "{\"expenseAccountId\":\"" + ids.get("1120") + "\"}", 400);          // an asset isn't an expense
+        owner(put(BASE + "/payroll/settings"), "{\"netPayableAccountId\":\"" + ids.get("2000") + "\"}", 400);       // a group account
+        owner(put(BASE + "/payroll/settings"), "{\"netPayableAccountId\":\"nope\"}", 400);
+        owner(put(BASE + "/payroll/settings"), "{\"expenseAccountId\":\"" + ids.get("5200") + "\",\"netPayableAccountId\":\"" + ids.get("2300") + "\",\"deductionsPayableAccountId\":\"" + ids.get("2300") + "\"}", 400);
+        assertThat(mongoTemplate.getCollection("acc_journal_entries").countDocuments()).isZero();
+    }
+
+    @Test void aCurrencyThatIsNotTheBooksCurrencyIsRefused() throws Exception {
+        for (String c : List.of("pay_assignments", "pay_runs", "pay_slips", "pay_settings")) mongoTemplate.remove(new Query(), c);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"USD\"}", 200);
+        assign(a2, M, "1000.00", "[]");
+        accounts(); approvedRun();
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("CURRENCY_MISMATCH");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("status").asText()).isEqualTo("APPROVED");
+    }
+
+    @Test void simultaneousPostsMakeOneJournal() throws Exception {
+        accounts(); approvedRun();
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        List<Future<MvcResult>> fs = new ArrayList<>();
+        for (int i = 0; i < 4; i++) fs.add(pool.submit(() -> call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null)));
+        Set<String> entries = new HashSet<>();
+        for (Future<MvcResult> f : fs) { MvcResult r = f.get(90, TimeUnit.SECONDS); assertThat(status(r)).as(raw(r)).isEqualTo(200); entries.add(json(r).get("entryId").asText()); }
+        pool.shutdown();
+        assertThat(entries).hasSize(1);
+        assertThat(mongoTemplate.getCollection("acc_journal_entries").countDocuments(new org.bson.Document("kind", "PAYROLL"))).isEqualTo(1);
+    }
+
+    @Test void theBankFileNeedsEveryonesDetailsAndNeverReleasesAnything() throws Exception {
+        approvedRun();
+        MvcResult miss = call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null);
+        assertThat(status(miss)).isEqualTo(409); assertThat(raw(miss)).contains("MISSING_BANK_DETAILS").contains("Ann").contains("Bob");
+        owner(put(BASE + "/payroll/employees/" + a1 + "/bank"), "{\"holderName\":\"Ann\",\"accountNumber\":\"12\",\"bankCode\":\"BNK0001\"}", 400);
+        owner(put(BASE + "/payroll/employees/" + a1 + "/bank"), "{\"holderName\":\"=cmd|x\",\"accountNumber\":\"123456789012\",\"bankCode\":\"BNK0001\"}", 400);
+        owner(put(BASE + "/payroll/employees/nobody/bank"), "{\"holderName\":\"Ann\",\"accountNumber\":\"123456789012\",\"bankCode\":\"BNK0001\"}", 404);
+        bank(a1, "111122223333"); bank(a2, "444455556666");
+        assertThat(raw(call(get(BASE + "/payroll/bank-accounts"), ownerToken(), workspaceId, null))).contains("****3333").doesNotContain("111122223333");
+        MvcResult ok = call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null);
+        assertThat(status(ok)).isEqualTo(200);
+        assertThat(ok.getResponse().getHeader("Content-Disposition")).contains("payroll-2025-03.csv");
+        String csv = raw(ok);
+        assertThat(csv).contains("\"111122223333\"").contains(",40280.50,INR,").contains(",20000.00,INR,");
+        JsonNode run = owner(get(BASE + "/payroll/runs/" + M), null, 200);
+        assertThat(run.get("bankFileStatus").asText()).isEqualTo("GENERATED_NOT_RELEASED"); eq(run, "bankFileTotal", "60280.50"); assertThat(run.get("bankFileCount").asInt()).isEqualTo(2);
+        assertThat(run.toString()).doesNotContain("PAID");
+        // the file total, the payslips and the run agree; a tampered total is caught
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+        mongoTemplate.getCollection("pay_runs").updateOne(new org.bson.Document(), new org.bson.Document("$set", new org.bson.Document("bankFileTotal", new org.bson.types.Decimal128(new BigDecimal("60000.00")))));
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isFalse();
+    }
+
+    @Test void aRunThatIsNotApprovedHasNoBankFile() throws Exception {
+        calc(M);
+        assertThat(raw(call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null))).contains("NOT_APPROVED");
+    }
+
+    @Test void onlyTheRightPeopleCanPostOrSeeBankDetails() throws Exception {
+        accounts(); approvedRun(); bank(a1, "111122223333");
+        for (String path : List.of("/payroll/runs/" + M + "/reconciliation", "/payroll/runs/" + M + "/bank-file", "/payroll/bank-accounts")) assertThat(status(asMember(get(BASE + path), null))).as(path).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/runs/" + M + "/post"), null))).isEqualTo(403);
+        assertThat(status(asMember(put(BASE + "/payroll/employees/" + a1 + "/bank"), "{\"holderName\":\"Ann\",\"accountNumber\":\"123456789012\",\"bankCode\":\"BNK0001\"}"))).isEqualTo(403);
+        // a payroll administrator still needs a role in accounting to post to the books
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/runs/" + M + "/post"), null))).isEqualTo(403);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("status").asText()).isEqualTo("APPROVED");
+        // other workspaces see nothing
+        assertThat(status(call(get(BASE + "/payroll/runs/" + M + "/reconciliation"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        assertThat(raw(call(get(BASE + "/payroll/bank-accounts"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo("[]");
+        // bank details never appear in the HR record
+        assertThat(raw(call(get(BASE + "/employees/" + a1), ownerToken(), workspaceId, null))).doesNotContain("111122223333").doesNotContain("BNK0001");
+    }
+}

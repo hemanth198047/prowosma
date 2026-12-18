@@ -1,4 +1,10 @@
 # RESUME
+## PAYROLL slice 2 done (2026-12-18, later): PAY-014 journal on posting (PARTIAL/UNVERIFIED), PAY-015 bank file (GENERATED_NOT_RELEASED), PAY-016 reconciliation.
+- New: run status POSTED; `HrPayroll.post/bankFile/reconciliation/saveBank`; model PayBankAccount (pay_bank_accounts); PaySettings gained 3 account ids; journal kind PAYROLL (reverse guard added in AccJournals); endpoints post, reconciliation, bank-file, bank-accounts, employees/{id}/bank; UI buttons and bank form in PayrollView.
+- Tests: HrPayrollPostingApiTest 7 (balanced journal, idempotent, 4 concurrent posts = 1 journal, refusals, currency mismatch, bank file, tamper detection, access); Payroll.test.jsx 13. Backend full 1,427 pass / 0 fail / 1 skipped; frontend 1,357 pass; vite build OK. In-memory Mongo only; no browser.
+- Honest limits: posting needs the poster to hold an accounting role; the journal date is fixed at month end; the payroll journal is not reversible by hand (no unpost flow yet); manual journals can still post to the payable accounts you chose (only AR/AP control accounts are guarded); account numbers stored in plain text in Mongo (no field encryption yet); the CSV is generic, not a bank format.
+- Next: PAY-009 one-off earnings, PAY-008 arrears, PAY-011 loans/advances, PAY-013 FnF, then statutory rules (fetch official sources first) and TDS.
+
 ## CURRENT MODULE: PAYROLL (Phase 10, Part 12) slice 1 done. HR (Phase 09) is complete for its v1 scope.
 - Branch: setup/project-memory. No PR to main until the user says all features are done.
 - Done 2026-12-18: payroll slice 1 (PAY-001/002 partial, PAY-004..007 IMPLEMENTED_UNVERIFIED): `hr/payroll/HrPayroll` + models (pay_components, pay_assignments, pay_settings, pay_admins, pay_runs, pay_slips), endpoints `/api/hr/payroll/*`, separate `payroll` flag and separate payroll-admin access (HR admins get no salary), UI tabs Payroll and My payslips, Admin Centre flag. Rules in DECISIONS D-008.

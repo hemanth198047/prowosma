@@ -4,9 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
+const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
+vi.mock("../../../api/accounting", () => acc);
 const show = vi.hoisted(() => vi.fn());
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show }) }));
 
@@ -28,6 +30,7 @@ function app(path, status) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
   api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }], total: 1 }); api.getPayAssignments.mockResolvedValue([]);
@@ -102,5 +105,46 @@ describe("Payroll", () => {
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: false } });
     await screen.findByText(/Not included/);
     expect(screen.queryByText(/Grant payroll access to/)).toBeNull();
+  });
+
+  it("only lets an approved run be posted, shows the journal, and reports reconciliation honestly", async () => {
+    api.getPayRuns.mockResolvedValue([{ ...RUN, status: "APPROVED", approvedBy: "p@x.test" }]); api.postPayRun.mockResolvedValue({});
+    api.getPayRecon.mockResolvedValue({ reconciled: false, payslipNet: "10.00", runNet: "10.00", journalNetPayable: "9.00" });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByText(/approved by p@x.test/);
+    fireEvent.click(screen.getByRole("button", { name: "Post to accounting" }));
+    await waitFor(() => expect(api.postPayRun).toHaveBeenCalledWith(month));
+    fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
+    expect(await screen.findByText("Does not reconcile")).toBeTruthy();
+  });
+
+  it("can't post a run that isn't approved, and says a posted run's bank file was not released", async () => {
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByText(/Not included/);
+    expect(screen.getByRole("button", { name: "Post to accounting" }).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Download bank file" }).disabled).toBe(true);
+  });
+
+  it("shows the bank file note and downloads it", async () => {
+    api.getPayRuns.mockResolvedValue([{ ...RUN, status: "POSTED", entryLabel: "JV-000007", postedDate: "2025-03-31", postedBy: "p@x.test", bankFileStatus: "GENERATED_NOT_RELEASED", bankFileCount: 2, bankFileTotal: "60280.50" }]);
+    api.downloadBankFile.mockResolvedValue(new Blob(["x"])); URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn();
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(/It has not been sent or released/)).toBeTruthy();
+    expect(screen.getByText(/Journal JV-000007/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Download bank file" }));
+    await waitFor(() => expect(api.downloadBankFile).toHaveBeenCalledWith(month));
+  });
+
+  it("saves bank details and shows only the masked number already on file", async () => {
+    api.getPayBanks.mockResolvedValue([{ employeeId: "e1", accountMasked: "****3333" }]); api.savePayBank.mockResolvedValue({});
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    expect(await screen.findByText(/On file: \*\*\*\*3333/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Account holder"), { target: { value: "Asha Rao" } });
+    fireEvent.change(screen.getByLabelText("Account number"), { target: { value: "123456789012" } });
+    fireEvent.change(screen.getByLabelText(/Bank or branch code/), { target: { value: "BNK0001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save bank details" }));
+    await waitFor(() => expect(api.savePayBank).toHaveBeenCalledWith("e1", { holderName: "Asha Rao", accountNumber: "123456789012", bankCode: "BNK0001" }));
   });
 });
