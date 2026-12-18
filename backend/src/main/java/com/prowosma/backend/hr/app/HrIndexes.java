@@ -1,0 +1,39 @@
+package com.prowosma.backend.hr.app;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.Index;
+import org.springframework.stereotype.Component;
+
+/** Indexes for the HR collections. Every unique index is on fields that are always present (work email, employee number, names), never on an optional one. */
+@Component
+public class HrIndexes {
+    private static final Logger log = LoggerFactory.getLogger(HrIndexes.class);
+    private final MongoTemplate mongo;
+    public HrIndexes(MongoTemplate mongo) { this.mongo = mongo; }
+
+    private static Index on(boolean unique, String... fields) {
+        Index i = new Index(); for (String f : fields) i.on(f, Sort.Direction.ASC);
+        return unique ? i.unique() : i;
+    }
+
+    @EventListener(ContextRefreshedEvent.class)
+    public void ensureAll() {
+        try {
+            mongo.indexOps("hr_employees").ensureIndex(on(true, "organizationId", "workEmail"));
+            mongo.indexOps("hr_employees").ensureIndex(on(true, "organizationId", "employeeNumber"));
+            mongo.indexOps("hr_employees").ensureIndex(on(false, "organizationId", "status", "lastName"));
+            mongo.indexOps("hr_employees").ensureIndex(on(false, "organizationId", "managerId"));
+            mongo.indexOps("hr_departments").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("hr_designations").ensureIndex(on(true, "organizationId", "title"));
+            mongo.indexOps("hr_events").ensureIndex(on(false, "organizationId", "employeeId", "at"));
+            mongo.indexOps("hr_member_roles").ensureIndex(on(true, "organizationId", "email"));
+        } catch (RuntimeException e) {
+            log.warn("hr indexes could not be created: {}", e.getClass().getSimpleName());
+        }
+    }
+}
