@@ -69,3 +69,6 @@ export const getPayRecon = (month) => client.get(`/hr/payroll/runs/${month}/reco
 export const downloadBankFile = (month) => client.get(`/hr/payroll/runs/${month}/bank-file`, { responseType: "blob" }).then((r) => r.data);
 export const getPayBanks = () => client.get("/hr/payroll/bank-accounts").then(unwrap);
 export const savePayBank = (employeeId, body) => client.put(`/hr/payroll/employees/${employeeId}/bank`, body).then(unwrap);
+export const getPayAdjustments = (month) => client.get("/hr/payroll/adjustments", { params: { month } }).then(unwrap);
+export const addPayAdjustment = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/adjustments`, body).then(unwrap);
+export const voidPayAdjustment = (id) => client.post(`/hr/payroll/adjustments/${id}/void`).then(unwrap);

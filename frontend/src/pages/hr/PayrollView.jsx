@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -55,6 +55,8 @@ export default function PayrollView() {
   const [accts, setAccts] = useState([]);
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
+  const [adjs, setAdjs] = useState([]);
+  const [af, setAf] = useState({ kind: "EARNING", name: "", amount: "" });
   const [bk, setBk] = useState({ holderName: "", accountNumber: "", bankCode: "" });
 
   const load = useCallback(async () => {
@@ -69,6 +71,8 @@ export default function PayrollView() {
     } catch { setError(true); }
   }, []);
   useEffect(() => { if (payroll?.admin) load(); }, [payroll, load]);
+  const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
+  useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
   useEffect(() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => setHistory([])); else setHistory([]); }, [emp]);
 
   if (!payroll?.admin) return <div className="crm-page"><div className="empty-state"><h2>No payroll access</h2><p>Only payroll administrators can use this. HR administrators don't automatically have it.</p></div></div>;
@@ -147,6 +151,19 @@ export default function PayrollView() {
             <button className="btn" type="submit">Save bank details</button>
           </form>
         </>}
+      </section>
+      <section>
+        <h3>One-off earnings and deductions</h3>
+        <p className="muted">For {month}: bonuses, incentives or recoveries that apply this month only. They are added to or taken from the next calculation. Recalculate after changing them. Once the month is approved they are locked.</p>
+        {emp ? <form className="crm-panel acc-form-grid" aria-label="New one-off" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayAdjustment(emp, { month, ...af }), "Added. Recalculate to include it.")) { setAf({ kind: "EARNING", name: "", amount: "" }); loadAdj(); } }}>
+          <label>Kind<select value={af.kind} onChange={(e) => setAf({ ...af, kind: e.target.value })}><option value="EARNING">Earning</option><option value="DEDUCTION">Deduction</option></select></label>
+          <label>Description<input required value={af.name} onChange={(e) => setAf({ ...af, name: e.target.value })} /></label>
+          <label>Amount<input required inputMode="decimal" value={af.amount} onChange={(e) => setAf({ ...af, amount: e.target.value })} /></label>
+          <button className="btn" type="submit">Add one-off</button>
+        </form> : <p className="muted">Choose a person under Pay setup to add one.</p>}
+        <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th /></tr></thead>
+          <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? "Earning" : "Deduction"}</td><td className="acc-num">{a.amount}</td>
+            <td>{!a.voided && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
       </section>
       <section>
         <h3>Settings and access</h3>

@@ -146,6 +146,9 @@ public class HrController {
     }
     @GetMapping("/payroll/bank-accounts") public List<Map<String, Object>> payBanks(Authentication a) { return pay.bankAccounts(ctx(a)); }
     @PutMapping("/payroll/employees/{id}/bank") public Map<String, Object> savePayBank(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.saveBank(ctx(a), id, b); }
+    @GetMapping("/payroll/adjustments") public List<Map<String, Object>> payAdjustments(Authentication a, @RequestParam String month) { return pay.adjustments(ctx(a), month); }
+    @PostMapping("/payroll/employees/{id}/adjustments") public ResponseEntity<Map<String, Object>> addPayAdjustment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addAdjustment(ctx(a), id, b)); }
+    @PostMapping("/payroll/adjustments/{id}/void") public Map<String, Object> voidPayAdjustment(Authentication a, @PathVariable String id) { return pay.voidAdjustment(ctx(a), id); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

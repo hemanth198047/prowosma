@@ -61,3 +61,6 @@ Backend full: 1,420 tests, 0 failures, 1 skipped (HrPayrollApiTest 9 incl. concu
 
 ## After payroll slice 2
 Backend full: 1,427 tests, 0 failures, 1 skipped (HrPayrollPostingApiTest 7 incl. concurrent posting). Frontend 136 files / 1,357 tests passed; vite build OK. In-memory Mongo only.
+
+## After payroll one-offs
+Backend full: 1,429 tests, 0 failures, 1 skipped. Frontend 136 files / 1,358 tests passed; vite build OK. In-memory Mongo only.

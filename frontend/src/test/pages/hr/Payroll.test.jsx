@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -31,6 +31,7 @@ function app(path, status) {
 beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
+  api.getPayAdjustments.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
   api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }], total: 1 }); api.getPayAssignments.mockResolvedValue([]);
@@ -91,7 +92,8 @@ describe("Payroll", () => {
   it("saves a new pay version with the chosen components, and grants access only for workspace admins", async () => {
     api.addPayAssignment.mockResolvedValue({}); api.setPayAdmin.mockResolvedValue({});
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
-    fireEvent.change(await screen.findByLabelText("Person"), { target: { value: "e1" } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
     fireEvent.change(await screen.findByLabelText(/Monthly basic/), { target: { value: "31000.00" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /HRA/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
@@ -146,5 +148,20 @@ describe("Payroll", () => {
     fireEvent.change(screen.getByLabelText(/Bank or branch code/), { target: { value: "BNK0001" } });
     fireEvent.click(screen.getByRole("button", { name: "Save bank details" }));
     await waitFor(() => expect(api.savePayBank).toHaveBeenCalledWith("e1", { holderName: "Asha Rao", accountNumber: "123456789012", bankCode: "BNK0001" }));
+  });
+
+  it("adds a one-off for the chosen person and month, and voids one", async () => {
+    api.addPayAdjustment.mockResolvedValue({}); api.voidPayAdjustment.mockResolvedValue({});
+    api.getPayAdjustments.mockResolvedValue([{ id: "j1", employeeId: "e1", name: "Spot bonus", kind: "EARNING", amount: "5000.00", voided: false }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText("Spot bonus")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Void" }));
+    await waitFor(() => expect(api.voidPayAdjustment).toHaveBeenCalledWith("j1"));
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Description"), { target: { value: "Incentive" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one-off" }));
+    await waitFor(() => expect(api.addPayAdjustment).toHaveBeenCalledWith("e1", { month, kind: "EARNING", name: "Incentive", amount: "250.00" }));
   });
 });

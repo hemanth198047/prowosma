@@ -1,4 +1,9 @@
 # RESUME
+## PAYROLL: PAY-009 one-off earnings and deductions done (2026-12-18, night)
+- `PayAdjustment` (pay_adjustments), endpoints /payroll/adjustments and employees/{id}/adjustments, void; calculation adds them (earnings raise gross and therefore percent-of-gross deductions; not prorated); approval refuses with STALE_RUN if any was added or voided after calculation; locked once the month is approved/posted. UI section on the Payroll tab.
+- Tests: HrPayrollApiTest now 11 (hand-worked bonus case: gross 49,950.00, deductions 5,719.50, net 44,230.50); Payroll.test.jsx 14. Backend full 1,429 pass / 0 fail / 1 skipped; frontend 1,358 pass; build OK. In-memory Mongo only.
+- Next: PAY-008 arrears (revised pay for a past month paid in a later run), PAY-011 loans/advances (instalment deductions), PAY-013 FnF, then statutory rules (fetch official sources) and TDS.
+
 ## PAYROLL slice 2 done (2026-12-18, later): PAY-014 journal on posting (PARTIAL/UNVERIFIED), PAY-015 bank file (GENERATED_NOT_RELEASED), PAY-016 reconciliation.
 - New: run status POSTED; `HrPayroll.post/bankFile/reconciliation/saveBank`; model PayBankAccount (pay_bank_accounts); PaySettings gained 3 account ids; journal kind PAYROLL (reverse guard added in AccJournals); endpoints post, reconciliation, bank-file, bank-accounts, employees/{id}/bank; UI buttons and bank form in PayrollView.
 - Tests: HrPayrollPostingApiTest 7 (balanced journal, idempotent, 4 concurrent posts = 1 journal, refusals, currency mismatch, bank file, tamper detection, access); Payroll.test.jsx 13. Backend full 1,427 pass / 0 fail / 1 skipped; frontend 1,357 pass; vite build OK. In-memory Mongo only; no browser.

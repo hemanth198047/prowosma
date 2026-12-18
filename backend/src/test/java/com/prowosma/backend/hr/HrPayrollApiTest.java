@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -255,5 +255,54 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(off)).isEqualTo(404); assertThat(raw(off)).contains("FEATURE_DISABLED");
         assertThat(status(call(get(BASE + "/employees"), ownerToken(), workspaceId, null))).as("HR itself stays on").isEqualTo(200);
         assertThat(owner(get(BASE + "/status"), null, 200).get("payroll").get("enabled").asBoolean()).isFalse();
+    }
+
+    String adj(String emp, String kind, String name, String amount) throws Exception {
+        return owner(post(BASE + "/payroll/employees/" + emp + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"" + kind + "\",\"name\":\"" + name + "\",\"amount\":\"" + amount + "\"}", 201).get("id").asText();
+    }
+
+    @Test void oneOffEarningsAndDeductionsFlowIntoGrossAndNetWithHandWorkedAmounts() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, M, "31000.00", standardItems());
+        String bonus = adj(a, "EARNING", "Spot bonus", "5000.00");
+        adj(a, "DEDUCTION", "Equipment recovery", "1000.00");
+        calc(M);
+        JsonNode s = slips(M).get(a);
+        // gross 44,950 + 5,000 one-off = 49,950; welfare 1% of gross = 499.50; deductions 3,720 + 500 + 499.50 + 1,000 = 5,719.50; net 44,230.50
+        eq(s, "gross", "49950.00"); eq(s, "totalDeductions", "5719.50"); eq(s, "net", "44230.50");
+        eq(line(s, "Spot bonus"), "amount", "5000.00"); assertThat(line(s, "Spot bonus").get("basis").asText()).contains("one-off");
+        // voiding it takes it out again, but only after recalculating, and approval is refused until then
+        owner(post(BASE + "/payroll/adjustments/" + bonus + "/void"), null, 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        calc(M);
+        eq(slips(M).get(a), "gross", "44950.00"); eq(slips(M).get(a), "net", "39280.50");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        // once approved nothing can be added or voided for that month
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/adjustments"), ownerToken(), workspaceId, "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Late\",\"amount\":\"1.00\"}"))).contains("PAYROLL_LOCKED");
+        assertThat(raw(call(post(BASE + "/payroll/adjustments/" + bonus + "/void"), ownerToken(), workspaceId, null))).contains("PAYROLL_LOCKED");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).size()).isEqualTo(2);
+    }
+
+    @Test void oneOffsAreValidatedAndOnlyForPayrollAdministratorsInTheirOwnWorkspace() throws Exception {
+        String a = hire("Full", "a@corp.test", "2025-03-16");
+        String path = BASE + "/payroll/employees/" + a + "/adjustments";
+        owner(post(path), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"0\"}", 400);
+        owner(post(path), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1.234\"}", 400);
+        owner(post(path), "{\"month\":\"2025-03\",\"kind\":\"BONUS\",\"name\":\"X\",\"amount\":\"1\"}", 400);
+        owner(post(path), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\" \",\"amount\":\"1\"}", 400);
+        owner(post(path), "{\"month\":\"2025-02\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1\"}", 400);                       // before joining
+        owner(post(path), "{\"month\":\"" + YearMonth.now().plusMonths(1) + "\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1\"}", 400);
+        owner(post(BASE + "/payroll/employees/nobody/adjustments"), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1\"}", 404);
+        String id = adj(a, "EARNING", "Fine", "10.00");
+        assertThat(status(asMember(post(path), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1\"}"))).isEqualTo(403);
+        assertThat(status(asMember(get(BASE + "/payroll/adjustments?month=" + M), null))).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + id + "/void"), null))).isEqualTo(403);
+        assertThat(status(call(post(BASE + "/payroll/adjustments/" + id + "/void"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        assertThat(json(call(get(BASE + "/payroll/adjustments?month=" + M), otherOwnerToken(), otherWorkspaceId, null)).size()).isZero();
+        // a one-off that makes net negative refuses the whole run like any other
+        assign(a, M, "1000.00", "[]");
+        adj(a, "DEDUCTION", "Too much", "5000.00");
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("NEGATIVE_NET");
     }
 }

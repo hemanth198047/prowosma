@@ -368,7 +368,10 @@ public class HrPayroll {
                 else { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
                 p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
             }
+            List<PayAdjustment> oneOffs = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)).with(Sort.by("createdAt")), PayAdjustment.class);
+            for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING")) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
             BigDecimal ded = BigDecimal.ZERO;
+            for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
             for (PayAssignment.Item i : items) {
                 PayComponent pc = comps.get(i.getComponentId());
                 if (!pc.getKind().equals("DEDUCTION")) continue;
@@ -396,10 +399,62 @@ public class HrPayroll {
         if (!"CALCULATED".equals(r.getStatus())) throw HrException.conflict("NOT_CALCULATED", "Only a calculated run can be approved (this one is " + r.getStatus() + ").");
         if (settings(c.org()).isRequireSeparateApprover() && c.email().equalsIgnoreCase(r.getCalculatedBy()))
             throw HrException.forbidden("The person who calculated payroll can't also approve it. Ask another payroll administrator, or turn off \"separate approver\" in payroll settings.");
+        Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()));
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).andOperator(changed)), PayAdjustment.class))
+            throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
         PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
                 new Update().set("status", "APPROVED").set("approvedBy", c.email()).set("approvedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
         if (done == null) throw HrException.conflict("RUN_CHANGED", "This run was recalculated or approved by someone else. Reload and check it again.");
         return runView(done);
+    }
+
+    // ───────────────────────── one-off earnings and deductions ─────────────────────────
+    private Map<String, Object> adjView(PayAdjustment a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("kind", a.getKind()); m.put("name", a.getName()); m.put("amount", a.getAmount()); m.put("note", a.getNote()); m.put("voided", a.isVoided()); m.put("createdBy", a.getCreatedBy());
+        return m;
+    }
+
+    private void requireOpenMonth(HrContext.Ctx c, String month) {
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(month).and("status").in("APPROVED", "POSTED")), PayrollRun.class))
+            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + month + " is already approved. Put it in a later month.");
+    }
+
+    public List<Map<String, Object>> adjustments(HrContext.Ctx c, String monthText) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayAdjustment a : mongo.find(Query.query(org(c.org()).and("month").is(month(monthText, "month").toString())).with(Sort.by("createdAt")), PayAdjustment.class)) out.add(adjView(a));
+        return out;
+    }
+
+    public Map<String, Object> addAdjustment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        YearMonth ym = month(b.get("month"), "month");
+        if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        if (e.getExitDate() != null && ym.atDay(1).toString().compareTo(e.getExitDate()) > 0) throw HrException.invalid("AFTER_EXIT", "That month is after this person left.");
+        requireOpenMonth(c, ym.toString());
+        String kind = String.valueOf(b.get("kind"));
+        if (!kind.equals("EARNING") && !kind.equals("DEDUCTION")) throw HrException.invalid("INVALID_KIND", "The kind must be EARNING or DEDUCTION.");
+        String name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+        if (name.isEmpty() || name.length() > 80) throw HrException.invalid("INVALID_NAME", "Enter a name of at most 80 characters.");
+        String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
+        if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind(kind); a.setName(name);
+        a.setAmount(money(b.get("amount"), "The amount", cur, false)); a.setNote(note == null || note.isEmpty() ? null : note); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        mongo.insert(a);
+        return adjView(a);
+    }
+
+    public Map<String, Object> voidAdjustment(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
+        if (a == null) throw HrException.notFound("adjustment");
+        requireOpenMonth(c, a.getMonth());
+        PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
+        return adjView(done != null ? done : a);
     }
 
     // ───────────────────────── bank details ─────────────────────────
