@@ -47,6 +47,21 @@ public class AccJournals {
     private static Criteria org(AccContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
 
     public AccJournalEntry post(AccContext.Ctx c, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> lines) {
+        return postKind(c, "MANUAL", date, memo, reference, idempotencyKey, lines);
+    }
+
+    /** Posts an entry created by a sub-ledger (an invoice or a receipt). Same checks and atomic insert as a manual entry, but not reversible from the journal list. */
+    public AccJournalEntry postSystem(AccContext.Ctx c, String kind, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> lines) {
+        return postKind(c, kind, date, memo, reference, idempotencyKey, lines);
+    }
+
+    /** Reverses an entry that a sub-ledger posted (voiding an invoice). */
+    public AccJournalEntry reverseSystem(AccContext.Ctx c, String entryId, String date, String memo) {
+        c.require(AccAction.POST_JOURNAL);
+        return reverseEntry(c, load(c, entryId), date, memo);
+    }
+
+    private AccJournalEntry postKind(AccContext.Ctx c, String kind, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> lines) {
         c.require(AccAction.POST_JOURNAL);
         AccSettings settings = periods.settings(c);
         JournalRules.Checked checked = JournalRules.check(lines, settings.getBaseCurrency());
@@ -66,8 +81,11 @@ public class AccJournals {
             if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "One of the accounts doesn't exist in this workspace.");
             if (a.isGroup()) throw AccException.invalid("ACCOUNT_GROUP", a.getCode() + " " + a.getName() + " is a group account. Post to one of the accounts under it.");
             if (!a.isActive()) throw AccException.invalid("ACCOUNT_ARCHIVED", a.getCode() + " " + a.getName() + " is archived. Restore it or choose another account.");
+            // The receivables control account is only moved by invoices and receipts, so the customer balances always agree with the ledger.
+            if ("MANUAL".equals(kind) && a.getId().equals(settings.getReceivablesAccountId()))
+                throw AccException.invalid("CONTROL_ACCOUNT", a.getCode() + " " + a.getName() + " is the receivables control account. Raise an invoice or record a receipt instead of a manual entry.");
         }
-        return insert(c, build(c, d, m, ref, key, fp, settings.getBaseCurrency(), checked.lines(), checked.total(), accounts, "MANUAL", null), "JOURNAL_POSTED");
+        return insert(c, build(c, d, m, ref, key, fp, settings.getBaseCurrency(), checked.lines(), checked.total(), accounts, kind, null), "JOURNAL_POSTED");
     }
 
     /** Posts the opposite of an entry. Asking again returns the reversal that already exists. */
@@ -75,6 +93,7 @@ public class AccJournals {
         c.require(AccAction.POST_JOURNAL);
         AccJournalEntry orig = load(c, id);
         if ("REVERSAL".equals(orig.getKind())) throw AccException.conflict("REVERSAL_OF_REVERSAL", "This entry is already a reversal. Post a new entry instead.");
+        if ("INVOICE".equals(orig.getKind()) || "RECEIPT".equals(orig.getKind())) throw AccException.conflict("SUBLEDGER_ENTRY", "This entry came from an invoice or a receipt. Void the invoice instead of reversing the entry.");
         if ("CLOSING".equals(orig.getKind())) throw AccException.conflict("CLOSING_ENTRY", "A closing entry is undone by reopening the fiscal year, not by reversing it here.");
         return reverseEntry(c, orig, date, memo);
     }

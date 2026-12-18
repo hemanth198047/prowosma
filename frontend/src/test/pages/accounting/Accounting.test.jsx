@@ -6,17 +6,18 @@ import { ToastContext } from "../../../components/ToastContext";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
 import AccountingLayout from "../../../pages/accounting/AccountingLayout";
 import JournalsView from "../../../pages/accounting/JournalsView";
 import DraftsView from "../../../pages/accounting/DraftsView";
+import { CustomersView, InvoicesView, AgeingView } from "../../../pages/accounting/ReceivablesView";
 import SetupView from "../../../pages/accounting/SetupView";
 import ChartView from "../../../pages/accounting/ChartView";
 import { TrialBalanceView, ProfitAndLossView, BalanceSheetView } from "../../../pages/accounting/ReportsView";
-import { toMinor, fromMinor, totals, fmt, today } from "../../../pages/accounting/accHelpers";
+import { toMinor, fromMinor, totals, fmt, today, lineMinor } from "../../../pages/accounting/accHelpers";
 
 const ACCOUNTS = [
   { id: "a1", code: "1120", name: "Bank", rootType: "ASSET", group: false, active: true },
@@ -33,6 +34,9 @@ function app(path = "/accounting") {
           <Route index element={<JournalsView />} />
           <Route path="accounts" element={<ChartView />} />
           <Route path="drafts" element={<DraftsView />} />
+          <Route path="customers" element={<CustomersView />} />
+          <Route path="invoices" element={<InvoicesView />} />
+          <Route path="ageing" element={<AgeingView />} />
           <Route path="setup" element={<SetupView />} />
           <Route path="trial-balance" element={<TrialBalanceView />} />
           <Route path="profit-and-loss" element={<ProfitAndLossView />} />
@@ -55,6 +59,9 @@ beforeEach(() => {
 describe("accounting money helpers", () => {
   it("parses decimals exactly and rejects too many decimals", () => {
     expect(toMinor("1,000.50")).toBe(100050n);
+    expect(toMinor("1,00,000.5")).toBe(10000050n);      // lakh grouping
+    expect(toMinor("100,30")).toBeNull();               // a decimal comma is refused, never read as 10030
+    expect(toMinor("10,00")).toBeNull();
     expect(toMinor("0.1")).toBe(10n);
     expect(toMinor("")).toBe(0n);
     expect(toMinor("1.234")).toBeNull();
@@ -70,6 +77,14 @@ describe("accounting money helpers", () => {
   it("flags an unbalanced or invalid entry", () => {
     expect(totals([{ debit: "10", credit: "" }, { debit: "", credit: "9.99" }]).balanced).toBe(false);
     expect(totals([{ debit: "abc", credit: "" }, { debit: "", credit: "1" }]).valid).toBe(false);
+  });
+  it("line amounts are quantity times price rounded half up, exactly", () => {
+    expect(lineMinor("3", "100.10")).toBe(30030n);
+    expect(lineMinor("0.5", "200")).toBe(10000n);
+    expect(lineMinor("0.3333", "1")).toBe(33n);        // 0.3333 → 0.33
+    expect(lineMinor("0.3350", "1")).toBe(34n);        // 0.335 rounds half up
+    expect(lineMinor("1.00001", "1")).toBeNull();      // more than 4 decimals
+    expect(lineMinor("2", "abc")).toBeNull();
   });
   it("today() is the local calendar date, not the UTC date", () => {
     vi.useFakeTimers();
@@ -326,5 +341,98 @@ describe("draft journals", () => {
     api.listDrafts.mockRejectedValue(new Error("x"));
     app("/accounting/drafts");
     expect(await screen.findByText("Couldn't load drafts.")).toBeTruthy();
+  });
+});
+
+describe("receivables", () => {
+  const INV = (over = {}) => ({ outstandingMinor: 40030, outstanding: "400.30", paid: false, ...over, invoice: { id: "i1", label: "INV-000001", partyId: "c1", partyName: "Acme", issueDate: "2026-01-10", dueDate: "2026-02-09", total: "400.30", status: "ISSUED", paidMinor: 0, totalMinor: 40030, currency: "INR", lines: [], ...over.invoice } });
+  beforeEach(() => {
+    api.getAccounts.mockResolvedValue([...ACCOUNTS, { id: "a3", code: "4200", name: "Service income", rootType: "INCOME", group: false, active: true }, { id: "ar", code: "1200", name: "Receivables", rootType: "ASSET", group: false, active: true }]);
+    api.getAccSettings.mockResolvedValue({ baseCurrency: "INR", receivablesAccountId: "ar" });
+    api.getCustomers.mockResolvedValue([{ id: "c1", name: "Acme", active: true, termsDays: 30 }]);
+    api.listInvoices.mockResolvedValue([]);
+  });
+
+  it("adds a customer and shows the server's reason for a duplicate", async () => {
+    api.getCustomers.mockResolvedValue([]);
+    api.saveCustomer.mockRejectedValue({ response: { data: { message: "A customer called \"Acme\" already exists." } } });
+    app("/accounting/customers");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByText("Add customer"));
+    expect(await screen.findByText(/already exists/)).toBeTruthy();
+  });
+
+  it("saves an invoice draft with exact prices and computes the total", async () => {
+    api.saveInvoice.mockResolvedValue({ id: "i1" });
+    app("/accounting/invoices");
+    fireEvent.click(await screen.findByText("New invoice"));
+    fireEvent.change(await screen.findByLabelText("Customer"), { target: { value: "c1" } });
+    fireEvent.change(screen.getByLabelText("Income account, line 1"), { target: { value: "a2" } });
+    fireEvent.change(screen.getByLabelText("Quantity, line 1"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Unit price, line 1"), { target: { value: "100.10" } });
+    expect(screen.getAllByText("300.30").length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByText("Save draft"));
+    await waitFor(() => expect(api.saveInvoice).toHaveBeenCalledTimes(1));
+    const [id, body] = api.saveInvoice.mock.calls[0];
+    expect(id).toBeUndefined();
+    expect(body).toMatchObject({ partyId: "c1", dueDate: null });
+    expect(body.lines[0]).toMatchObject({ accountId: "a2", quantity: "3", unitPrice: "100.10" });
+  });
+
+  it("tells the user to choose the receivables account when none is set", async () => {
+    api.getAccSettings.mockResolvedValue({ baseCurrency: "INR" });
+    app("/accounting/invoices");
+    expect(await screen.findByText(/Choose the receivables account in Setup/)).toBeTruthy();
+  });
+
+  it("offers the right actions for each invoice state", async () => {
+    api.listInvoices.mockResolvedValue([
+      INV({ invoice: { id: "d", label: null, status: "DRAFT" } }),
+      INV(),
+      INV({ invoice: { id: "p", label: "INV-000002", paidMinor: 100 } }),
+      INV({ invoice: { id: "v", label: "INV-000003", status: "VOID" } }),
+    ]);
+    app("/accounting/invoices");
+    await screen.findByText("INV-000001");
+    expect(screen.getAllByRole("button", { name: "Issue" })).toHaveLength(1);            // only the draft
+    expect(screen.getAllByRole("button", { name: "Record receipt" })).toHaveLength(2);   // the two issued ones
+    expect(screen.getAllByRole("button", { name: "Void" })).toHaveLength(1);             // not the one with money against it, not the void one
+  });
+
+  it("records a receipt for the outstanding amount with an idempotency key", async () => {
+    api.listInvoices.mockResolvedValue([INV()]);
+    api.recordReceipt.mockResolvedValue(INV());
+    app("/accounting/invoices");
+    fireEvent.click(await screen.findByText("Record receipt"));
+    fireEvent.change(await screen.findByLabelText("Paid into"), { target: { value: "a1" } });
+    expect(screen.getByLabelText("Amount received").value).toBe("400.30");
+    fireEvent.change(screen.getByLabelText("Amount received"), { target: { value: "100,30" } });
+    fireEvent.click(screen.getByText("Record receipt", { selector: "button[type=submit]" }));
+    expect(await screen.findByText("Enter an amount above zero.")).toBeTruthy();   // a comma is not a decimal point
+    fireEvent.change(screen.getByLabelText("Amount received"), { target: { value: "100.30" } });
+    fireEvent.click(screen.getByText("Record receipt", { selector: "button[type=submit]" }));
+    await waitFor(() => expect(api.recordReceipt).toHaveBeenCalledTimes(1));
+    const [id, body, key] = api.recordReceipt.mock.calls[0];
+    expect(id).toBe("i1");
+    expect(body).toMatchObject({ amount: "100.30", bankAccountId: "a1" });
+    expect(typeof key).toBe("string");
+  });
+
+  it("shows the ageing buckets and the ledger reconciliation, or the warning", async () => {
+    const row = { partyId: "c1", partyName: "Acme", current: "0.00", d1to30: "100.00", d31to60: "200.00", d61to90: "0.00", over90: "0.00", total: "300.00" };
+    api.getAgeing.mockResolvedValue({ asOf: "2026-03-15", currency: "INR", rows: [row], totals: { ...row, partyName: "Total" }, ledgerBalance: "300.00", reconciled: true, note: null });
+    const { unmount } = app("/accounting/ageing");
+    expect(await screen.findByText(/match the receivables account/)).toBeTruthy();
+    expect(screen.getAllByText("200.00").length).toBeGreaterThan(0);
+    unmount();
+    api.getAgeing.mockResolvedValue({ asOf: "2026-03-15", currency: "INR", rows: [], totals: { ...row, total: "0.00" }, ledgerBalance: "5.00", reconciled: false, note: "Customer balances don't match the receivables account in the ledger." });
+    app("/accounting/ageing");
+    expect(await screen.findByText(/don't match the receivables account/)).toBeTruthy();
+  });
+
+  it("shows an error when invoices can't load", async () => {
+    api.listInvoices.mockRejectedValue(new Error("x"));
+    app("/accounting/invoices");
+    expect(await screen.findByText("Couldn't load invoices.")).toBeTruthy();
   });
 });

@@ -4,7 +4,12 @@ export const digits = (currency) => DIGITS[currency] ?? 2;
 
 /** "1,000.50" → 100050n (minor units). null when it isn't a valid non-negative amount with at most `d` decimals. */
 export function toMinor(text, d = 2) {
-  const t = String(text ?? "").trim().replace(/,/g, "");
+  let t = String(text ?? "").trim();
+  if (t.includes(",")) {
+    // Commas are only thousands separators (1,000.50 or 1,00,000.50). "100,30" is refused rather than read as 10030.
+    if (!/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t)) return null;
+    t = t.replace(/,/g, "");
+  }
   if (t === "") return 0n;
   const m = /^(\d+)(?:\.(\d*))?$/.exec(t);
   if (!m) return null;
@@ -45,3 +50,16 @@ export const today = () => {
   return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 };
 export const ROOT_LABEL = { ASSET: "Asset", LIABILITY: "Liability", EQUITY: "Equity", INCOME: "Income", EXPENSE: "Expense" };
+
+/** quantity (up to 4 decimals) × unit price, rounded half up to the currency's decimals, in minor units. null when either isn't a valid number. */
+export function lineMinor(qty, price, d = 2) {
+  const q = String(qty ?? "").trim() || "0";
+  const qm = /^(\d+)(?:\.(\d{0,4}))?$/.exec(q);
+  const pm = toMinor(price, d);
+  if (!qm || pm === null) return null;
+  const frac = (qm[2] || "").padEnd(4, "0");
+  const qScaled = BigInt(qm[1] + frac);          // quantity × 10^4
+  const prod = qScaled * pm;                      // × 10^4 of the minor amount
+  const half = 5000n;
+  return (prod + half) / 10000n;
+}

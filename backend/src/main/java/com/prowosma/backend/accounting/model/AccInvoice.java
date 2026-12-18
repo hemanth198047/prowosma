@@ -1,0 +1,52 @@
+package com.prowosma.backend.accounting.model;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/** A sales invoice. A DRAFT can be edited; once ISSUED it is posted to the ledger and never edited again (void it, or take a receipt). */
+@Data
+@Document("acc_invoices")
+public class AccInvoice {
+    @Id private String id;
+    private String organizationId;
+    private String partyId;
+    private String partyName;
+    /** Null while a draft, so draft invoices never collide on the unique number index. */
+    private Long number;
+    private String label;
+    private String issueDate;
+    private String dueDate;
+    private String memo;
+    private String currency;
+    private List<Line> lines = new ArrayList<>();
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal total = BigDecimal.ZERO;
+    /** Whole minor units (paise, cents): what the atomic payment reservation compares, so two receipts can never take more than the total. */
+    private long totalMinor;
+    private long paidMinor;
+    /** DRAFT, ISSUED or VOID. "Paid" is derived: ISSUED with nothing outstanding. */
+    private String status = "DRAFT";
+    private String entryId;
+    private String voidEntryId;
+    private String createdBy;
+    private Instant createdAt;
+    private Instant updatedAt;
+    @Version private Long version;
+
+    @Data
+    public static class Line {
+        private String description;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal quantity = BigDecimal.ONE;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal unitPrice = BigDecimal.ZERO;
+        private String accountId;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount = BigDecimal.ZERO;
+    }
+}

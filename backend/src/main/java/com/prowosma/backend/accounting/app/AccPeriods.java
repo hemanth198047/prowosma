@@ -117,6 +117,23 @@ public class AccPeriods {
         return saved;
     }
 
+    public AccSettings setReceivablesAccount(AccContext.Ctx c, String accountId) {
+        c.require(AccAction.MANAGE_PERIODS);
+        AccSettings s = settings(c);
+        if (accountId != null && accountId.equals(s.getReceivablesAccountId())) return s;
+        if (mongo.exists(Query.query(org(c).and("status").is("ISSUED")), com.prowosma.backend.accounting.model.AccInvoice.class))
+            throw AccException.conflict("RECEIVABLES_FIXED", "The receivables account can't change once an invoice has been issued.");
+        com.prowosma.backend.accounting.model.AccAccount a = accountId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(accountId)), com.prowosma.backend.accounting.model.AccAccount.class);
+        if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "Choose an account from this workspace's chart.");
+        if (a.isGroup() || !a.isActive() || !"ASSET".equals(a.getRootType())) throw AccException.invalid("RECEIVABLES_ACCOUNT", "The receivables account must be an active asset account that isn't a group.");
+        if (mongo.exists(Query.query(org(c).and("lines.accountId").is(accountId)), com.prowosma.backend.accounting.model.AccJournalEntry.class))
+            throw AccException.conflict("RECEIVABLES_USED", "That account already has manual postings, which would not match customer balances. Choose an account with no postings.");
+        s.setReceivablesAccountId(accountId);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "RECEIVABLES_ACCOUNT_SET", "SETTINGS", saved.getId(), mapOf("from", String.valueOf(s.getReceivablesAccountId()), "to", a.getCode()));
+        return saved;
+    }
+
     public AccSettings setCurrency(AccContext.Ctx c, String currency) {
         c.require(AccAction.MANAGE_PERIODS);
         if (!AccMoney.validCurrency(currency)) throw AccException.invalid("CURRENCY", "Use a three-letter currency code such as INR or USD.");

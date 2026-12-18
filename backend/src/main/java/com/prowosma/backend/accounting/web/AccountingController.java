@@ -28,9 +28,10 @@ public class AccountingController {
     private final AccJournals journals;
     private final AccReports reports;
     private final AccDrafts drafts;
+    private final AccReceivables receivables;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -123,6 +124,31 @@ public class AccountingController {
     @PostMapping("/drafts/{id}/approve") public AccDraft approveDraft(Authentication a, @PathVariable String id) { return drafts.approve(ctx(a), id); }
     @PostMapping("/drafts/{id}/reject") public AccDraft rejectDraft(Authentication a, @PathVariable String id, @RequestBody ReasonBody b) { return drafts.reject(ctx(a), id, b.reason()); }
     @PutMapping("/settings/self-approval") public AccSettings selfApproval(Authentication a, @RequestBody Map<String, Object> b) { return periods.setSelfApproval(ctx(a), Boolean.parseBoolean(str(b.get("allowed")))); }
+
+    // ── receivables ──
+    public record PartyBody(String name, String email, String taxId, Integer termsDays, Boolean active) {}
+    public record InvLine(String description, BigDecimal quantity, BigDecimal unitPrice, String accountId) {}
+    public record InvoiceBody(String partyId, String issueDate, String dueDate, String memo, List<InvLine> lines) {}
+    public record ReceiptBody(String date, BigDecimal amount, String bankAccountId, String reference) {}
+    private static List<AccReceivables.LineIn> invLines(List<InvLine> in) {
+        List<AccReceivables.LineIn> out = new ArrayList<>();
+        if (in != null) for (InvLine l : in) out.add(l == null ? null : new AccReceivables.LineIn(l.description(), l.quantity(), l.unitPrice(), l.accountId()));
+        return out;
+    }
+    @GetMapping("/customers") public List<AccParty> customers(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return receivables.parties(ctx(a), includeInactive); }
+    @PostMapping("/customers") public ResponseEntity<AccParty> createCustomer(Authentication a, @RequestBody PartyBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(receivables.createParty(ctx(a), b.name(), b.email(), b.taxId(), b.termsDays())); }
+    @PutMapping("/customers/{id}") public AccParty updateCustomer(Authentication a, @PathVariable String id, @RequestBody PartyBody b) { return receivables.updateParty(ctx(a), id, b.name(), b.email(), b.taxId(), b.termsDays(), b.active()); }
+    @GetMapping("/invoices") public List<AccReceivables.InvoiceView> invoices(Authentication a, @RequestParam(required = false) String status, @RequestParam(required = false) String partyId) { return receivables.invoices(ctx(a), status, partyId); }
+    @GetMapping("/invoices/{id}") public AccReceivables.InvoiceView invoice(Authentication a, @PathVariable String id) { return receivables.invoiceView(ctx(a), id); }
+    @PostMapping("/invoices") public ResponseEntity<AccInvoice> createInvoice(Authentication a, @RequestBody InvoiceBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(receivables.createDraft(ctx(a), b.partyId(), b.issueDate(), b.dueDate(), b.memo(), invLines(b.lines()))); }
+    @PutMapping("/invoices/{id}") public AccInvoice updateInvoice(Authentication a, @PathVariable String id, @RequestBody InvoiceBody b) { return receivables.updateDraft(ctx(a), id, b.partyId(), b.issueDate(), b.dueDate(), b.memo(), invLines(b.lines())); }
+    @DeleteMapping("/invoices/{id}") public ResponseEntity<Void> discardInvoice(Authentication a, @PathVariable String id) { receivables.discardDraft(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @PostMapping("/invoices/{id}/issue") public AccReceivables.InvoiceView issueInvoice(Authentication a, @PathVariable String id) { return receivables.issue(ctx(a), id); }
+    @PostMapping("/invoices/{id}/void") public AccReceivables.InvoiceView voidInvoice(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return receivables.voidInvoice(ctx(a), id, b == null ? null : str(b.get("date"))); }
+    @PostMapping("/invoices/{id}/receipts") public ResponseEntity<AccReceivables.InvoiceView> receipt(Authentication a, @PathVariable String id, @RequestBody ReceiptBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(receivables.receive(ctx(a), id, b.date(), b.amount(), b.bankAccountId(), b.reference(), key)); }
+    @GetMapping("/reports/receivables-ageing") public AccReceivables.Ageing ageing(Authentication a, @RequestParam(required = false) String asOf) { return receivables.ageing(ctx(a), asOf); }
+    @PutMapping("/settings/receivables-account") public AccSettings receivablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setReceivablesAccount(ctx(a), str(b.get("accountId"))); }
 
     @PostMapping("/journals/{id}/reverse")
     public ResponseEntity<AccJournalEntry> reverse(Authentication a, @PathVariable String id, @RequestBody ReverseBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(journals.reverse(ctx(a), id, b.date(), b.memo())); }

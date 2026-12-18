@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Native accounting end to end through the HTTP API with an embedded database: posting rules, idempotency, locks, reversal, reports, roles and tenant isolation. */
 class AccountingApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/accounting";
-    static final String[] COLLECTIONS = {"acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
+    static final String[] COLLECTIONS = {"acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts", "workspace_configs"};
 
     @Autowired ObjectMapper om;
     Map<String, String> ids = new HashMap<>();   // account code -> id

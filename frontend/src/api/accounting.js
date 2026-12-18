@@ -40,3 +40,16 @@ export const submitDraft = (id) => client.post(`/accounting/drafts/${id}/submit`
 export const approveDraft = (id) => client.post(`/accounting/drafts/${id}/approve`).then(unwrap);
 export const rejectDraft = (id, reason) => client.post(`/accounting/drafts/${id}/reject`, { reason }).then(unwrap);
 export const setSelfApproval = (allowed) => client.put("/accounting/settings/self-approval", { allowed }).then(unwrap);
+
+export const getCustomers = (includeInactive = false) => client.get("/accounting/customers", { params: { includeInactive } }).then(unwrap);
+export const saveCustomer = (id, body) => (id ? client.put(`/accounting/customers/${id}`, body) : client.post("/accounting/customers", body)).then(unwrap);
+export const listInvoices = (params) => client.get("/accounting/invoices", { params }).then(unwrap);
+export const getInvoice = (id) => client.get(`/accounting/invoices/${id}`).then(unwrap);
+export const saveInvoice = (id, body) => (id ? client.put(`/accounting/invoices/${id}`, body) : client.post("/accounting/invoices", body)).then(unwrap);
+export const discardInvoice = (id) => client.delete(`/accounting/invoices/${id}`).then(unwrap);
+export const issueInvoice = (id) => client.post(`/accounting/invoices/${id}/issue`).then(unwrap);
+export const voidInvoice = (id, date) => client.post(`/accounting/invoices/${id}/void`, { date }).then(unwrap);
+// The key makes a double click or a retry after a lost response record one receipt, not two.
+export const recordReceipt = (id, body, key) => client.post(`/accounting/invoices/${id}/receipts`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
+export const getAgeing = (params) => client.get("/accounting/reports/receivables-ageing", { params }).then(unwrap);
+export const setReceivablesAccount = (accountId) => client.put("/accounting/settings/receivables-account", { accountId }).then(unwrap);

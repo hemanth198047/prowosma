@@ -755,6 +755,150 @@
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
       "limitations": "P&L and balance sheet are computed in memory (50,000-entry cap), single currency, no comparatives or cash-flow statement, no export. Balance sheet shows unclosed earnings inside equity until the year is closed."
+    },
+    {
+      "id": "ACC-013",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Customers (name, email, tax number, payment terms, archive)",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingReceivablesApiTest (10) passed 2026-12-18 against in-memory Mongo incl. an 8-thread concurrent-receipt test; frontend vitest src/test/pages/accounting",
+      "limitations": "Customers only (no vendors); no addresses, contacts, credit limits or statements; not linked to CRM companies"
+    },
+    {
+      "id": "ACC-014",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Sales invoices: draft, issue (numbered, posted to ledger, then locked), void while unpaid",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingReceivablesApiTest (10) passed 2026-12-18 against in-memory Mongo incl. an 8-thread concurrent-receipt test; frontend vitest src/test/pages/accounting",
+      "limitations": "No tax/GST, discounts, PDF, emailing, recurring invoices, attachments, or credit notes; base currency only; void only before any receipt"
+    },
+    {
+      "id": "ACC-015",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Receipts against invoices (partial and full, overpayment-proof, idempotent, posted Dr bank Cr receivables)",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingReceivablesApiTest (10) passed 2026-12-18 against in-memory Mongo incl. an 8-thread concurrent-receipt test; frontend vitest src/test/pages/accounting",
+      "limitations": "Receipts can't be edited or deleted and there is no refund/reversal path yet; no bank-statement matching; no unallocated payments or payment on account"
+    },
+    {
+      "id": "ACC-016",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Receivables ageing report that reconciles to the ledger control account",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingReceivablesApiTest (10) passed 2026-12-18 against in-memory Mongo incl. an 8-thread concurrent-receipt test; frontend vitest src/test/pages/accounting",
+      "limitations": "Computed in memory; fixed buckets (current, 1-30, 31-60, 61-90, 90+); no per-invoice drilldown or export; excludes invoices voided later"
+    },
+    {
+      "id": "ACC-017",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Accounts payable: vendors, bills, payments, payables ageing",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Mirror of receivables"
+    },
+    {
+      "id": "ACC-018",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Tax (GST/VAT) on invoices and bills, tax reports",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Needs jurisdiction rules reviewed by a specialist"
+    },
+    {
+      "id": "ACC-019",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Credit notes and refunds",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": "Needed to correct a paid invoice"
+    },
+    {
+      "id": "ACC-020",
+      "module": "Accounting",
+      "master_part": 9,
+      "category": "Receivables",
+      "name": "Bank accounts and statement reconciliation",
+      "reference_products": [
+        "Xero",
+        "ERPNext"
+      ],
+      "source_urls": [],
+      "date_researched": null,
+      "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
+      "status": "NOT_STARTED",
+      "verification": "N/A",
+      "evidence": null,
+      "limitations": ""
     }
   ]
 }

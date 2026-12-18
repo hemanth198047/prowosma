@@ -37,6 +37,11 @@ public class AccIndexes {
             mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "lines.accountId", "date"));
             mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "reversesId"));
             mongo.indexOps("acc_drafts").ensureIndex(on(false, "organizationId", "status", "updatedAt"));
+            mongo.indexOps("acc_parties").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("acc_invoices").ensureIndex(on(false, "organizationId", "number"));   // numbers come from an atomic counter; a unique index would need a partial filter to skip drafts
+            mongo.indexOps("acc_invoices").ensureIndex(on(false, "organizationId", "status", "issueDate"));
+            mongo.indexOps("acc_receipts").ensureIndex(on(false, "organizationId", "invoiceId"));
+            mongo.indexOps("acc_receipts").ensureIndex(on(true, "organizationId", "idempotencyKey"));   // every receipt has one: the caller's key or a generated one
             mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
         } catch (RuntimeException e) {
             log.warn("Accounting indexes could not be ensured: {}", e.getMessage());

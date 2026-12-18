@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -12,6 +12,8 @@ export default function SetupView() {
   const [settings, setSettings] = useState(null);
   const [members, setMembers] = useState([]);
   const [equity, setEquity] = useState([]);
+  const [assets, setAssets] = useState([]);
+  const [arAccount, setArAccount] = useState("");
   const [closing, setClosing] = useState({ yearId: "", accountId: "" });
   const [error, setError] = useState(false);
   const [fy, setFy] = useState({ name: "", startDate: "", endDate: "" });
@@ -25,8 +27,8 @@ export default function SetupView() {
     try {
       setError(false);
       const [y, s] = await Promise.all([getFiscalYears(), getAccSettings()]);
-      if (manage) { try { setEquity((await getAccounts()).filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
-      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setCurrency(s.baseCurrency || "");
+      if (manage) { try { const all = await getAccounts(); setEquity(all.filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); setAssets(all.filter((a) => a.rootType === "ASSET" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
+      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setArAccount(s.receivablesAccountId || ""); setCurrency(s.baseCurrency || "");
       if (people) setMembers(await getAccMembers());
     } catch { setError(true); }
   }, [people, manage]);
@@ -103,6 +105,20 @@ export default function SetupView() {
             <button className="btn btn-primary" type="submit">Save</button>
           </form>
         ) : <p>{settings?.baseCurrency}</p>}
+      </section>
+
+      <section className="crm-panel" aria-label="Receivables account">
+        <h3>Receivables account</h3>
+        <p className="crm-muted">The account that invoices debit and receipts credit. Only invoices and receipts move it, so customer balances always match the ledger. It can't change once an invoice is issued.</p>
+        {manage ? (
+          <form className="crm-toolbar" onSubmit={(e) => { e.preventDefault(); run(() => setReceivablesAccount(arAccount), "Receivables account saved."); }}>
+            <select aria-label="Receivables account" value={arAccount} onChange={(e) => setArAccount(e.target.value)} required>
+              <option value="">Choose an account</option>
+              {assets.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+            </select>
+            <button className="btn btn-primary" type="submit" disabled={!arAccount}>Save</button>
+          </form>
+        ) : <p>{settings?.receivablesAccountId ? "Set" : "Not set"}</p>}
       </section>
 
       <section className="crm-panel" aria-label="Draft approval">

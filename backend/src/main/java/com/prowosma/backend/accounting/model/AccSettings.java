@@ -18,6 +18,8 @@ public class AccSettings {
     private String periodLockDate;
     /** When false (the default) the person who submitted a draft journal can't be the one who approves it. */
     private boolean selfApproval = false;
+    /** The control account that invoices debit and receipts credit. Fixed once the first invoice is issued. */
+    private String receivablesAccountId;
     private String updatedBy;
     private Instant updatedAt;
     @Version private Long version;

@@ -6,7 +6,7 @@ import "../../styles/pages/crm.css";
 import "../../styles/pages/accounting.css";
 
 // [path, label, end, action the person needs]
-const TABS = [["/accounting", "Journal", true, "READ"], ["/accounting/drafts", "Drafts", false, "READ"], ["/accounting/accounts", "Chart of accounts", false, "READ"], ["/accounting/ledger", "General ledger", false, "READ"],
+const TABS = [["/accounting", "Journal", true, "READ"], ["/accounting/drafts", "Drafts", false, "READ"], ["/accounting/accounts", "Chart of accounts", false, "READ"], ["/accounting/customers", "Customers", false, "READ"], ["/accounting/invoices", "Invoices", false, "READ"], ["/accounting/ageing", "Receivables ageing", false, "READ"], ["/accounting/ledger", "General ledger", false, "READ"],
   ["/accounting/trial-balance", "Trial balance", false, "READ"],
   ["/accounting/profit-and-loss", "Profit and loss", false, "READ"], ["/accounting/balance-sheet", "Balance sheet", false, "READ"], ["/accounting/setup", "Setup", false, "READ"]];
 

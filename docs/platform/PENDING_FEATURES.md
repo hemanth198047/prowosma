@@ -8,3 +8,5 @@ Accounting still pending: ACC-008 drafts/maker-checker, ACC-009 period closing, 
 Accounting update 2026-12-18: ACC-009 and the P&L/balance-sheet part of ACC-012 are built (unverified). Still pending: ACC-008, ACC-010, ACC-011, stored period balances, cash-flow statement, comparatives, exports.
 
 Accounting update (drafts): ACC-008 built (unverified). Pending: ACC-010, ACC-011, stored period balances, cash flow, AR/AP, invoicing, tax, bank reconciliation.
+
+Accounting update (receivables): ACC-013..016 built (unverified). Pending: ACC-017 payables, ACC-018 tax, ACC-019 credit notes, ACC-020 bank reconciliation, plus ACC-010/011 and stored balances.
