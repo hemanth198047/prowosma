@@ -29,6 +29,8 @@ public class AccNote {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     private long amountMinor;
     private String accountId;       // the income account credited back, or the expense account credited
+    private String taxCodeId;    // optional: the amount is gross and contains this tax
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxAmount = BigDecimal.ZERO;
     private String reason;
     private String idempotencyKey;
     private String entryId;

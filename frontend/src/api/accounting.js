@@ -69,3 +69,7 @@ export const listCreditNotes = (invoiceId) => client.get(`/accounting/invoices/$
 export const createCreditNote = (invoiceId, body, key) => client.post(`/accounting/invoices/${invoiceId}/credit-notes`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
 export const listDebitNotes = (billId) => client.get(`/accounting/bills/${billId}/debit-notes`).then(unwrap);
 export const createDebitNote = (billId, body, key) => client.post(`/accounting/bills/${billId}/debit-notes`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
+export const getTaxCodes = (includeInactive = false) => client.get("/accounting/tax-codes", { params: { includeInactive } }).then(unwrap);
+export const createTaxCode = (body) => client.post("/accounting/tax-codes", body).then(unwrap);
+export const setTaxCodeActive = (id, active) => client.put(`/accounting/tax-codes/${id}`, { active }).then(unwrap);
+export const getTaxSummary = (params) => client.get("/accounting/reports/tax-summary", { params }).then(unwrap);

@@ -31,9 +31,10 @@ public class AccountingController {
     private final AccReceivables receivables;
     private final AccPayables payables;
     private final AccNotes notes;
+    private final AccTax tax;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -129,12 +130,12 @@ public class AccountingController {
 
     // ── receivables ──
     public record PartyBody(String name, String email, String taxId, Integer termsDays, Boolean active) {}
-    public record InvLine(String description, BigDecimal quantity, BigDecimal unitPrice, String accountId) {}
+    public record InvLine(String description, BigDecimal quantity, BigDecimal unitPrice, String accountId, String taxCodeId) {}
     public record InvoiceBody(String partyId, String issueDate, String dueDate, String memo, List<InvLine> lines) {}
     public record ReceiptBody(String date, BigDecimal amount, String bankAccountId, String reference) {}
     private static List<AccReceivables.LineIn> invLines(List<InvLine> in) {
         List<AccReceivables.LineIn> out = new ArrayList<>();
-        if (in != null) for (InvLine l : in) out.add(l == null ? null : new AccReceivables.LineIn(l.description(), l.quantity(), l.unitPrice(), l.accountId()));
+        if (in != null) for (InvLine l : in) out.add(l == null ? null : new AccReceivables.LineIn(l.description(), l.quantity(), l.unitPrice(), l.accountId(), l.taxCodeId()));
         return out;
     }
     @GetMapping("/customers") public List<AccParty> customers(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return receivables.parties(ctx(a), includeInactive); }
@@ -152,21 +153,28 @@ public class AccountingController {
     @GetMapping("/reports/receivables-ageing") public AccReceivables.Ageing ageing(Authentication a, @RequestParam(required = false) String asOf) { return receivables.ageing(ctx(a), asOf); }
     @PutMapping("/settings/receivables-account") public AccSettings receivablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setReceivablesAccount(ctx(a), str(b.get("accountId"))); }
 
+    // ── tax ──
+    public record TaxBody(String name, String kind, BigDecimal rate, String accountId, Boolean active) {}
+    @GetMapping("/tax-codes") public List<AccTaxCode> taxCodes(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return tax.list(ctx(a), includeInactive); }
+    @PostMapping("/tax-codes") public ResponseEntity<AccTaxCode> createTaxCode(Authentication a, @RequestBody TaxBody b) { return ResponseEntity.status(HttpStatus.CREATED).body(tax.create(ctx(a), b.name(), b.kind(), b.rate(), b.accountId())); }
+    @PutMapping("/tax-codes/{id}") public AccTaxCode updateTaxCode(Authentication a, @PathVariable String id, @RequestBody TaxBody b) { return tax.setActive(ctx(a), id, b.active() == null || b.active()); }
+    @GetMapping("/reports/tax-summary") public AccTax.Summary taxSummary(Authentication a, @RequestParam String from, @RequestParam String to) { return tax.summary(ctx(a), from, to); }
+
     // ── credit and debit notes ──
-    public record NoteBody(String date, BigDecimal amount, String accountId, String reason) {}
+    public record NoteBody(String date, BigDecimal amount, String accountId, String taxCodeId, String reason) {}
     @GetMapping("/invoices/{id}/credit-notes") public List<AccNote> creditNotes(Authentication a, @PathVariable String id) { return notes.list(ctx(a), "SALES", id); }
     @PostMapping("/invoices/{id}/credit-notes") public ResponseEntity<AccNote> creditNote(Authentication a, @PathVariable String id, @RequestBody NoteBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "SALES", id, b.date(), b.amount(), b.accountId(), b.reason(), key)); }
+        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "SALES", id, b.date(), b.amount(), b.accountId(), b.taxCodeId(), b.reason(), key)); }
     @GetMapping("/bills/{id}/debit-notes") public List<AccNote> debitNotes(Authentication a, @PathVariable String id) { return notes.list(ctx(a), "PURCHASE", id); }
     @PostMapping("/bills/{id}/debit-notes") public ResponseEntity<AccNote> debitNote(Authentication a, @PathVariable String id, @RequestBody NoteBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "PURCHASE", id, b.date(), b.amount(), b.accountId(), b.reason(), key)); }
+        return ResponseEntity.status(HttpStatus.CREATED).body(notes.create(ctx(a), "PURCHASE", id, b.date(), b.amount(), b.accountId(), b.taxCodeId(), b.reason(), key)); }
 
     // ── payables ──
     public record BillBody(String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<InvLine> lines) {}
     public record PaymentBody(String date, BigDecimal amount, String bankAccountId, String reference) {}
     private static List<AccPayables.LineIn> billLines(List<InvLine> in) {
         List<AccPayables.LineIn> out = new ArrayList<>();
-        if (in != null) for (InvLine l : in) out.add(l == null ? null : new AccPayables.LineIn(l.description(), l.quantity(), l.unitPrice(), l.accountId()));
+        if (in != null) for (InvLine l : in) out.add(l == null ? null : new AccPayables.LineIn(l.description(), l.quantity(), l.unitPrice(), l.accountId(), l.taxCodeId()));
         return out;
     }
     @GetMapping("/vendors") public List<AccVendor> vendors(Authentication a, @RequestParam(defaultValue = "false") boolean includeInactive) { return payables.vendors(ctx(a), includeInactive); }

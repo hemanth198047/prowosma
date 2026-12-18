@@ -63,3 +63,26 @@ export function lineMinor(qty, price, d = 2) {
   const half = 5000n;
   return (prod + half) / 10000n;
 }
+
+/** A percentage such as "18" or "12.5" as an integer of ten-thousandths (180000, 125000), or null when it isn't a valid rate. */
+export function rateScaled(rate) {
+  const m = /^(\d{1,3})(?:\.(\d{1,4}))?$/.exec(String(rate ?? "").trim());
+  if (!m) return null;
+  return BigInt(m[1]) * 10000n + BigInt((m[2] || "").padEnd(4, "0"));
+}
+
+/** Tax on a net amount in minor units: net x rate / 100, rounded half up, exactly as the server does it. */
+export function taxMinor(netMinor, rate) {
+  const r = rateScaled(rate);
+  if (r === null || netMinor === null) return 0n;
+  return (netMinor * r + 500000n) / 1000000n;
+}
+
+/** The tax contained in a gross amount (what a credit or debit note with a tax code holds), rounded like the server. */
+export function taxInsideMinor(grossMinor, rate) {
+  const r = rateScaled(rate);
+  if (r === null || grossMinor === null) return 0n;
+  // net = gross / (1 + rate/100), rounded half up; tax = gross - net
+  const net = (grossMinor * 1000000n * 2n + (1000000n + r) ) / ((1000000n + r) * 2n);
+  return grossMinor - net;
+}

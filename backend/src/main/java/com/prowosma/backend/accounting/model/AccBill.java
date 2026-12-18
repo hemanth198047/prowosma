@@ -30,6 +30,9 @@ public class AccBill {
     private String memo;
     private String currency;
     private List<Line> lines = new ArrayList<>();
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal subtotal = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxTotal = BigDecimal.ZERO;
+    /** Gross: subtotal plus tax. */
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal total = BigDecimal.ZERO;
     /** Whole minor units (paise, cents): what the atomic payment reservation compares, so two payments can never exceed the total. */
     private long totalMinor;
@@ -49,6 +52,10 @@ public class AccBill {
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal quantity = BigDecimal.ONE;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal unitPrice = BigDecimal.ZERO;
         private String accountId;
-        @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount = BigDecimal.ZERO;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount = BigDecimal.ZERO;   // net, before tax
+        private String taxCodeId;
+        /** The rate and amount used when the line was saved, so a posted document never changes. */
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxRate = BigDecimal.ZERO;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxAmount = BigDecimal.ZERO;
     }
 }

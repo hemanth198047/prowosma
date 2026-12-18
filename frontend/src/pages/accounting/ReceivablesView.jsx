@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { discardInvoice, getAccounts, getAccSettings, getAgeing, getCustomers, getInvoice, issueInvoice, listInvoices, recordReceipt, saveCustomer, saveInvoice, voidInvoice } from "../../api/accounting";
+import { discardInvoice, getAccounts, getAccSettings, getTaxCodes, getAgeing, getCustomers, getInvoice, issueInvoice, listInvoices, recordReceipt, saveCustomer, saveInvoice, voidInvoice } from "../../api/accounting";
 import NoteForm from "./NoteForm";
 import { useToast } from "../../components/ToastContext";
-import { digits, fmt, fromMinor, lineMinor, today, toMinor } from "./accHelpers";
+import { digits, fmt, fromMinor, lineMinor, taxMinor, today, toMinor } from "./accHelpers";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const newKey = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `k-${Date.now()}-${Math.random()}`);
@@ -56,27 +56,31 @@ export function CustomersView() {
   );
 }
 
-const blankLine = () => ({ description: "", quantity: "1", unitPrice: "", accountId: "" });
+const blankLine = () => ({ description: "", quantity: "1", unitPrice: "", accountId: "", taxCodeId: "" });
 
-function InvoiceForm({ customers, income, currency, initial, onSaved, onCancel }) {
+function InvoiceForm({ customers, income, taxes, currency, initial, onSaved, onCancel }) {
   const d = digits(currency);
   const [partyId, setPartyId] = useState(initial?.partyId || "");
   const [issueDate, setIssueDate] = useState(initial?.issueDate || today());
   const [dueDate, setDueDate] = useState(initial?.dueDate || "");
   const [memo, setMemo] = useState(initial?.memo || "");
-  const [lines, setLines] = useState(initial?.lines?.length ? initial.lines.map((l) => ({ description: l.description || "", quantity: String(l.quantity), unitPrice: String(l.unitPrice), accountId: l.accountId })) : [blankLine()]);
+  const [lines, setLines] = useState(initial?.lines?.length ? initial.lines.map((l) => ({ description: l.description || "", quantity: String(l.quantity), unitPrice: String(l.unitPrice), accountId: l.accountId, taxCodeId: l.taxCodeId || "" })) : [blankLine()]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const minors = lines.map((l) => lineMinor(l.quantity, l.unitPrice, d));
   const valid = minors.every((m) => m !== null);
-  const total = minors.reduce((a, m) => a + (m ?? 0n), 0n);
+  const rateOf = (id) => taxes.find((x) => x.id === id)?.rate;
+  const taxes_ = lines.map((l, i) => (l.taxCodeId ? taxMinor(minors[i], String(rateOf(l.taxCodeId) ?? "0")) : 0n));
+  const subtotal = minors.reduce((a, m) => a + (m ?? 0n), 0n);
+  const taxTotal = taxes_.reduce((a, m) => a + m, 0n);
+  const total = subtotal + taxTotal;
   async function submit(e) {
     e.preventDefault(); setError("");
     if (!valid) return setError(`Quantities need at most 4 decimals and prices at most ${d}.`);
     setBusy(true);
     try {
-      const body = { partyId, issueDate, dueDate: dueDate || null, memo, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId })) };
+      const body = { partyId, issueDate, dueDate: dueDate || null, memo, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId, taxCodeId: l.taxCodeId || null })) };
       await onSaved(await saveInvoice(initial?.id, body));
     } catch (err) { setError(errText(err, "Couldn't save this invoice.")); }
     finally { setBusy(false); }
@@ -95,7 +99,7 @@ function InvoiceForm({ customers, income, currency, initial, onSaved, onCancel }
         <label>Memo<input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={500} /></label>
       </div>
       <table className="crm-table acc-lines" style={{ marginTop: 10 }}>
-        <thead><tr><th>Description</th><th>Income account</th><th className="acc-num">Qty</th><th className="acc-num">Unit price</th><th className="acc-num">Amount</th><th /></tr></thead>
+        <thead><tr><th>Description</th><th>Income account</th><th className="acc-num">Qty</th><th className="acc-num">Unit price</th><th>Tax</th><th className="acc-num">Amount</th><th /></tr></thead>
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}>
@@ -108,12 +112,22 @@ function InvoiceForm({ customers, income, currency, initial, onSaved, onCancel }
               </td>
               <td><input className="acc-num" inputMode="decimal" aria-label={`Quantity, line ${i + 1}`} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
               <td><input className="acc-num" inputMode="decimal" aria-label={`Unit price, line ${i + 1}`} value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
+              <td>
+                <select aria-label={`Tax, line ${i + 1}`} value={l.taxCodeId} onChange={(e) => setLine(i, { taxCodeId: e.target.value })}>
+                  <option value="">No tax</option>
+                  {taxes.filter((x) => x.active || x.id === l.taxCodeId).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.rate}%)</option>)}
+                </select>
+              </td>
               <td className="acc-num">{minors[i] === null ? "—" : fromMinor(minors[i], d)}</td>
               <td>{lines.length > 1 && <button type="button" className="btn" aria-label={`Remove line ${i + 1}`} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>×</button>}</td>
             </tr>
           ))}
         </tbody>
-        <tfoot><tr><td colSpan={2}><button type="button" className="btn" onClick={() => setLines((ls) => [...ls, blankLine()])}>Add line</button></td><th colSpan={2}>Total ({currency})</th><th className="acc-num">{fromMinor(total, d)}</th><td /></tr></tfoot>
+        <tfoot>
+          <tr><td colSpan={2}><button type="button" className="btn" onClick={() => setLines((ls) => [...ls, blankLine()])}>Add line</button></td><th colSpan={3}>Subtotal ({currency})</th><th className="acc-num">{fromMinor(subtotal, d)}</th><td /></tr>
+          <tr><th colSpan={5}>Tax</th><th className="acc-num">{fromMinor(taxTotal, d)}</th><td /></tr>
+          <tr><th colSpan={5}>Total</th><th className="acc-num">{fromMinor(total, d)}</th><td /></tr>
+        </tfoot>
       </table>
       {error && <p role="alert" className="crm-error">{error}</p>}
       <div className="crm-toolbar">
@@ -167,6 +181,7 @@ export function InvoicesView() {
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [taxList, setTaxList] = useState([]);
   const [settings, setSettings] = useState({ baseCurrency: "INR" });
   const [filter, setFilter] = useState("");
   const [error, setError] = useState(false);
@@ -182,7 +197,7 @@ export function InvoicesView() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     (async () => {
-      try { const [c, a, s] = await Promise.all([getCustomers(true), getAccounts(), getAccSettings()]); setCustomers(c); setAccounts(a); setSettings(s); }
+      try { const [c, a, s, tx] = await Promise.all([getCustomers(true), getAccounts(), getAccSettings(), getTaxCodes(true)]); setCustomers(c); setTaxList(tx.filter((x) => x.kind === "SALES")); setAccounts(a); setSettings(s); }
       catch { show("Couldn't load customers and accounts.", "error"); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,8 +218,8 @@ export function InvoicesView() {
         </select>
         {maker && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}>New invoice</button>}
       </div>
-      {editing && <InvoiceForm key={editing.id || "new"} customers={customers} income={income} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
-      {noteFor && <NoteForm key={noteFor.invoice.id} sales={true} documentId={noteFor.invoice.id} label={noteFor.invoice.label} outstandingMinor={noteFor.outstandingMinor} accounts={income} currency={currency} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
+      {editing && <InvoiceForm key={editing.id || "new"} taxes={taxList} customers={customers} income={income} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
+      {noteFor && <NoteForm key={noteFor.invoice.id} sales={true} documentId={noteFor.invoice.id} label={noteFor.invoice.label} outstandingMinor={noteFor.outstandingMinor} accounts={income} currency={currency} taxes={taxList.filter((x) => x.active)} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
       {receiptFor && <ReceiptForm key={receiptFor.invoice.id} view={receiptFor} banks={banks} currency={currency} onDone={() => { setReceiptFor(null); load(); }} />}
       {error && <p role="alert" className="crm-error">Couldn't load invoices.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>

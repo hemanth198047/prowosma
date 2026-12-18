@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(),
   getVendors: vi.fn(), saveVendor: vi.fn(), listBills: vi.fn(), getBill: vi.fn(), saveBill: vi.fn(), discardBill: vi.fn(), postBill: vi.fn(), voidBill: vi.fn(),
-  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(), createDebitNote: vi.fn(), createCreditNote: vi.fn(),
+  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(), createDebitNote: vi.fn(), createCreditNote: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -42,6 +42,7 @@ beforeEach(() => {
   api.getAccSettings.mockResolvedValue({ baseCurrency: "INR", payablesAccountId: "ap" });
   api.getVendors.mockResolvedValue([{ id: "v1", name: "Landlord Ltd", active: true, termsDays: 30 }]);
   api.listBills.mockResolvedValue([]);
+  api.getTaxCodes.mockResolvedValue([]);
 });
 
 const BILL = (over = {}) => ({ outstandingMinor: 40030, outstanding: "400.30", paid: false, ...over, bill: { id: "b1", label: "BILL-000001", supplierRef: "S-77", partyId: "v1", partyName: "Landlord Ltd", issueDate: "2026-01-10", dueDate: "2026-02-09", total: "400.30", status: "ISSUED", paidMinor: 0, totalMinor: 40030, currency: "INR", lines: [], ...over.bill } });

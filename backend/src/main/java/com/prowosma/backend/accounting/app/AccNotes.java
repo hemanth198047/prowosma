@@ -25,6 +25,8 @@ public class AccNotes {
     private final AccPeriods periods;
     private final AccJournals journals;
     private final AccAudit audit;
+    private AccTax tax;
+    @org.springframework.beans.factory.annotation.Autowired public void setTax(AccTax tax) { this.tax = tax; }
 
     public AccNotes(MongoTemplate mongo, AccPeriods periods, AccJournals journals, AccAudit audit) {
         this.mongo = mongo; this.periods = periods; this.journals = journals; this.audit = audit;
@@ -40,7 +42,7 @@ public class AccNotes {
     }
 
     /** side SALES: credit note against an invoice. side PURCHASE: debit note against a bill. */
-    public AccNote create(AccContext.Ctx c, String side, String documentId, String date, BigDecimal amount, String accountId, String reason, String idempotencyKey) {
+    public AccNote create(AccContext.Ctx c, String side, String documentId, String date, BigDecimal amount, String accountId, String taxCodeId, String reason, String idempotencyKey) {
         c.require(AccAction.POST_JOURNAL);
         boolean sales = "SALES".equals(side);
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
@@ -81,6 +83,11 @@ public class AccNotes {
         String want = sales ? "INCOME" : "EXPENSE";
         if (acct == null || acct.isGroup() || !acct.isActive() || !want.equals(acct.getRootType()))
             throw AccException.invalid("NOTE_ACCOUNT", "Choose the " + want.toLowerCase() + " account to adjust.");
+        AccTaxCode tc = null; BigDecimal taxAmt = BigDecimal.ZERO;
+        if (taxCodeId != null && !taxCodeId.isBlank()) {
+            tc = tax.forLine(c, taxCodeId, sales ? "SALES" : "PURCHASE");
+            taxAmt = AccTax.taxInside(exact, tc.getRate(), d);
+        }
         if (reason == null || reason.isBlank()) throw AccException.invalid("REASON", "Give a reason for the note.");
         if (reason.length() > 500) throw AccException.invalid("REASON", "The reason is limited to 500 characters.");
 
@@ -94,15 +101,24 @@ public class AccNotes {
         AccNote n = new AccNote();
         n.setOrganizationId(c.org()); n.setSide(side); n.setDocumentId(documentId); n.setDocumentLabel(label); n.setPartyId(partyId); n.setDate(day);
         n.setAmount(exact); n.setAmountMinor(minor); n.setAccountId(acct.getId()); n.setReason(reason.trim());
+        if (tc != null) { n.setTaxCodeId(tc.getId()); n.setTaxAmount(taxAmt); }
         n.setIdempotencyKey(key != null ? key : "auto:" + UUID.randomUUID()); n.setCreatedBy(c.email()); n.setCreatedAt(Instant.now());
         try {
             n.setNumber(nextNumber(c, sales));
             n.setLabel(String.format(sales ? "CN-%06d" : "DN-%06d", n.getNumber()));
             try { n = mongo.insert(n); }
             catch (DuplicateKeyException dup) { release(c, sales, documentId, minor); return mongo.findOne(Query.query(org(c).and("idempotencyKey").is(n.getIdempotencyKey())), AccNote.class); }
-            List<JournalRules.LineIn> lines = sales
-                    ? List.of(new JournalRules.LineIn(acct.getId(), exact, BigDecimal.ZERO, n.getLabel()), new JournalRules.LineIn(control, BigDecimal.ZERO, exact, n.getLabel()))
-                    : List.of(new JournalRules.LineIn(control, exact, BigDecimal.ZERO, n.getLabel()), new JournalRules.LineIn(acct.getId(), BigDecimal.ZERO, exact, n.getLabel()));
+            BigDecimal netAmt = exact.subtract(taxAmt);
+            List<JournalRules.LineIn> lines = new ArrayList<>();
+            if (sales) {
+                lines.add(new JournalRules.LineIn(acct.getId(), netAmt, BigDecimal.ZERO, n.getLabel()));
+                if (tc != null && taxAmt.signum() > 0) lines.add(new JournalRules.LineIn(tc.getAccountId(), taxAmt, BigDecimal.ZERO, n.getLabel() + " tax"));
+                lines.add(new JournalRules.LineIn(control, BigDecimal.ZERO, exact, n.getLabel()));
+            } else {
+                lines.add(new JournalRules.LineIn(control, exact, BigDecimal.ZERO, n.getLabel()));
+                lines.add(new JournalRules.LineIn(acct.getId(), BigDecimal.ZERO, netAmt, n.getLabel()));
+                if (tc != null && taxAmt.signum() > 0) lines.add(new JournalRules.LineIn(tc.getAccountId(), BigDecimal.ZERO, taxAmt, n.getLabel() + " tax"));
+            }
             AccJournalEntry e = journals.postSystem(c, sales ? "CREDIT_NOTE" : "DEBIT_NOTE", day, n.getLabel() + " · " + label, label, "note:" + n.getId(), lines);
             mongo.updateFirst(Query.query(Criteria.where("_id").is(n.getId())), new Update().set("entryId", e.getId()), AccNote.class);
             n.setEntryId(e.getId());

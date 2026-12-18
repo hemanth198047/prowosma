@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ToastContext } from "../../../components/ToastContext";
 
 const api = vi.hoisted(() => ({
-  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
+  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
   getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
@@ -351,6 +351,7 @@ describe("receivables", () => {
     api.getAccSettings.mockResolvedValue({ baseCurrency: "INR", receivablesAccountId: "ar" });
     api.getCustomers.mockResolvedValue([{ id: "c1", name: "Acme", active: true, termsDays: 30 }]);
     api.listInvoices.mockResolvedValue([]);
+    api.getTaxCodes.mockResolvedValue([]);
   });
 
   it("adds a customer and shows the server's reason for a duplicate", async () => {

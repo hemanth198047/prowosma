@@ -85,7 +85,7 @@ public class AccPayables {
     }
 
     // ── bills ──
-    public record LineIn(String description, BigDecimal quantity, BigDecimal unitPrice, String accountId) {}
+    public record LineIn(String description, BigDecimal quantity, BigDecimal unitPrice, String accountId, String taxCodeId) {}
     public record BillView(AccBill bill, long outstandingMinor, BigDecimal outstanding, boolean paid, List<AccPayment> payments) {}
 
     public List<BillView> bills(AccContext.Ctx c, String status, String partyId) {
@@ -147,7 +147,7 @@ public class AccPayables {
         if (lines == null || lines.isEmpty()) throw AccException.invalid("LINES", "Add at least one line.");
         if (lines.size() > 200) throw AccException.invalid("LINES", "A bill is limited to 200 lines.");
         List<AccBill.Line> out = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal total = BigDecimal.ZERO, net = BigDecimal.ZERO, taxSum = BigDecimal.ZERO;
         for (LineIn l : lines) {
             if (l == null || l.accountId() == null) throw AccException.invalid("LINE_ACCOUNT", "Every line needs an expense account.");
             AccAccount a = mongo.findOne(Query.query(org(c).and("_id").is(l.accountId())), AccAccount.class);
@@ -160,7 +160,12 @@ public class AccPayables {
             x.setDescription(l.description() == null ? null : l.description().length() > 300 ? l.description().substring(0, 300) : l.description().trim());
             x.setQuantity(q); x.setUnitPrice(price); x.setAccountId(a.getId());
             x.setAmount(q.multiply(price).setScale(d, RoundingMode.HALF_UP));
-            total = total.add(x.getAmount());
+            if (l.taxCodeId() != null && !l.taxCodeId().isBlank()) {
+                AccTaxCode tc = tax.forLine(c, l.taxCodeId(), "PURCHASE");
+                x.setTaxCodeId(tc.getId()); x.setTaxRate(tc.getRate()); x.setTaxAmount(AccTax.taxOn(x.getAmount(), tc.getRate(), d));
+            }
+            net = net.add(x.getAmount()); taxSum = taxSum.add(x.getTaxAmount());
+            total = total.add(x.getAmount()).add(x.getTaxAmount());
             out.add(x);
         }
         if (total.signum() <= 0) throw AccException.invalid("TOTAL", "The bill total must be above zero.");
@@ -168,7 +173,7 @@ public class AccPayables {
         i.setSupplierRef(supplierRef == null || supplierRef.isBlank() ? null : supplierRef.trim());
         i.setPartyId(p.getId()); i.setPartyName(p.getName()); i.setIssueDate(issue.toString()); i.setDueDate(due.toString());
         i.setMemo(memo == null || memo.isBlank() ? null : memo.length() > 500 ? memo.substring(0, 500) : memo.trim());
-        i.setCurrency(cur); i.setLines(out); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
+        i.setCurrency(cur); i.setLines(out); i.setSubtotal(net); i.setTaxTotal(taxSum); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
     }
 
     public BillView issue(AccContext.Ctx c, String id) {
@@ -185,6 +190,7 @@ public class AccPayables {
         Map<String, BigDecimal> byAccount = new LinkedHashMap<>();
         for (AccBill.Line l : i.getLines()) byAccount.merge(l.getAccountId(), l.getAmount(), BigDecimal::add);
         for (Map.Entry<String, BigDecimal> e : byAccount.entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), e.getValue(), BigDecimal.ZERO, i.getLabel()));
+        for (Map.Entry<String, BigDecimal> e : taxByAccount(c, i.getLines()).entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), e.getValue(), BigDecimal.ZERO, i.getLabel() + " tax"));
         lines.add(new JournalRules.LineIn(ar, BigDecimal.ZERO, i.getTotal(), i.getLabel() + " " + i.getPartyName()));
         AccJournalEntry e = journals.postSystem(c, "BILL", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "bill:" + i.getId(), lines);
         i.setStatus("ISSUED"); i.setEntryId(e.getId());
@@ -275,6 +281,8 @@ public class AccPayables {
     public record Ageing(String asOf, String currency, List<AgeRow> rows, AgeRow totals, BigDecimal ledgerBalance, boolean reconciled, String note) {}
 
     private AccNotes notes;
+    private AccTax tax;
+    @org.springframework.beans.factory.annotation.Autowired public void setTax(AccTax tax) { this.tax = tax; }
     @org.springframework.beans.factory.annotation.Autowired public void setNotes(AccNotes notes) { this.notes = notes; }
 
     public Ageing ageing(AccContext.Ctx c, String asOfText) {
@@ -322,6 +330,15 @@ public class AccPayables {
     }
 
     // ── helpers ──
+    private Map<String, BigDecimal> taxByAccount(AccContext.Ctx c, List<AccBill.Line> lines) {
+        Map<String, BigDecimal> out = new LinkedHashMap<>();
+        for (AccBill.Line l : lines) {
+            if (l.getTaxCodeId() == null || l.getTaxAmount().signum() == 0) continue;
+            out.merge(tax.get(c, l.getTaxCodeId()).getAccountId(), l.getTaxAmount(), BigDecimal::add);
+        }
+        return out;
+    }
+
     private AccBill bill(AccContext.Ctx c, String id) {
         AccBill i = id == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), AccBill.class);
         if (i == null) throw AccException.notFound("bill");

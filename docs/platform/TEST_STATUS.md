@@ -28,3 +28,6 @@ Backend 1,345 tests (0 failures, 1 skipped); frontend 127 files / 1,273 tests; v
 
 ## After credit/debit notes
 Backend 1,350 (0 failures, 1 skipped); frontend 127 files / 1,276 tests; vite build OK. In-memory Mongo only.
+
+## After tax
+Backend 1,355 (0 failures, 1 skipped); frontend 128 files / 1,282 tests; vite build OK. In-memory Mongo only.

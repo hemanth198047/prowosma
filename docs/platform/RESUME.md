@@ -33,3 +33,10 @@
 - Tests: backend full 1,350 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingNotesApiTest 5. Frontend full 1,276 pass; build OK.
 - Not verified: real MongoDB, browser/Playwright, SAML.
 - Behaviour: a note reduces outstanding; a document with any note/payment can't be voided.
+
+## Checkpoint: tax (ACC-018)
+- Last completed: ACC-018 (IMPLEMENTED_UNVERIFIED). Next: ACC-020 bank reconciliation, then ACC-010 scheduled reversal, ACC-011 multi-currency, ACC-012 remainder.
+- Files: backend accounting/{model/AccTaxCode; app/AccTax; AccReceivables/AccPayables line tax + posting; AccNotes tax; AccIndexes; web/AccountingController}; frontend TaxView.jsx, tax column in invoice/bill forms, NoteForm tax, accHelpers taxMinor/taxInsideMinor, tabs/routes/api.
+- DB: acc_tax_codes (unique org+name); line fields taxCodeId/taxRate/taxAmount; documents subtotal/taxTotal; notes taxCodeId/taxAmount. Existing documents have no tax fields and read as zero tax.
+- Tests: backend full 1,355 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingTaxApiTest 5. Frontend full 1,282 pass (128 files); build OK.
+- Not verified: real MongoDB, browser/Playwright, SAML.

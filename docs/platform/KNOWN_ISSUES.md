@@ -29,3 +29,6 @@ No tax, debit notes, payment runs or vendor refunds; ageing report unpaginated; 
 
 ## KI-026 Notes v1 scope
 Notes are partial amounts against one document with one adjusting account; no tax split, no cash refund, no list screen of notes (only via API), no unapplied/standalone notes.
+
+## KI-027 Tax v1 scope
+Single-rate percentage tax only: no compound or withholding tax, no tax-inclusive pricing, no per-jurisdiction rules, no filing export. Tax summary is document-based (not ledger-based), so manual journals to a tax account are not in it. Manual postings to tax accounts are allowed (needed for settling tax).
