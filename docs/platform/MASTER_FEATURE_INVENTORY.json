@@ -1050,7 +1050,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Exit date, reason, report-reassignment guard; no clearance checklist or exit interview"
+      "limitations": "Exit record plus offboarding/clearance checklists. No exit interview forms, final settlement, asset tracking or automatic start on exit."
     },
     {
       "id": "HR-009",
@@ -1092,10 +1092,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "Template-based task checklists (owner HR/manager/employee, due dates, My tasks). No automatic start on hire, no reminders or notifications, no document collection, no e-signature, no provisioning integrations."
     },
     {
       "id": "HR-012",

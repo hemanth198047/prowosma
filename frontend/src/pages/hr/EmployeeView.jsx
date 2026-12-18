@@ -3,10 +3,11 @@ import { Link, useOutletContext, useParams } from "react-router-dom";
 import { confirmEmployee, getEmployee, getEmployeeHistory, getHrDepartments, getHrDesignations, listEmployees, terminateEmployee, updateEmployee } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
+import ChecklistsSection from "./ChecklistsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = { FULL_TIME: "Full time", PART_TIME: "Part time", CONTRACT: "Contract", INTERN: "Intern" };
-const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company" };
+const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company", ONBOARDING_STARTED: "Onboarding started", OFFBOARDING_STARTED: "Offboarding started", LEAVE_ADJUSTED: "Leave balance adjusted" };
 const PERSONAL_FIELDS = [["dateOfBirth", "Date of birth", "date"], ["personalPhone", "Personal phone", "text"], ["address", "Address", "text"], ["emergencyContactName", "Emergency contact", "text"], ["emergencyContactPhone", "Emergency contact phone", "text"]];
 const FIELD_LABEL = { dateOfBirth: "date of birth", personalPhone: "personal phone", address: "address", emergencyContactName: "emergency contact", emergencyContactPhone: "emergency contact phone", nationalId: "national ID" };
 
@@ -118,6 +119,7 @@ export default function EmployeeView() {
           {formError && <div role="alert" className="acc-error">{formError}</div>}
         </form>
       )}
+      <ChecklistsSection employeeId={id} admin={admin} />
       {history && (
         <section aria-label="Employment history">
           <h3>History</h3>

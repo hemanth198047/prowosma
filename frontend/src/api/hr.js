@@ -28,3 +28,12 @@ export const getLeaveRequests = (params) => client.get("/hr/leave/requests", { p
 export const requestLeave = (body) => client.post("/hr/leave/requests", body).then(unwrap);
 export const decideLeave = (id, approve, note) => client.post(`/hr/leave/requests/${id}/${approve ? "approve" : "reject"}`, { note }).then(unwrap);
 export const cancelLeave = (id) => client.post(`/hr/leave/requests/${id}/cancel`).then(unwrap);
+
+export const getChecklistTemplates = () => client.get("/hr/checklist-templates").then(unwrap);
+export const saveChecklistTemplate = (id, body) => (id ? client.put(`/hr/checklist-templates/${id}`, body) : client.post("/hr/checklist-templates", body)).then(unwrap);
+export const getEmployeeChecklists = (id) => client.get(`/hr/employees/${id}/checklists`).then(unwrap);
+export const startChecklist = (id, body) => client.post(`/hr/employees/${id}/checklists`, body).then(unwrap);
+export const cancelChecklist = (id) => client.post(`/hr/checklists/${id}/cancel`).then(unwrap);
+export const getMyTasks = () => client.get("/hr/tasks").then(unwrap);
+export const completeTask = (id, note) => client.post(`/hr/tasks/${id}/complete`, { note }).then(unwrap);
+export const reopenTask = (id) => client.post(`/hr/tasks/${id}/reopen`).then(unwrap);

@@ -46,3 +46,6 @@ HrApiTest 14 (roles, field visibility by key absence, tenant isolation, loops in
 
 ## After HR leave
 Backend full: 1,392 tests, 0 failures, 1 skipped. HrLeaveApiTest 10 (balance race, same-day race, half days, holidays, privacy of reasons, tenant isolation). Frontend 133 files / 1,330 tests (Leave.test.jsx 8); vite build OK. In-memory Mongo only; no browser.
+
+## After HR checklists
+Backend full: 1,399 tests, 0 failures, 1 skipped (HrChecklistApiTest 7). Frontend 134 files / 1,338 tests, all passed this run (Checklists.test.jsx 8); vite build OK. In-memory Mongo only; no browser.

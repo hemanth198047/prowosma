@@ -4,7 +4,8 @@
 - Done: HR core slice, HR-001..HR-008 plus partial self-service (IMPLEMENTED_UNVERIFIED): departments, designations, employees, lifecycle history, org chart, three visibility tiers, hierarchy lock, one-way sync to TeamMember (D-007). Backend `hr/**`, frontend `pages/hr/**`, `api/hr.js`, route /hr, nav item, Admin Centre flag `hr`.
 - Tests: HrApiTest 14, Hr.test.jsx 18, frontend full 1,322 pass. Never run: real MongoDB, browser, multi-instance lock, SAML.
 - Also done 2026-12-18: HR leave slice (HR-017, PARTIALLY_IMPLEMENTED): `hr/app/HrLeave`, `/hr/leave*`, `/hr/holidays`, `/hr/leave-types`; collections hr_leave_types, hr_holidays, hr_leave_balances (deterministic id, half-day integers, atomic conditional reserve), hr_leave_requests; UI /hr/leave and /hr/leave-setup. Tests: HrLeaveApiTest 10, Leave.test.jsx 8; backend full 1,392 pass, frontend 1,330 total.
-- Last feature ID: HR-017 (partial). Next: onboarding/offboarding checklists (HR-011/HR-008), or accrual and carry-over, or link leave to Attendance, or Phase 10 payroll.
+- Also done 2026-12-18: onboarding/offboarding checklists (templates, start per employee, per-task owners, My tasks, cancel/reopen): `hr/app/HrChecklists`, collections hr_checklist_templates/hr_checklists/hr_checklist_tasks, UI /hr/tasks, /hr/checklist-setup and a section on the profile. Tests: HrChecklistApiTest 7, Checklists.test.jsx 8; backend full 1,399 pass, frontend 1,338 pass.
+- Last feature ID: HR-011 (onboarding), HR-008 partial. Next: employee documents/contracts (needs file storage design), or accrual and carry-over, or link leave to Attendance, or Phase 10 payroll.
 - Also still open: ACC-011 multi-currency, ACC-012 remainder, ACC-020 statement import, KI-017 flag-list test, stale CRM-009 row.
 - Known issues: KI-032 added (HR scope).
 

@@ -6,7 +6,7 @@ import "../../styles/pages/crm.css";
 import "../../styles/pages/accounting.css";
 
 // [path, label, end, administrators only]
-const TABS = [["/hr", "Directory", true, false], ["/hr/org-chart", "Org chart", false, false], ["/hr/leave", "Leave", false, false], ["/hr/setup", "Departments and designations", false, true], ["/hr/leave-setup", "Leave setup", false, true]];
+const TABS = [["/hr", "Directory", true, false], ["/hr/org-chart", "Org chart", false, false], ["/hr/leave", "Leave", false, false], ["/hr/tasks", "My tasks", false, false], ["/hr/setup", "Departments and designations", false, true], ["/hr/leave-setup", "Leave setup", false, true], ["/hr/checklist-setup", "Checklist setup", false, true]];
 
 /** Checks the feature switch and the caller's access once, then shows the sub-pages. */
 export default function HrLayout() {

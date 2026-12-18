@@ -82,6 +82,8 @@ const HrEmployee = lazy(() => import("./pages/hr/EmployeeView"));
 const HrSetup = lazy(() => import("./pages/hr/SetupView"));
 const HrLeave = lazy(() => import("./pages/hr/LeaveView"));
 const HrLeaveSetup = lazy(() => import("./pages/hr/LeaveSetupView"));
+const HrTasks = lazy(() => import("./pages/hr/TasksView"));
+const HrChecklistSetup = lazy(() => import("./pages/hr/ChecklistSetupView"));
 const HrChart = lazy(() => import("./pages/hr/OrgChartView"));
 const AccountingLayout = lazy(() => import("./pages/accounting/AccountingLayout"));
 const AccJournals = lazy(() => import("./pages/accounting/JournalsView"));
@@ -583,6 +585,8 @@ function AppShell() {
                     <Route path="org-chart" element={<HrChart />} />
                     <Route path="setup" element={<HrSetup />} />
                     <Route path="leave" element={<HrLeave />} />
+                    <Route path="tasks" element={<HrTasks />} />
+                    <Route path="checklist-setup" element={<HrChecklistSetup />} />
                     <Route path="leave-setup" element={<HrLeaveSetup />} />
                   </Route>
                   <Route path="/accounting" element={<ProtectedRoute><AccountingLayout /></ProtectedRoute>}>

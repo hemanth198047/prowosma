@@ -50,3 +50,6 @@ No teams, contracts, documents, onboarding checklist, promotions or salary, leav
 
 ## KI-033 HR leave v1 scope
 Fixed Saturday/Sunday weekends; one holiday list per workspace (no branches or countries); no accrual, carry-over, encashment or negative balance; a request can't cross a year end; approval is single-step by any manager above or HR; no notifications; leave is not linked to Attendance or payroll; changing a leave type's yearly days doesn't touch balances that already exist (HR adjusts them). Balance counters are changed with separate updates after the request state changes, so a crash between the two could leave a balance off by a request; an HR adjustment can correct it, and there is no reconciliation job. Only exercised against in-memory Mongo.
+
+## KI-034 HR checklists v1 scope
+A checklist is started by HR by hand and isn't started automatically on hire or exit; there are no reminders, notifications or due-date escalation; a task has one owner role, not a named person; tasks can't be added to a started checklist (cancel and start another template). A checklist is created in two steps (the checklist, then its tasks) and cleaned up if the second fails, but a crash in between would leave an empty checklist that HR can cancel. "My tasks" reads up to 2,000 open tasks and filters them in memory. In-memory Mongo only.

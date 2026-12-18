@@ -21,8 +21,9 @@ public class HrController {
     private final WorkspaceContext workspace;
     private final HrService hr;
     private final com.prowosma.backend.hr.app.HrLeave leave;
+    private final com.prowosma.backend.hr.app.HrChecklists lists;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave) { this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists) { this.lists = lists; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -88,6 +89,16 @@ public class HrController {
     @PostMapping("/leave/requests/{id}/approve") public Map<String, Object> approveLeave(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return leave.decide(ctx(a), id, true, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/leave/requests/{id}/reject") public Map<String, Object> rejectLeave(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return leave.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/leave/requests/{id}/cancel") public Map<String, Object> cancelLeave(Authentication a, @PathVariable String id) { return leave.cancel(ctx(a), id); }
+
+    @GetMapping("/checklist-templates") public List<Map<String, Object>> templates(Authentication a) { return lists.templates(ctx(a)); }
+    @PostMapping("/checklist-templates") public ResponseEntity<Map<String, Object>> addTemplate(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(lists.saveTemplate(ctx(a), null, b)); }
+    @PutMapping("/checklist-templates/{id}") public Map<String, Object> editTemplate(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return lists.saveTemplate(ctx(a), id, b); }
+    @GetMapping("/employees/{id}/checklists") public List<Map<String, Object>> checklists(Authentication a, @PathVariable String id) { return lists.forEmployee(ctx(a), id); }
+    @PostMapping("/employees/{id}/checklists") public ResponseEntity<Map<String, Object>> startChecklist(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(lists.start(ctx(a), id, b)); }
+    @PostMapping("/checklists/{id}/cancel") public Map<String, Object> cancelChecklist(Authentication a, @PathVariable String id) { return lists.cancel(ctx(a), id); }
+    @GetMapping("/tasks") public List<Map<String, Object>> tasks(Authentication a) { return lists.myTasks(ctx(a)); }
+    @PostMapping("/tasks/{id}/complete") public Map<String, Object> completeTask(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return lists.complete(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PostMapping("/tasks/{id}/reopen") public Map<String, Object> reopenTask(Authentication a, @PathVariable String id) { return lists.reopen(ctx(a), id); }
 
     @ExceptionHandler(HrException.class)
     public ResponseEntity<Map<String, Object>> handle(HrException e) {
