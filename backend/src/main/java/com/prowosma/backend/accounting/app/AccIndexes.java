@@ -50,6 +50,9 @@ public class AccIndexes {
             mongo.indexOps("acc_notes").ensureIndex(on(false, "organizationId", "side", "documentId"));
             mongo.indexOps("acc_notes").ensureIndex(on(true, "organizationId", "idempotencyKey"));
             mongo.indexOps("acc_tax_codes").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("acc_cleared_lines").ensureIndex(on(true, "organizationId", "entryId", "lineIndex"));
+            mongo.indexOps("acc_cleared_lines").ensureIndex(on(false, "organizationId", "accountId"));
+            mongo.indexOps("acc_reconciliations").ensureIndex(on(false, "organizationId", "accountId", "statementDate"));
             mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
         } catch (RuntimeException e) {
             log.warn("Accounting indexes could not be ensured: {}", e.getMessage());

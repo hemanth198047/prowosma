@@ -32,9 +32,10 @@ public class AccountingController {
     private final AccPayables payables;
     private final AccNotes notes;
     private final AccTax tax;
+    private final AccReconciliations recs;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -152,6 +153,14 @@ public class AccountingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(receivables.receive(ctx(a), id, b.date(), b.amount(), b.bankAccountId(), b.reference(), key)); }
     @GetMapping("/reports/receivables-ageing") public AccReceivables.Ageing ageing(Authentication a, @RequestParam(required = false) String asOf) { return receivables.ageing(ctx(a), asOf); }
     @PutMapping("/settings/receivables-account") public AccSettings receivablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setReceivablesAccount(ctx(a), str(b.get("accountId"))); }
+
+    // ── bank reconciliation ──
+    public record ReconcileBody(String statementDate, BigDecimal statementBalance, List<AccReconciliations.LineRef> lines) {}
+    @GetMapping("/reconciliation/{accountId}/candidates") public AccReconciliations.Candidates reconCandidates(Authentication a, @PathVariable String accountId, @RequestParam String statementDate) { return recs.candidates(ctx(a), accountId, statementDate); }
+    @GetMapping("/reconciliation/{accountId}") public List<AccReconciliation> reconHistory(Authentication a, @PathVariable String accountId) { return recs.history(ctx(a), accountId); }
+    @PostMapping("/reconciliation/{accountId}") public ResponseEntity<AccReconciliation> reconcile(Authentication a, @PathVariable String accountId, @RequestBody ReconcileBody b) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(recs.complete(ctx(a), accountId, b.statementDate(), b.statementBalance(), b.lines())); }
+    @PostMapping("/reconciliation/undo/{id}") public AccReconciliation undoReconciliation(Authentication a, @PathVariable String id) { return recs.undo(ctx(a), id); }
 
     // ── tax ──
     public record TaxBody(String name, String kind, BigDecimal rate, String accountId, Boolean active) {}

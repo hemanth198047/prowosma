@@ -73,3 +73,7 @@ export const getTaxCodes = (includeInactive = false) => client.get("/accounting/
 export const createTaxCode = (body) => client.post("/accounting/tax-codes", body).then(unwrap);
 export const setTaxCodeActive = (id, active) => client.put(`/accounting/tax-codes/${id}`, { active }).then(unwrap);
 export const getTaxSummary = (params) => client.get("/accounting/reports/tax-summary", { params }).then(unwrap);
+export const getReconCandidates = (accountId, statementDate) => client.get(`/accounting/reconciliation/${accountId}/candidates`, { params: { statementDate } }).then(unwrap);
+export const getReconHistory = (accountId) => client.get(`/accounting/reconciliation/${accountId}`).then(unwrap);
+export const completeReconciliation = (accountId, body) => client.post(`/accounting/reconciliation/${accountId}`, body).then(unwrap);
+export const undoReconciliation = (id) => client.post(`/accounting/reconciliation/undo/${id}`).then(unwrap);

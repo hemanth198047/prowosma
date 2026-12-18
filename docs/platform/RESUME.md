@@ -40,3 +40,10 @@
 - DB: acc_tax_codes (unique org+name); line fields taxCodeId/taxRate/taxAmount; documents subtotal/taxTotal; notes taxCodeId/taxAmount. Existing documents have no tax fields and read as zero tax.
 - Tests: backend full 1,355 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingTaxApiTest 5. Frontend full 1,282 pass (128 files); build OK.
 - Not verified: real MongoDB, browser/Playwright, SAML.
+
+## Checkpoint: bank reconciliation (ACC-020, partial)
+- Last completed: ACC-020 manual reconciliation (PARTIALLY_IMPLEMENTED: no statement import/auto-match). Next: ACC-010 scheduled reversal, ACC-011 multi-currency, ACC-012 remainder (stored period balances, cash flow, exports); optionally ACC-020 statement import.
+- Files: backend accounting/{model/AccReconciliation,AccClearedLine; app/AccReconciliations; AccIndexes; web/AccountingController}; frontend ReconcileView.jsx, accHelpers.signedMinor, api wrappers, tab/route.
+- DB: acc_reconciliations, acc_cleared_lines (unique org+entryId+lineIndex).
+- Tests: backend full 1,359 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingReconciliationApiTest 4. Frontend full 1,289 pass (129 files); build OK.
+- Not verified: real MongoDB (notably the unique clearing index under real concurrency), browser/Playwright, SAML.

@@ -86,3 +86,10 @@ export function taxInsideMinor(grossMinor, rate) {
   const net = (grossMinor * 1000000n * 2n + (1000000n + r) ) / ((1000000n + r) * 2n);
   return grossMinor - net;
 }
+
+/** Like toMinor, but accepts a leading minus sign (a bank overdraft, or a withdrawal the server sent as a negative amount). */
+export function signedMinor(text, d = 2) {
+  const t = String(text ?? "").trim();
+  if (t.startsWith("-")) { const m = toMinor(t.slice(1).trim(), d); return m === null ? null : -m; }
+  return toMinor(t, d);
+}

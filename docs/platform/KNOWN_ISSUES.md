@@ -32,3 +32,6 @@ Notes are partial amounts against one document with one adjusting account; no ta
 
 ## KI-027 Tax v1 scope
 Single-rate percentage tax only: no compound or withholding tax, no tax-inclusive pricing, no per-jurisdiction rules, no filing export. Tax summary is document-based (not ledger-based), so manual journals to a tax account are not in it. Manual postings to tax accounts are allowed (needed for settling tax).
+
+## KI-028 Reconciliation v1 scope
+Manual ticking only: no statement import, auto-matching or bank feeds; no way to create a missing bank charge from the screen (post a journal first); a reconciliation does not lock the cleared entries from reversal (a reversal is a new line to clear); history capped at 100; 20,000-entry limit per account per statement date.
