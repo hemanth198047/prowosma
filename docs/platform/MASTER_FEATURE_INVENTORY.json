@@ -1474,10 +1474,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Interest-free advances and loans recovered in equal monthly instalments (remainder on the last), defer and cancel, recovery posted to its own account. No interest, no disbursement posting, no auto-recovery on exit (FnF)."
     },
     {
       "id": "PAY-012",

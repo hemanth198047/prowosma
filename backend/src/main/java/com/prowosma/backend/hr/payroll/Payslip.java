@@ -37,6 +37,8 @@ public class Payslip {
         private String componentId;
         private String name;
         private String kind;
+        /** LOAN for a loan or advance recovery; otherwise null. */
+        private String source;
         /** How the amount was worked out, in words, e.g. "40% of basic 3,000.00". */
         private String basis;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;

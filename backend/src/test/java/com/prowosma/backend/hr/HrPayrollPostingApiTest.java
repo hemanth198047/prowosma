@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll posting, bank file and reconciliation. Original: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "pay_loans", "pay_loan_instalments", "pay_adjustments", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -196,5 +196,89 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(get(BASE + "/payroll/bank-accounts"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo("[]");
         // bank details never appear in the HR record
         assertThat(raw(call(get(BASE + "/employees/" + a1), ownerToken(), workspaceId, null))).doesNotContain("111122223333").doesNotContain("BNK0001");
+    }
+
+    String loan(String emp, String kind, String principal, int n, String first) throws Exception {
+        return owner(post(BASE + "/payroll/employees/" + emp + "/loans"), "{\"kind\":\"" + kind + "\",\"principal\":\"" + principal + "\",\"instalments\":" + n + ",\"firstMonth\":\"" + first + "\"}", 201).get("id").asText();
+    }
+    JsonNode loanOf(String id) throws Exception { for (JsonNode l : owner(get(BASE + "/payroll/loans"), null, 200)) if (l.get("id").asText().equals(id)) return l; throw new AssertionError("no loan"); }
+
+    @Test void aLoanIsRecoveredInEqualInstalmentsWithTheRemainderLastAndThenCloses() throws Exception {
+        String id = loan(a2, "LOAN", "10000.00", 3, M);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M);
+        JsonNode s = null; for (JsonNode x : owner(get(BASE + "/payroll/runs/" + M + "/payslips"), null, 200)) if (x.get("employeeId").asText().equals(a2)) s = x;
+        eq(s, "totalDeductions", "3333.33"); eq(s, "net", "16666.67");
+        assertThat(s.toString()).contains("Loan recovery").contains("repayment 1 of loan 10000.00");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        eq(loanOf(id), "repaid", "3333.33"); eq(loanOf(id), "outstanding", "6666.67");
+        calc("2025-04"); owner(post(BASE + "/payroll/runs/2025-04/approve"), null, 200);
+        calc("2025-05"); owner(post(BASE + "/payroll/runs/2025-05/approve"), null, 200);
+        JsonNode done = loanOf(id);
+        assertThat(done.get("status").asText()).isEqualTo("CLOSED"); eq(done, "outstanding", "0"); eq(done, "repaid", "10000.00");
+        assertThat(done.get("instalments").get(2).get("amount").decimalValue()).isEqualByComparingTo("3333.34");
+    }
+
+    @Test void recoveryIsPostedToItsOwnAccountAndReconciles() throws Exception {
+        loan(a2, "ADVANCE", "3000.00", 1, M);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("ACCOUNTS_MISSING");
+        owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal loanCredit = BigDecimal.ZERO, dedCredit = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) {
+            if (l.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(l.get("credit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("2200"))) dedCredit = dedCredit.add(l.get("credit").decimalValue());
+        }
+        assertThat(loanCredit).isEqualByComparingTo("3000.00"); assertThat(dedCredit).isEqualByComparingTo("4669.50");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+        owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1000") + "\"}", 400);      // a group account
+        owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("2300") + "\"}", 400);      // a liability
+    }
+
+    @Test void changingALoanAfterCalculationBlocksApprovalDeferCancelAndLockWork() throws Exception {
+        String id = loan(a2, "LOAN", "6000.00", 2, M);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M);
+        loan(a1, "ADVANCE", "100.00", 1, M);                               // added after calculating
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        calc(M);
+        String first = loanOf(id).get("instalments").get(0).get("id").asText();
+        owner(post(BASE + "/payroll/loan-instalments/" + first + "/defer"), null, 200);
+        JsonNode after = loanOf(id);
+        assertThat(after.get("instalments")).hasSize(3); assertThat(after.get("lastMonth").asText()).isEqualTo("2025-05");
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        owner(post(BASE + "/payroll/loan-instalments/" + first + "/defer"), null, 409);       // already deferred
+        calc(M);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/payslips"), null, 200).toString()).doesNotContain("repayment 1 of loan 6000.00");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        String second = loanOf(id).get("instalments").get(1).get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/loan-instalments/" + second + "/defer"), ownerToken(), workspaceId, null))).as("April isn't approved yet so this is allowed").doesNotContain("PAYROLL_LOCKED");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a2 + "/loans"), ownerToken(), workspaceId, "{\"kind\":\"LOAN\",\"principal\":\"1.00\",\"instalments\":1,\"firstMonth\":\"" + M + "\"}"))).contains("PAYROLL_LOCKED");
+        JsonNode cancelled = owner(post(BASE + "/payroll/loans/" + id + "/cancel"), null, 200);
+        assertThat(cancelled.get("status").asText()).isEqualTo("CANCELLED"); eq(cancelled, "outstanding", "0");
+        owner(post(BASE + "/payroll/loans/" + id + "/cancel"), null, 409);
+    }
+
+    @Test void loanInputsAreValidatedAndLoansAreAdminOnly() throws Exception {
+        String path = BASE + "/payroll/employees/" + a2 + "/loans";
+        owner(post(path), "{\"kind\":\"GIFT\",\"principal\":\"100\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 400);
+        owner(post(path), "{\"kind\":\"LOAN\",\"principal\":\"0\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 400);
+        owner(post(path), "{\"kind\":\"LOAN\",\"principal\":\"100\",\"instalments\":0,\"firstMonth\":\"2025-03\"}", 400);
+        owner(post(path), "{\"kind\":\"LOAN\",\"principal\":\"100\",\"instalments\":121,\"firstMonth\":\"2025-03\"}", 400);
+        owner(post(path), "{\"kind\":\"LOAN\",\"principal\":\"100.123\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 400);
+        owner(post(path), "{\"kind\":\"LOAN\",\"principal\":\"100\",\"instalments\":2,\"firstMonth\":\"soon\"}", 400);
+        owner(post(BASE + "/payroll/employees/nobody/loans"), "{\"kind\":\"LOAN\",\"principal\":\"100\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 404);
+        String id = loan(a2, "LOAN", "100.00", 2, M);
+        assertThat(status(asMember(post(path), "{\"kind\":\"LOAN\",\"principal\":\"100\",\"instalments\":2,\"firstMonth\":\"2025-03\"}"))).isEqualTo(403);
+        assertThat(status(asMember(get(BASE + "/payroll/loans"), null))).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/loans/" + id + "/cancel"), null))).isEqualTo(403);
+        assertThat(json(call(get(BASE + "/payroll/loans"), otherOwnerToken(), otherWorkspaceId, null)).size()).isZero();
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/cancel"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        // a repayment that would take net below zero refuses the run
+        loan(a2, "ADVANCE", "50000.00", 1, M);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("NEGATIVE_NET");
     }
 }

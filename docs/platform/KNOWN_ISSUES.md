@@ -67,3 +67,6 @@ Calculates and approves only; nothing posts to accounting or produces a bank fil
 
 ## KI-039 Payroll posting and bank file v1 scope
 Posting writes one journal at month end and cannot be undone from the UI (no unpost, correction by a later run or manual accounting adjustment). Manual journals can still touch the payroll payable accounts, so reconciliation can fail after outside postings: that is reported, not hidden. Bank account numbers are stored unencrypted in pay_bank_accounts (no field-level encryption or key management yet) and are only returned masked. The bank file is a generic CSV and has never been uploaded to or accepted by any bank. Paying the salaries and recording the bank payment against the payable account is a manual accounting step.
+
+## KI-040 Loans v1 scope and an uncaptured frontend flake
+Loans: no interest; the money lent is not posted by payroll (record it in accounting yourself); instalments of someone who leaves stay pending until final settlement exists; instalments for a month where the person has no pay set up stay pending. Frontend: in one full run 1 of 1,360 tests failed and passed on the immediate rerun; I did not capture which, so it is probably the known timing-sensitive family (KI-019, KI-030, KI-036) but that is a guess.

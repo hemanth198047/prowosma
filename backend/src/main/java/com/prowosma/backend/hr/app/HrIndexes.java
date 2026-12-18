@@ -43,6 +43,9 @@ public class HrIndexes {
             mongo.indexOps("pay_components").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("pay_assignments").ensureIndex(on(false, "organizationId", "employeeId", "effectiveFrom"));
             mongo.indexOps("pay_adjustments").ensureIndex(on(false, "organizationId", "month", "employeeId"));
+            mongo.indexOps("pay_loans").ensureIndex(on(false, "organizationId", "employeeId"));
+            mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "organizationId", "month", "status"));
+            mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "loanId", "status"));
             mongo.indexOps("pay_runs").ensureIndex(on(false, "organizationId", "month"));
             mongo.indexOps("pay_slips").ensureIndex(on(false, "organizationId", "runId"));
             mongo.indexOps("pay_slips").ensureIndex(on(false, "organizationId", "employeeId", "month"));

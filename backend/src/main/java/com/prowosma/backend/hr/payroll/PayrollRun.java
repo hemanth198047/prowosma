@@ -30,6 +30,7 @@ public class PayrollRun {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalGross = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalDeductions = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalNet = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalLoanRecovery = BigDecimal.ZERO;
     private String postedBy;
     private Instant postedAt;
     private String entryId;

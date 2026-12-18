@@ -104,7 +104,7 @@ public class HrPayroll {
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover());
-        m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId());
+        m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId());
         return m;
     }
 
@@ -119,7 +119,7 @@ public class HrPayroll {
             s.setCurrency(cur);
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
-        for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}}) {
+        for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}, {"loanRecoveryAccountId", "ASSET"}}) {
             if (!b.containsKey(f[0])) continue;
             String id = b.get(f[0]) == null ? "" : String.valueOf(b.get(f[0])).trim();
             if (!id.isEmpty()) {
@@ -129,7 +129,7 @@ public class HrPayroll {
                 if (!f[1].equals(a.getRootType())) throw HrException.invalid("ACCOUNT_TYPE", a.getCode() + " " + a.getName() + " must be a " + f[1].toLowerCase(Locale.ROOT) + " account.");
             }
             String v = id.isEmpty() ? null : id;
-            switch (f[0]) { case "expenseAccountId" -> s.setExpenseAccountId(v); case "netPayableAccountId" -> s.setNetPayableAccountId(v); default -> s.setDeductionsPayableAccountId(v); }
+            switch (f[0]) { case "expenseAccountId" -> s.setExpenseAccountId(v); case "netPayableAccountId" -> s.setNetPayableAccountId(v); case "deductionsPayableAccountId" -> s.setDeductionsPayableAccountId(v); default -> s.setLoanRecoveryAccountId(v); }
         }
         if (s.getNetPayableAccountId() != null && s.getNetPayableAccountId().equals(s.getDeductionsPayableAccountId())) throw HrException.invalid("ACCOUNT_SAME", "Net pay and deductions need different payable accounts, so each can be reconciled on its own.");
         mongo.save(s);
@@ -271,7 +271,7 @@ public class HrPayroll {
     private Map<String, Object> runView(PayrollRun r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", r.getId()); m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("currency", r.getCurrency()); m.put("employeeCount", r.getEmployeeCount());
-        m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet());
+        m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet()); m.put("totalLoanRecovery", r.getTotalLoanRecovery());
         m.put("calculatedBy", r.getCalculatedBy()); m.put("approvedBy", r.getApprovedBy());
         m.put("postedBy", r.getPostedBy()); m.put("entryId", r.getEntryId()); m.put("entryLabel", r.getEntryLabel()); m.put("postedDate", r.getPostedDate());
         m.put("bankFileStatus", r.getBankFileStatus()); m.put("bankFileCount", r.getBankFileCount()); m.put("bankFileTotal", r.getBankFileTotal());
@@ -319,11 +319,11 @@ public class HrPayroll {
             calculateAll(c.org(), ym, cur, id, slips, skipped, negatives);
             if (!negatives.isEmpty()) throw HrException.conflict("NEGATIVE_NET", "Deductions are more than earnings for: " + String.join(", ", negatives) + ". Fix their pay setup and calculate again.").with("employees", negatives);
             mongo.remove(Query.query(org(c.org()).and("runId").is(id)), Payslip.class);
-            BigDecimal g = BigDecimal.ZERO, d = BigDecimal.ZERO, n = BigDecimal.ZERO;
-            for (Payslip p : slips) { mongo.insert(p); g = g.add(p.getGross()); d = d.add(p.getTotalDeductions()); n = n.add(p.getNet()); }
+            BigDecimal g = BigDecimal.ZERO, d = BigDecimal.ZERO, n = BigDecimal.ZERO, lr = BigDecimal.ZERO;
+            for (Payslip p : slips) { mongo.insert(p); for (Payslip.Line ln : p.getLines()) if ("LOAN".equals(ln.getSource())) lr = lr.add(ln.getAmount()); g = g.add(p.getGross()); d = d.add(p.getTotalDeductions()); n = n.add(p.getNet()); }
             PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATING")),
                     new Update().set("status", "CALCULATED").set("calculatedBy", c.email()).set("calculatedAt", Instant.now()).set("employeeCount", slips.size()).set("currency", cur)
-                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
+                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("totalLoanRecovery", lr).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
                     FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
             if (done == null) throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " was changed by someone else while calculating.");
             return runView(done);
@@ -372,6 +372,12 @@ public class HrPayroll {
             for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING")) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
             BigDecimal ded = BigDecimal.ZERO;
             for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
+            for (PayLoanInstalment li : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
+                PayLoan loan = mongo.findOne(Query.query(Criteria.where("_id").is(li.getLoanId())), PayLoan.class);
+                if (loan == null) continue;
+                Payslip.Line l = line(null, loan.getKind().equals("ADVANCE") ? "Advance recovery" : "Loan recovery", "DEDUCTION", "repayment " + li.getSeq() + " of " + loan.getKind().toLowerCase(Locale.ROOT) + " " + loan.getPrincipal().toPlainString() + " (not prorated)", round(li.getAmount(), cur));
+                l.setSource("LOAN"); p.getLines().add(l); ded = ded.add(l.getAmount());
+            }
             for (PayAssignment.Item i : items) {
                 PayComponent pc = comps.get(i.getComponentId());
                 if (!pc.getKind().equals("DEDUCTION")) continue;
@@ -402,10 +408,111 @@ public class HrPayroll {
         Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()));
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).andOperator(changed)), PayAdjustment.class))
             throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("changedAt").gt(r.getCalculatedAt())), PayLoanInstalment.class))
+            throw HrException.conflict("STALE_RUN", "A loan or advance changed after this run was calculated. Recalculate before approving.");
         PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
                 new Update().set("status", "APPROVED").set("approvedBy", c.email()).set("approvedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
         if (done == null) throw HrException.conflict("RUN_CHANGED", "This run was recalculated or approved by someone else. Reload and check it again.");
+        settleInstalments(done);
         return runView(done);
+    }
+
+    // ───────────────────────── loans and advances ─────────────────────────
+    private void settleInstalments(PayrollRun r) {
+        List<PayLoanInstalment> due = mongo.find(Query.query(org(r.getOrganizationId()).and("month").is(r.getMonth()).and("status").is("PENDING")), PayLoanInstalment.class);
+        Set<String> slipEmployees = new HashSet<>();
+        for (Payslip p : mongo.find(Query.query(org(r.getOrganizationId()).and("runId").is(r.getId())), Payslip.class)) slipEmployees.add(p.getEmployeeId());
+        Set<String> loans = new HashSet<>();
+        for (PayLoanInstalment i : due) {
+            if (!slipEmployees.contains(i.getEmployeeId())) continue;       // not paid this month (no pay set up): stays pending
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(i.getId()).and("status").is("PENDING")), new Update().set("status", "DEDUCTED").set("runId", r.getId()).set("changedAt", Instant.now()), PayLoanInstalment.class);
+            loans.add(i.getLoanId());
+        }
+        for (String id : loans) if (!mongo.exists(Query.query(Criteria.where("loanId").is(id).and("status").is("PENDING")), PayLoanInstalment.class))
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "CLOSED"), PayLoan.class);
+    }
+
+    private Map<String, Object> loanView(PayLoan l) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", l.getId()); m.put("employeeId", l.getEmployeeId()); m.put("kind", l.getKind()); m.put("principal", l.getPrincipal()); m.put("count", l.getCount()); m.put("firstMonth", l.getFirstMonth()); m.put("lastMonth", l.getLastMonth()); m.put("status", l.getStatus()); m.put("note", l.getNote());
+        BigDecimal outstanding = BigDecimal.ZERO, repaid = BigDecimal.ZERO;
+        List<Map<String, Object>> inst = new ArrayList<>();
+        for (PayLoanInstalment i : mongo.find(Query.query(Criteria.where("loanId").is(l.getId())).with(Sort.by("month")), PayLoanInstalment.class)) {
+            if ("PENDING".equals(i.getStatus())) outstanding = outstanding.add(i.getAmount());
+            if ("DEDUCTED".equals(i.getStatus())) repaid = repaid.add(i.getAmount());
+            inst.add(Map.of("id", i.getId(), "month", i.getMonth(), "seq", i.getSeq(), "amount", i.getAmount(), "status", i.getStatus()));
+        }
+        m.put("outstanding", outstanding); m.put("repaid", repaid); m.put("instalments", inst);
+        return m;
+    }
+
+    public List<Map<String, Object>> loans(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayLoan l : mongo.find(Query.query(org(c.org())).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(500), PayLoan.class)) out.add(loanView(l));
+        return out;
+    }
+
+    public Map<String, Object> addLoan(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
+        String kind = String.valueOf(b.get("kind"));
+        if (!kind.equals("ADVANCE") && !kind.equals("LOAN")) throw HrException.invalid("INVALID_KIND", "The kind must be ADVANCE or LOAN.");
+        BigDecimal principal = money(b.get("principal"), "The amount", cur, false);
+        int n;
+        try { n = Integer.parseInt(String.valueOf(b.get("instalments")).trim()); } catch (NumberFormatException ex) { throw HrException.invalid("INVALID_INSTALMENTS", "Enter the number of monthly instalments."); }
+        if (n < 1 || n > 120) throw HrException.invalid("INVALID_INSTALMENTS", "Instalments must be between 1 and 120.");
+        YearMonth first = month(b.get("firstMonth"), "firstMonth");
+        requireNoLockedFrom(c, first);
+        String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
+        if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        int digits = AccMoney.digits(cur);
+        BigDecimal each = principal.divide(BigDecimal.valueOf(n), digits, RoundingMode.DOWN);
+        BigDecimal lastAmt = principal.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+        PayLoan l = new PayLoan(); l.setId(UUID.randomUUID().toString()); l.setOrganizationId(c.org()); l.setEmployeeId(employeeId); l.setKind(kind); l.setPrincipal(principal); l.setCount(n);
+        l.setFirstMonth(first.toString()); l.setLastMonth(first.plusMonths(n - 1).toString()); l.setNote(note == null || note.isEmpty() ? null : note); l.setCreatedBy(c.email()); l.setCreatedAt(Instant.now());
+        mongo.insert(l);
+        for (int k = 0; k < n; k++) {
+            PayLoanInstalment i = new PayLoanInstalment(); i.setId(l.getId() + ":" + first.plusMonths(k)); i.setOrganizationId(c.org()); i.setLoanId(l.getId()); i.setEmployeeId(employeeId);
+            i.setMonth(first.plusMonths(k).toString()); i.setSeq(k + 1); i.setAmount(k == n - 1 ? lastAmt : each); i.setChangedAt(Instant.now());
+            mongo.insert(i);
+        }
+        return loanView(l);
+    }
+
+    private void requireNoLockedFrom(HrContext.Ctx c, YearMonth ym) {
+        if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
+            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month is already approved. Start the repayments in a later month.");
+    }
+
+    public Map<String, Object> cancelLoan(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayLoan l = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayLoan.class);
+        if (l == null) throw HrException.notFound("loan");
+        if (!"ACTIVE".equals(l.getStatus())) throw HrException.conflict("NOT_ACTIVE", "This " + l.getKind().toLowerCase(Locale.ROOT) + " is " + l.getStatus() + ".");
+        PayLoan done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
+        if (done == null) throw HrException.conflict("NOT_ACTIVE", "This was just changed by someone else.");
+        mongo.updateMulti(Query.query(Criteria.where("loanId").is(id).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("changedAt", Instant.now()), PayLoanInstalment.class);
+        return loanView(done);
+    }
+
+    /** Skips one instalment this month and adds the same amount as an extra one after the last. */
+    public Map<String, Object> deferInstalment(HrContext.Ctx c, String instalmentId) {
+        requireAdmin(c);
+        PayLoanInstalment i = mongo.findOne(Query.query(org(c.org()).and("_id").is(instalmentId)), PayLoanInstalment.class);
+        if (i == null) throw HrException.notFound("instalment");
+        requireOpenMonth(c, i.getMonth());
+        PayLoanInstalment claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(instalmentId).and("status").is("PENDING")), new Update().set("status", "DEFERRED").set("changedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayLoanInstalment.class);
+        if (claimed == null) throw HrException.conflict("NOT_PENDING", "Only an instalment that hasn't been deducted yet can be deferred.");
+        PayLoan l = mongo.findAndModify(Query.query(Criteria.where("_id").is(i.getLoanId())), new Update().inc("count", 1), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
+        YearMonth next = YearMonth.parse(l.getLastMonth()).plusMonths(1);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId())), new Update().set("lastMonth", next.toString()), PayLoan.class);
+        PayLoanInstalment extra = new PayLoanInstalment(); extra.setId(l.getId() + ":" + next); extra.setOrganizationId(c.org()); extra.setLoanId(l.getId()); extra.setEmployeeId(l.getEmployeeId());
+        extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setChangedAt(Instant.now());
+        mongo.insert(extra);
+        return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
     }
 
     // ───────────────────────── one-off earnings and deductions ─────────────────────────
@@ -499,6 +606,8 @@ public class HrPayroll {
         PaySettings s = settings(c.org());
         if (s.getExpenseAccountId() == null || s.getNetPayableAccountId() == null || s.getDeductionsPayableAccountId() == null)
             throw HrException.conflict("ACCOUNTS_MISSING", "Choose the salary expense, net pay payable and deductions payable accounts in payroll settings first.");
+        if (r.getTotalLoanRecovery().signum() > 0 && s.getLoanRecoveryAccountId() == null) throw HrException.conflict("ACCOUNTS_MISSING", "This run recovers loans or advances. Choose the loan recovery account in payroll settings first.");
+        settleInstalments(r);
         if (r.getTotalGross().signum() <= 0) throw HrException.conflict("EMPTY_RUN", "There is nothing to post: the run has no pay.");
         AccJournalEntry e;
         try {
@@ -509,7 +618,9 @@ public class HrPayroll {
             String label = "Payroll " + r.getMonth();
             lines.add(new JournalRules.LineIn(s.getExpenseAccountId(), r.getTotalGross(), BigDecimal.ZERO, label + " salaries"));
             if (r.getTotalNet().signum() > 0) lines.add(new JournalRules.LineIn(s.getNetPayableAccountId(), BigDecimal.ZERO, r.getTotalNet(), label + " net pay"));
-            if (r.getTotalDeductions().signum() > 0) lines.add(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), BigDecimal.ZERO, r.getTotalDeductions(), label + " deductions"));
+            BigDecimal otherDed = r.getTotalDeductions().subtract(r.getTotalLoanRecovery());
+            if (otherDed.signum() > 0) lines.add(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), BigDecimal.ZERO, otherDed, label + " deductions"));
+            if (r.getTotalLoanRecovery().signum() > 0) lines.add(new JournalRules.LineIn(s.getLoanRecoveryAccountId(), BigDecimal.ZERO, r.getTotalLoanRecovery(), label + " loan and advance recovery"));
             String date = YearMonth.parse(r.getMonth()).atEndOfMonth().toString();
             e = journals.postSystem(ac, "PAYROLL", date, label, r.getMonth(), "payroll:" + r.getId(), lines);
         } catch (AccException ex) {
@@ -565,14 +676,15 @@ public class HrPayroll {
         PaySettings s = settings(c.org());
         if (r.getEntryId() != null) {
             AccJournalEntry e = mongo.findOne(Query.query(org(c.org()).and("_id").is(r.getEntryId())), AccJournalEntry.class);
-            BigDecimal net = BigDecimal.ZERO, ded = BigDecimal.ZERO, exp = BigDecimal.ZERO;
+            BigDecimal net = BigDecimal.ZERO, ded = BigDecimal.ZERO, exp = BigDecimal.ZERO, loan = BigDecimal.ZERO;
             if (e != null) for (AccJournalEntry.Line l : e.getLines()) {
                 if (l.getAccountId().equals(s.getNetPayableAccountId())) net = net.add(l.getCredit());
                 else if (l.getAccountId().equals(s.getDeductionsPayableAccountId())) ded = ded.add(l.getCredit());
+                else if (l.getAccountId().equals(s.getLoanRecoveryAccountId())) loan = loan.add(l.getCredit());
                 else exp = exp.add(l.getDebit());
             }
             m.put("journalExpense", exp); m.put("journalNetPayable", net); m.put("journalDeductionsPayable", ded);
-            ok = ok && e != null && exp.compareTo(slipGross) == 0 && net.compareTo(slipNet) == 0 && ded.compareTo(slipDed) == 0;
+            ok = ok && e != null && exp.compareTo(slipGross) == 0 && net.compareTo(slipNet) == 0 && ded.add(loan).compareTo(slipDed) == 0 && loan.compareTo(r.getTotalLoanRecovery()) == 0;
         } else m.put("journalExpense", null);
         if (r.getBankFileTotal() != null) { m.put("bankFileTotal", r.getBankFileTotal()); ok = ok && r.getBankFileTotal().compareTo(payable) == 0; }
         m.put("reconciled", ok);

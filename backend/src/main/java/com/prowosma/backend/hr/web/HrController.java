@@ -149,6 +149,10 @@ public class HrController {
     @GetMapping("/payroll/adjustments") public List<Map<String, Object>> payAdjustments(Authentication a, @RequestParam String month) { return pay.adjustments(ctx(a), month); }
     @PostMapping("/payroll/employees/{id}/adjustments") public ResponseEntity<Map<String, Object>> addPayAdjustment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addAdjustment(ctx(a), id, b)); }
     @PostMapping("/payroll/adjustments/{id}/void") public Map<String, Object> voidPayAdjustment(Authentication a, @PathVariable String id) { return pay.voidAdjustment(ctx(a), id); }
+    @GetMapping("/payroll/loans") public List<Map<String, Object>> payLoans(Authentication a) { return pay.loans(ctx(a)); }
+    @PostMapping("/payroll/employees/{id}/loans") public ResponseEntity<Map<String, Object>> addPayLoan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addLoan(ctx(a), id, b)); }
+    @PostMapping("/payroll/loans/{id}/cancel") public Map<String, Object> cancelPayLoan(Authentication a, @PathVariable String id) { return pay.cancelLoan(ctx(a), id); }
+    @PostMapping("/payroll/loan-instalments/{id}/defer") public Map<String, Object> deferPayLoan(Authentication a, @PathVariable String id) { return pay.deferInstalment(ctx(a), id); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

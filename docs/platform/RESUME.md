@@ -1,4 +1,9 @@
 # RESUME
+## PAYROLL: PAY-011 loans and advances done (2026-12-18, late night)
+- `PayLoan`, `PayLoanInstalment` (pay_loans, pay_loan_instalments); instalments are PENDING until the month's run is approved, then DEDUCTED (also re-settled on post for crash recovery); defer appends an instalment; cancel drops pending ones; loan closes when none pending. Payslip line source=LOAN; run.totalLoanRecovery; journal credits a separate `loanRecoveryAccountId` (asset) so the deductions-payable account is not polluted; reconciliation accounts for it. STALE_RUN guard also covers instalments.
+- Tests: HrPayrollPostingApiTest now 11 (loan 10000.00/3 = 3333.33, 3333.33, 3333.34; journal split), Payroll.test.jsx 16. Backend full 1,433 pass / 0 fail / 1 skipped. Frontend: one test failed in one full run (name not captured), the rerun passed 1,360/1,360: logged KI-040. Build OK.
+- Next: PAY-008 arrears, PAY-013 FnF (should settle outstanding loans), then statutory rules and TDS.
+
 ## PAYROLL: PAY-009 one-off earnings and deductions done (2026-12-18, night)
 - `PayAdjustment` (pay_adjustments), endpoints /payroll/adjustments and employees/{id}/adjustments, void; calculation adds them (earnings raise gross and therefore percent-of-gross deductions; not prorated); approval refuses with STALE_RUN if any was added or voided after calculation; locked once the month is approved/posted. UI section on the Payroll tab.
 - Tests: HrPayrollApiTest now 11 (hand-worked bonus case: gross 49,950.00, deductions 5,719.50, net 44,230.50); Payroll.test.jsx 14. Backend full 1,429 pass / 0 fail / 1 skipped; frontend 1,358 pass; build OK. In-memory Mongo only.

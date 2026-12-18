@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -55,6 +55,8 @@ export default function PayrollView() {
   const [accts, setAccts] = useState([]);
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
+  const [loans, setLoans] = useState([]);
+  const [lf, setLf] = useState({ kind: "ADVANCE", principal: "", instalments: "1", firstMonth: monthNow() });
   const [adjs, setAdjs] = useState([]);
   const [af, setAf] = useState({ kind: "EARNING", name: "", amount: "" });
   const [bk, setBk] = useState({ holderName: "", accountNumber: "", bankCode: "" });
@@ -67,6 +69,7 @@ export default function PayrollView() {
       try { setAdmins(await getPayAdmins()); } catch { setAdmins([]); }
       try { setAccts(await getAccounts()); } catch { setAccts([]); }
       try { setBanks(await getPayBanks()); } catch { setBanks([]); }
+      try { setLoans(await getPayLoans()); } catch { setLoans([]); }
       const p = await listEmployees({ size: 100 }); setPeople(p.items || []);
     } catch { setError(true); }
   }, []);
@@ -166,11 +169,25 @@ export default function PayrollView() {
             <td>{!a.voided && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
       </section>
       <section>
+        <h3>Loans and advances</h3>
+        <p className="muted">Recovered in equal monthly instalments, with no interest, and shown on payslips as a deduction. Paying the money out is an accounting step, not done here. The last instalment absorbs any rounding.</p>
+        {emp ? <form className="crm-panel acc-form-grid" aria-label="New loan" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayLoan(emp, lf), "Recorded. Recalculate payroll to include it.")) setLf({ ...lf, principal: "" }); }}>
+          <label>Kind<select aria-label="Loan kind" value={lf.kind} onChange={(e) => setLf({ ...lf, kind: e.target.value })}><option value="ADVANCE">Salary advance</option><option value="LOAN">Loan</option></select></label>
+          <label>Amount lent<input required inputMode="decimal" value={lf.principal} onChange={(e) => setLf({ ...lf, principal: e.target.value })} /></label>
+          <label>Instalments<input required inputMode="numeric" value={lf.instalments} onChange={(e) => setLf({ ...lf, instalments: e.target.value })} /></label>
+          <label>First deduction in<input type="month" required value={lf.firstMonth} onChange={(e) => setLf({ ...lf, firstMonth: e.target.value })} /></label>
+          <button className="btn" type="submit">Record loan</button>
+        </form> : <p className="muted">Choose a person under Pay setup to record one.</p>}
+        <table className="crm-table"><thead><tr><th>Person</th><th>Kind</th><th className="acc-num">Amount</th><th className="acc-num">Repaid</th><th className="acc-num">Outstanding</th><th>Status</th><th /></tr></thead>
+          <tbody>{loans.map((l) => { const who = people.find((p) => p.id === l.employeeId); const next = l.instalments.find((i) => i.status === "PENDING"); return <tr key={l.id}><td>{who ? `${who.firstName} ${who.lastName}` : l.employeeId}</td><td>{l.kind === "ADVANCE" ? "Advance" : "Loan"}</td><td className="acc-num">{l.principal}</td><td className="acc-num">{l.repaid}</td><td className="acc-num">{l.outstanding}</td><td>{l.status}</td>
+            <td>{l.status === "ACTIVE" && <><button className="btn" type="button" disabled={!next} onClick={() => act(() => deferPayInstalment(next.id), "Next instalment deferred.")}>Defer next</button> <button className="btn" type="button" onClick={() => act(() => cancelPayLoan(l.id), "Cancelled. Instalments not yet deducted are dropped.")}>Cancel</button></>}</td></tr>; })}</tbody></table>
+      </section>
+      <section>
         <h3>Settings and access</h3>
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>
           <label>Currency<input value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} /></label>
           <button className="btn" type="submit">Save currency</button>
-          {[["expenseAccountId", "Salary expense account", "EXPENSE"], ["netPayableAccountId", "Net pay payable account", "LIABILITY"], ["deductionsPayableAccountId", "Deductions payable account", "LIABILITY"]].map(([k, label, type]) => (
+          {[["expenseAccountId", "Salary expense account", "EXPENSE"], ["netPayableAccountId", "Net pay payable account", "LIABILITY"], ["deductionsPayableAccountId", "Deductions payable account", "LIABILITY"], ["loanRecoveryAccountId", "Loan recovery account", "ASSET"]].map(([k, label, type]) => (
             <label key={k}>{label}<select aria-label={label} value={settings[k] || ""} onChange={(e) => act(() => savePaySettings({ [k]: e.target.value }), "Settings saved.")}><option value="">Not set</option>{accts.filter((a) => a.rootType === type && !a.group && a.active).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
           ))}
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>

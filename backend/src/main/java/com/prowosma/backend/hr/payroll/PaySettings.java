@@ -23,4 +23,6 @@ public class PaySettings {
     private String expenseAccountId;
     private String netPayableAccountId;
     private String deductionsPayableAccountId;
+    /** Asset account where loans and advances to staff sit; instalments recovered through payroll are credited here. */
+    private String loanRecoveryAccountId;
 }

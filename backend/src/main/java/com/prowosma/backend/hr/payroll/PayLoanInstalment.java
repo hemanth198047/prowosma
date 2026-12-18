@@ -1,0 +1,27 @@
+package com.prowosma.backend.hr.payroll;
+
+import lombok.Data;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/** One monthly repayment. Id: loanId:YYYY-MM. PENDING until the payroll run for its month is approved, then DEDUCTED. */
+@Data
+@Document("pay_loan_instalments")
+public class PayLoanInstalment {
+    @Id private String id;
+    private String organizationId;
+    private String loanId;
+    private String employeeId;
+    private String month;
+    private int seq;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
+    /** PENDING, DEDUCTED, DEFERRED or CANCELLED. */
+    private String status = "PENDING";
+    private String runId;
+    private Instant changedAt;
+}

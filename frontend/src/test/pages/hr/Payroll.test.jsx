@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -31,7 +31,7 @@ function app(path, status) {
 beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
-  api.getPayAdjustments.mockResolvedValue([]);
+  api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
   api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }], total: 1 }); api.getPayAssignments.mockResolvedValue([]);
@@ -163,5 +163,29 @@ describe("Payroll", () => {
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Add one-off" }));
     await waitFor(() => expect(api.addPayAdjustment).toHaveBeenCalledWith("e1", { month, kind: "EARNING", name: "Incentive", amount: "250.00" }));
+  });
+
+  it("records a loan for the chosen person, and defers or cancels an active one", async () => {
+    api.addPayLoan.mockResolvedValue({}); api.deferPayInstalment.mockResolvedValue({}); api.cancelPayLoan.mockResolvedValue({});
+    api.getPayLoans.mockResolvedValue([{ id: "l1", employeeId: "e1", kind: "LOAN", principal: "10000.00", repaid: "3333.33", outstanding: "6666.67", status: "ACTIVE", instalments: [{ id: "i1", status: "DEDUCTED" }, { id: "i2", status: "PENDING" }] }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText("6666.67")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Defer next" }));
+    await waitFor(() => expect(api.deferPayInstalment).toHaveBeenCalledWith("i2"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(api.cancelPayLoan).toHaveBeenCalledWith("l1"));
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Amount lent"), { target: { value: "3000.00" } });
+    fireEvent.change(screen.getByLabelText("Instalments"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record loan" }));
+    await waitFor(() => expect(api.addPayLoan).toHaveBeenCalledWith("e1", { kind: "ADVANCE", principal: "3000.00", instalments: "3", firstMonth: month }));
+  });
+
+  it("offers no loan actions on a closed loan", async () => {
+    api.getPayLoans.mockResolvedValue([{ id: "l2", employeeId: "e1", kind: "ADVANCE", principal: "100.00", repaid: "100.00", outstanding: "0", status: "CLOSED", instalments: [] }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText("CLOSED")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Defer next" })).toBeNull();
   });
 });
