@@ -42,6 +42,11 @@ public class AccIndexes {
             mongo.indexOps("acc_invoices").ensureIndex(on(false, "organizationId", "status", "issueDate"));
             mongo.indexOps("acc_receipts").ensureIndex(on(false, "organizationId", "invoiceId"));
             mongo.indexOps("acc_receipts").ensureIndex(on(true, "organizationId", "idempotencyKey"));   // every receipt has one: the caller's key or a generated one
+            mongo.indexOps("acc_vendors").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("acc_bills").ensureIndex(on(false, "organizationId", "number"));
+            mongo.indexOps("acc_bills").ensureIndex(on(false, "organizationId", "status", "issueDate"));
+            mongo.indexOps("acc_payments").ensureIndex(on(false, "organizationId", "billId"));
+            mongo.indexOps("acc_payments").ensureIndex(on(true, "organizationId", "idempotencyKey"));
             mongo.indexOps("acc_audit").ensureIndex(new Index().on("organizationId", Sort.Direction.ASC).on("at", Sort.Direction.DESC));
         } catch (RuntimeException e) {
             log.warn("Accounting indexes could not be ensured: {}", e.getMessage());

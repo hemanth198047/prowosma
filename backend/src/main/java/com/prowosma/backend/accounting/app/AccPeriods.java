@@ -134,6 +134,24 @@ public class AccPeriods {
         return saved;
     }
 
+    public AccSettings setPayablesAccount(AccContext.Ctx c, String accountId) {
+        c.require(AccAction.MANAGE_PERIODS);
+        AccSettings s = settings(c);
+        if (accountId != null && accountId.equals(s.getPayablesAccountId())) return s;
+        if (mongo.exists(Query.query(org(c).and("status").is("ISSUED")), com.prowosma.backend.accounting.model.AccBill.class))
+            throw AccException.conflict("PAYABLES_FIXED", "The payables account can't change once a bill has been posted.");
+        com.prowosma.backend.accounting.model.AccAccount a = accountId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(accountId)), com.prowosma.backend.accounting.model.AccAccount.class);
+        if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "Choose an account from this workspace's chart.");
+        if (a.isGroup() || !a.isActive() || !"LIABILITY".equals(a.getRootType())) throw AccException.invalid("PAYABLES_ACCOUNT", "The payables account must be an active liability account that isn't a group.");
+        if (mongo.exists(Query.query(org(c).and("lines.accountId").is(accountId)), com.prowosma.backend.accounting.model.AccJournalEntry.class))
+            throw AccException.conflict("PAYABLES_USED", "That account already has manual postings, which would not match vendor balances. Choose an account with no postings.");
+        String before = String.valueOf(s.getPayablesAccountId());
+        s.setPayablesAccountId(accountId);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "PAYABLES_ACCOUNT_SET", "SETTINGS", saved.getId(), mapOf("from", before, "to", a.getCode()));
+        return saved;
+    }
+
     public AccSettings setCurrency(AccContext.Ctx c, String currency) {
         c.require(AccAction.MANAGE_PERIODS);
         if (!AccMoney.validCurrency(currency)) throw AccException.invalid("CURRENCY", "Use a three-letter currency code such as INR or USD.");

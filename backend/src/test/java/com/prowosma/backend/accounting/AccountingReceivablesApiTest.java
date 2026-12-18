@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class AccountingReceivablesApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/accounting";
     static final String[] COLLECTIONS = {"acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts",
-            "acc_parties", "acc_invoices", "acc_receipts", "workspace_configs"};
+            "acc_parties", "acc_invoices", "acc_receipts", "acc_vendors", "acc_bills", "acc_payments", "workspace_configs"};
 
     @Autowired ObjectMapper om;
     Map<String, String> ids = new HashMap<>();

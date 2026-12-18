@@ -20,6 +20,8 @@ public class AccSettings {
     private boolean selfApproval = false;
     /** The control account that invoices debit and receipts credit. Fixed once the first invoice is issued. */
     private String receivablesAccountId;
+    /** The control account that bills credit and payments debit. Fixed once the first bill is posted. */
+    private String payablesAccountId;
     private String updatedBy;
     private Instant updatedAt;
     @Version private Long version;
