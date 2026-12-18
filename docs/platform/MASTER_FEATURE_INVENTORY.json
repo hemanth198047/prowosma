@@ -713,10 +713,10 @@
       ],
       "date_researched": "2026-12-17",
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
-      "status": "NOT_STARTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Zoho offers reverse journals with scheduling"
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingScheduledReversalApiTest (5) passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
+      "limitations": "Manual entries only; hourly in-process job (not verified running in a deployed multi-server setup); no email/notification on failure; job time uses the server date, not the workspace timezone."
     },
     {
       "id": "ACC-011",

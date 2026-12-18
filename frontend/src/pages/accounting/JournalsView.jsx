@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { getAccounts, getAccSettings, listJournals, postJournal, reverseJournal, saveDraft } from "../../api/accounting";
+import { getAccounts, getAccSettings, listJournals, postJournal, reverseJournal, saveDraft, scheduleReversal } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 import { digits, fmt, today } from "./accHelpers";
 import EntryForm from "./EntryForm";
@@ -41,9 +41,13 @@ export default function JournalsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function post(body) {
+  async function post(full) {
+    const { autoReverseOn, ...body } = full;
     const entry = await postJournal(body, key);   // the key makes a double click or a retry post once
-    show(`Posted ${entry.label}.`, "success");
+    if (autoReverseOn) {
+      try { await scheduleReversal(entry.id, autoReverseOn); show(`Posted ${entry.label}. It will be reversed on ${autoReverseOn}.`, "success"); }
+      catch (err) { show(`Posted ${entry.label}, but the automatic reversal couldn't be scheduled: ${err?.response?.data?.message || "try again from Scheduled reversals."}`, "error"); }
+    } else show(`Posted ${entry.label}.`, "success");
     setOpen(false); setKey(newKey());
     load(0);
   }
@@ -71,7 +75,7 @@ export default function JournalsView() {
         {can("POST_JOURNAL") && <button className="btn btn-primary" type="button" onClick={() => setOpen((v) => !v)}>{open ? "Close" : "New journal entry"}</button>}
       </div>
 
-      {open && <EntryForm accounts={accounts} currency={currency} onPost={post} onDraft={can("POST_JOURNAL") ? saveAsDraft : undefined} onCancel={() => setOpen(false)} />}
+      {open && <EntryForm allowAutoReverse accounts={accounts} currency={currency} onPost={post} onDraft={can("POST_JOURNAL") ? saveAsDraft : undefined} onCancel={() => setOpen(false)} />}
 
       {loadError && <p role="alert" className="crm-error">Couldn't load journal entries.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>

@@ -35,3 +35,6 @@ Single-rate percentage tax only: no compound or withholding tax, no tax-inclusiv
 
 ## KI-028 Reconciliation v1 scope
 Manual ticking only: no statement import, auto-matching or bank feeds; no way to create a missing bank charge from the screen (post a journal first); a reconciliation does not lock the cleared entries from reversal (a reversal is a new line to clear); history capped at 100; 20,000-entry limit per account per statement date.
+
+## KI-029 Scheduled reversal v1 scope
+Manual entries only. The job uses the server date, not each workspace timezone, and runs in-process hourly (several servers are safe because items are claimed atomically). No notification when a reversal fails; it appears under Scheduled reversals with the reason. The two-step flow (post, then schedule) can leave a posted entry unscheduled if the second call fails; the user is told and can schedule it again.

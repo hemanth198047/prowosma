@@ -87,6 +87,7 @@ const AccPayAgeing = lazy(() => import("./pages/accounting/PayablesView").then((
 const AccTaxCodes = lazy(() => import("./pages/accounting/TaxView").then((m) => ({ default: m.TaxCodesView })));
 const AccTaxSummary = lazy(() => import("./pages/accounting/TaxView").then((m) => ({ default: m.TaxSummaryView })));
 const AccReconcile = lazy(() => import("./pages/accounting/ReconcileView"));
+const AccSchedRev = lazy(() => import("./pages/accounting/ScheduledReversalsView"));
 const AccAgeing = lazy(() => import("./pages/accounting/ReceivablesView").then((m) => ({ default: m.AgeingView })));
 const AccChart = lazy(() => import("./pages/accounting/ChartView"));
 const AccLedger = lazy(() => import("./pages/accounting/ReportsView").then((m) => ({ default: m.LedgerView })));
@@ -574,6 +575,7 @@ function AppShell() {
                     <Route path="invoices" element={<AccInvoices />} />
                     <Route path="ageing" element={<AccAgeing />} />
                     <Route path="vendors" element={<AccVendors />} />
+                    <Route path="scheduled-reversals" element={<AccSchedRev />} />
                     <Route path="reconcile" element={<AccReconcile />} />
                     <Route path="tax-codes" element={<AccTaxCodes />} />
                     <Route path="tax-summary" element={<AccTaxSummary />} />

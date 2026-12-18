@@ -77,3 +77,7 @@ export const getReconCandidates = (accountId, statementDate) => client.get(`/acc
 export const getReconHistory = (accountId) => client.get(`/accounting/reconciliation/${accountId}`).then(unwrap);
 export const completeReconciliation = (accountId, body) => client.post(`/accounting/reconciliation/${accountId}`, body).then(unwrap);
 export const undoReconciliation = (id) => client.post(`/accounting/reconciliation/undo/${id}`).then(unwrap);
+export const scheduleReversal = (entryId, date) => client.post(`/accounting/journals/${entryId}/schedule-reversal`, { date }).then(unwrap);
+export const listScheduledReversals = (status) => client.get("/accounting/scheduled-reversals", { params: status ? { status } : undefined }).then(unwrap);
+export const cancelScheduledReversal = (id) => client.delete(`/accounting/scheduled-reversals/${id}`).then(unwrap);
+export const runScheduledReversals = () => client.post("/accounting/scheduled-reversals/run").then(unwrap);

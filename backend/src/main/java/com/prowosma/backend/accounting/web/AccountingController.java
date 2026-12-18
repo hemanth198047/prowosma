@@ -33,9 +33,10 @@ public class AccountingController {
     private final AccNotes notes;
     private final AccTax tax;
     private final AccReconciliations recs;
+    private final AccScheduledReversals reversals;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs) {
-        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals) {
+        this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs; this.reversals = reversals;
     }
 
     private AccContext.Ctx ctx(Authentication auth) {
@@ -153,6 +154,13 @@ public class AccountingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(receivables.receive(ctx(a), id, b.date(), b.amount(), b.bankAccountId(), b.reference(), key)); }
     @GetMapping("/reports/receivables-ageing") public AccReceivables.Ageing ageing(Authentication a, @RequestParam(required = false) String asOf) { return receivables.ageing(ctx(a), asOf); }
     @PutMapping("/settings/receivables-account") public AccSettings receivablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setReceivablesAccount(ctx(a), str(b.get("accountId"))); }
+
+    // ── scheduled reversals ──
+    @GetMapping("/scheduled-reversals") public List<AccScheduledReversal> scheduledReversals(Authentication a, @RequestParam(required = false) String status) { return reversals.list(ctx(a), status); }
+    @PostMapping("/journals/{id}/schedule-reversal") public ResponseEntity<AccScheduledReversal> scheduleReversal(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(reversals.schedule(ctx(a), id, str(b.get("date")))); }
+    @DeleteMapping("/scheduled-reversals/{id}") public AccScheduledReversal cancelScheduledReversal(Authentication a, @PathVariable String id) { return reversals.cancel(ctx(a), id); }
+    @PostMapping("/scheduled-reversals/run") public AccScheduledReversals.RunResult runScheduledReversals(Authentication a) { return reversals.runDue(ctx(a), java.time.LocalDate.now()); }
 
     // ── bank reconciliation ──
     public record ReconcileBody(String statementDate, BigDecimal statementBalance, List<AccReconciliations.LineRef> lines) {}

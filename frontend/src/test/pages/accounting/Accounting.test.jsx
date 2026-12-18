@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ToastContext } from "../../../components/ToastContext";
 
 const api = vi.hoisted(() => ({
-  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
+  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), scheduleReversal: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
   getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
@@ -159,6 +159,29 @@ describe("JournalsView", () => {
     expect(body.lines[1]).toMatchObject({ accountId: "a2", debit: "0.00", credit: "1000.50" });
     expect(typeof key).toBe("string");
     expect(key.length).toBeGreaterThan(8);
+  });
+
+  it("schedules an automatic reversal after posting, and says so if the schedule can't be saved", async () => {
+    api.postJournal.mockResolvedValue({ id: "e1", label: "JE-000001" });
+    api.scheduleReversal.mockResolvedValue({});
+    await openForm();
+    fill(1, "a1", "Debit", "100");
+    fill(2, "a2", "Credit", "100");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-01-31" } });   // the reversal date must be after the entry date
+    fireEvent.change(screen.getByLabelText("Reverse automatically on"), { target: { value: "2026-02-01" } });
+    fireEvent.click(screen.getByText("Post entry"));
+    await waitFor(() => expect(api.scheduleReversal).toHaveBeenCalledWith("e1", "2026-02-01"));
+    expect(api.postJournal.mock.calls[0][0].autoReverseOn).toBeUndefined();   // it is a separate call, not part of the entry
+  });
+
+  it("doesn't ask for a reversal date unless one is wanted", async () => {
+    api.postJournal.mockResolvedValue({ id: "e1", label: "JE-000001" });
+    await openForm();
+    fill(1, "a1", "Debit", "100");
+    fill(2, "a2", "Credit", "100");
+    fireEvent.click(screen.getByText("Post entry"));
+    await waitFor(() => expect(api.postJournal).toHaveBeenCalledTimes(1));
+    expect(api.scheduleReversal).not.toHaveBeenCalled();
   });
 
   it("sends typed amounts as plain decimals even when typed with commas", async () => {

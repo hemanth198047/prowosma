@@ -5,12 +5,13 @@ const blank = () => ({ accountId: "", debit: "", credit: "", description: "" });
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 
 /** The journal entry form, shared by "New journal entry" and the draft editor. onPost / onDraft receive the request body and throw to show an error. */
-export default function EntryForm({ accounts, currency, initial, postLabel = "Post entry", onPost, onDraft, onCancel, ariaLabel = "New journal entry" }) {
+export default function EntryForm({ accounts, currency, initial, postLabel = "Post entry", allowAutoReverse = false, onPost, onDraft, onCancel, ariaLabel = "New journal entry" }) {
   const d = digits(currency);
   const [date, setDate] = useState(initial?.date || today());
   const [memo, setMemo] = useState(initial?.memo || "");
   const [reference, setReference] = useState(initial?.reference || "");
   const [lines, setLines] = useState(() => (initial?.lines?.length ? initial.lines.map((l) => ({ accountId: l.accountId || "", debit: Number(l.debit) ? fromMinor(toMinor(String(l.debit), d), d) : "", credit: Number(l.credit) ? fromMinor(toMinor(String(l.credit), d), d) : "", description: l.description || "" })) : [blank(), blank()]));
+  const [reverseOn, setReverseOn] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const postable = useMemo(() => accounts.filter((a) => !a.group && a.active), [accounts]);
@@ -18,6 +19,7 @@ export default function EntryForm({ accounts, currency, initial, postLabel = "Po
   const setLine = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const body = () => ({
     date, memo, reference,
+    ...(allowAutoReverse && reverseOn ? { autoReverseOn: reverseOn } : {}),
     lines: lines.filter((l) => l.accountId || l.debit || l.credit).map((l) => ({ accountId: l.accountId, debit: fromMinor(toMinor(l.debit, d) ?? 0n, d), credit: fromMinor(toMinor(l.credit, d) ?? 0n, d), description: l.description })),
   });
 
@@ -37,6 +39,7 @@ export default function EntryForm({ accounts, currency, initial, postLabel = "Po
         <label>Date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
         <label>Memo<input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={500} /></label>
         <label>Reference<input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} /></label>
+        {allowAutoReverse && <label>Reverse automatically on<input type="date" value={reverseOn} min={date} onChange={(e) => setReverseOn(e.target.value)} /></label>}
       </div>
       <table className="crm-table acc-lines" style={{ marginTop: 10 }}>
         <thead><tr><th>Account</th><th>Description</th><th className="acc-num">Debit</th><th className="acc-num">Credit</th><th /></tr></thead>

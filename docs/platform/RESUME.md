@@ -47,3 +47,11 @@
 - DB: acc_reconciliations, acc_cleared_lines (unique org+entryId+lineIndex).
 - Tests: backend full 1,359 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingReconciliationApiTest 4. Frontend full 1,289 pass (129 files); build OK.
 - Not verified: real MongoDB (notably the unique clearing index under real concurrency), browser/Playwright, SAML.
+
+## Checkpoint: scheduled/automatic reversal (ACC-010)
+- Last completed: ACC-010 (IMPLEMENTED_UNVERIFIED). Next: ACC-012 remainder (stored period balances, cash flow statement, exports) or ACC-011 multi-currency (needs a deliberate design: base currency is fixed once entries exist), then the next master-requirement module per MASTER_PLAN.md.
+- Files: backend accounting/{model/AccScheduledReversal; app/AccScheduledReversals, AccReversalJobs; AccIndexes; web/AccountingController}; frontend ScheduledReversalsView.jsx, EntryForm/JournalsView "Reverse automatically on", api, tab/route.
+- DB: acc_scheduled_reversals (unique org+entryId; index status+reverseOn).
+- Behaviour: hourly job (app.accounting.reversal-sweep-ms, app.accounting.jobs-enabled) plus "Run due reversals now"; claims items atomically; reversal idempotent; failures kept as FAILED with reason.
+- Tests: backend full 1,364 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingScheduledReversalApiTest 5. Frontend: accounting 70 pass; full run 1,295/1,296 with the known flaky RecordMeetingPanel test failing once (KI-019; passes alone, twice); build OK.
+- Not verified: real MongoDB, browser/Playwright, SAML, the hourly job running unattended in a real deployment.
