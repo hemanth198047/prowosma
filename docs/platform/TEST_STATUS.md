@@ -22,3 +22,6 @@ Commands: `cd backend && sh ./gradlew test`; `cd frontend && npm ci && npx vites
 | 2026-12-18 | FULL frontend after draft journals | 126 files, 1,257 tests, all pass; vite build OK |
 | 2026-12-18 | FULL backend after receivables | 1,335 tests, 0 failed, 1 skipped (in-memory Mongo, SAML excluded) |
 | 2026-12-18 | FULL frontend after receivables | 126 files, 1,265 tests, all pass |
+
+## After accounts payable
+Backend 1,345 tests (0 failures, 1 skipped); frontend 127 files / 1,273 tests; vite build OK. In-memory Mongo only.

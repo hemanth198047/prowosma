@@ -17,3 +17,11 @@
 - Added 2026-12-18: P&L and balance sheet reports + UI; year-end closing entry and reopen (CLOSING journal kind, fiscal year closingEntryId); KI-016 resolved; backend accounting tests 45, frontend accounting tests 26.
 - Added 2026-12-18: draft journals with submit/approve/send-back (maker-checker, self-approval setting, new APPROVE_JOURNAL action, acc_drafts collection); shared EntryForm component; Drafts tab.
 - Added 2026-12-18: receivables (customers, invoices, receipts, ageing reconciled to ledger; ACC-013..016), AR control account guarded from manual postings; fixed a null sparse-index bug and a decimal-comma parsing bug (KI-021, KI-024).
+
+## Checkpoint: accounts payable (ACC-017)
+- Phase: Accounting. Last completed: ACC-017 (IMPLEMENTED_UNVERIFIED). Next: ACC-019 credit/debit notes, then ACC-018 tax, ACC-020 bank reconciliation.
+- Files: backend accounting/{model/AccVendor,AccBill,AccPayment; app/AccPayables; AccSettings.payablesAccountId; AccPeriods.setPayablesAccount; AccJournals control guard + BILL/PAYMENT reverse guard; AccIndexes; web/AccountingController}; frontend PayablesView.jsx, Setup payables account, tabs, routes, api wrappers.
+- DB: collections acc_vendors (unique org+name), acc_bills, acc_payments (unique org+idempotencyKey); settings.payablesAccountId.
+- Tests: backend full 1,345 run, 0 failures, 1 skipped (in-memory Mongo, SAML excluded); AccountingPayablesApiTest 10. Frontend full 1,273 pass; Payables.test.jsx 8; vite build OK.
+- Not verified: real MongoDB, browser/Playwright, SAML.
+- Open: no tax, debit notes, payment runs, vendor refunds (KI-025).

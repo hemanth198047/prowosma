@@ -81,6 +81,9 @@ const AccJournals = lazy(() => import("./pages/accounting/JournalsView"));
 const AccDrafts = lazy(() => import("./pages/accounting/DraftsView"));
 const AccCustomers = lazy(() => import("./pages/accounting/ReceivablesView").then((m) => ({ default: m.CustomersView })));
 const AccInvoices = lazy(() => import("./pages/accounting/ReceivablesView").then((m) => ({ default: m.InvoicesView })));
+const AccVendors = lazy(() => import("./pages/accounting/PayablesView").then((m) => ({ default: m.VendorsView })));
+const AccBills = lazy(() => import("./pages/accounting/PayablesView").then((m) => ({ default: m.BillsView })));
+const AccPayAgeing = lazy(() => import("./pages/accounting/PayablesView").then((m) => ({ default: m.PayablesAgeingView })));
 const AccAgeing = lazy(() => import("./pages/accounting/ReceivablesView").then((m) => ({ default: m.AgeingView })));
 const AccChart = lazy(() => import("./pages/accounting/ChartView"));
 const AccLedger = lazy(() => import("./pages/accounting/ReportsView").then((m) => ({ default: m.LedgerView })));
@@ -567,6 +570,9 @@ function AppShell() {
                     <Route path="customers" element={<AccCustomers />} />
                     <Route path="invoices" element={<AccInvoices />} />
                     <Route path="ageing" element={<AccAgeing />} />
+                    <Route path="vendors" element={<AccVendors />} />
+                    <Route path="bills" element={<AccBills />} />
+                    <Route path="payables-ageing" element={<AccPayAgeing />} />
                     <Route path="accounts" element={<AccChart />} />
                     <Route path="ledger" element={<AccLedger />} />
                     <Route path="trial-balance" element={<AccTrialBalance />} />

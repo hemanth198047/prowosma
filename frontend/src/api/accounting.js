@@ -53,3 +53,15 @@ export const voidInvoice = (id, date) => client.post(`/accounting/invoices/${id}
 export const recordReceipt = (id, body, key) => client.post(`/accounting/invoices/${id}/receipts`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
 export const getAgeing = (params) => client.get("/accounting/reports/receivables-ageing", { params }).then(unwrap);
 export const setReceivablesAccount = (accountId) => client.put("/accounting/settings/receivables-account", { accountId }).then(unwrap);
+export const getVendors = (includeInactive = false) => client.get("/accounting/vendors", { params: { includeInactive } }).then(unwrap);
+export const saveVendor = (id, body) => (id ? client.put(`/accounting/vendors/${id}`, body) : client.post("/accounting/vendors", body)).then(unwrap);
+export const listBills = (params) => client.get("/accounting/bills", { params }).then(unwrap);
+export const getBill = (id) => client.get(`/accounting/bills/${id}`).then(unwrap);
+export const saveBill = (id, body) => (id ? client.put(`/accounting/bills/${id}`, body) : client.post("/accounting/bills", body)).then(unwrap);
+export const discardBill = (id) => client.delete(`/accounting/bills/${id}`).then(unwrap);
+export const postBill = (id) => client.post(`/accounting/bills/${id}/post`).then(unwrap);
+export const voidBill = (id, date) => client.post(`/accounting/bills/${id}/void`, { date }).then(unwrap);
+// The key makes a double click or a retry after a lost response record one payment, not two.
+export const recordPayment = (id, body, key) => client.post(`/accounting/bills/${id}/payments`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
+export const getPayablesAgeing = (params) => client.get("/accounting/reports/payables-ageing", { params }).then(unwrap);
+export const setPayablesAccount = (accountId) => client.put("/accounting/settings/payables-account", { accountId }).then(unwrap);

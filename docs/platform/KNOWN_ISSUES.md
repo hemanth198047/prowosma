@@ -23,3 +23,6 @@
 - KI-022: Receivables v1 has no tax, credit notes, refunds, vendors or bank reconciliation; correcting a paid invoice needs a manual journal to a non-control account and is not possible against the receivables control account (blocked on purpose).
 - KI-023: The ageing report reads all invoices and receipts of a workspace in memory (no pagination); fine for thousands, needs stored balances at scale.
 - KI-024 (FIXED): the amount parser treated a decimal comma as a thousands separator ("100,30" became 10030). Commas are now accepted only in valid grouping (1,000.50 or 1,00,000.50).
+
+## KI-025 Payables v1 scope
+No tax, debit notes, payment runs or vendor refunds; ageing report unpaginated; same in-memory-Mongo-only verification as KI-022.
