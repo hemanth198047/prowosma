@@ -59,8 +59,8 @@ export default function LeaveView() {
         <section aria-label="My balances">
           <h3>My balances for {year}</h3>
           {balances.length === 0 ? <p className="muted">No leave types are set up yet.</p> : (
-            <table className="crm-table"><thead><tr><th>Type</th><th>Available</th><th>Waiting</th><th>Used</th><th>Yearly</th></tr></thead>
-              <tbody>{balances.map((b) => <tr key={b.typeId}><td>{b.type}</td><td className="acc-num">{b.available}</td><td className="acc-num">{b.pending}</td><td className="acc-num">{b.used}</td><td className="acc-num">{b.entitled}</td></tr>)}</tbody></table>
+            <table className="crm-table"><thead><tr><th>Type</th><th>Available</th><th>Waiting</th><th>Used</th><th>Total this year</th></tr></thead>
+              <tbody>{balances.map((b) => <tr key={b.typeId}><td>{b.type}</td><td className="acc-num">{b.available}</td><td className="acc-num">{b.pending}</td><td className="acc-num">{b.used}</td><td className="acc-num">{b.entitled}{Number(b.carriedOver) > 0 && <span className="muted"> (incl. {b.carriedOver} carried over)</span>}{b.accrual === "MONTHLY" && <span className="muted"> earned so far</span>}</td></tr>)}</tbody></table>
           )}
         </section>
         <form className="crm-panel acc-form-grid" onSubmit={submit} aria-label="Request leave">

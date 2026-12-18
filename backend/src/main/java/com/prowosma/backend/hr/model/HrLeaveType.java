@@ -14,4 +14,8 @@ public class HrLeaveType {
     private int daysPerYearHalves;
     private boolean paid = true;
     private boolean active = true;
+    /** UPFRONT: the whole year is available on 1 January. MONTHLY: it is earned month by month, from the join month. */
+    private String accrual = "UPFRONT";
+    /** The most unused leave that can be carried into the next year, in half-days. 0 = none. */
+    private int carryOverMaxHalves;
 }

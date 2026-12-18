@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { addHoliday, getHolidays, getLeaveTypes, removeHoliday, saveLeaveType } from "../../api/hr";
+import { addHoliday, carryOverLeave, getHolidays, getLeaveTypes, removeHoliday, saveLeaveType } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -12,7 +12,8 @@ export default function LeaveSetupView() {
   const [types, setTypes] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [error, setError] = useState(false);
-  const [lt, setLt] = useState({ name: "", daysPerYear: "" });
+  const blankType = { name: "", daysPerYear: "", accrual: "UPFRONT", carryOverMax: "0" };
+  const [lt, setLt] = useState(blankType);
   const [hd, setHd] = useState({ date: "", name: "" });
   const load = useCallback(async () => { try { setError(false); setTypes(await getLeaveTypes()); setHolidays(await getHolidays(year)); } catch { setError(true); } }, [year]);
   useEffect(() => { load(); }, [load]);
@@ -24,16 +25,23 @@ export default function LeaveSetupView() {
       <section>
         <h3>Leave types</h3>
         <p className="muted">Saturdays, Sundays and the holidays below are never counted as leave. Changing the yearly days affects balances created from now on, not ones that already exist.</p>
-        <form className="crm-panel acc-form-grid" aria-label="New leave type" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveLeaveType(null, { name: lt.name, daysPerYear: lt.daysPerYear }), "Leave type added.")) setLt({ name: "", daysPerYear: "" }); }}>
+        <form className="crm-panel acc-form-grid" aria-label="New leave type" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveLeaveType(null, lt), "Leave type added.")) setLt(blankType); }}>
           <label>Name<input required value={lt.name} onChange={(e) => setLt({ ...lt, name: e.target.value })} /></label>
           <label>Days per year<input required inputMode="decimal" value={lt.daysPerYear} onChange={(e) => setLt({ ...lt, daysPerYear: e.target.value })} /></label>
+          <label>Earned<select value={lt.accrual} onChange={(e) => setLt({ ...lt, accrual: e.target.value })}><option value="UPFRONT">All at the start of the year</option><option value="MONTHLY">Month by month</option></select></label>
+          <label>Most days carried over<input inputMode="decimal" value={lt.carryOverMax} onChange={(e) => setLt({ ...lt, carryOverMax: e.target.value })} /></label>
           <button className="btn" type="submit">Add leave type</button>
         </form>
-        <table className="crm-table"><thead><tr><th>Name</th><th>Days per year</th><th /></tr></thead>
+        <table className="crm-table"><thead><tr><th>Name</th><th>Days per year</th><th>Earned</th><th>Carry-over limit</th><th /></tr></thead>
           <tbody>{types.map((t) => (
-            <tr key={t.id}><td>{t.name}{!t.active && <span className="muted"> (inactive)</span>}</td><td className="acc-num">{t.daysPerYear}</td>
+            <tr key={t.id}><td>{t.name}{!t.active && <span className="muted"> (inactive)</span>}</td><td className="acc-num">{t.daysPerYear}</td><td>{t.accrual === "MONTHLY" ? "Monthly" : "Upfront"}</td><td className="acc-num">{t.carryOverMax}</td>
               <td><button className="btn" type="button" onClick={() => run(() => saveLeaveType(t.id, { active: !t.active }), t.active ? "Leave type deactivated." : "Leave type reactivated.")}>{t.active ? "Deactivate" : "Reactivate"}</button></td></tr>))}
           </tbody></table>
+      </section>
+      <section aria-label="Carry-over">
+        <h3>Year-end carry-over</h3>
+        <p className="muted">Moves each person's unused days from the year before into {new Date().getFullYear()}, up to each type's limit. Running it twice changes nothing the second time. People who joined later or have left are skipped.</p>
+        <button className="btn" type="button" onClick={async () => { try { const r = await carryOverLeave(new Date().getFullYear()); show(`Carried ${r.daysCarried} day(s) for ${r.people} person(s).`, "success"); } catch (e) { show(errText(e, "Couldn't run carry-over."), "error"); } }}>Carry over into {new Date().getFullYear()}</button>
       </section>
       <section>
         <h3>Holidays</h3>

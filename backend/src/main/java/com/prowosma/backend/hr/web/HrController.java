@@ -84,6 +84,7 @@ public class HrController {
     @DeleteMapping("/holidays/{id}") public Map<String, Object> removeHoliday(Authentication a, @PathVariable String id) { leave.removeHoliday(ctx(a), id); return Map.of("ok", true); }
 
     @GetMapping("/leave/balances") public List<Map<String, Object>> balances(Authentication a, @RequestParam(required = false) String employeeId, @RequestParam(required = false) Integer year) { return leave.balances(ctx(a), employeeId, year == null ? java.time.LocalDate.now().getYear() : year); }
+    @PostMapping("/leave/carry-over") public Map<String, Object> carryOver(Authentication a, @RequestBody Map<String, Object> b) { int y; try { y = Integer.parseInt(String.valueOf(b.get("year")).trim()); } catch (RuntimeException e) { throw com.prowosma.backend.hr.core.HrException.invalid("INVALID_YEAR", "Enter a year."); } return leave.carryOver(ctx(a), y); }
     @PostMapping("/leave/adjust") public Map<String, Object> adjust(Authentication a, @RequestBody Map<String, Object> b) { return leave.adjust(ctx(a), b); }
     @GetMapping("/leave/requests") public List<Map<String, Object>> leaveRequests(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return leave.list(ctx(a), scope, status); }
     @PostMapping("/leave/requests") public ResponseEntity<Map<String, Object>> requestLeave(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.request(ctx(a), b)); }

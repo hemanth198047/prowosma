@@ -52,3 +52,6 @@ Backend full: 1,399 tests, 0 failures, 1 skipped (HrChecklistApiTest 7). Fronten
 
 ## After HR documents
 Backend full: 1,404 tests, 0 failures, 1 skipped (HrDocumentApiTest 5, local-disk storage only; the test deletes its files). Frontend 135 files / 1,343 tests; 1 failure in the full run (KI-036, passes alone twice); vite build OK. In-memory Mongo; no browser; S3 never run.
+
+## After leave accrual and carry-over
+Backend full: 1,411 tests, 0 failures, 1 skipped (HrLeaveAccrualApiTest 7 incl. concurrent carry-over). Frontend 135 files / 1,344 tests, all passed this run; vite build OK. In-memory Mongo only; no browser. Accrual tests depend on today's date (they compute the expected months from it).

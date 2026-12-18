@@ -16,4 +16,9 @@ public class HrLeaveBalance {
     private long availableHalves;
     private long pendingHalves;
     private long usedHalves;
+    /** Months of the year already credited (MONTHLY types), counted from the join month. */
+    private int accruedMonths;
+    private long carriedHalves;
+    /** Set once the carry-over for this year has been applied (even if it was nothing), so it can never be applied twice. */
+    private boolean carryDone;
 }

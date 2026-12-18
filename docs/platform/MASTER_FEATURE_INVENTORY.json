@@ -1185,7 +1185,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Leave types, holiday list, balances (half-days), requests with manager/HR approval, cancel, HR adjustments. Not built: accrual, encashment, carry-over rules, per-country or per-department policies, configurable weekends, team calendar, notifications, requests across a year end. Leave is not linked to the Attendance module or to payroll. Weekends are fixed to Saturday and Sunday."
+      "limitations": "Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests with manager/HR approval, cancel, HR adjustments, capped year-end carry-over run by HR. Not built: encashment, expiry of carried days, per-country/department policies, configurable weekends, team calendar, notifications, requests across a year end, automatic scheduled carry-over. Monthly accrual is credited on read, not by a job, and pro-rates only by whole join months. Leave is not linked to Attendance or payroll. Weekends are fixed to Saturday and Sunday."
     },
     {
       "id": "HR-018",

@@ -46,3 +46,5 @@ export const uploadEmployeeDocument = (id, file, category, title) => {
 };
 export const downloadEmployeeDocument = (docId) => client.get(`/hr/documents/${docId}/download`, { responseType: "blob" }).then((r) => r.data);
 export const deleteEmployeeDocument = (docId) => client.delete(`/hr/documents/${docId}`).then(unwrap);
+
+export const carryOverLeave = (year) => client.post("/hr/leave/carry-over", { year }).then(unwrap);

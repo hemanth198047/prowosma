@@ -56,7 +56,7 @@ public class HrLeave {
 
     private Map<String, Object> typeView(HrLeaveType t) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive());
+        m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive()); m.put("accrual", t.getAccrual()); m.put("carryOverMax", days(t.getCarryOverMaxHalves()));
         return m;
     }
 
@@ -68,6 +68,8 @@ public class HrLeave {
         if (id == null || b.containsKey("name")) { String n = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim(); if (n.isEmpty() || n.length() > 80) throw HrException.invalid("INVALID_NAME", "Enter a name of at most 80 characters."); t.setName(n); }
         if (b.containsKey("code")) { String n = b.get("code") == null ? "" : String.valueOf(b.get("code")).trim(); if (n.length() > 10) throw HrException.invalid("INVALID_CODE", "A code is at most 10 characters."); t.setCode(n.isEmpty() ? null : n); }
         if (id == null || b.containsKey("daysPerYear")) { int h = toHalves(b.get("daysPerYear"), "Days per year"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "Days per year can't be negative."); t.setDaysPerYearHalves(h); }
+        if (b.containsKey("accrual")) { String a = String.valueOf(b.get("accrual")); if (!a.equals("UPFRONT") && !a.equals("MONTHLY")) throw HrException.invalid("INVALID_ACCRUAL", "Accrual must be UPFRONT or MONTHLY."); t.setAccrual(a); }
+        if (b.containsKey("carryOverMax")) { int h = toHalves(b.get("carryOverMax"), "Carry-over limit"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "The carry-over limit can't be negative."); t.setCarryOverMaxHalves(h); }
         if (b.containsKey("paid")) t.setPaid(Boolean.parseBoolean(String.valueOf(b.get("paid"))));
         if (b.containsKey("active")) t.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
         try { mongo.save(t); } catch (DuplicateKeyException e) { throw HrException.conflict("NAME_TAKEN", "A leave type with that name already exists."); }
@@ -110,14 +112,38 @@ public class HrLeave {
         return t;
     }
 
-    /** The balance for one person, type and year; created on first use with the type's yearly entitlement. The id is deterministic, so a double create is harmless. */
-    private HrLeaveBalance balance(String org, String employeeId, HrLeaveType t, int year) {
-        String id = org + ":" + employeeId + ":" + t.getId() + ":" + year;
+    /** Months of {@code year} that count towards a MONTHLY type for this person: from the join month (or January) to now (or December for a past year, none for a future one). */
+    static int effectiveMonths(HrEmployee e, int year, LocalDate today) {
+        LocalDate join = LocalDate.parse(e.getJoinDate());
+        int start = join.getYear() > year ? 13 : join.getYear() == year ? join.getMonthValue() : 1;
+        int end = year < today.getYear() ? 12 : year > today.getYear() ? 0 : today.getMonthValue();
+        return Math.max(0, end - start + 1);
+    }
+
+    /**
+     * The balance for one person, type and year; created on first use. An UPFRONT type starts with the whole year. A MONTHLY type starts at zero and is brought up to date
+     * every time it is read: months are credited as floor(yearly * months / 12) half-days, so the total is exact at 12 months and a crediting step can be applied only once
+     * (it is a conditional update on the number of months already credited). The id is deterministic, so a double create is harmless.
+     */
+    private HrLeaveBalance balance(String org, HrEmployee e, HrLeaveType t, int year) {
+        String id = org + ":" + e.getId() + ":" + t.getId() + ":" + year;
         HrLeaveBalance b = mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class);
-        if (b != null) return b;
-        b = new HrLeaveBalance(); b.setId(id); b.setOrganizationId(org); b.setEmployeeId(employeeId); b.setTypeId(t.getId()); b.setYear(year);
-        b.setEntitledHalves(t.getDaysPerYearHalves()); b.setAvailableHalves(t.getDaysPerYearHalves());
-        try { mongo.insert(b); } catch (DuplicateKeyException already) { return mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class); }
+        if (b == null) {
+            boolean monthly = "MONTHLY".equals(t.getAccrual());
+            b = new HrLeaveBalance(); b.setId(id); b.setOrganizationId(org); b.setEmployeeId(e.getId()); b.setTypeId(t.getId()); b.setYear(year);
+            b.setEntitledHalves(monthly ? 0 : t.getDaysPerYearHalves()); b.setAvailableHalves(b.getEntitledHalves());
+            try { mongo.insert(b); } catch (DuplicateKeyException already) { b = mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class); }
+        }
+        if (!"MONTHLY".equals(t.getAccrual())) return b;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            int target = effectiveMonths(e, year, LocalDate.now());
+            if (b.getAccruedMonths() >= target) return b;
+            long delta = (long) t.getDaysPerYearHalves() * target / 12 - (long) t.getDaysPerYearHalves() * b.getAccruedMonths() / 12;
+            HrLeaveBalance got = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("accruedMonths").is(b.getAccruedMonths())),
+                    new Update().set("accruedMonths", target).inc("entitledHalves", delta).inc("availableHalves", delta), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+            b = got != null ? got : mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class);
+            if (got != null) return got;
+        }
         return b;
     }
 
@@ -126,10 +152,10 @@ public class HrLeave {
         if (!e.getId().equals(c.employeeId()) && !hr.canManage(c, e)) throw HrException.notFound("employee");
         List<Map<String, Object>> out = new ArrayList<>();
         for (HrLeaveType t : mongo.find(Query.query(org(c.org()).and("active").is(true)).with(Sort.by("name")), HrLeaveType.class)) {
-            HrLeaveBalance b = balance(c.org(), e.getId(), t, year);
+            HrLeaveBalance b = balance(c.org(), e, t, year);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("typeId", t.getId()); m.put("type", t.getName()); m.put("year", year); m.put("entitled", days(b.getEntitledHalves())); m.put("available", days(b.getAvailableHalves()));
-            m.put("pending", days(b.getPendingHalves())); m.put("used", days(b.getUsedHalves()));
+            m.put("pending", days(b.getPendingHalves())); m.put("used", days(b.getUsedHalves())); m.put("carriedOver", days(b.getCarriedHalves())); m.put("accrual", t.getAccrual());
             out.add(m);
         }
         return out;
@@ -147,7 +173,7 @@ public class HrLeave {
         String note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
         if (delta == 0) throw HrException.invalid("INVALID_DAYS", "Enter the number of days to add or remove.");
         if (note.isEmpty() || note.length() > 300) throw HrException.invalid("INVALID_NOTE", "Say why, in at most 300 characters.");
-        HrLeaveBalance cur = balance(c.org(), e.getId(), t, year);
+        HrLeaveBalance cur = balance(c.org(), e, t, year);
         Query q = Query.query(Criteria.where("_id").is(cur.getId()));
         if (delta < 0) q.addCriteria(Criteria.where("availableHalves").gte(-delta));
         HrLeaveBalance got = mongo.findAndModify(q, new Update().inc("availableHalves", delta).inc("entitledHalves", delta), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
@@ -156,6 +182,34 @@ public class HrLeave {
         v.setFromValue(t.getName() + " " + year); v.setToValue((delta > 0 ? "+" : "") + days(delta)); v.setNote(note); v.setBy(c.email()); v.setAt(Instant.now());
         mongo.insert(v);
         return Map.of("typeId", t.getId(), "year", year, "available", days(got.getAvailableHalves()), "entitled", days(got.getEntitledHalves()));
+    }
+
+    /**
+     * Moves unused leave from {@code year - 1} into {@code year}, up to each type's carry-over limit, for everyone who was employed in the earlier year and hasn't left.
+     * Safe to run again: a balance that has had its carry-over applied is skipped, and the application is one conditional update.
+     */
+    public Map<String, Object> carryOver(HrContext.Ctx c, int year) {
+        c.requireAdmin();
+        if (year < 2001 || year > LocalDate.now().getYear()) throw HrException.invalid("INVALID_YEAR", "Carry-over goes into this year or an earlier one, once the year before it has ended.");
+        long people = 0, halvesMoved = 0, skipped = 0;
+        Set<String> touched = new HashSet<>();
+        List<HrLeaveType> types = mongo.find(Query.query(org(c.org()).and("active").is(true).and("carryOverMaxHalves").gt(0)), HrLeaveType.class);
+        for (HrEmployee e : mongo.find(Query.query(org(c.org()).and("status").ne("TERMINATED")), HrEmployee.class)) {
+            if (LocalDate.parse(e.getJoinDate()).getYear() > year - 1) continue;
+            for (HrLeaveType t : types) {
+                HrLeaveBalance prev = balance(c.org(), e, t, year - 1);
+                HrLeaveBalance cur = balance(c.org(), e, t, year);
+                if (cur.isCarryDone()) { skipped++; continue; }
+                long amount = Math.max(0, Math.min(prev.getAvailableHalves(), t.getCarryOverMaxHalves()));
+                HrLeaveBalance won = mongo.findAndModify(Query.query(Criteria.where("_id").is(cur.getId()).and("carryDone").is(false)),
+                        new Update().set("carryDone", true).set("carriedHalves", amount).inc("entitledHalves", amount).inc("availableHalves", amount), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+                if (won == null) { skipped++; continue; }
+                halvesMoved += amount; if (amount > 0 && touched.add(e.getId())) people++;
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("year", year); out.put("people", people); out.put("daysCarried", days(halvesMoved)); out.put("alreadyDone", skipped);
+        return out;
     }
 
     // ───────────────────────── requests ─────────────────────────
@@ -196,7 +250,7 @@ public class HrLeave {
             for (HrLeaveRequest r : mongo.find(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("status").in("PENDING", "APPROVED").and("fromDate").lte(to.toString()).and("toDate").gte(from.toString())), HrLeaveRequest.class)) {
                 throw HrException.conflict("OVERLAP", "You already have leave requested for " + r.getFromDate() + (r.getToDate().equals(r.getFromDate()) ? "" : " to " + r.getToDate()) + ".");
             }
-            HrLeaveBalance bal = balance(c.org(), e.getId(), t, from.getYear());
+            HrLeaveBalance bal = balance(c.org(), e, t, from.getYear());
             HrLeaveBalance got = mongo.findAndModify(Query.query(Criteria.where("_id").is(bal.getId()).and("availableHalves").gte(halves)),
                     new Update().inc("availableHalves", -halves).inc("pendingHalves", halves), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
             if (got == null) throw HrException.conflict("NOT_ENOUGH_BALANCE", "You have " + days(bal.getAvailableHalves()) + " day(s) of " + t.getName() + " left, and this needs " + days(halves) + ".");

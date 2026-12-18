@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getLeaveTypes: vi.fn(), saveLeaveType: vi.fn(), getHolidays: vi.fn(), addHoliday: vi.fn(), removeHoliday: vi.fn(),
-  getLeaveBalances: vi.fn(), getLeaveRequests: vi.fn(), requestLeave: vi.fn(), decideLeave: vi.fn(), cancelLeave: vi.fn(),
+  getLeaveBalances: vi.fn(), getLeaveRequests: vi.fn(), carryOverLeave: vi.fn(), requestLeave: vi.fn(), decideLeave: vi.fn(), cancelLeave: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 
@@ -85,6 +85,19 @@ describe("Leave", () => {
 });
 
 describe("Leave setup", () => {
+  it("sets monthly accrual and a carry-over limit, and runs the year-end carry-over", async () => {
+    api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: true, employeeId: null });
+    api.saveLeaveType.mockResolvedValue({}); api.carryOverLeave.mockResolvedValue({ daysCarried: 7.5, people: 3 });
+    app("/hr/leave-setup");
+    fireEvent.change(await screen.findByLabelText("Name", { selector: "form[aria-label='New leave type'] input" }), { target: { value: "Casual" } });
+    fireEvent.change(screen.getByLabelText("Days per year"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Earned"), { target: { value: "MONTHLY" } });
+    fireEvent.change(screen.getByLabelText("Most days carried over"), { target: { value: "5" } });
+    fireEvent.click(screen.getByText("Add leave type"));
+    await waitFor(() => expect(api.saveLeaveType).toHaveBeenCalledWith(null, { name: "Casual", daysPerYear: "12", accrual: "MONTHLY", carryOverMax: "5" }));
+    fireEvent.click(screen.getByText(/^Carry over into/));
+    await waitFor(() => expect(api.carryOverLeave).toHaveBeenCalledWith(new Date().getFullYear()));
+  });
   it("is for administrators only", async () => {
     app("/hr/leave-setup"); expect(await screen.findByText("Only HR administrators can change this.")).toBeTruthy();
     expect(screen.queryByText("Leave setup", { selector: "a" })).toBeNull();
@@ -96,7 +109,7 @@ describe("Leave setup", () => {
     fireEvent.change(await screen.findByLabelText("Name", { selector: "form[aria-label='New leave type'] input" }), { target: { value: "Sick" } });
     fireEvent.change(screen.getByLabelText("Days per year"), { target: { value: "6" } });
     fireEvent.click(screen.getByText("Add leave type"));
-    await waitFor(() => expect(api.saveLeaveType).toHaveBeenCalledWith(null, { name: "Sick", daysPerYear: "6" }));
+    await waitFor(() => expect(api.saveLeaveType).toHaveBeenCalledWith(null, { name: "Sick", daysPerYear: "6", accrual: "UPFRONT", carryOverMax: "0" }));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-08-15" } });
     fireEvent.change(screen.getByLabelText("Name", { selector: "form[aria-label='New holiday'] input" }), { target: { value: "Independence Day" } });
     fireEvent.click(screen.getByText("Add holiday"));
