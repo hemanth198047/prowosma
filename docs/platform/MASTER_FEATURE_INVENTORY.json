@@ -1182,10 +1182,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "Leave types, holiday list, balances (half-days), requests with manager/HR approval, cancel, HR adjustments. Not built: accrual, encashment, carry-over rules, per-country or per-department policies, configurable weekends, team calendar, notifications, requests across a year end. Leave is not linked to the Attendance module or to payroll. Weekends are fixed to Saturday and Sunday."
     },
     {
       "id": "HR-018",

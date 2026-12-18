@@ -90,6 +90,9 @@ public class HrService {
         return HrViews.Tier.DIRECTORY;
     }
 
+    /** True for HR administrators and for anyone above the person in the reporting line. */
+    public boolean canManage(HrContext.Ctx c, HrEmployee target) { return c.admin() || (c.employeeId() != null && isAbove(c.org(), c.employeeId(), target)); }
+
     /** True when {@code boss} is anywhere above {@code target} in the reporting line. The walk is bounded, so bad data can't loop it. */
     private boolean isAbove(String org, String boss, HrEmployee target) {
         String cur = target.getManagerId();

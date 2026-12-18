@@ -20,8 +20,9 @@ public class HrController {
     private final HrFeature feature;
     private final WorkspaceContext workspace;
     private final HrService hr;
+    private final com.prowosma.backend.hr.app.HrLeave leave;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr) { this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave) { this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -71,6 +72,22 @@ public class HrController {
         hr.grantHrAdmin(ctx(a), b.get("email") == null ? null : String.valueOf(b.get("email")), Boolean.parseBoolean(String.valueOf(b.get("admin"))));
         return Map.of("ok", true);
     }
+
+    @GetMapping("/leave-types") public List<Map<String, Object>> leaveTypes(Authentication a) { return leave.types(ctx(a)); }
+    @PostMapping("/leave-types") public ResponseEntity<Map<String, Object>> addLeaveType(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.saveType(ctx(a), null, b)); }
+    @PutMapping("/leave-types/{id}") public Map<String, Object> editLeaveType(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return leave.saveType(ctx(a), id, b); }
+
+    @GetMapping("/holidays") public List<Map<String, Object>> holidays(Authentication a, @RequestParam(required = false) Integer year) { return leave.holidays(ctx(a), year == null ? java.time.LocalDate.now().getYear() : year); }
+    @PostMapping("/holidays") public ResponseEntity<Map<String, Object>> addHoliday(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.addHoliday(ctx(a), b)); }
+    @DeleteMapping("/holidays/{id}") public Map<String, Object> removeHoliday(Authentication a, @PathVariable String id) { leave.removeHoliday(ctx(a), id); return Map.of("ok", true); }
+
+    @GetMapping("/leave/balances") public List<Map<String, Object>> balances(Authentication a, @RequestParam(required = false) String employeeId, @RequestParam(required = false) Integer year) { return leave.balances(ctx(a), employeeId, year == null ? java.time.LocalDate.now().getYear() : year); }
+    @PostMapping("/leave/adjust") public Map<String, Object> adjust(Authentication a, @RequestBody Map<String, Object> b) { return leave.adjust(ctx(a), b); }
+    @GetMapping("/leave/requests") public List<Map<String, Object>> leaveRequests(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return leave.list(ctx(a), scope, status); }
+    @PostMapping("/leave/requests") public ResponseEntity<Map<String, Object>> requestLeave(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.request(ctx(a), b)); }
+    @PostMapping("/leave/requests/{id}/approve") public Map<String, Object> approveLeave(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return leave.decide(ctx(a), id, true, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PostMapping("/leave/requests/{id}/reject") public Map<String, Object> rejectLeave(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return leave.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PostMapping("/leave/requests/{id}/cancel") public Map<String, Object> cancelLeave(Authentication a, @PathVariable String id) { return leave.cancel(ctx(a), id); }
 
     @ExceptionHandler(HrException.class)
     public ResponseEntity<Map<String, Object>> handle(HrException e) {

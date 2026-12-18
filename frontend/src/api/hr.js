@@ -16,3 +16,15 @@ export const confirmEmployee = (id, body = {}) => client.post(`/hr/employees/${i
 export const terminateEmployee = (id, body) => client.post(`/hr/employees/${id}/terminate`, body).then(unwrap);
 export const getEmployeeHistory = (id) => client.get(`/hr/employees/${id}/history`).then(unwrap);
 export const getHrOrgChart = () => client.get("/hr/org-chart").then(unwrap);
+
+export const getLeaveTypes = () => client.get("/hr/leave-types").then(unwrap);
+export const saveLeaveType = (id, body) => (id ? client.put(`/hr/leave-types/${id}`, body) : client.post("/hr/leave-types", body)).then(unwrap);
+export const getHolidays = (year) => client.get("/hr/holidays", { params: { year } }).then(unwrap);
+export const addHoliday = (body) => client.post("/hr/holidays", body).then(unwrap);
+export const removeHoliday = (id) => client.delete(`/hr/holidays/${id}`).then(unwrap);
+export const getLeaveBalances = (params) => client.get("/hr/leave/balances", { params }).then(unwrap);
+export const adjustLeave = (body) => client.post("/hr/leave/adjust", body).then(unwrap);
+export const getLeaveRequests = (params) => client.get("/hr/leave/requests", { params }).then(unwrap);
+export const requestLeave = (body) => client.post("/hr/leave/requests", body).then(unwrap);
+export const decideLeave = (id, approve, note) => client.post(`/hr/leave/requests/${id}/${approve ? "approve" : "reject"}`, { note }).then(unwrap);
+export const cancelLeave = (id) => client.post(`/hr/leave/requests/${id}/cancel`).then(unwrap);

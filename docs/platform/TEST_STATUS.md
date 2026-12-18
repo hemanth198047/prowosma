@@ -43,3 +43,6 @@ Backend 1,368 (0 failures, 1 skipped); frontend 131 files / 1,304 tests, 2 known
 
 ## After HR core
 HrApiTest 14 (roles, field visibility by key absence, tenant isolation, loops incl. concurrent opposite edits, concurrent hires and confirms, lifecycle, flag off). Frontend Hr.test.jsx 18; frontend full 132 files / 1,322 tests, all passed this run; vite build OK. Backend full: 1,382 tests, 0 failures, 1 skipped. In-memory Mongo only; no browser; no real MongoDB.
+
+## After HR leave
+Backend full: 1,392 tests, 0 failures, 1 skipped. HrLeaveApiTest 10 (balance race, same-day race, half days, holidays, privacy of reasons, tenant isolation). Frontend 133 files / 1,330 tests (Leave.test.jsx 8); vite build OK. In-memory Mongo only; no browser.

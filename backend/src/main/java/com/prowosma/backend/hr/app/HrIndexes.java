@@ -31,6 +31,10 @@ public class HrIndexes {
             mongo.indexOps("hr_departments").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("hr_designations").ensureIndex(on(true, "organizationId", "title"));
             mongo.indexOps("hr_events").ensureIndex(on(false, "organizationId", "employeeId", "at"));
+            mongo.indexOps("hr_leave_types").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("hr_holidays").ensureIndex(on(true, "organizationId", "date"));
+            mongo.indexOps("hr_leave_requests").ensureIndex(on(false, "organizationId", "employeeId", "fromDate"));
+            mongo.indexOps("hr_leave_requests").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("hr_member_roles").ensureIndex(on(true, "organizationId", "email"));
         } catch (RuntimeException e) {
             log.warn("hr indexes could not be created: {}", e.getClass().getSimpleName());

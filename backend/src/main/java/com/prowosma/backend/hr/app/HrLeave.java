@@ -1,0 +1,286 @@
+package com.prowosma.backend.hr.app;
+
+import com.prowosma.backend.hr.core.HrException;
+import com.prowosma.backend.hr.model.*;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+
+/**
+ * Leave types, holidays, balances and requests.
+ * Amounts are whole half-days. A request reserves its days from the balance with one conditional update (available >= days), so two simultaneous
+ * requests can't spend the same day twice; reject and cancel give the days back. Weekends (Saturday, Sunday) and the workspace's holidays aren't counted.
+ * A request must stay inside one calendar year, so each request touches exactly one balance.
+ */
+@Service
+public class HrLeave {
+    private final MongoTemplate mongo;
+    private final HrHierarchyLock lock;
+    private final HrService hr;
+
+    public HrLeave(MongoTemplate mongo, HrHierarchyLock lock, HrService hr) { this.mongo = mongo; this.lock = lock; this.hr = hr; }
+
+    private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
+    static BigDecimal days(long halves) { return BigDecimal.valueOf(halves).divide(BigDecimal.valueOf(2)).setScale(1); }
+
+    static int toHalves(Object o, String field) {
+        BigDecimal d;
+        try { d = new BigDecimal(String.valueOf(o).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_DAYS", field + " must be a number of days."); }
+        BigDecimal h = d.multiply(BigDecimal.valueOf(2));
+        if (h.stripTrailingZeros().scale() > 0 || h.abs().compareTo(BigDecimal.valueOf(2000)) > 0) throw HrException.invalid("INVALID_DAYS", field + " must be in steps of half a day and at most 1000.");
+        return h.intValueExact();
+    }
+
+    private static LocalDate day(Object o, String field) {
+        try { return LocalDate.parse(String.valueOf(o).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_DATE", field + " must be a date like 2026-01-31."); }
+    }
+
+    // ───────────────────────── leave types ─────────────────────────
+    public List<Map<String, Object>> types(HrContext.Ctx c) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (HrLeaveType t : mongo.find(Query.query(org(c.org())).with(Sort.by("name")), HrLeaveType.class)) out.add(typeView(t));
+        return out;
+    }
+
+    private Map<String, Object> typeView(HrLeaveType t) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive());
+        return m;
+    }
+
+    public Map<String, Object> saveType(HrContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireAdmin();
+        HrLeaveType t;
+        if (id == null) { t = new HrLeaveType(); t.setOrganizationId(c.org()); }
+        else { t = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrLeaveType.class); if (t == null) throw HrException.notFound("leave type"); }
+        if (id == null || b.containsKey("name")) { String n = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim(); if (n.isEmpty() || n.length() > 80) throw HrException.invalid("INVALID_NAME", "Enter a name of at most 80 characters."); t.setName(n); }
+        if (b.containsKey("code")) { String n = b.get("code") == null ? "" : String.valueOf(b.get("code")).trim(); if (n.length() > 10) throw HrException.invalid("INVALID_CODE", "A code is at most 10 characters."); t.setCode(n.isEmpty() ? null : n); }
+        if (id == null || b.containsKey("daysPerYear")) { int h = toHalves(b.get("daysPerYear"), "Days per year"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "Days per year can't be negative."); t.setDaysPerYearHalves(h); }
+        if (b.containsKey("paid")) t.setPaid(Boolean.parseBoolean(String.valueOf(b.get("paid"))));
+        if (b.containsKey("active")) t.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        try { mongo.save(t); } catch (DuplicateKeyException e) { throw HrException.conflict("NAME_TAKEN", "A leave type with that name already exists."); }
+        return typeView(t);
+    }
+
+    // ───────────────────────── holidays ─────────────────────────
+    public List<Map<String, Object>> holidays(HrContext.Ctx c, int year) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (HrHoliday h : mongo.find(Query.query(org(c.org()).and("date").gte(year + "-01-01").lte(year + "-12-31")).with(Sort.by("date")), HrHoliday.class)) out.add(Map.of("id", h.getId(), "date", h.getDate(), "name", h.getName()));
+        return out;
+    }
+
+    public Map<String, Object> addHoliday(HrContext.Ctx c, Map<String, Object> b) {
+        c.requireAdmin();
+        HrHoliday h = new HrHoliday(); h.setOrganizationId(c.org());
+        h.setDate(day(b.get("date"), "Date").toString());
+        String n = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+        if (n.isEmpty() || n.length() > 120) throw HrException.invalid("INVALID_NAME", "Enter a name of at most 120 characters.");
+        h.setName(n);
+        try { mongo.insert(h); } catch (DuplicateKeyException e) { throw HrException.conflict("DATE_TAKEN", "There is already a holiday on that date."); }
+        return Map.of("id", h.getId(), "date", h.getDate(), "name", h.getName());
+    }
+
+    public void removeHoliday(HrContext.Ctx c, String id) {
+        c.requireAdmin();
+        if (mongo.remove(Query.query(org(c.org()).and("_id").is(id)), HrHoliday.class).getDeletedCount() == 0) throw HrException.notFound("holiday");
+    }
+
+    // ───────────────────────── balances ─────────────────────────
+    private HrEmployee employee(HrContext.Ctx c, String id) {
+        HrEmployee e = id == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrEmployee.class);
+        if (e == null) throw HrException.notFound("employee");
+        return e;
+    }
+
+    private HrLeaveType type(HrContext.Ctx c, String id) {
+        HrLeaveType t = id == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrLeaveType.class);
+        if (t == null) throw HrException.invalid("TYPE_NOT_FOUND", "That leave type doesn't exist.");
+        return t;
+    }
+
+    /** The balance for one person, type and year; created on first use with the type's yearly entitlement. The id is deterministic, so a double create is harmless. */
+    private HrLeaveBalance balance(String org, String employeeId, HrLeaveType t, int year) {
+        String id = org + ":" + employeeId + ":" + t.getId() + ":" + year;
+        HrLeaveBalance b = mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class);
+        if (b != null) return b;
+        b = new HrLeaveBalance(); b.setId(id); b.setOrganizationId(org); b.setEmployeeId(employeeId); b.setTypeId(t.getId()); b.setYear(year);
+        b.setEntitledHalves(t.getDaysPerYearHalves()); b.setAvailableHalves(t.getDaysPerYearHalves());
+        try { mongo.insert(b); } catch (DuplicateKeyException already) { return mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class); }
+        return b;
+    }
+
+    public List<Map<String, Object>> balances(HrContext.Ctx c, String employeeId, int year) {
+        HrEmployee e = employee(c, employeeId == null ? c.employeeId() : employeeId);
+        if (!e.getId().equals(c.employeeId()) && !hr.canManage(c, e)) throw HrException.notFound("employee");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (HrLeaveType t : mongo.find(Query.query(org(c.org()).and("active").is(true)).with(Sort.by("name")), HrLeaveType.class)) {
+            HrLeaveBalance b = balance(c.org(), e.getId(), t, year);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("typeId", t.getId()); m.put("type", t.getName()); m.put("year", year); m.put("entitled", days(b.getEntitledHalves())); m.put("available", days(b.getAvailableHalves()));
+            m.put("pending", days(b.getPendingHalves())); m.put("used", days(b.getUsedHalves()));
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** HR gives or takes back days (carry-over, a grant, a correction). It can't take away days that are already used or pending. */
+    public Map<String, Object> adjust(HrContext.Ctx c, Map<String, Object> b) {
+        c.requireAdmin();
+        HrEmployee e = employee(c, b.get("employeeId") == null ? null : String.valueOf(b.get("employeeId")));
+        HrLeaveType t = type(c, b.get("typeId") == null ? null : String.valueOf(b.get("typeId")));
+        int year;
+        try { year = Integer.parseInt(String.valueOf(b.get("year")).trim()); } catch (RuntimeException ex) { year = 0; }
+        if (year < 2000 || year > 2100) throw HrException.invalid("INVALID_YEAR", "Enter a year.");
+        int delta = toHalves(b.get("days"), "Days");
+        String note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
+        if (delta == 0) throw HrException.invalid("INVALID_DAYS", "Enter the number of days to add or remove.");
+        if (note.isEmpty() || note.length() > 300) throw HrException.invalid("INVALID_NOTE", "Say why, in at most 300 characters.");
+        HrLeaveBalance cur = balance(c.org(), e.getId(), t, year);
+        Query q = Query.query(Criteria.where("_id").is(cur.getId()));
+        if (delta < 0) q.addCriteria(Criteria.where("availableHalves").gte(-delta));
+        HrLeaveBalance got = mongo.findAndModify(q, new Update().inc("availableHalves", delta).inc("entitledHalves", delta), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+        if (got == null) throw HrException.conflict("NOT_ENOUGH_BALANCE", "That would take away days that are already used or waiting for approval.");
+        HrEvent v = new HrEvent(); v.setOrganizationId(c.org()); v.setEmployeeId(e.getId()); v.setType("LEAVE_ADJUSTED"); v.setEffectiveDate(LocalDate.now().toString());
+        v.setFromValue(t.getName() + " " + year); v.setToValue((delta > 0 ? "+" : "") + days(delta)); v.setNote(note); v.setBy(c.email()); v.setAt(Instant.now());
+        mongo.insert(v);
+        return Map.of("typeId", t.getId(), "year", year, "available", days(got.getAvailableHalves()), "entitled", days(got.getEntitledHalves()));
+    }
+
+    // ───────────────────────── requests ─────────────────────────
+    private long countDays(String org, LocalDate from, LocalDate to) {
+        Set<String> off = new HashSet<>();
+        for (HrHoliday h : mongo.find(Query.query(org(org).and("date").gte(from.toString()).lte(to.toString())), HrHoliday.class)) off.add(h.getDate());
+        long n = 0;
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY || off.contains(d.toString())) continue;
+            n++;
+        }
+        return n;
+    }
+
+    public Map<String, Object> request(HrContext.Ctx c, Map<String, Object> b) {
+        if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record yet. Ask HR to add you.");
+        HrEmployee e = employee(c, c.employeeId());
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
+        HrLeaveType t = type(c, b.get("typeId") == null ? null : String.valueOf(b.get("typeId")));
+        if (!t.isActive()) throw HrException.invalid("TYPE_INACTIVE", "That leave type isn't available.");
+        LocalDate from = day(b.get("fromDate"), "From date"), to = b.get("toDate") == null || String.valueOf(b.get("toDate")).isBlank() ? from : day(b.get("toDate"), "To date");
+        boolean half = Boolean.parseBoolean(String.valueOf(b.get("halfDay")));
+        if (to.isBefore(from)) throw HrException.invalid("INVALID_RANGE", "The last day can't be before the first day.");
+        if (from.getYear() != to.getYear()) throw HrException.invalid("SPANS_YEARS", "Split leave that crosses a year end into two requests.");
+        if (from.isBefore(LocalDate.now().minusDays(31))) throw HrException.invalid("TOO_OLD", "Leave can't be requested for dates more than 31 days ago. Ask HR.");
+        if (from.isBefore(LocalDate.parse(e.getJoinDate()))) throw HrException.invalid("BEFORE_JOINING", "Leave can't start before the join date.");
+        if (to.toEpochDay() - from.toEpochDay() > 365) throw HrException.invalid("INVALID_RANGE", "That range is too long.");
+        if (half && !from.equals(to)) throw HrException.invalid("INVALID_HALF_DAY", "A half day must be a single day.");
+        long working = countDays(c.org(), from, to);
+        if (working == 0) throw HrException.invalid("NO_WORKING_DAYS", "Those dates are all weekends or holidays, so no leave is needed.");
+        long halves = half ? 1 : working * 2;
+        String reason = b.get("reason") == null ? null : String.valueOf(b.get("reason")).trim();
+        if (reason != null && reason.length() > 500) throw HrException.invalid("INVALID_REASON", "The reason can be at most 500 characters.");
+        if (reason != null && reason.isEmpty()) reason = null;
+        String lockKey = c.org() + ":leave:" + e.getId();
+        String reasonFinal = reason;
+        return lock.run(lockKey, () -> {
+            for (HrLeaveRequest r : mongo.find(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("status").in("PENDING", "APPROVED").and("fromDate").lte(to.toString()).and("toDate").gte(from.toString())), HrLeaveRequest.class)) {
+                throw HrException.conflict("OVERLAP", "You already have leave requested for " + r.getFromDate() + (r.getToDate().equals(r.getFromDate()) ? "" : " to " + r.getToDate()) + ".");
+            }
+            HrLeaveBalance bal = balance(c.org(), e.getId(), t, from.getYear());
+            HrLeaveBalance got = mongo.findAndModify(Query.query(Criteria.where("_id").is(bal.getId()).and("availableHalves").gte(halves)),
+                    new Update().inc("availableHalves", -halves).inc("pendingHalves", halves), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+            if (got == null) throw HrException.conflict("NOT_ENOUGH_BALANCE", "You have " + days(bal.getAvailableHalves()) + " day(s) of " + t.getName() + " left, and this needs " + days(halves) + ".");
+            HrLeaveRequest r = new HrLeaveRequest();
+            r.setOrganizationId(c.org()); r.setEmployeeId(e.getId()); r.setTypeId(t.getId()); r.setFromDate(from.toString()); r.setToDate(to.toString()); r.setHalfDay(half);
+            r.setHalves(halves); r.setReason(reasonFinal); r.setCreatedAt(Instant.now());
+            try { mongo.insert(r); }
+            catch (RuntimeException ex) { mongo.updateFirst(Query.query(Criteria.where("_id").is(bal.getId())), new Update().inc("availableHalves", halves).inc("pendingHalves", -halves), HrLeaveBalance.class); throw ex; }
+            return view(c, r, e);
+        });
+    }
+
+    private Map<String, Object> view(HrContext.Ctx c, HrLeaveRequest r, HrEmployee e) {
+        boolean sees = e.getId().equals(c.employeeId()) || hr.canManage(c, e);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId()); m.put("employeeId", r.getEmployeeId()); m.put("employee", (e.getFirstName() + " " + e.getLastName()).trim());
+        m.put("typeId", r.getTypeId()); HrLeaveType t = mongo.findOne(Query.query(Criteria.where("_id").is(r.getTypeId())), HrLeaveType.class); m.put("type", t == null ? "" : t.getName());
+        m.put("fromDate", r.getFromDate()); m.put("toDate", r.getToDate()); m.put("halfDay", r.isHalfDay()); m.put("days", days(r.getHalves())); m.put("status", r.getStatus());
+        if (sees) { m.put("reason", r.getReason()); m.put("decisionNote", r.getDecisionNote()); m.put("decidedBy", r.getDecidedBy()); }
+        return m;
+    }
+
+    /** scope "mine": my own; "team": people below me waiting for a decision (everyone, for HR); other filters apply on top. */
+    public List<Map<String, Object>> list(HrContext.Ctx c, String scope, String status) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        Criteria cr = org(c.org());
+        if (status != null && !status.isBlank()) cr = cr.and("status").is(status);
+        if ("team".equals(scope)) {
+            if (!c.admin() && c.employeeId() == null) return out;
+        } else {
+            if (c.employeeId() == null) return out;
+            cr = cr.and("employeeId").is(c.employeeId());
+        }
+        Map<String, HrEmployee> cache = new HashMap<>();
+        for (HrLeaveRequest r : mongo.find(Query.query(cr).with(Sort.by(Sort.Direction.DESC, "fromDate")).limit(500), HrLeaveRequest.class)) {
+            HrEmployee e = cache.computeIfAbsent(r.getEmployeeId(), k -> mongo.findOne(Query.query(org(c.org()).and("_id").is(k)), HrEmployee.class));
+            if (e == null) continue;
+            if ("team".equals(scope) && (e.getId().equals(c.employeeId()) || !hr.canManage(c, e))) continue;
+            out.add(view(c, r, e));
+        }
+        return out;
+    }
+
+    private HrLeaveRequest req(HrContext.Ctx c, String id) {
+        HrLeaveRequest r = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrLeaveRequest.class);
+        if (r == null) throw HrException.notFound("leave request");
+        return r;
+    }
+
+    private String balanceId(HrLeaveRequest r) { return r.getOrganizationId() + ":" + r.getEmployeeId() + ":" + r.getTypeId() + ":" + LocalDate.parse(r.getFromDate()).getYear(); }
+
+    public Map<String, Object> decide(HrContext.Ctx c, String id, boolean approve, String note) {
+        HrLeaveRequest r = req(c, id);
+        HrEmployee e = employee(c, r.getEmployeeId());
+        if (e.getId().equals(c.employeeId())) throw HrException.forbidden("You can't decide your own leave.");
+        if (!hr.canManage(c, e)) throw HrException.notFound("leave request");
+        if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        HrLeaveRequest won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("PENDING")),
+                new Update().set("status", approve ? "APPROVED" : "REJECTED").set("decidedBy", c.email()).set("decisionNote", note == null || note.isBlank() ? null : note.trim()).set("decidedAt", Instant.now().toString()),
+                FindAndModifyOptions.options().returnNew(true), HrLeaveRequest.class);
+        if (won == null) throw HrException.conflict("NOT_PENDING", "This request has already been decided or withdrawn.");
+        Update u = approve ? new Update().inc("pendingHalves", -r.getHalves()).inc("usedHalves", r.getHalves())
+                : new Update().inc("pendingHalves", -r.getHalves()).inc("availableHalves", r.getHalves());
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(balanceId(r))), u, HrLeaveBalance.class);
+        return view(c, won, e);
+    }
+
+    /** The person withdraws a pending request, or cancels approved leave that hasn't started; HR can cancel any that hasn't ended. */
+    public Map<String, Object> cancel(HrContext.Ctx c, String id) {
+        HrLeaveRequest r = req(c, id);
+        HrEmployee e = employee(c, r.getEmployeeId());
+        boolean mine = e.getId().equals(c.employeeId());
+        if (!mine && !c.admin()) throw HrException.notFound("leave request");
+        String today = LocalDate.now().toString();
+        if ("APPROVED".equals(r.getStatus()) && (mine ? r.getFromDate().compareTo(today) <= 0 : r.getToDate().compareTo(today) < 0))
+            throw HrException.conflict("ALREADY_STARTED", mine ? "This leave has already started. Ask HR to change it." : "This leave has already ended.");
+        String was = r.getStatus();
+        if (!"PENDING".equals(was) && !"APPROVED".equals(was)) throw HrException.conflict("NOT_CANCELLABLE", "This request can no longer be cancelled.");
+        HrLeaveRequest won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is(was)),
+                new Update().set("status", "CANCELLED").set("decidedBy", c.email()), FindAndModifyOptions.options().returnNew(true), HrLeaveRequest.class);
+        if (won == null) throw HrException.conflict("NOT_CANCELLABLE", "This request can no longer be cancelled.");
+        Update u = "PENDING".equals(was) ? new Update().inc("pendingHalves", -r.getHalves()).inc("availableHalves", r.getHalves())
+                : new Update().inc("usedHalves", -r.getHalves()).inc("availableHalves", r.getHalves());
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(balanceId(r))), u, HrLeaveBalance.class);
+        return view(c, won, e);
+    }
+}
