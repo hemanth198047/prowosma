@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
   api.getPaySettlement.mockRejectedValue({ response: { data: { message: "Settlement is only for someone whose exit has been recorded." } } });
+  api.getPayAnalytics.mockResolvedValue({ from: "2025-01", to: "2025-03", currency: "INR", months: [], departments: [] });
   api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
@@ -226,5 +227,20 @@ describe("Payroll", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settle" }));
     await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [{ typeId: "t1", days: "4.5" }] }));
     expect(await screen.findByText(/Settled, paid in/)).toBeTruthy();
+  });
+
+  it("says so when nothing has been approved, and shows cost by month and department when something has", async () => {
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(/No approved payroll in this period yet/)).toBeTruthy();
+  });
+
+  it("shows payroll cost by month and department", async () => {
+    api.getPayAnalytics.mockResolvedValue({ from: "2025-01", to: "2025-02", currency: "INR", totalGross: "129900.00", totalDeductions: "9339.00", totalNet: "120561.00",
+      months: [{ month: "2025-01", headcount: 2, gross: "64950.00", deductions: "4669.50", net: "60280.50" }, { month: "2025-02", headcount: 2, gross: "64950.00", deductions: "4669.50", net: "60280.50" }],
+      departments: [{ department: "Eng", people: 1, gross: "89900.00", net: "80561.00" }] });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText("129900.00")).toBeTruthy();
+    expect(screen.getByText("Eng")).toBeTruthy();
+    expect(screen.getByText(/Department \(as of now\)/)).toBeTruthy();
   });
 });

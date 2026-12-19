@@ -5,6 +5,7 @@ import com.prowosma.backend.hr.app.HrFeature;
 import com.prowosma.backend.hr.app.HrLeave;
 import com.prowosma.backend.hr.core.HrException;
 import com.prowosma.backend.hr.model.HrEmployee;
+import com.prowosma.backend.hr.model.HrDepartment;
 import com.prowosma.backend.hr.model.HrLeaveType;
 import com.prowosma.backend.accounting.app.AccContext;
 import com.prowosma.backend.accounting.app.AccJournals;
@@ -530,6 +531,46 @@ public class HrPayroll {
         extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setChangedAt(Instant.now());
         mongo.insert(extra);
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
+    }
+
+    // ───────────────────────── analytics ─────────────────────────
+    private static BigDecimal add(Map<String, BigDecimal> m, String k, BigDecimal v) { m.merge(k, v, BigDecimal::add); return v; }
+
+    /** Cost and headcount from approved and posted runs only, between two months (at most 24). Departments are each person's department now, not when they were paid. */
+    public Map<String, Object> analytics(HrContext.Ctx c, String fromText, String toText) {
+        requireAdmin(c);
+        YearMonth to = toText == null || toText.isBlank() ? YearMonth.now() : month(toText, "to");
+        YearMonth from = fromText == null || fromText.isBlank() ? to.minusMonths(5) : month(fromText, "from");
+        if (from.isAfter(to)) throw HrException.invalid("INVALID_RANGE", "The first month must not be after the last.");
+        if (from.plusMonths(24).compareTo(to) <= 0) throw HrException.invalid("INVALID_RANGE", "Choose at most 24 months.");
+        List<PayrollRun> runs = mongo.find(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(from.toString()).lte(to.toString())).with(Sort.by("month")), PayrollRun.class);
+        List<Map<String, Object>> months = new ArrayList<>();
+        Map<String, BigDecimal> deptGross = new TreeMap<>(), deptNet = new TreeMap<>(), comp = new TreeMap<>();
+        Map<String, Set<String>> deptPeople = new HashMap<>();
+        Map<String, String> deptNames = new HashMap<>();
+        for (HrDepartment d : mongo.find(Query.query(org(c.org())), HrDepartment.class)) deptNames.put(d.getId(), d.getName());
+        Map<String, String> empDept = new HashMap<>();
+        for (HrEmployee e : mongo.find(Query.query(org(c.org())).limit(20000), HrEmployee.class)) empDept.put(e.getId(), e.getDepartmentId() == null ? "No department" : deptNames.getOrDefault(e.getDepartmentId(), "No department"));
+        BigDecimal tg = BigDecimal.ZERO, td = BigDecimal.ZERO, tn = BigDecimal.ZERO;
+        for (PayrollRun r : runs) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("headcount", r.getEmployeeCount()); m.put("gross", r.getTotalGross()); m.put("deductions", r.getTotalDeductions()); m.put("net", r.getTotalNet()); m.put("loanRecovery", r.getTotalLoanRecovery());
+            months.add(m); tg = tg.add(r.getTotalGross()); td = td.add(r.getTotalDeductions()); tn = tn.add(r.getTotalNet());
+            for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) {
+                String d = empDept.getOrDefault(p.getEmployeeId(), "No department");
+                add(deptGross, d, p.getGross()); add(deptNet, d, p.getNet()); deptPeople.computeIfAbsent(d, k -> new HashSet<>()).add(p.getEmployeeId());
+                for (Payslip.Line l : p.getLines()) add(comp, l.getKind() + ":" + l.getName(), l.getAmount());
+            }
+        }
+        List<Map<String, Object>> depts = new ArrayList<>();
+        for (String d : deptGross.keySet()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("department", d); x.put("people", deptPeople.get(d).size()); x.put("gross", deptGross.get(d)); x.put("net", deptNet.get(d)); depts.add(x); }
+        List<Map<String, Object>> comps = new ArrayList<>();
+        for (Map.Entry<String, BigDecimal> en : comp.entrySet()) { Map<String, Object> x = new LinkedHashMap<>(); int i = en.getKey().indexOf(':'); x.put("kind", en.getKey().substring(0, i)); x.put("name", en.getKey().substring(i + 1)); x.put("total", en.getValue()); comps.add(x); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", from.toString()); out.put("to", to.toString()); out.put("currency", settings(c.org()).getCurrency());
+        out.put("months", months); out.put("departments", depts); out.put("components", comps);
+        out.put("totalGross", tg); out.put("totalDeductions", td); out.put("totalNet", tn);
+        return out;
     }
 
     // ───────────────────────── full and final settlement ─────────────────────────

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -55,6 +55,7 @@ export default function PayrollView() {
   const [accts, setAccts] = useState([]);
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
+  const [an, setAn] = useState(null);
   const [fnf, setFnf] = useState(null);
   const [fnfErr, setFnfErr] = useState("");
   const [fnfForm, setFnfForm] = useState({ targetMonth: monthNow(), days: {} });
@@ -79,6 +80,7 @@ export default function PayrollView() {
     } catch { setError(true); }
   }, []);
   useEffect(() => { if (payroll?.admin) load(); }, [payroll, load]);
+  useEffect(() => { if (payroll?.admin) getPayAnalytics().then(setAn).catch(() => setAn(null)); }, [payroll]);
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
   useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
   useEffect(() => { setFnf(null); setFnfErr(""); if (emp) getPaySettlement(emp).then(setFnf).catch((e) => setFnfErr(errText(e, "Couldn't load settlement."))); }, [emp]);
@@ -103,6 +105,16 @@ export default function PayrollView() {
     <div className="crm-page">
       {error && <div role="alert" className="empty-state"><p>Couldn't load payroll.</p><button className="btn" type="button" onClick={load}>Retry</button></div>}
       {settings && !settings.currency && <div role="alert" className="empty-state"><p>Set the payroll currency below before anything else. It can't be changed once pay is set up.</p></div>}
+      {an && <section aria-label="Payroll cost">
+        <h3>Payroll cost, {an.from} to {an.to}</h3>
+        {an.months.length === 0 ? <p className="muted">No approved payroll in this period yet. Only approved and posted runs are counted.</p> : <>
+          <table className="crm-table"><thead><tr><th>Month</th><th className="acc-num">People</th><th className="acc-num">Gross</th><th className="acc-num">Deductions</th><th className="acc-num">Net</th><th>Net compared</th></tr></thead>
+            <tbody>{an.months.map((m) => { const max = Math.max(...an.months.map((x) => Number(x.net)), 1); return <tr key={m.month}><td>{m.month}</td><td className="acc-num">{m.headcount}</td><td className="acc-num">{m.gross}</td><td className="acc-num">{m.deductions}</td><td className="acc-num">{m.net}</td><td><span aria-hidden="true" style={{ display: "inline-block", height: 8, width: `${Math.round((Number(m.net) / max) * 100)}%`, minWidth: 2, background: "currentColor", opacity: 0.5 }} /></td></tr>; })}</tbody>
+            <tfoot><tr><th colSpan="2">Total ({an.currency})</th><td className="acc-num">{an.totalGross}</td><td className="acc-num">{an.totalDeductions}</td><td className="acc-num">{an.totalNet}</td><td /></tr></tfoot></table>
+          <table className="crm-table"><thead><tr><th>Department (as of now)</th><th className="acc-num">People</th><th className="acc-num">Gross</th><th className="acc-num">Net</th></tr></thead>
+            <tbody>{an.departments.map((d) => <tr key={d.department}><td>{d.department}</td><td className="acc-num">{d.people}</td><td className="acc-num">{d.gross}</td><td className="acc-num">{d.net}</td></tr>)}</tbody></table>
+        </>}
+      </section>}
       <section>
         <h3>Payroll run</h3>
         <p className="muted">Calculating works out pay from the pay setup and approved unpaid leave. It doesn't pay anyone. No tax, provident fund or other statutory deduction is calculated for you: add the ones you need as deduction components.</p>

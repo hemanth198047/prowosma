@@ -1600,10 +1600,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or variance analysis, no export, no tax or statutory views."
     },
     {
       "id": "PAY-020",

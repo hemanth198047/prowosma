@@ -374,4 +374,26 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         // the HR history shows days only, never an amount
         assertThat(raw(call(get(BASE + "/employees/" + a + "/history"), ownerToken(), workspaceId, null))).contains("days paid out").doesNotContain("4982");
     }
+
+    @Test void analyticsCountOnlyApprovedRunsAndAddUpByMonthDepartmentAndComponent() throws Exception {
+        String eng = owner(post(BASE + "/departments"), "{\"name\":\"Eng\"}", 201).get("id").asText();
+        String a = hire("Ann", "ann@corp.test", "2020-01-05"), b = hire("Bob", "bob@corp.test", "2020-01-05");
+        owner(put(BASE + "/employees/" + a), "{\"departmentId\":\"" + eng + "\"}", 200);
+        assign(a, "2025-01", "31000.00", standardItems());      // gross 44,950.00, deductions 4,669.50, net 40,280.50
+        assign(b, "2025-01", "20000.00", "[]");                  // 20,000.00 in every month
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        for (String m : List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        calc("2025-03");                                            // calculated but never approved: must not count
+        JsonNode r = owner(get(BASE + "/payroll/analytics?from=2025-01&to=2025-03"), null, 200);
+        assertThat(r.get("months")).hasSize(2);
+        eq(r, "totalGross", "129900.00"); eq(r, "totalDeductions", "9339.00"); eq(r, "totalNet", "120561.00");   // 2 x (64,950.00 / 4,669.50 / 60,280.50)
+        JsonNode eng2 = null, none = null;
+        for (JsonNode d : r.get("departments")) { if (d.get("department").asText().equals("Eng")) eng2 = d; else if (d.get("department").asText().equals("No department")) none = d; }
+        eq(eng2, "gross", "89900.00"); assertThat(eng2.get("people").asInt()).isEqualTo(1); eq(none, "gross", "40000.00");
+        for (JsonNode cp : r.get("components")) if (cp.get("name").asText().equals("HRA")) eq(cp, "total", "24800.00");     // 12,400 x 2
+        owner(get(BASE + "/payroll/analytics?from=2025-05&to=2025-01"), null, 400);
+        owner(get(BASE + "/payroll/analytics?from=2020-01&to=2025-01"), null, 400);
+        assertThat(status(asMember(get(BASE + "/payroll/analytics"), null))).isEqualTo(403);
+        assertThat(json(call(get(BASE + "/payroll/analytics?from=2025-01&to=2025-03"), otherOwnerToken(), otherWorkspaceId, null)).get("months")).isEmpty();
+    }
 }

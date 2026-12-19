@@ -1,4 +1,9 @@
 # RESUME
+## PAYROLL: PAY-019 analytics done (2026-12-19)
+- `HrPayroll.analytics` + GET /payroll/analytics?from&to; cost panel at the top of the Payroll tab. Tests: HrPayrollApiTest 14 (hand-worked two-month totals 129,900.00 gross / 9,339.00 deductions / 120,561.00 net, department split, unapproved month excluded), Payroll.test.jsx 21. Backend full 1,436 pass / 0 fail / 1 skipped; frontend 1,365 pass (JSON reporter, 0 failed); build OK.
+- Remaining PAY: PAY-003 calendars, PAY-010 overtime, PAY-012 reimbursements, PAY-017/018 tax declarations and statutory-rules framework, PAY-020..027 statutory (BLOCKED until official sources are fetched and cited here this session).
+- Tip: capture frontend failures with `npx vitest run --reporter=json --outputFile=/tmp/fe.json`.
+
 ## PAYROLL: PAY-013 full and final settlement done (2026-12-19)
 - `PaySettlement` (pay_settlements, id org:employee = once only), HrPayroll.settlementPreview/settle, HrLeave.encash/unEncash/paidBalances; calculation includes a leaver after exit only when they have non-voided one-offs that month (basic 0). Failure part-way rolls back one-offs, leave days and the record. UI Final settlement section.
 - Tests: HrPayrollApiTest 13 (hand-worked: 31,000/28 = 1,107.142857 a day, 4.5 days = 4,982.14, loan balance 2,000.00, March net 2,982.14, leave 12 -> 7.5), Payroll.test.jsx 19. Backend full 1,435 pass / 0 fail / 1 skipped; frontend 1,363 pass on the rerun (one run had 1 failure, name not captured again, KI-040); build OK.
