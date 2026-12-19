@@ -389,7 +389,7 @@ public class HrPayroll {
             p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
         }
         List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)).with(Sort.by("createdAt")), PayAdjustment.class);
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING")) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { p.getLines().add(line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur))); gross = gross.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
         for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
@@ -407,6 +407,7 @@ public class HrPayroll {
             else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
             p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
         }
+        for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
         return p;
     }
@@ -431,7 +432,7 @@ public class HrPayroll {
         PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
                 new Update().set("status", "APPROVED").set("approvedBy", c.email()).set("approvedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
         if (done == null) throw HrException.conflict("RUN_CHANGED", "This run was recalculated or approved by someone else. Reload and check it again.");
-        settleInstalments(done);
+        settleInstalments(done); settleClaims(done);
         return runView(done);
     }
 
@@ -531,6 +532,112 @@ public class HrPayroll {
         extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setChangedAt(Instant.now());
         mongo.insert(extra);
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
+    }
+
+    // ───────────────────────── expense claims ─────────────────────────
+    private void settleClaims(PayrollRun r) {
+        Set<String> slipEmployees = new HashSet<>();
+        for (Payslip p : mongo.find(Query.query(org(r.getOrganizationId()).and("runId").is(r.getId())), Payslip.class)) slipEmployees.add(p.getEmployeeId());
+        for (PayClaim cl : mongo.find(Query.query(org(r.getOrganizationId()).and("status").is("APPROVED").and("targetMonth").is(r.getMonth())), PayClaim.class))
+            if (slipEmployees.contains(cl.getEmployeeId())) mongo.updateFirst(Query.query(Criteria.where("_id").is(cl.getId()).and("status").is("APPROVED")), new Update().set("status", "PAID"), PayClaim.class);
+    }
+
+    private Map<String, Object> claimView(PayClaim c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", c.getId()); m.put("employeeId", c.getEmployeeId()); m.put("category", c.getCategory()); m.put("description", c.getDescription()); m.put("expenseDate", c.getExpenseDate()); m.put("amount", c.getAmount());
+        m.put("status", c.getStatus()); m.put("targetMonth", c.getTargetMonth()); m.put("decisionNote", c.getDecisionNote()); m.put("decidedBy", c.getDecidedBy());
+        return m;
+    }
+
+    public Map<String, Object> submitClaim(HrContext.Ctx c, Map<String, Object> b) {
+        requireOn(c);
+        if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record, so you can't submit claims.");
+        String cur = currency(c.org());
+        String cat = b.get("category") == null ? "" : String.valueOf(b.get("category")).trim(), desc = b.get("description") == null ? "" : String.valueOf(b.get("description")).trim();
+        if (cat.isEmpty() || cat.length() > 40) throw HrException.invalid("INVALID_CATEGORY", "Enter a category of at most 40 characters, such as Travel.");
+        if (desc.isEmpty() || desc.length() > 300) throw HrException.invalid("INVALID_DESCRIPTION", "Say what it was for, in at most 300 characters.");
+        LocalDate date;
+        try { date = LocalDate.parse(String.valueOf(b.get("expenseDate")).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_DATE", "Enter the date of the expense."); }
+        if (date.isAfter(LocalDate.now())) throw HrException.invalid("INVALID_DATE", "The expense can't be in the future.");
+        if (date.isBefore(LocalDate.now().minusDays(400))) throw HrException.invalid("INVALID_DATE", "Claims older than about 13 months can't be submitted.");
+        PayClaim cl = new PayClaim(); cl.setId(UUID.randomUUID().toString()); cl.setOrganizationId(c.org()); cl.setEmployeeId(c.employeeId()); cl.setEmployeeEmail(c.email()); cl.setCategory(cat); cl.setDescription(desc);
+        cl.setExpenseDate(date.toString()); cl.setAmount(money(b.get("amount"), "The amount", cur, false)); cl.setCreatedAt(Instant.now());
+        mongo.insert(cl);
+        return claimView(cl);
+    }
+
+    public List<Map<String, Object>> myClaims(HrContext.Ctx c) {
+        requireOn(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (c.employeeId() == null) return out;
+        for (PayClaim cl : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), PayClaim.class)) out.add(claimView(cl));
+        return out;
+    }
+
+    public Map<String, Object> cancelClaim(HrContext.Ctx c, String id) {
+        requireOn(c);
+        PayClaim cl = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaim.class);
+        if (cl == null || !cl.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("claim");
+        PayClaim done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
+        if (done == null) throw HrException.conflict("NOT_SUBMITTED", "Only a claim that hasn't been decided can be cancelled.");
+        return claimView(done);
+    }
+
+    public List<Map<String, Object>> claims(HrContext.Ctx c, String status) {
+        requireAdmin(c);
+        Query q = Query.query(org(c.org()));
+        if (status != null && !status.isBlank()) q.addCriteria(Criteria.where("status").is(status));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayClaim cl : mongo.find(q.with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(500), PayClaim.class)) out.add(claimView(cl));
+        return out;
+    }
+
+    private PayClaim claim(HrContext.Ctx c, String id) {
+        PayClaim cl = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaim.class);
+        if (cl == null) throw HrException.notFound("claim");
+        return cl;
+    }
+
+    /** Approving queues the amount as an expense reimbursement in an open payroll month. Nobody approves their own claim. */
+    public Map<String, Object> approveClaim(HrContext.Ctx c, String id, Map<String, Object> b) {
+        requireAdmin(c);
+        PayClaim cl = claim(c, id);
+        if (c.email().equalsIgnoreCase(cl.getEmployeeEmail())) throw HrException.forbidden("You can't approve your own claim. Ask another payroll administrator.");
+        YearMonth ym = month(b.get("targetMonth"), "targetMonth");
+        HrEmployee e = employee(c, cl.getEmployeeId());
+        if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        requireOpenMonth(c, ym.toString());
+        PayClaim claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "APPROVED").set("targetMonth", ym.toString()).set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
+        if (claimed == null) throw HrException.conflict("NOT_SUBMITTED", "This claim has already been decided.");
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(cl.getEmployeeId()); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setReimbursement(true);
+        a.setName("Reimbursement: " + cl.getCategory()); a.setAmount(cl.getAmount()); a.setNote(cl.getDescription()); a.setArrearsKey("claim:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        try { mongo.insert(a); } catch (RuntimeException ex) { mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "SUBMITTED").unset("targetMonth"), PayClaim.class); throw ex; }
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("adjustmentId", a.getId()), PayClaim.class);
+        return claimView(mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayClaim.class));
+    }
+
+    public Map<String, Object> rejectClaim(HrContext.Ctx c, String id, String reason) {
+        requireAdmin(c);
+        PayClaim cl = claim(c, id);
+        if (c.email().equalsIgnoreCase(cl.getEmployeeEmail())) throw HrException.forbidden("You can't decide your own claim.");
+        String why = reason == null ? "" : reason.trim();
+        if (why.isEmpty() || why.length() > 300) throw HrException.invalid("INVALID_NOTE", "Say why, in at most 300 characters.");
+        PayClaim done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "REJECTED").set("decidedBy", c.email()).set("decisionNote", why).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
+        if (done == null) throw HrException.conflict("NOT_SUBMITTED", "This claim has already been decided.");
+        return claimView(done);
+    }
+
+    /** Takes an approved claim back out of a month that hasn't been approved yet, returning it to SUBMITTED. */
+    public Map<String, Object> reopenClaim(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayClaim cl = claim(c, id);
+        if (!"APPROVED".equals(cl.getStatus())) throw HrException.conflict("NOT_APPROVED", "Only a claim waiting for a payroll month can be taken back (this one is " + cl.getStatus() + ").");
+        requireOpenMonth(c, cl.getTargetMonth());
+        PayClaim done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("APPROVED")), new Update().set("status", "SUBMITTED").unset("targetMonth").unset("adjustmentId"), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
+        if (done == null) throw HrException.conflict("NOT_APPROVED", "This claim was just changed by someone else.");
+        mongo.updateFirst(Query.query(org(c.org()).and("arrearsKey").is("claim:" + id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
+        return claimView(done);
     }
 
     // ───────────────────────── analytics ─────────────────────────
@@ -825,7 +932,7 @@ public class HrPayroll {
         if (s.getExpenseAccountId() == null || s.getNetPayableAccountId() == null || s.getDeductionsPayableAccountId() == null)
             throw HrException.conflict("ACCOUNTS_MISSING", "Choose the salary expense, net pay payable and deductions payable accounts in payroll settings first.");
         if (r.getTotalLoanRecovery().signum() > 0 && s.getLoanRecoveryAccountId() == null) throw HrException.conflict("ACCOUNTS_MISSING", "This run recovers loans or advances. Choose the loan recovery account in payroll settings first.");
-        settleInstalments(r);
+        settleInstalments(r); settleClaims(r);
         if (r.getTotalGross().signum() <= 0) throw HrException.conflict("EMPTY_RUN", "There is nothing to post: the run has no pay.");
         AccJournalEntry e;
         try {

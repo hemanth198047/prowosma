@@ -1,4 +1,10 @@
 # RESUME
+## PAYROLL: PAY-012 expense reimbursements done (2026-12-19)
+- `PayClaim` (pay_claims); employee endpoints claims, my-claims, cancel; admin claims list/approve/reject/reopen; approval creates a reimbursement `PayAdjustment` (flag `reimbursement`), added to the payslip after deductions so percentage-of-gross deductions ignore it; claim becomes PAID when its month's run is approved (settleClaims, also re-run on post). Self-approval refused. UI: My claims tab (employees) and Expense claims waiting section (payroll admins).
+- Tests: HrPayrollApiTest 16 (hand-worked: salary 10,000 + 1,200 claim -> gross 11,200, welfare 1% of 10,000 = 100.00, net 11,100.00), Payroll.test.jsx 23. Backend full 1,438 pass / 0 fail / 1 skipped; frontend 1,367 pass / 0 fail; build OK.
+- Journal note (KI-042): reimbursements post to the salary expense account with gross; split them out in accounting if needed.
+- Remaining PAY: PAY-003 calendars, PAY-010 overtime, PAY-017/018 declarations and rules framework, statutory PAY-020..027 (blocked until official sources are fetched and cited). Waiting on the user's yes to start the statutory fetch.
+
 ## PAYROLL: PAY-019 analytics done (2026-12-19)
 - `HrPayroll.analytics` + GET /payroll/analytics?from&to; cost panel at the top of the Payroll tab. Tests: HrPayrollApiTest 14 (hand-worked two-month totals 129,900.00 gross / 9,339.00 deductions / 120,561.00 net, department split, unapproved month excluded), Payroll.test.jsx 21. Backend full 1,436 pass / 0 fail / 1 skipped; frontend 1,365 pass (JSON reporter, 0 failed); build OK.
 - Remaining PAY: PAY-003 calendars, PAY-010 overtime, PAY-012 reimbursements, PAY-017/018 tax declarations and statutory-rules framework, PAY-020..027 statutory (BLOCKED until official sources are fetched and cited here this session).

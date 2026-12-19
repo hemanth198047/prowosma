@@ -24,6 +24,8 @@ public class PayAdjustment {
     private String note;
     /** Set on arrears: employee:revisedFrom:targetMonth, so the same arrears can't be applied twice. */
     private String arrearsKey;
+    /** True for an expense reimbursement: paid out in full, outside gross for percentage deductions. */
+    private boolean reimbursement;
     private boolean voided;
     private String voidedBy;
     private Instant voidedAt;

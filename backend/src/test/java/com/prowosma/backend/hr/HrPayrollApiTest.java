@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -395,5 +395,55 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         owner(get(BASE + "/payroll/analytics?from=2020-01&to=2025-01"), null, 400);
         assertThat(status(asMember(get(BASE + "/payroll/analytics"), null))).isEqualTo(403);
         assertThat(json(call(get(BASE + "/payroll/analytics?from=2025-01&to=2025-03"), otherOwnerToken(), otherWorkspaceId, null)).get("months")).isEmpty();
+    }
+
+    String claimBody(String amount, String date) { return "{\"category\":\"Travel\",\"description\":\"Client visit\",\"expenseDate\":\"" + date + "\",\"amount\":\"" + amount + "\"}"; }
+
+    @Test void anApprovedClaimIsPaidInFullOutsideGrossAndNobodyApprovesTheirOwn() throws Exception {
+        assign(me, M, "10000.00", "[{\"componentId\":\"" + welfare + "\"}]");              // welfare is 1% of gross
+        String date = java.time.LocalDate.now().minusDays(3).toString();
+        String id = json(asMember(post(BASE + "/payroll/claims"), claimBody("1200.00", date))).get("id").asText();
+        assertThat(json(asMember(get(BASE + "/payroll/my-claims"), null)).get(0).get("status").asText()).isEqualTo("SUBMITTED");
+        assertThat(status(asMember(get(BASE + "/payroll/claims"), null))).as("the list of everyone's claims is for payroll administrators").isEqualTo(403);
+        // a payroll administrator can't approve their own claim
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/claims/" + id + "/approve"), "{\"targetMonth\":\"" + M + "\"}"))).isEqualTo(403);
+        owner(post(BASE + "/payroll/claims/" + id + "/reject"), "{}", 400);
+        owner(post(BASE + "/payroll/claims/" + id + "/approve"), "{\"targetMonth\":\"" + YearMonth.now().plusMonths(1) + "\"}", 400);
+        JsonNode ok = owner(post(BASE + "/payroll/claims/" + id + "/approve"), "{\"targetMonth\":\"" + M + "\"}", 200);
+        assertThat(ok.get("status").asText()).isEqualTo("APPROVED");
+        owner(post(BASE + "/payroll/claims/" + id + "/approve"), "{\"targetMonth\":\"" + M + "\"}", 409);                     // decided once
+        calc(M);
+        JsonNode s = slips(M).get(me);
+        // gross 10,000 + 1,200 reimbursement = 11,200; welfare 1% of the 10,000 salary only = 100.00; net 11,100.00
+        eq(s, "gross", "11200.00"); eq(line(s, "Welfare"), "amount", "100.00"); eq(s, "net", "11100.00");
+        assertThat(line(s, "Reimbursement: Travel").get("basis").asText()).contains("paid in full");
+        // taking it back changes the month, so approval needs a recalculation
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        owner(post(BASE + "/payroll/claims/" + id + "/reopen"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        owner(post(BASE + "/payroll/claims/" + id + "/approve"), "{\"targetMonth\":\"" + M + "\"}", 200);
+        calc(M);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(json(asMember(get(BASE + "/payroll/my-claims"), null)).get(0).get("status").asText()).isEqualTo("PAID");
+        owner(post(BASE + "/payroll/claims/" + id + "/reopen"), null, 409);
+    }
+
+    @Test void claimsAreValidatedCancelledOnlyByTheirOwnerAndKeptInTheirWorkspace() throws Exception {
+        String ok = java.time.LocalDate.now().minusDays(1).toString();
+        assertThat(status(asMember(post(BASE + "/payroll/claims"), claimBody("0", ok)))).isEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/claims"), claimBody("10.123", ok)))).isEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/claims"), claimBody("10.00", java.time.LocalDate.now().plusDays(1).toString())))).isEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/claims"), claimBody("10.00", "2020-01-01")))).isEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/claims"), "{\"category\":\"\",\"description\":\"x\",\"expenseDate\":\"" + ok + "\",\"amount\":\"1\"}"))).isEqualTo(400);
+        String id = json(asMember(post(BASE + "/payroll/claims"), claimBody("10.00", ok))).get("id").asText();
+        assertThat(status(call(post(BASE + "/payroll/claims/" + id + "/cancel"), ownerToken(), workspaceId, null))).as("the owner of the workspace has no claim of this id").isEqualTo(404);
+        assertThat(status(call(post(BASE + "/payroll/claims/" + id + "/approve"), otherOwnerToken(), otherWorkspaceId, "{\"targetMonth\":\"" + M + "\"}"))).isEqualTo(404);
+        assertThat(json(call(get(BASE + "/payroll/claims"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
+        owner(post(BASE + "/payroll/claims/" + id + "/reject"), "{\"reason\":\"No receipt\"}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/claims/" + id + "/cancel"), null))).as("already decided").isEqualTo(409);
+        String id2 = json(asMember(post(BASE + "/payroll/claims"), claimBody("20.00", ok))).get("id").asText();
+        assertThat(status(asMember(post(BASE + "/payroll/claims/" + id2 + "/cancel"), null))).isEqualTo(200);
+        assertThat(json(asMember(get(BASE + "/payroll/my-claims"), null))).hasSize(2);
     }
 }

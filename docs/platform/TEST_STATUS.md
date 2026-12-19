@@ -76,3 +76,6 @@ Backend full: 1,435 tests, 0 failures, 1 skipped. Frontend 1,363 tests passed on
 
 ## After payroll analytics
 Backend full: 1,436 tests, 0 failures, 1 skipped. Frontend 1,365 tests, 0 failures (JSON reporter); vite build OK. In-memory Mongo only.
+
+## After payroll reimbursements
+Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failures; vite build OK. In-memory Mongo only.

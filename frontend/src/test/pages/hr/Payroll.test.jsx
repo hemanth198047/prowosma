@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -13,7 +13,7 @@ const show = vi.hoisted(() => vi.fn());
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show }) }));
 
 import HrLayout from "../../../pages/hr/HrLayout";
-import PayrollView, { MyPayslipsView } from "../../../pages/hr/PayrollView";
+import PayrollView, { MyClaimsView, MyPayslipsView } from "../../../pages/hr/PayrollView";
 
 const month = new Date().toISOString().slice(0, 7);
 const SLIP = { id: "s1", month, employee: "Asha Rao", currency: "INR", daysInMonth: 31, payableDays: 28, lopDays: 3, gross: "40600.00", totalDeductions: "4266.00", net: "36334.00", lines: [{ name: "Basic", kind: "EARNING", basis: "monthly basic 31000.00, payable 28 of 31 days", amount: "28000.00" }] };
@@ -23,7 +23,7 @@ function app(path, status) {
   api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1", payroll: { enabled: true, admin: false, workspaceAdmin: false }, ...status });
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Routes><Route path="/hr" element={<HrLayout />}><Route path="payroll" element={<PayrollView />} /><Route path="payslips" element={<MyPayslipsView />} /></Route></Routes>
+      <Routes><Route path="/hr" element={<HrLayout />}><Route path="payroll" element={<PayrollView />} /><Route path="payslips" element={<MyPayslipsView />} /><Route path="claims" element={<MyClaimsView />} /></Route></Routes>
     </MemoryRouter>
   );
 }
@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
   api.getPaySettlement.mockRejectedValue({ response: { data: { message: "Settlement is only for someone whose exit has been recorded." } } });
+  api.getPayClaims.mockResolvedValue([]); api.getMyClaims.mockResolvedValue([]);
   api.getPayAnalytics.mockResolvedValue({ from: "2025-01", to: "2025-03", currency: "INR", months: [], departments: [] });
   api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
@@ -242,5 +243,31 @@ describe("Payroll", () => {
     expect(await screen.findByText("129900.00")).toBeTruthy();
     expect(screen.getByText("Eng")).toBeTruthy();
     expect(screen.getByText(/Department \(as of now\)/)).toBeTruthy();
+  });
+
+  it("lets an employee submit a claim and cancel one that hasn't been decided", async () => {
+    api.submitPayClaim.mockResolvedValue({}); api.cancelPayClaim.mockResolvedValue({});
+    api.getMyClaims.mockResolvedValue([{ id: "c1", expenseDate: "2025-03-01", category: "Travel", amount: "1200.00", status: "SUBMITTED" }, { id: "c2", expenseDate: "2025-02-01", category: "Food", amount: "50.00", status: "REJECTED", decisionNote: "No receipt" }, { id: "c3", expenseDate: "2025-01-01", category: "Taxi", amount: "9.00", status: "APPROVED", targetMonth: "2025-03" }]);
+    app("/hr/claims", {});
+    expect(await screen.findByText(/No receipt/)).toBeTruthy();
+    expect(screen.getByText(/Approved, paid with 2025-03 pay/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(api.cancelPayClaim).toHaveBeenCalledWith("c1"));
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Travel" } });
+    fireEvent.change(screen.getByLabelText("What it was for"), { target: { value: "Client visit" } });
+    fireEvent.change(screen.getByLabelText("Date of expense"), { target: { value: "2025-03-02" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "300.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit claim" }));
+    await waitFor(() => expect(api.submitPayClaim).toHaveBeenCalledWith({ category: "Travel", description: "Client visit", expenseDate: "2025-03-02", amount: "300.00" }));
+  });
+
+  it("approves a waiting claim into the chosen month", async () => {
+    api.approvePayClaim.mockResolvedValue({});
+    api.getPayClaims.mockResolvedValue([{ id: "c9", employeeId: "e1", expenseDate: "2025-03-01", category: "Travel", description: "Client visit", amount: "1200.00" }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(/Travel: Client visit/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).find((b) => !b.disabled && b.closest("td")));
+    await waitFor(() => expect(api.approvePayClaim).toHaveBeenCalledWith("c9", month));
   });
 });

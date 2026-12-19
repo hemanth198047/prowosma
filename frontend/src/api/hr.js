@@ -81,3 +81,10 @@ export const applyPayArrears = (employeeId, body) => client.post(`/hr/payroll/em
 export const getPaySettlement = (employeeId) => client.get(`/hr/payroll/employees/${employeeId}/settlement`).then(unwrap);
 export const settlePay = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/settlement`, body).then(unwrap);
 export const getPayAnalytics = (from, to) => client.get("/hr/payroll/analytics", { params: { from, to } }).then(unwrap);
+export const submitPayClaim = (body) => client.post("/hr/payroll/claims", body).then(unwrap);
+export const getMyClaims = () => client.get("/hr/payroll/my-claims").then(unwrap);
+export const cancelPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/cancel`).then(unwrap);
+export const getPayClaims = (status) => client.get("/hr/payroll/claims", { params: status ? { status } : {} }).then(unwrap);
+export const approvePayClaim = (id, targetMonth) => client.post(`/hr/payroll/claims/${id}/approve`, { targetMonth }).then(unwrap);
+export const rejectPayClaim = (id, reason) => client.post(`/hr/payroll/claims/${id}/reject`, { reason }).then(unwrap);
+export const reopenPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/reopen`).then(unwrap);

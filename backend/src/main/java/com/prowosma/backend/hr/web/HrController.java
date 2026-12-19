@@ -158,6 +158,13 @@ public class HrController {
     @GetMapping("/payroll/employees/{id}/settlement") public Map<String, Object> paySettlement(Authentication a, @PathVariable String id) { return pay.settlementPreview(ctx(a), id); }
     @PostMapping("/payroll/employees/{id}/settlement") public Map<String, Object> settlePay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settle(ctx(a), id, b); }
     @GetMapping("/payroll/analytics") public Map<String, Object> payAnalytics(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return pay.analytics(ctx(a), from, to); }
+    @PostMapping("/payroll/claims") public ResponseEntity<Map<String, Object>> submitClaim(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.submitClaim(ctx(a), b)); }
+    @GetMapping("/payroll/my-claims") public List<Map<String, Object>> myClaims(Authentication a) { return pay.myClaims(ctx(a)); }
+    @PostMapping("/payroll/claims/{id}/cancel") public Map<String, Object> cancelClaim(Authentication a, @PathVariable String id) { return pay.cancelClaim(ctx(a), id); }
+    @GetMapping("/payroll/claims") public List<Map<String, Object>> claims(Authentication a, @RequestParam(required = false) String status) { return pay.claims(ctx(a), status); }
+    @PostMapping("/payroll/claims/{id}/approve") public Map<String, Object> approveClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.approveClaim(ctx(a), id, b); }
+    @PostMapping("/payroll/claims/{id}/reject") public Map<String, Object> rejectClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.rejectClaim(ctx(a), id, b.get("reason") == null ? null : String.valueOf(b.get("reason"))); }
+    @PostMapping("/payroll/claims/{id}/reopen") public Map<String, Object> reopenClaim(Authentication a, @PathVariable String id) { return pay.reopenClaim(ctx(a), id); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

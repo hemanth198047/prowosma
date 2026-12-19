@@ -73,3 +73,6 @@ Loans: no interest; the money lent is not posted by payroll (record it in accoun
 
 ## KI-041 Settlement v1 scope; KI-040 flake seen again
 Settlement: leave pay-out rate is monthly basic divided by the calendar days of the exit month (a policy choice, shown on screen); no notice pay, gratuity, bonus or tax; leave days are not given back if the one-offs are later voided (correct via an HR leave adjustment). A leaver with unapproved earlier months is warned, not blocked. KI-040: a second full frontend run had 1 failure that passed on rerun; the failing test name was again not captured, so this stays unidentified (do capture it next time: run vitest with --reporter=json).
+
+## KI-042 Reimbursements post as salary expense
+A reimbursement is part of the run gross and so is debited to the salary expense account in the payroll journal; there is no separate reimbursement expense account yet. Claims have no receipts, limits or categories list.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -34,6 +34,31 @@ export function MyPayslipsView() {
   );
 }
 
+/** What an employee can do about expenses: submit a claim and follow it until it is paid in payroll. */
+export function MyClaimsView() {
+  const { show } = useToast();
+  const [claims, setClaims] = useState(null);
+  const [f, setF] = useState({ category: "", description: "", expenseDate: "", amount: "" });
+  const load = useCallback(async () => { try { setClaims(await getMyClaims()); } catch { setClaims(false); } }, []);
+  useEffect(() => { load(); }, [load]);
+  if (claims === false) return <div className="crm-page"><div role="alert" className="empty-state"><p>Couldn't load your claims.</p><button className="btn" type="button" onClick={load}>Retry</button></div></div>;
+  if (!claims) return <div className="crm-page" role="status">Loading…</div>;
+  return (
+    <div className="crm-page">
+      <form className="crm-panel acc-form-grid" aria-label="New claim" onSubmit={async (e) => { e.preventDefault(); try { await submitPayClaim(f); show("Claim submitted.", "success"); setF({ category: "", description: "", expenseDate: "", amount: "" }); load(); } catch (x) { show(errText(x, "Couldn't submit the claim."), "error"); } }}>
+        <label>Category<input required maxLength={40} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>
+        <label>What it was for<input required maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
+        <label>Date of expense<input type="date" required value={f.expenseDate} onChange={(e) => setF({ ...f, expenseDate: e.target.value })} /></label>
+        <label>Amount<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <button className="btn" type="submit">Submit claim</button>
+      </form>
+      {claims.length === 0 ? <div className="empty-state"><p>No claims yet.</p></div> : <table className="crm-table"><thead><tr><th>Date</th><th>Category</th><th className="acc-num">Amount</th><th>Status</th><th /></tr></thead>
+        <tbody>{claims.map((c) => <tr key={c.id}><td>{c.expenseDate}</td><td>{c.category}</td><td className="acc-num">{c.amount}</td><td>{c.status === "APPROVED" ? `Approved, paid with ${c.targetMonth} pay` : c.status === "PAID" ? `Paid with ${c.targetMonth} pay` : c.status}{c.status === "REJECTED" && c.decisionNote ? `: ${c.decisionNote}` : ""}</td>
+          <td>{c.status === "SUBMITTED" && <button className="btn" type="button" onClick={async () => { try { await cancelPayClaim(c.id); load(); } catch (x) { show(errText(x, "Couldn't cancel."), "error"); } }}>Cancel</button>}</td></tr>)}</tbody></table>}
+    </div>
+  );
+}
+
 /** Payroll administration: runs, pay components, pay setup per person, settings and who has access. */
 export default function PayrollView() {
   const { payroll } = useOutletContext();
@@ -56,6 +81,8 @@ export default function PayrollView() {
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
   const [an, setAn] = useState(null);
+  const [pending, setPending] = useState([]);
+  const [claimMonth, setClaimMonth] = useState(monthNow());
   const [fnf, setFnf] = useState(null);
   const [fnfErr, setFnfErr] = useState("");
   const [fnfForm, setFnfForm] = useState({ targetMonth: monthNow(), days: {} });
@@ -81,6 +108,8 @@ export default function PayrollView() {
   }, []);
   useEffect(() => { if (payroll?.admin) load(); }, [payroll, load]);
   useEffect(() => { if (payroll?.admin) getPayAnalytics().then(setAn).catch(() => setAn(null)); }, [payroll]);
+  const loadClaims = useCallback(() => getPayClaims("SUBMITTED").then(setPending).catch(() => setPending([])), []);
+  useEffect(() => { if (payroll?.admin) loadClaims(); }, [payroll, loadClaims]);
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
   useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
   useEffect(() => { setFnf(null); setFnfErr(""); if (emp) getPaySettlement(emp).then(setFnf).catch((e) => setFnfErr(errText(e, "Couldn't load settlement."))); }, [emp]);
@@ -219,6 +248,15 @@ export default function PayrollView() {
         <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th /></tr></thead>
           <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? "Earning" : "Deduction"}</td><td className="acc-num">{a.amount}</td>
             <td>{!a.voided && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
+      </section>
+      <section>
+        <h3>Expense claims waiting</h3>
+        <p className="muted">Approved claims are paid in full with the pay of the month you choose, and aren't part of gross for percentage deductions. You can't decide your own claim.</p>
+        <label>Pay approved claims in<input type="month" aria-label="Pay claims in" value={claimMonth} onChange={(e) => setClaimMonth(e.target.value)} /></label>
+        {pending.length === 0 ? <p className="muted">No claims waiting.</p> : <table className="crm-table"><thead><tr><th>Person</th><th>Date</th><th>Category</th><th className="acc-num">Amount</th><th /></tr></thead>
+          <tbody>{pending.map((c) => { const who = people.find((p) => p.id === c.employeeId); return <tr key={c.id}><td>{who ? `${who.firstName} ${who.lastName}` : c.employeeId}</td><td>{c.expenseDate}</td><td>{c.category}: {c.description}</td><td className="acc-num">{c.amount}</td>
+            <td><button className="btn" type="button" onClick={async () => { try { await approvePayClaim(c.id, claimMonth); show("Approved. Recalculate that month to include it.", "success"); loadClaims(); loadAdj(); } catch (x) { show(errText(x, "Couldn't approve."), "error"); } }}>Approve</button>{" "}
+              <button className="btn" type="button" onClick={async () => { const reason = window.prompt("Why is it being rejected?"); if (!reason) return; try { await rejectPayClaim(c.id, reason); loadClaims(); } catch (x) { show(errText(x, "Couldn't reject."), "error"); } }}>Reject</button></td></tr>; })}</tbody></table>}
       </section>
       <section>
         <h3>Loans and advances</h3>

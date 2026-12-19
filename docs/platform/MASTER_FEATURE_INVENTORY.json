@@ -1491,10 +1491,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage deductions; marked PAID when that month is approved. No receipts/attachments, no policy limits or categories, no tax treatment, no benefits (only reimbursements)."
     },
     {
       "id": "PAY-013",
