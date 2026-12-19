@@ -106,7 +106,7 @@ public class HrPayroll {
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover());
-        m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId());
+        m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         return m;
     }
 
@@ -119,6 +119,13 @@ public class HrPayroll {
             if (!cur.equals(s.getCurrency()) && mongo.exists(Query.query(org(c.org())), PayrollRun.class)) throw HrException.conflict("CURRENCY_LOCKED", "The currency can't be changed once a payroll run exists.");
             if (!cur.equals(s.getCurrency()) && (mongo.exists(Query.query(org(c.org())), PayAssignment.class))) throw HrException.conflict("CURRENCY_LOCKED", "The currency can't be changed once pay has been set up for anyone.");
             s.setCurrency(cur);
+        }
+        if (b.containsKey("payDay")) { try { int d = Integer.parseInt(String.valueOf(b.get("payDay")).trim()); if (d < 0 || d > 28) throw new NumberFormatException(); s.setPayDay(d); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_PAY_DAY", "The pay day must be 1 to 28, or 0 for the last day of the month."); } }
+        if (b.containsKey("paidInNextMonth")) s.setPaidInNextMonth(Boolean.parseBoolean(String.valueOf(b.get("paidInNextMonth"))));
+        if (b.containsKey("standardMonthlyHours")) {
+            String v = b.get("standardMonthlyHours") == null ? "" : String.valueOf(b.get("standardMonthlyHours")).trim();
+            if (v.isEmpty() || v.equals("0")) s.setStandardMonthlyHours(null);
+            else { try { BigDecimal h = new BigDecimal(v); if (h.signum() <= 0 || h.compareTo(BigDecimal.valueOf(744)) > 0 || h.stripTrailingZeros().scale() > 2) throw new NumberFormatException(); s.setStandardMonthlyHours(h); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_HOURS", "Standard monthly hours must be above 0 and at most 744, with at most 2 decimals."); } }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
         for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}, {"loanRecoveryAccountId", "ASSET"}}) {
@@ -274,11 +281,18 @@ public class HrPayroll {
     }
 
     // ───────────────────────── runs ─────────────────────────
+    /** When salary for a month is paid, from the payroll calendar settings. */
+    static String paymentDate(PaySettings s, YearMonth m) {
+        YearMonth pm = s.isPaidInNextMonth() ? m.plusMonths(1) : m;
+        int day = s.getPayDay() == 0 ? pm.lengthOfMonth() : Math.min(s.getPayDay(), pm.lengthOfMonth());
+        return pm.atDay(day).toString();
+    }
+
     private String runId(String org, YearMonth ym) { return org + ":payroll:" + ym; }
 
     private Map<String, Object> runView(PayrollRun r) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", r.getId()); m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("currency", r.getCurrency()); m.put("employeeCount", r.getEmployeeCount());
+        m.put("id", r.getId()); m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("paymentDate", paymentDate(settings(r.getOrganizationId()), YearMonth.parse(r.getMonth()))); m.put("currency", r.getCurrency()); m.put("employeeCount", r.getEmployeeCount());
         m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet()); m.put("totalLoanRecovery", r.getTotalLoanRecovery());
         m.put("calculatedBy", r.getCalculatedBy()); m.put("approvedBy", r.getApprovedBy());
         m.put("postedBy", r.getPostedBy()); m.put("entryId", r.getEntryId()); m.put("entryLabel", r.getEntryLabel()); m.put("postedDate", r.getPostedDate());
@@ -640,6 +654,155 @@ public class HrPayroll {
         return claimView(done);
     }
 
+    // ───────────────────────── overtime ─────────────────────────
+    /**
+     * Records overtime for one person and month as a one-off earning: hours x multiplier x (monthly basic / standard monthly hours). The basic is the pay version in force that month.
+     * Void the one-off to take it back. Needs the standard monthly hours set in payroll settings.
+     */
+    public Map<String, Object> addOvertime(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        PaySettings s = settings(c.org());
+        if (s.getStandardMonthlyHours() == null) throw HrException.conflict("OVERTIME_NOT_SET_UP", "Set the standard monthly hours in payroll settings before recording overtime.");
+        HrEmployee e = employee(c, employeeId);
+        YearMonth ym = month(b.get("month"), "month");
+        if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        requireOpenMonth(c, ym.toString());
+        BigDecimal hours, mult;
+        try { hours = new BigDecimal(String.valueOf(b.get("hours")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_HOURS", "Hours must be a number."); }
+        try { mult = new BigDecimal(String.valueOf(b.get("multiplier")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_MULTIPLIER", "Enter the pay multiplier, such as 1.5."); }
+        if (hours.signum() <= 0 || hours.compareTo(BigDecimal.valueOf(200)) > 0 || hours.multiply(BigDecimal.valueOf(4)).stripTrailingZeros().scale() > 0) throw HrException.invalid("INVALID_HOURS", "Hours must be above 0 and at most 200, in steps of a quarter hour.");
+        if (mult.compareTo(BigDecimal.ONE) < 0 || mult.compareTo(BigDecimal.valueOf(5)) > 0 || mult.stripTrailingZeros().scale() > 2) throw HrException.invalid("INVALID_MULTIPLIER", "The multiplier must be between 1 and 5, with at most 2 decimals.");
+        PayAssignment pa = latestAssignment(c.org(), employeeId, ym.atDay(1).toString());
+        if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up for that month.");
+        BigDecimal hourly = pa.getMonthlyBasic().divide(s.getStandardMonthlyHours(), cur.length() + 10, RoundingMode.HALF_UP);
+        BigDecimal amount = round(hourly.multiply(hours).multiply(mult), cur);
+        if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setName("Overtime " + hours.stripTrailingZeros().toPlainString() + " h at " + mult.stripTrailingZeros().toPlainString() + "x");
+        a.setAmount(amount); a.setNote("monthly basic " + pa.getMonthlyBasic().toPlainString() + " / " + s.getStandardMonthlyHours().stripTrailingZeros().toPlainString() + " standard hours"); a.setArrearsKey("overtime"); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        mongo.insert(a);
+        return adjView(a);
+    }
+
+    // ───────────────────────── tax declarations (capture and verification only) ─────────────────────────
+    private Map<String, Object> declView(PayDeclaration d) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", d.getId()); m.put("employeeId", d.getEmployeeId()); m.put("yearLabel", d.getYearLabel()); m.put("category", d.getCategory()); m.put("note", d.getNote()); m.put("declaredAmount", d.getDeclaredAmount());
+        m.put("status", d.getStatus()); m.put("verifiedAmount", d.getVerifiedAmount()); m.put("decisionNote", d.getDecisionNote());
+        return m;
+    }
+
+    public Map<String, Object> submitDeclaration(HrContext.Ctx c, Map<String, Object> b) {
+        requireOn(c);
+        if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record.");
+        String cur = currency(c.org());
+        String year = b.get("yearLabel") == null ? "" : String.valueOf(b.get("yearLabel")).trim(), cat = b.get("category") == null ? "" : String.valueOf(b.get("category")).trim(), note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
+        if (!year.matches("[0-9]{4}(-[0-9]{2,4})?")) throw HrException.invalid("INVALID_YEAR", "Enter the year, such as 2026 or 2026-27.");
+        if (cat.isEmpty() || cat.length() > 60) throw HrException.invalid("INVALID_CATEGORY", "Enter a category of at most 60 characters.");
+        if (note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        PayDeclaration d = new PayDeclaration(); d.setId(UUID.randomUUID().toString()); d.setOrganizationId(c.org()); d.setEmployeeId(c.employeeId()); d.setEmployeeEmail(c.email()); d.setYearLabel(year); d.setCategory(cat); d.setNote(note.isEmpty() ? null : note);
+        d.setDeclaredAmount(money(b.get("declaredAmount"), "The amount", cur, false)); d.setCreatedAt(Instant.now());
+        mongo.insert(d);
+        return declView(d);
+    }
+
+    public List<Map<String, Object>> myDeclarations(HrContext.Ctx c) {
+        requireOn(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (c.employeeId() == null) return out;
+        for (PayDeclaration d : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), PayDeclaration.class)) out.add(declView(d));
+        return out;
+    }
+
+    public Map<String, Object> cancelDeclaration(HrContext.Ctx c, String id) {
+        requireOn(c);
+        PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
+        if (d == null || !d.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("declaration");
+        PayDeclaration done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayDeclaration.class);
+        if (done == null) throw HrException.conflict("NOT_SUBMITTED", "Only a declaration that hasn't been decided can be cancelled.");
+        return declView(done);
+    }
+
+    public List<Map<String, Object>> declarations(HrContext.Ctx c, String status) {
+        requireAdmin(c);
+        Query q = Query.query(org(c.org()));
+        if (status != null && !status.isBlank()) q.addCriteria(Criteria.where("status").is(status));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayDeclaration d : mongo.find(q.with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(500), PayDeclaration.class)) out.add(declView(d));
+        return out;
+    }
+
+    public Map<String, Object> decideDeclaration(HrContext.Ctx c, String id, boolean verify, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
+        if (d == null) throw HrException.notFound("declaration");
+        if (c.email().equalsIgnoreCase(d.getEmployeeEmail())) throw HrException.forbidden("You can't decide your own declaration.");
+        String note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
+        if (note.length() > 300 || (!verify && note.isEmpty())) throw HrException.invalid("INVALID_NOTE", verify ? "The note can be at most 300 characters." : "Say why it is rejected, in at most 300 characters.");
+        Update u = new Update().set("status", verify ? "VERIFIED" : "REJECTED").set("decidedBy", c.email()).set("decidedAt", Instant.now());
+        if (!note.isEmpty()) u.set("decisionNote", note);
+        if (verify) {
+            BigDecimal v = b.get("verifiedAmount") == null ? d.getDeclaredAmount() : money(b.get("verifiedAmount"), "The verified amount", cur, true);
+            u.set("verifiedAmount", v);
+        }
+        PayDeclaration done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), u, FindAndModifyOptions.options().returnNew(true), PayDeclaration.class);
+        if (done == null) throw HrException.conflict("NOT_SUBMITTED", "This declaration has already been decided.");
+        return declView(done);
+    }
+
+    // ───────────────────────── statutory rules held as data ─────────────────────────
+    private Map<String, Object> ruleView(PayStatutoryRule r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId()); m.put("kind", r.getKind()); m.put("jurisdiction", r.getJurisdiction()); m.put("effectiveFrom", r.getEffectiveFrom()); m.put("parameters", r.getParameters());
+        m.put("sourceTitle", r.getSourceTitle()); m.put("sourceUrl", r.getSourceUrl()); m.put("verifiedOn", r.getVerifiedOn()); m.put("verifiedBy", r.getVerifiedBy());
+        return m;
+    }
+
+    public List<Map<String, Object>> rules(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayStatutoryRule r : mongo.find(Query.query(org(c.org())).with(Sort.by("kind", "jurisdiction").and(Sort.by(Sort.Direction.DESC, "effectiveFrom"))), PayStatutoryRule.class)) out.add(ruleView(r));
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> addRule(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        String kind = b.get("kind") == null ? "" : String.valueOf(b.get("kind")).trim().toUpperCase(Locale.ROOT), jur = b.get("jurisdiction") == null ? "" : String.valueOf(b.get("jurisdiction")).trim().toUpperCase(Locale.ROOT);
+        if (!kind.matches("[A-Z][A-Z0-9_]{1,29}")) throw HrException.invalid("INVALID_KIND", "The kind is a short code such as EPF or PROFESSIONAL_TAX.");
+        if (!jur.matches("[A-Z]{2}(-[A-Z0-9]{1,3})?")) throw HrException.invalid("INVALID_JURISDICTION", "The jurisdiction is a country code, optionally with a state, such as IN or IN-MH.");
+        YearMonth from = month(b.get("effectiveFrom"), "effectiveFrom");
+        String url = b.get("sourceUrl") == null ? "" : String.valueOf(b.get("sourceUrl")).trim(), title = b.get("sourceTitle") == null ? "" : String.valueOf(b.get("sourceTitle")).trim();
+        if (!url.startsWith("https://") || url.length() > 500 || url.contains(" ")) throw HrException.invalid("INVALID_SOURCE", "Give the official source as an https link.");
+        if (title.isEmpty() || title.length() > 200) throw HrException.invalid("INVALID_SOURCE", "Name the source document, in at most 200 characters.");
+        LocalDate verified;
+        try { verified = LocalDate.parse(String.valueOf(b.get("verifiedOn")).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_VERIFIED", "Say the date you checked it against the source."); }
+        if (verified.isAfter(LocalDate.now())) throw HrException.invalid("INVALID_VERIFIED", "The verification date can't be in the future.");
+        Map<String, String> params = new LinkedHashMap<>();
+        if (!(b.get("parameters") instanceof Map<?, ?> raw) || raw.isEmpty() || raw.size() > 30) throw HrException.invalid("INVALID_PARAMETERS", "Give between 1 and 30 parameters.");
+        for (Map.Entry<?, ?> en : raw.entrySet()) {
+            String k = String.valueOf(en.getKey()).trim(), v = String.valueOf(en.getValue()).trim();
+            if (!k.matches("[A-Za-z][A-Za-z0-9_]{0,39}")) throw HrException.invalid("INVALID_PARAMETERS", "Parameter names are letters, digits and underscores.");
+            try { new BigDecimal(v); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_PARAMETERS", "Parameter " + k + " must be a number."); }
+            params.put(k, v);
+        }
+        if (mongo.exists(Query.query(org(c.org()).and("kind").is(kind).and("jurisdiction").is(jur).and("effectiveFrom").is(from.atDay(1).toString())), PayStatutoryRule.class))
+            throw HrException.conflict("RULE_EXISTS", "A rule for " + kind + " in " + jur + " from " + from + " already exists. Rules are never edited: add one that is effective from a later month.");
+        PayStatutoryRule r = new PayStatutoryRule(); r.setId(UUID.randomUUID().toString()); r.setOrganizationId(c.org()); r.setKind(kind); r.setJurisdiction(jur); r.setEffectiveFrom(from.atDay(1).toString()); r.setParameters(params);
+        r.setSourceTitle(title); r.setSourceUrl(url); r.setVerifiedOn(verified.toString()); r.setVerifiedBy(c.email()); r.setCreatedAt(Instant.now());
+        mongo.insert(r);
+        return ruleView(r);
+    }
+
+    /** The rule in force for a kind, place and month. Refuses when there isn't one: a calculation must never fall back to a remembered or default number. */
+    public PayStatutoryRule ruleFor(String org, String kind, String jurisdiction, YearMonth month) {
+        PayStatutoryRule r = mongo.findOne(Query.query(org(org).and("kind").is(kind).and("jurisdiction").is(jurisdiction).and("effectiveFrom").lte(month.atDay(1).toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayStatutoryRule.class);
+        if (r == null) throw HrException.conflict("RULE_MISSING", "No verified " + kind + " rule for " + jurisdiction + " is on file for " + month + ". Add one, with its official source, before running this.");
+        return r;
+    }
+
     // ───────────────────────── analytics ─────────────────────────
     private static BigDecimal add(Map<String, BigDecimal> m, String k, BigDecimal v) { m.merge(k, v, BigDecimal::add); return v; }
 
@@ -972,7 +1135,7 @@ public class HrPayroll {
         requireAdmin(c);
         PayrollRun r = loadRun(c, monthText);
         if (!"APPROVED".equals(r.getStatus()) && !"POSTED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "A bank file can only be made from an approved run.");
-        StringBuilder sb = new StringBuilder("employee_number,name,account_holder,account_number,bank_code,amount,currency,reference\r\n");
+        StringBuilder sb = new StringBuilder("employee_number,name,account_holder,account_number,bank_code,amount,currency,payment_date,reference\r\n");
         List<String> missing = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO; int n = 0;
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) {
@@ -980,7 +1143,7 @@ public class HrPayroll {
             PayBankAccount b = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + p.getEmployeeId())), PayBankAccount.class);
             if (b == null) { missing.add(p.getEmployeeNumber() + " " + p.getEmployeeName()); continue; }
             sb.append(csv(p.getEmployeeNumber())).append(',').append(csv(p.getEmployeeName())).append(',').append(csv(b.getHolderName())).append(',').append(csv(b.getAccountNumber())).append(',').append(csv(b.getBankCode())).append(',')
-              .append(p.getNet().toPlainString()).append(',').append(r.getCurrency()).append(',').append(csv("Salary " + r.getMonth())).append("\r\n");
+              .append(p.getNet().toPlainString()).append(',').append(r.getCurrency()).append(',').append(paymentDate(settings(c.org()), YearMonth.parse(r.getMonth()))).append(',').append(csv("Salary " + r.getMonth())).append("\r\n");
             total = total.add(p.getNet()); n++;
         }
         if (!missing.isEmpty()) throw HrException.conflict("MISSING_BANK_DETAILS", "No bank details for: " + String.join(", ", missing) + ". Add them and generate the file again.").with("employees", missing);
@@ -1025,7 +1188,7 @@ public class HrPayroll {
         for (Payslip.Line l : p.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("kind", l.getKind()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); lines.add(x); }
         m.put("lines", lines); m.put("gross", p.getGross()); m.put("totalDeductions", p.getTotalDeductions()); m.put("net", p.getNet());
         PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(p.getRunId())), PayrollRun.class);
-        m.put("currency", r == null ? null : r.getCurrency()); m.put("runStatus", r == null ? null : r.getStatus());
+        m.put("currency", r == null ? null : r.getCurrency()); m.put("runStatus", r == null ? null : r.getStatus()); m.put("paymentDate", paymentDate(settings(p.getOrganizationId()), YearMonth.parse(p.getMonth())));
         return m;
     }
 

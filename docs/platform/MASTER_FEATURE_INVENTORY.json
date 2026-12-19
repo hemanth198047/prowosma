@@ -1349,10 +1349,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars"
+      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars",
+      "notes": "Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-004",
@@ -1460,10 +1461,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Attendance is not linked to payroll"
+      "limitations": "Attendance is not linked to payroll",
+      "notes": "Overtime as a voidable one-off: hours x multiplier x monthly basic / standard monthly hours. No attendance link, no approval step, no per-rule overtime policies. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-011",
@@ -1571,10 +1573,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-018",
@@ -1586,10 +1589,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default"
+      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default",
+      "notes": "Statutory rules held as append-only data (kind, jurisdiction, effective month, numeric parameters, official source link, verified date and by whom); ruleFor() refuses with RULE_MISSING. No rules are seeded and no calculation consumes them yet. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-019",

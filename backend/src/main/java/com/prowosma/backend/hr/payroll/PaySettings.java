@@ -25,4 +25,9 @@ public class PaySettings {
     private String deductionsPayableAccountId;
     /** Asset account where loans and advances to staff sit; instalments recovered through payroll are credited here. */
     private String loanRecoveryAccountId;
+    /** Payment calendar: day of the month salary is paid (0 = last day), and whether it is paid in the month after the pay month. */
+    private int payDay;
+    private boolean paidInNextMonth;
+    /** Standard working hours in a month, the divisor for the overtime hourly rate. Zero means overtime is not set up. */
+    private java.math.BigDecimal standardMonthlyHours;
 }

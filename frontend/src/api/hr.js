@@ -88,3 +88,12 @@ export const getPayClaims = (status) => client.get("/hr/payroll/claims", { param
 export const approvePayClaim = (id, targetMonth) => client.post(`/hr/payroll/claims/${id}/approve`, { targetMonth }).then(unwrap);
 export const rejectPayClaim = (id, reason) => client.post(`/hr/payroll/claims/${id}/reject`, { reason }).then(unwrap);
 export const reopenPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/reopen`).then(unwrap);
+export const addPayOvertime = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/overtime`, body).then(unwrap);
+export const submitPayDeclaration = (body) => client.post("/hr/payroll/declarations", body).then(unwrap);
+export const getMyDeclarations = () => client.get("/hr/payroll/my-declarations").then(unwrap);
+export const cancelPayDeclaration = (id) => client.post(`/hr/payroll/declarations/${id}/cancel`).then(unwrap);
+export const getPayDeclarations = (status) => client.get("/hr/payroll/declarations", { params: status ? { status } : {} }).then(unwrap);
+export const verifyPayDeclaration = (id, body) => client.post(`/hr/payroll/declarations/${id}/verify`, body).then(unwrap);
+export const rejectPayDeclaration = (id, note) => client.post(`/hr/payroll/declarations/${id}/reject`, { note }).then(unwrap);
+export const getStatutoryRules = () => client.get("/hr/payroll/statutory-rules").then(unwrap);
+export const addStatutoryRule = (body) => client.post("/hr/payroll/statutory-rules", body).then(unwrap);

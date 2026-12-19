@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -11,7 +11,7 @@ function Payslip({ slip }) {
   return (
     <div className="crm-panel" aria-label={`Payslip ${slip.month}`}>
       <h4>{slip.employee ? `${slip.employee} · ` : ""}{slip.month}</h4>
-      <p className="muted">Payable {slip.payableDays} of {slip.daysInMonth} days{Number(slip.lopDays) > 0 ? `, ${slip.lopDays} unpaid leave` : ""}</p>
+      <p className="muted">{slip.paymentDate ? `Pay date ${slip.paymentDate}. ` : ""}Payable {slip.payableDays} of {slip.daysInMonth} days{Number(slip.lopDays) > 0 ? `, ${slip.lopDays} unpaid leave` : ""}</p>
       <table className="crm-table"><thead><tr><th>Item</th><th>How it was worked out</th><th className="acc-num">Amount ({slip.currency})</th></tr></thead>
         <tbody>{slip.lines.map((l, i) => <tr key={i}><td>{l.name}{l.kind === "DEDUCTION" ? " (deduction)" : ""}</td><td className="muted">{l.basis}</td><td className="acc-num">{l.amount}</td></tr>)}</tbody>
         <tfoot><tr><th colSpan="2">Gross</th><td className="acc-num">{slip.gross}</td></tr><tr><th colSpan="2">Deductions</th><td className="acc-num">{slip.totalDeductions}</td></tr><tr><th colSpan="2">Net pay</th><td className="acc-num">{slip.net}</td></tr></tfoot></table>
@@ -59,6 +59,32 @@ export function MyClaimsView() {
   );
 }
 
+/** An employee's own tax-relevant declarations for a year. They are recorded and verified here; payroll doesn't use them in any calculation yet. */
+export function MyDeclarationsView() {
+  const { show } = useToast();
+  const [items, setItems] = useState(null);
+  const [f, setF] = useState({ yearLabel: "", category: "", declaredAmount: "", note: "" });
+  const load = useCallback(async () => { try { setItems(await getMyDeclarations()); } catch { setItems(false); } }, []);
+  useEffect(() => { load(); }, [load]);
+  if (items === false) return <div className="crm-page"><div role="alert" className="empty-state"><p>Couldn't load your declarations.</p><button className="btn" type="button" onClick={load}>Retry</button></div></div>;
+  if (!items) return <div className="crm-page" role="status">Loading…</div>;
+  return (
+    <div className="crm-page">
+      <p className="muted">Declare what you want considered for tax for a year. A payroll administrator verifies it. Nothing here changes your pay yet.</p>
+      <form className="crm-panel acc-form-grid" aria-label="New declaration" onSubmit={async (e) => { e.preventDefault(); try { await submitPayDeclaration(f); show("Declaration submitted.", "success"); setF({ yearLabel: "", category: "", declaredAmount: "", note: "" }); load(); } catch (x) { show(errText(x, "Couldn't submit."), "error"); } }}>
+        <label>Year<input required placeholder="2026-27" value={f.yearLabel} onChange={(e) => setF({ ...f, yearLabel: e.target.value })} /></label>
+        <label>Category<input required maxLength={60} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>
+        <label>Declared amount<input required inputMode="decimal" value={f.declaredAmount} onChange={(e) => setF({ ...f, declaredAmount: e.target.value })} /></label>
+        <label>Note<input maxLength={300} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        <button className="btn" type="submit">Submit declaration</button>
+      </form>
+      {items.length === 0 ? <div className="empty-state"><p>No declarations yet.</p></div> : <table className="crm-table"><thead><tr><th>Year</th><th>Category</th><th className="acc-num">Declared</th><th className="acc-num">Verified</th><th>Status</th><th /></tr></thead>
+        <tbody>{items.map((d) => <tr key={d.id}><td>{d.yearLabel}</td><td>{d.category}</td><td className="acc-num">{d.declaredAmount}</td><td className="acc-num">{d.verifiedAmount ?? ""}</td><td>{d.status}{d.decisionNote ? `: ${d.decisionNote}` : ""}</td>
+          <td>{d.status === "SUBMITTED" && <button className="btn" type="button" onClick={async () => { try { await cancelPayDeclaration(d.id); load(); } catch (x) { show(errText(x, "Couldn't cancel."), "error"); } }}>Cancel</button>}</td></tr>)}</tbody></table>}
+    </div>
+  );
+}
+
 /** Payroll administration: runs, pay components, pay setup per person, settings and who has access. */
 export default function PayrollView() {
   const { payroll } = useOutletContext();
@@ -81,6 +107,11 @@ export default function PayrollView() {
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
   const [an, setAn] = useState(null);
+  const [decls, setDecls] = useState([]);
+  const [rules, setRules] = useState([]);
+  const [rf, setRf] = useState({ kind: "", jurisdiction: "", effectiveFrom: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" });
+  const [ot, setOt] = useState({ hours: "", multiplier: "1.5" });
+  const [cal, setCal] = useState({ payDay: "0", paidInNextMonth: false, standardMonthlyHours: "" });
   const [pending, setPending] = useState([]);
   const [claimMonth, setClaimMonth] = useState(monthNow());
   const [fnf, setFnf] = useState(null);
@@ -98,7 +129,8 @@ export default function PayrollView() {
     try {
       setError(false);
       const [r, c, s] = await Promise.all([getPayRuns(), getPayComponents(), getPaySettings()]);
-      setRuns(r); setComps(c); setSettings(s); setCurrency(s.currency);
+      setRuns(r); setComps(c); setSettings(s); setCurrency(s.currency); setCal({ payDay: String(s.payDay ?? 0), paidInNextMonth: !!s.paidInNextMonth, standardMonthlyHours: s.standardMonthlyHours ?? "" });
+      try { setRules(await getStatutoryRules()); } catch { setRules([]); }
       try { setAdmins(await getPayAdmins()); } catch { setAdmins([]); }
       try { setAccts(await getAccounts()); } catch { setAccts([]); }
       try { setBanks(await getPayBanks()); } catch { setBanks([]); }
@@ -110,6 +142,8 @@ export default function PayrollView() {
   useEffect(() => { if (payroll?.admin) getPayAnalytics().then(setAn).catch(() => setAn(null)); }, [payroll]);
   const loadClaims = useCallback(() => getPayClaims("SUBMITTED").then(setPending).catch(() => setPending([])), []);
   useEffect(() => { if (payroll?.admin) loadClaims(); }, [payroll, loadClaims]);
+  const loadDecls = useCallback(() => getPayDeclarations("SUBMITTED").then(setDecls).catch(() => setDecls([])), []);
+  useEffect(() => { if (payroll?.admin) loadDecls(); }, [payroll, loadDecls]);
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
   useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
   useEffect(() => { setFnf(null); setFnfErr(""); if (emp) getPaySettlement(emp).then(setFnf).catch((e) => setFnfErr(errText(e, "Couldn't load settlement."))); }, [emp]);
@@ -157,7 +191,7 @@ export default function PayrollView() {
           <button className="btn" type="button" disabled={!run} onClick={showSlips}>View payslips</button>
         </div>
         {run && <div className="crm-panel" aria-label="Run summary">
-          <p><strong>{run.status}</strong> · {run.employeeCount} people · gross {run.totalGross} · deductions {run.totalDeductions} · net {run.totalNet} {run.currency}</p>
+          <p><strong>{run.status}</strong> · pay date {run.paymentDate} · {run.employeeCount} people · gross {run.totalGross} · deductions {run.totalDeductions} · net {run.totalNet} {run.currency}</p>
           {run.calculatedBy && <p className="muted">Calculated by {run.calculatedBy}{run.approvedBy ? `, approved by ${run.approvedBy}` : ""}</p>}
           {run.entryLabel && <p className="muted">Journal {run.entryLabel} dated {run.postedDate}, posted by {run.postedBy}</p>}
           {run.bankFileStatus === "GENERATED_NOT_RELEASED" && <p className="muted">Bank file created for {run.bankFileCount} people, total {run.bankFileTotal}. It has not been sent or released by this system.</p>}
@@ -245,6 +279,12 @@ export default function PayrollView() {
           <label>Amount<input required inputMode="decimal" value={af.amount} onChange={(e) => setAf({ ...af, amount: e.target.value })} /></label>
           <button className="btn" type="submit">Add one-off</button>
         </form> : <p className="muted">Choose a person under Pay setup to add one.</p>}
+        {emp && <form className="crm-panel acc-form-grid" aria-label="Overtime" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayOvertime(emp, { month, ...ot }), "Overtime added. Recalculate to include it.")) { setOt({ hours: "", multiplier: "1.5" }); loadAdj(); } }}>
+          <p className="muted">Overtime for {month}: hours x multiplier x (monthly basic / standard monthly hours). Set the standard hours under settings first.</p>
+          <label>Overtime hours<input required inputMode="decimal" value={ot.hours} onChange={(e) => setOt({ ...ot, hours: e.target.value })} /></label>
+          <label>Pay multiplier<input required inputMode="decimal" value={ot.multiplier} onChange={(e) => setOt({ ...ot, multiplier: e.target.value })} /></label>
+          <button className="btn" type="submit">Add overtime</button>
+        </form>}
         <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th /></tr></thead>
           <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? "Earning" : "Deduction"}</td><td className="acc-num">{a.amount}</td>
             <td>{!a.voided && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
@@ -273,6 +313,29 @@ export default function PayrollView() {
             <td>{l.status === "ACTIVE" && <><button className="btn" type="button" disabled={!next} onClick={() => act(() => deferPayInstalment(next.id), "Next instalment deferred.")}>Defer next</button> <button className="btn" type="button" onClick={() => act(() => cancelPayLoan(l.id), "Cancelled. Instalments not yet deducted are dropped.")}>Cancel</button></>}</td></tr>; })}</tbody></table>
       </section>
       <section>
+        <h3>Tax declarations waiting</h3>
+        {decls.length === 0 ? <p className="muted">None waiting. Declarations are recorded and verified here; payroll doesn't use them in any calculation yet.</p> : <table className="crm-table"><thead><tr><th>Person</th><th>Year</th><th>Category</th><th className="acc-num">Declared</th><th /></tr></thead>
+          <tbody>{decls.map((d) => { const who = people.find((p) => p.id === d.employeeId); return <tr key={d.id}><td>{who ? `${who.firstName} ${who.lastName}` : d.employeeId}</td><td>{d.yearLabel}</td><td>{d.category}</td><td className="acc-num">{d.declaredAmount}</td>
+            <td><button className="btn" type="button" onClick={async () => { try { await verifyPayDeclaration(d.id, {}); loadDecls(); } catch (x) { show(errText(x, "Couldn't verify."), "error"); } }}>Verify</button>{" "}
+              <button className="btn" type="button" onClick={async () => { const n = window.prompt("Why is it being rejected?"); if (!n) return; try { await rejectPayDeclaration(d.id, n); loadDecls(); } catch (x) { show(errText(x, "Couldn't reject."), "error"); } }}>Reject</button></td></tr>; })}</tbody></table>}
+      </section>
+      <section>
+        <h3>Statutory rules on file</h3>
+        <p className="muted">Rates, ceilings and similar numbers are held as data with the official source they were checked against and the date they were checked. Nothing here is built in or assumed: a calculation that needs a rule refuses to run until one is on file. Rules are never edited; add one effective from a later month.</p>
+        <form className="crm-panel acc-form-grid" aria-label="New rule" onSubmit={async (e) => { e.preventDefault(); const parameters = {}; for (const line of rf.params.split("\n")) { const [k, v] = line.split("="); if (k && v !== undefined) parameters[k.trim()] = v.trim(); } if (await act(() => addStatutoryRule({ ...rf, parameters }), "Rule saved.")) setRf({ kind: "", jurisdiction: "", effectiveFrom: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" }); }}>
+          <label>Kind<input required placeholder="EPF" value={rf.kind} onChange={(e) => setRf({ ...rf, kind: e.target.value })} /></label>
+          <label>Jurisdiction<input required placeholder="IN" value={rf.jurisdiction} onChange={(e) => setRf({ ...rf, jurisdiction: e.target.value })} /></label>
+          <label>Effective from<input type="month" required aria-label="Rule effective from" value={rf.effectiveFrom} onChange={(e) => setRf({ ...rf, effectiveFrom: e.target.value })} /></label>
+          <label>Official source title<input required value={rf.sourceTitle} onChange={(e) => setRf({ ...rf, sourceTitle: e.target.value })} /></label>
+          <label>Official source link<input type="url" required value={rf.sourceUrl} onChange={(e) => setRf({ ...rf, sourceUrl: e.target.value })} /></label>
+          <label>Checked on<input type="date" required value={rf.verifiedOn} onChange={(e) => setRf({ ...rf, verifiedOn: e.target.value })} /></label>
+          <label>Parameters, one per line as name=value<textarea required rows={3} value={rf.params} onChange={(e) => setRf({ ...rf, params: e.target.value })} /></label>
+          <button className="btn" type="submit">Save rule</button>
+        </form>
+        {rules.length === 0 ? <p className="muted">No rules on file.</p> : <table className="crm-table"><thead><tr><th>Kind</th><th>Where</th><th>From</th><th>Parameters</th><th>Source</th><th>Checked</th></tr></thead>
+          <tbody>{rules.map((r) => <tr key={r.id}><td>{r.kind}</td><td>{r.jurisdiction}</td><td>{r.effectiveFrom}</td><td>{Object.entries(r.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td><td><a href={r.sourceUrl} target="_blank" rel="noreferrer">{r.sourceTitle}</a></td><td>{r.verifiedOn} by {r.verifiedBy}</td></tr>)}</tbody></table>}
+      </section>
+      <section>
         <h3>Settings and access</h3>
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>
           <label>Currency<input value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={3} /></label>
@@ -280,6 +343,10 @@ export default function PayrollView() {
           {[["expenseAccountId", "Salary expense account", "EXPENSE"], ["netPayableAccountId", "Net pay payable account", "LIABILITY"], ["deductionsPayableAccountId", "Deductions payable account", "LIABILITY"], ["loanRecoveryAccountId", "Loan recovery account", "ASSET"]].map(([k, label, type]) => (
             <label key={k}>{label}<select aria-label={label} value={settings[k] || ""} onChange={(e) => act(() => savePaySettings({ [k]: e.target.value }), "Settings saved.")}><option value="">Not set</option>{accts.filter((a) => a.rootType === type && !a.group && a.active).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
           ))}
+          <label>Pay day (0 = last day of the month)<input inputMode="numeric" value={cal.payDay} onChange={(e) => setCal({ ...cal, payDay: e.target.value })} /></label>
+          <label><input type="checkbox" checked={cal.paidInNextMonth} onChange={(e) => setCal({ ...cal, paidInNextMonth: e.target.checked })} /> Salary is paid in the month after the pay month</label>
+          <label>Standard hours in a month (for overtime)<input inputMode="decimal" value={cal.standardMonthlyHours} onChange={(e) => setCal({ ...cal, standardMonthlyHours: e.target.value })} /></label>
+          <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>
         </form>}
         {payroll.workspaceAdmin && <>

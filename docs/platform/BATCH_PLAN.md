@@ -1,0 +1,42 @@
+# Batch plan (agreed 2026-12-19)
+
+Way of working: build in batches, code only. Each batch ends with a compile and a frontend build, never new tests. All testing happens in dedicated test batches at the end (T1 to T3), so every feature built in a batch is IMPLEMENTED_UNVERIFIED or PARTIALLY_IMPLEMENTED and marked "CODE ONLY, NOT TESTED" until then. Existing tests are not extended meanwhile and may drift (a changed response shape can break one without anyone noticing until T1).
+
+| Batch | Scope (Part of MASTER_REQUIREMENTS) | Status |
+|---|---|---|
+| B1 | Payroll rest: calendar PAY-003, overtime PAY-010, tax declarations PAY-017, statutory rules framework PAY-018 | DONE (code only) |
+| B2 | Payroll statutory: EPF, ESI, professional tax, gratuity, bonus, TDS, Form 16, statutory reports (PAY-020..027). Needs official sources fetched and cited, so it waits for the user's go-ahead to research | WAITING |
+| B3 | HR remainder (Part 10): attendance, shifts, timesheets link, self-service requests, skills, promotions, announcements, etc. (HR-002, 009..025 open rows) | NEXT |
+| B4 | Recruitment and applicant tracking (Part 11) | |
+| B5 | Accounting remainder (ACC-011 multi-currency, ACC-012, ACC-020) and CRM open rows (7) | |
+| B6 | Inventory, warehouses (Part 13) | |
+| B7 | Procurement and suppliers (Part 14) | |
+| B8 | Documents and files (Part 17) plus knowledge and notes (Part 18) | |
+| B9 | Team communication (Part 16) and meetings (Part 15) | |
+| B10 | Calendar and scheduling (Part 26) and time, productivity, resources (Part 24) | |
+| B11 | Automation and workflow builder (Part 20) | |
+| B12 | Analytics and BI (Part 21) | |
+| B13 | AI platform (Part 19) | |
+| B14 | Customer support and service desk (Part 22) | |
+| B15 | Marketing automation (Part 23) | |
+| B16 | Contracts and e-signatures (Part 25) | |
+| B17 | Goals and performance (Part 30) and learning (Part 31) | |
+| B18 | Expenses and travel (Part 37) and assets and IT service (Part 29) | |
+| B19 | Forms and surveys (Part 27) and whiteboard (Part 28) | |
+| B20 | Website, e-commerce, POS (Part 32) | |
+| B21 | Manufacturing (Part 33) and field service, logistics (Part 34) | |
+| B22 | Business planning (Part 35) and software development and QA (Part 36) | |
+| B23 | Subscriptions and recurring business (Part 38) | |
+| B24 | Low-code builder (Part 39) | |
+| B25 | Security, identity, governance (Part 40) | |
+| B26 | Intelligent organisation setup (Part 41) and differentiators (Part 42) | |
+| B27 | Cross-module workflows (Part 43) | |
+| B28 | UI polish, advanced common components (Parts 44, 45) | |
+| B29 | Mobile, tablet, offline (Part 46) and internationalisation (Part 47) | |
+| B30 | External integrations (Part 49) | |
+| B31 | SaaS administration and commercialisation (Part 50), performance and scalability (Part 51) | |
+| T1 | Test batch: backend tests for B1 to B15 modules, fix what breaks | |
+| T2 | Test batch: backend tests for B16 to B31, fix what breaks | |
+| T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | |
+
+About 31 build batches plus 3 test batches. This is an estimate: a batch is a module-sized vertical slice (data, API, screens, permissions), and sizes vary. Phase 01 to 05 items (audit, shared foundation, design system, project management completion) are folded into B25, B28 and the first test batch rather than run separately.

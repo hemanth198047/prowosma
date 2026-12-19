@@ -76,3 +76,6 @@ Settlement: leave pay-out rate is monthly basic divided by the calendar days of 
 
 ## KI-042 Reimbursements post as salary expense
 A reimbursement is part of the run gross and so is debited to the salary expense account in the payroll journal; there is no separate reimbursement expense account yet. Claims have no receipts, limits or categories list.
+
+## KI-043 Batch code is untested by design
+From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3, see BATCH_PLAN.md). B1 (PAY-003, 010, 017, 018) is compiled and built only. Existing payroll tests were not rerun after B1.

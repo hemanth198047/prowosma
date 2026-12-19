@@ -165,6 +165,15 @@ public class HrController {
     @PostMapping("/payroll/claims/{id}/approve") public Map<String, Object> approveClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.approveClaim(ctx(a), id, b); }
     @PostMapping("/payroll/claims/{id}/reject") public Map<String, Object> rejectClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.rejectClaim(ctx(a), id, b.get("reason") == null ? null : String.valueOf(b.get("reason"))); }
     @PostMapping("/payroll/claims/{id}/reopen") public Map<String, Object> reopenClaim(Authentication a, @PathVariable String id) { return pay.reopenClaim(ctx(a), id); }
+    @PostMapping("/payroll/employees/{id}/overtime") public ResponseEntity<Map<String, Object>> addOvertime(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addOvertime(ctx(a), id, b)); }
+    @PostMapping("/payroll/declarations") public ResponseEntity<Map<String, Object>> submitDeclaration(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.submitDeclaration(ctx(a), b)); }
+    @GetMapping("/payroll/my-declarations") public List<Map<String, Object>> myDeclarations(Authentication a) { return pay.myDeclarations(ctx(a)); }
+    @PostMapping("/payroll/declarations/{id}/cancel") public Map<String, Object> cancelDeclaration(Authentication a, @PathVariable String id) { return pay.cancelDeclaration(ctx(a), id); }
+    @GetMapping("/payroll/declarations") public List<Map<String, Object>> declarations(Authentication a, @RequestParam(required = false) String status) { return pay.declarations(ctx(a), status); }
+    @PostMapping("/payroll/declarations/{id}/verify") public Map<String, Object> verifyDeclaration(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.decideDeclaration(ctx(a), id, true, b); }
+    @PostMapping("/payroll/declarations/{id}/reject") public Map<String, Object> rejectDeclaration(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.decideDeclaration(ctx(a), id, false, b); }
+    @GetMapping("/payroll/statutory-rules") public List<Map<String, Object>> statutoryRules(Authentication a) { return pay.rules(ctx(a)); }
+    @PostMapping("/payroll/statutory-rules") public ResponseEntity<Map<String, Object>> addStatutoryRule(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addRule(ctx(a), b)); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

@@ -1,4 +1,8 @@
 # RESUME
+## NEW WAY OF WORKING (user, 2026-12-19): batches, code only, tests at the very end. See BATCH_PLAN.md.
+- B1 DONE (code only, NOT TESTED): payroll calendar (pay day, paid-next-month; payment date on run, payslip, bank file), overtime (one-off), tax declarations (capture and verification), statutory rules framework (append-only data with official source and verified date; ruleFor refuses with RULE_MISSING; nothing seeded). Backend compiles; frontend `vite build` OK. No tests run or written for B1. The existing payroll tests were not rerun after B1; the bank file CSV gained a payment_date column and settings gained three fields.
+- NEXT: B3 HR remainder (B2 statutory waits for the user's go-ahead to fetch official sources).
+
 ## PAYROLL: PAY-012 expense reimbursements done (2026-12-19)
 - `PayClaim` (pay_claims); employee endpoints claims, my-claims, cancel; admin claims list/approve/reject/reopen; approval creates a reimbursement `PayAdjustment` (flag `reimbursement`), added to the payslip after deductions so percentage-of-gross deductions ignore it; claim becomes PAID when its month's run is approved (settleClaims, also re-run on post). Self-approval refused. UI: My claims tab (employees) and Expense claims waiting section (payroll admins).
 - Tests: HrPayrollApiTest 16 (hand-worked: salary 10,000 + 1,200 claim -> gross 11,200, welfare 1% of 10,000 = 100.00, net 11,100.00), Payroll.test.jsx 23. Backend full 1,438 pass / 0 fail / 1 skipped; frontend 1,367 pass / 0 fail; build OK.
