@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
 import DocumentsSection from "./DocumentsSection";
+import PromotionsSection from "./PromotionsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = { FULL_TIME: "Full time", PART_TIME: "Part time", CONTRACT: "Contract", INTERN: "Intern" };
@@ -120,6 +121,7 @@ export default function EmployeeView() {
           {formError && <div role="alert" className="acc-error">{formError}</div>}
         </form>
       )}
+      <PromotionsSection employeeId={id} admin={admin} onChanged={load} />
       <DocumentsSection employeeId={id} admin={admin} />
       <ChecklistsSection employeeId={id} admin={admin} />
       {history && (

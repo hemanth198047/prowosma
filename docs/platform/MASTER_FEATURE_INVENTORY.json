@@ -1107,10 +1107,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10)"
+      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10)",
+      "notes": "Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-013",
@@ -1152,10 +1153,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Announcements and policies scoped to everyone, department, location or employment type; policy acknowledgment per version with who-has-not list. No helpdesk tickets, no read receipts for announcements, no notifications. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-016",
@@ -1167,10 +1169,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Attendance module exists separately and is not linked to HR records"
+      "limitations": "Attendance module exists separately and is not linked to HR records",
+      "notes": "Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-017",

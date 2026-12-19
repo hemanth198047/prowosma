@@ -6,7 +6,8 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 |---|---|---|
 | B1 | Payroll rest: calendar PAY-003, overtime PAY-010, tax declarations PAY-017, statutory rules framework PAY-018 | DONE (code only) |
 | B2 | Payroll statutory: EPF, ESI, professional tax, gratuity, bonus, TDS, Form 16, statutory reports (PAY-020..027). Needs official sources fetched and cited, so it waits for the user's go-ahead to research | WAITING |
-| B3 | HR remainder (Part 10): attendance, shifts, timesheets link, self-service requests, skills, promotions, announcements, etc. (HR-002, 009..025 open rows) | NEXT |
+| B3 | HR part 1: shifts and attendance (HR-016), promotions (HR-012), announcements and policy acknowledgment (HR-015) | DONE (code only) |
+| B3b | HR part 2: teams HR-002, skills HR-014, overtime/remote/timesheets HR-018, benefits HR-019, surveys and recognition HR-020, grievances HR-021, workforce planning HR-022, attrition analytics HR-023, policies by scope HR-024, contracts HR-009 and self-service HR-013 gaps | NEXT |
 | B4 | Recruitment and applicant tracking (Part 11) | |
 | B5 | Accounting remainder (ACC-011 multi-currency, ACC-012, ACC-020) and CRM open rows (7) | |
 | B6 | Inventory, warehouses (Part 13) | |
@@ -39,4 +40,4 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | T2 | Test batch: backend tests for B16 to B31, fix what breaks | |
 | T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | |
 
-About 31 build batches plus 3 test batches. This is an estimate: a batch is a module-sized vertical slice (data, API, screens, permissions), and sizes vary. Phase 01 to 05 items (audit, shared foundation, design system, project management completion) are folded into B25, B28 and the first test batch rather than run separately.
+About 32 build batches plus 3 test batches. This is an estimate: a batch is a module-sized vertical slice (data, API, screens, permissions), and sizes vary. Phase 01 to 05 items (audit, shared foundation, design system, project management completion) are folded into B25, B28 and the first test batch rather than run separately.

@@ -53,6 +53,15 @@ public class HrIndexes {
             mongo.indexOps("pay_runs").ensureIndex(on(false, "organizationId", "month"));
             mongo.indexOps("pay_slips").ensureIndex(on(false, "organizationId", "runId"));
             mongo.indexOps("pay_slips").ensureIndex(on(false, "organizationId", "employeeId", "month"));
+            mongo.indexOps("hr_shifts").ensureIndex(on(true, "organizationId", "name"));
+            mongo.indexOps("hr_shift_assignments").ensureIndex(on(true, "organizationId", "employeeId", "effectiveFrom"));
+            mongo.indexOps("hr_attendance").ensureIndex(on(true, "organizationId", "employeeId", "date"));
+            mongo.indexOps("hr_attendance").ensureIndex(on(false, "organizationId", "date"));
+            mongo.indexOps("hr_attendance_fixes").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("hr_attendance_fixes").ensureIndex(on(false, "organizationId", "employeeId", "date"));
+            mongo.indexOps("hr_announcements").ensureIndex(on(false, "organizationId", "archived", "createdAt"));
+            mongo.indexOps("hr_acknowledgments").ensureIndex(on(false, "organizationId", "announcementId", "version"));
+            mongo.indexOps("hr_promotions").ensureIndex(on(false, "organizationId", "employeeId", "effectiveDate"));
             mongo.indexOps("hr_member_roles").ensureIndex(on(true, "organizationId", "email"));
         } catch (RuntimeException e) {
             log.warn("hr indexes could not be created: {}", e.getClass().getSimpleName());
