@@ -1,4 +1,9 @@
 # RESUME
+## PAYROLL: PAY-013 full and final settlement done (2026-12-19)
+- `PaySettlement` (pay_settlements, id org:employee = once only), HrPayroll.settlementPreview/settle, HrLeave.encash/unEncash/paidBalances; calculation includes a leaver after exit only when they have non-voided one-offs that month (basic 0). Failure part-way rolls back one-offs, leave days and the record. UI Final settlement section.
+- Tests: HrPayrollApiTest 13 (hand-worked: 31,000/28 = 1,107.142857 a day, 4.5 days = 4,982.14, loan balance 2,000.00, March net 2,982.14, leave 12 -> 7.5), Payroll.test.jsx 19. Backend full 1,435 pass / 0 fail / 1 skipped; frontend 1,363 pass on the rerun (one run had 1 failure, name not captured again, KI-040); build OK.
+- Next: PAY-010 overtime, PAY-012 reimbursements, PAY-019 analytics, PAY-003 payroll calendars; statutory rules/TDS stay blocked until official sources are fetched.
+
 ## PAYROLL: PAY-008 arrears done (2026-12-19)
 - `HrPayroll.arrears` (preview + apply), calculation refactored into `buildSlip` (extras on/off) and `buildAssignment`; PayAdjustment.arrearsKey blocks duplicates; endpoints employees/{id}/arrears[/preview]; UI Arrears section.
 - Tests: HrPayrollApiTest 12 (hand-worked: basic 10,000 -> 12,000 gives net 12,800 -> 15,360, +2,560 per month; downward revision gives deductions), Payroll.test.jsx 17. Backend full 1,434 pass / 0 fail / 1 skipped; frontend 1,361 pass; build OK.

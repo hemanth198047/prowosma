@@ -1506,10 +1506,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave types, capped at balance) and recovery of outstanding loan balance, added as one-offs to a chosen open month; the leaver is included in that month only for those items. Salary to the exit date comes from the normal exit-month run. No notice-period pay/recovery, gratuity, bonus or tax, no settlement letter/document, no undo (void the one-offs individually; leave days are not restored)."
     },
     {
       "id": "PAY-014",

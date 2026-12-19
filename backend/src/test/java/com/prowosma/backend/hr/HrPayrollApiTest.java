@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -334,5 +334,44 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), down))).isEqualTo(403);
         owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
         assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, down))).contains("PAYROLL_LOCKED");
+    }
+
+    @Test void fullAndFinalSettlementPaysLeaveOutRecoversLoansOnceAndReachesALeaverAfterTheyLeft() throws Exception {
+        String annual = owner(post(BASE + "/leave-types"), "{\"name\":\"Annual\",\"daysPerYear\":12,\"paid\":true}", 201).get("id").asText();
+        String a = hire("Leaver", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "31000.00", "[]");
+        owner(post(BASE + "/payroll/employees/" + a + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"6000.00\",\"instalments\":3,\"firstMonth\":\"2025-01\"}", 201);
+        owner(post(BASE + "/payroll/employees/" + a + "/settlement"), "{\"targetMonth\":\"" + M + "\"}", 409);                     // still employed
+        owner(post(BASE + "/employees/" + a + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        for (String m : List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        // 15 of 28 days in February: 31,000 * 15 / 28 = 16,607.14, less the 2,000 instalment
+        eq(slips("2025-02").get(a), "gross", "16607.14"); eq(slips("2025-02").get(a), "net", "14607.14");
+        JsonNode pre = owner(get(BASE + "/payroll/employees/" + a + "/settlement"), null, 200);
+        eq(pre, "loanOutstanding", "2000.00"); assertThat(pre.get("settled").asBoolean()).isFalse();
+        assertThat(pre.get("rateBasis").asText()).contains("31000.00").contains("28 days");
+        assertThat(pre.get("paidLeave").get(0).get("available").asDouble()).isEqualTo(12.0);
+        owner(post(BASE + "/payroll/employees/" + a + "/settlement"), "{\"targetMonth\":\"2025-01\"}", 400);                       // before they left
+        owner(post(BASE + "/payroll/employees/" + a + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"encashments\":[{\"typeId\":\"" + annual + "\",\"days\":20}]}", 409);   // more than the balance
+        assertThat(mongoTemplate.getCollection("pay_settlements").countDocuments()).as("a failed settlement leaves nothing behind").isZero();
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).size()).isZero();
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + a + "/settlement"), "{\"targetMonth\":\"" + M + "\"}"))).isEqualTo(403);
+        JsonNode done = owner(post(BASE + "/payroll/employees/" + a + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"encashments\":[{\"typeId\":\"" + annual + "\",\"days\":4.5}]}", 200);
+        // 31,000 / 28 = 1,107.142857 a day; 4.5 days = 4,982.14
+        eq(done, "encashmentAmount", "4982.14"); eq(done, "loanRecovered", "2000.00"); assertThat(done.get("settled").asBoolean()).isTrue();
+        assertThat(owner(get(BASE + "/payroll/employees/" + a + "/settlement"), null, 200).get("paidLeave").get(0).get("available").asDouble()).isEqualTo(7.5);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/settlement"), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\",\"encashments\":[{\"typeId\":\"" + annual + "\",\"days\":1}]}"))).contains("ALREADY_SETTLED");
+        // the leaver, long gone, appears in March only for the settlement: gross 4,982.14, deduction 2,000, net 2,982.14, and no basic pay
+        calc(M);
+        JsonNode s = slips(M).get(a);
+        eq(s, "gross", "4982.14"); eq(s, "totalDeductions", "2000.00"); eq(s, "net", "2982.14"); eq(line(s, "Basic"), "amount", "0.00");
+        assertThat(line(s, "Leave pay-out: Annual").get("basis").asText()).contains("one-off");
+        // the loan is closed and its remaining instalment cancelled, so a later month recovers nothing twice
+        for (JsonNode l : owner(get(BASE + "/payroll/loans"), null, 200)) assertThat(l.get("status").asText()).isEqualTo("CLOSED");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        calc("2025-04");
+        assertThat(slips("2025-04")).as("nothing left to pay a leaver in April").doesNotContainKey(a);
+        // the HR history shows days only, never an amount
+        assertThat(raw(call(get(BASE + "/employees/" + a + "/history"), ownerToken(), workspaceId, null))).contains("days paid out").doesNotContain("4982");
     }
 }

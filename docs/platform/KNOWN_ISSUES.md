@@ -70,3 +70,6 @@ Posting writes one journal at month end and cannot be undone from the UI (no unp
 
 ## KI-040 Loans v1 scope and an uncaptured frontend flake
 Loans: no interest; the money lent is not posted by payroll (record it in accounting yourself); instalments of someone who leaves stay pending until final settlement exists; instalments for a month where the person has no pay set up stay pending. Frontend: in one full run 1 of 1,360 tests failed and passed on the immediate rerun; I did not capture which, so it is probably the known timing-sensitive family (KI-019, KI-030, KI-036) but that is a guess.
+
+## KI-041 Settlement v1 scope; KI-040 flake seen again
+Settlement: leave pay-out rate is monthly basic divided by the calendar days of the exit month (a policy choice, shown on screen); no notice pay, gratuity, bonus or tax; leave days are not given back if the one-offs are later voided (correct via an HR leave adjustment). A leaver with unapproved earlier months is warned, not blocked. KI-040: a second full frontend run had 1 failure that passed on rerun; the failing test name was again not captured, so this stays unidentified (do capture it next time: run vitest with --reporter=json).

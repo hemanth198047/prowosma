@@ -264,6 +264,38 @@ public class HrLeave {
     }
 
     /** Working days of approved UNPAID leave that fall between the two dates (inclusive). A half day counts as 0.5. Used by payroll for loss of pay. */
+    /** Paid-out leave: takes days off a balance (counted as used) if enough are available. Only the day count is recorded in HR history, never an amount. */
+    public int encash(String org, String employeeId, String typeId, int year, long halves, String by) {
+        HrEmployee e = mongo.findOne(Query.query(org(org).and("_id").is(employeeId)), HrEmployee.class);
+        HrLeaveType t = mongo.findOne(Query.query(org(org).and("_id").is(typeId)), HrLeaveType.class);
+        if (e == null || t == null || !t.isPaid() || !t.isActive()) throw HrException.invalid("TYPE_NOT_ENCASHABLE", "Only an active paid leave type can be paid out.");
+        HrLeaveBalance cur = balance(org, e, t, year);
+        HrLeaveBalance got = mongo.findAndModify(Query.query(Criteria.where("_id").is(cur.getId()).and("availableHalves").gte(halves)), new Update().inc("availableHalves", -halves).inc("usedHalves", halves), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+        if (got == null) throw HrException.conflict("NOT_ENOUGH_BALANCE", "Not enough " + t.getName() + " leave is available to pay out.");
+        HrEvent v = new HrEvent(); v.setOrganizationId(org); v.setEmployeeId(employeeId); v.setType("LEAVE_ENCASHED"); v.setEffectiveDate(LocalDate.now().toString());
+        v.setFromValue(t.getName() + " " + year); v.setToValue(days(halves) + " days paid out"); v.setBy(by); v.setAt(Instant.now());
+        mongo.insert(v);
+        return (int) got.getAvailableHalves();
+    }
+
+    /** Undo of {@link #encash} when a settlement fails part-way. */
+    public void unEncash(String org, String employeeId, String typeId, int year, long halves) {
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(org + ":" + employeeId + ":" + typeId + ":" + year)), new Update().inc("availableHalves", halves).inc("usedHalves", -halves), HrLeaveBalance.class);
+    }
+
+    /** Days (half-days allowed) available now in an active paid type for the year, for settlement preview. */
+    public List<Map<String, Object>> paidBalances(String org, String employeeId, int year) {
+        HrEmployee e = mongo.findOne(Query.query(org(org).and("_id").is(employeeId)), HrEmployee.class);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (e == null) return out;
+        for (HrLeaveType t : mongo.find(Query.query(org(org).and("active").is(true).and("paid").is(true)).with(Sort.by("name")), HrLeaveType.class)) {
+            HrLeaveBalance b = balance(org, e, t, year);
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("typeId", t.getId()); m.put("type", t.getName()); m.put("year", year); m.put("availableHalves", b.getAvailableHalves()); m.put("available", days(b.getAvailableHalves()));
+            out.add(m);
+        }
+        return out;
+    }
+
     public BigDecimal unpaidLeaveDays(String org, String employeeId, LocalDate from, LocalDate to) {
         Map<String, Boolean> paid = new HashMap<>();
         long halves = 0;

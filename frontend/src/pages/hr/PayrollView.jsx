@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -55,6 +55,9 @@ export default function PayrollView() {
   const [accts, setAccts] = useState([]);
   const [banks, setBanks] = useState([]);
   const [recon, setRecon] = useState(null);
+  const [fnf, setFnf] = useState(null);
+  const [fnfErr, setFnfErr] = useState("");
+  const [fnfForm, setFnfForm] = useState({ targetMonth: monthNow(), days: {} });
   const [ar, setAr] = useState({ effectiveFrom: "", targetMonth: monthNow(), monthlyBasic: "", amounts: {} });
   const [arPrev, setArPrev] = useState(null);
   const [loans, setLoans] = useState([]);
@@ -78,6 +81,7 @@ export default function PayrollView() {
   useEffect(() => { if (payroll?.admin) load(); }, [payroll, load]);
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
   useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
+  useEffect(() => { setFnf(null); setFnfErr(""); if (emp) getPaySettlement(emp).then(setFnf).catch((e) => setFnfErr(errText(e, "Couldn't load settlement."))); }, [emp]);
   useEffect(() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => setHistory([])); else setHistory([]); }, [emp]);
 
   if (!payroll?.admin) return <div className="crm-page"><div className="empty-state"><h2>No payroll access</h2><p>Only payroll administrators can use this. HR administrators don't automatically have it.</p></div></div>;
@@ -157,6 +161,19 @@ export default function PayrollView() {
             <button className="btn" type="submit">Save bank details</button>
           </form>
         </>}
+      </section>
+      <section>
+        <h3>Final settlement</h3>
+        {!emp ? <p className="muted">Choose a person under Pay setup first.</p> : fnfErr ? <p className="muted" role="status">{fnfErr}</p> : fnf && <div className="crm-panel" aria-label="Final settlement">
+          <p className="muted">Salary up to the exit date ({fnf.exitDate}) is paid by the normal payroll run for that month. This adds paid-out leave and recovers any loan or advance balance, once, to the month you choose. Rate: {fnf.rateBasis || "no pay set up"}.</p>
+          {fnf.monthsNotYetApproved.length > 0 && <p role="status">Months not yet approved for this person: {fnf.monthsNotYetApproved.join(", ")}.</p>}
+          <p>Loan and advance balance to recover: <strong>{fnf.loanOutstanding}</strong></p>
+          {fnf.settled ? <p role="status">Settled, paid in {fnf.targetMonth}.</p> : <form className="acc-form-grid" aria-label="Settle" onSubmit={async (e) => { e.preventDefault(); try { setFnf(await settlePay(emp, { targetMonth: fnfForm.targetMonth, encashments: fnf.paidLeave.filter((l) => Number(fnfForm.days[l.typeId]) > 0).map((l) => ({ typeId: l.typeId, days: fnfForm.days[l.typeId] })) })); show("Settlement added. Recalculate that month to include it.", "success"); loadAdj(); load(); } catch (x) { show(errText(x, "Couldn't settle."), "error"); } }}>
+            <label>Pay it in<input type="month" required aria-label="Pay it in" value={fnfForm.targetMonth} onChange={(e) => setFnfForm({ ...fnfForm, targetMonth: e.target.value })} /></label>
+            {fnf.paidLeave.map((l) => <label key={l.typeId}>Pay out {l.type} days (up to {l.available})<input inputMode="decimal" value={fnfForm.days[l.typeId] || ""} onChange={(e) => setFnfForm({ ...fnfForm, days: { ...fnfForm.days, [l.typeId]: e.target.value } })} /></label>)}
+            <button className="btn" type="submit">Settle</button>
+          </form>}
+        </div>}
       </section>
       <section>
         <h3>Arrears</h3>

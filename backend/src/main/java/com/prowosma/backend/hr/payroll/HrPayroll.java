@@ -5,6 +5,7 @@ import com.prowosma.backend.hr.app.HrFeature;
 import com.prowosma.backend.hr.app.HrLeave;
 import com.prowosma.backend.hr.core.HrException;
 import com.prowosma.backend.hr.model.HrEmployee;
+import com.prowosma.backend.hr.model.HrLeaveType;
 import com.prowosma.backend.accounting.app.AccContext;
 import com.prowosma.backend.accounting.app.AccJournals;
 import com.prowosma.backend.accounting.app.AccPeriods;
@@ -344,7 +345,8 @@ public class HrPayroll {
         Map<String, PayComponent> comps = new HashMap<>();
         for (PayComponent p : mongo.find(Query.query(org(org)), PayComponent.class)) comps.put(p.getId(), p);
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(last.toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class)) {
-            if ("TERMINATED".equals(e.getStatus()) && e.getExitDate() != null && e.getExitDate().compareTo(first.toString()) < 0) continue;
+            if ("TERMINATED".equals(e.getStatus()) && e.getExitDate() != null && e.getExitDate().compareTo(first.toString()) < 0
+                    && !mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)), PayAdjustment.class)) continue;   // a leaver is paid after leaving only for settlement items
             String name = (e.getFirstName() + " " + e.getLastName()).trim();
             PayAssignment a = mongo.findOne(Query.query(org(org).and("employeeId").is(e.getId()).and("effectiveFrom").lte(first.toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
             if (a == null) { PayrollRun.Skip s = new PayrollRun.Skip(); s.setEmployeeId(e.getId()); s.setName(name); s.setReason("NO_PAY_ASSIGNMENT"); skipped.add(s); continue; }
@@ -362,9 +364,9 @@ public class HrPayroll {
         String name = (e.getFirstName() + " " + e.getLastName()).trim();
         LocalDate start = LocalDate.parse(e.getJoinDate()).isAfter(first) ? LocalDate.parse(e.getJoinDate()) : first;
         LocalDate end = e.getExitDate() != null && LocalDate.parse(e.getExitDate()).isBefore(last) ? LocalDate.parse(e.getExitDate()) : last;
-        int employed = (int) (end.toEpochDay() - start.toEpochDay() + 1);
-        if (employed <= 0) return null;
-        BigDecimal lop = leave.unpaidLeaveDays(org, e.getId(), start, end);
+        int employed = Math.max(0, (int) (end.toEpochDay() - start.toEpochDay() + 1));
+        if (employed <= 0 && !extras) return null;
+        BigDecimal lop = employed > 0 ? leave.unpaidLeaveDays(org, e.getId(), start, end) : BigDecimal.ZERO;
         BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
         Payslip p = new Payslip();
         p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
@@ -528,6 +530,115 @@ public class HrPayroll {
         extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setChangedAt(Instant.now());
         mongo.insert(extra);
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
+    }
+
+    // ───────────────────────── full and final settlement ─────────────────────────
+    private PayAssignment latestAssignment(String org, String employeeId, String uptoDate) {
+        return mongo.findOne(Query.query(org(org).and("employeeId").is(employeeId).and("effectiveFrom").lte(uptoDate)).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
+    }
+
+    private BigDecimal outstandingLoans(String org, String employeeId) {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (PayLoanInstalment i : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("status").is("PENDING")), PayLoanInstalment.class)) sum = sum.add(i.getAmount());
+        return sum;
+    }
+
+    private BigDecimal dayRate(PayAssignment a, YearMonth exitMonth, String cur) {
+        return a.getMonthlyBasic().divide(BigDecimal.valueOf(exitMonth.lengthOfMonth()), cur.length() + 10, RoundingMode.HALF_UP);
+    }
+
+    public Map<String, Object> settlementPreview(HrContext.Ctx c, String employeeId) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if (!"TERMINATED".equals(e.getStatus()) || e.getExitDate() == null) throw HrException.conflict("NOT_LEFT", "Settlement is only for someone whose exit has been recorded.");
+        YearMonth exit = YearMonth.parse(e.getExitDate().substring(0, 7));
+        PayAssignment a = latestAssignment(c.org(), employeeId, e.getExitDate());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("employeeId", employeeId); m.put("exitDate", e.getExitDate()); m.put("currency", cur);
+        PaySettlement done = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
+        m.put("settled", done != null && "APPLIED".equals(done.getStatus())); m.put("targetMonth", done == null ? null : done.getTargetMonth());
+        m.put("hasPay", a != null);
+        m.put("dailyRate", a == null ? null : round(dayRate(a, exit, cur), cur));
+        m.put("rateBasis", a == null ? null : "monthly basic " + a.getMonthlyBasic().toPlainString() + " divided by the " + exit.lengthOfMonth() + " days of " + exit);
+        List<String> unpaid = new ArrayList<>();
+        for (YearMonth ym = YearMonth.parse(e.getJoinDate().substring(0, 7)); !ym.isAfter(exit); ym = ym.plusMonths(1)) {
+            PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(runId(c.org(), ym))), PayrollRun.class);
+            boolean approved = r != null && ("APPROVED".equals(r.getStatus()) || "POSTED".equals(r.getStatus()));
+            if (!approved && (a != null && a.getEffectiveFrom().compareTo(ym.atEndOfMonth().toString()) <= 0)) unpaid.add(ym.toString());
+        }
+        m.put("monthsNotYetApproved", unpaid);
+        m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
+        m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
+        return m;
+    }
+
+    /**
+     * Adds the settlement to one payroll month as one-offs: paid-out leave (days x daily rate) and the outstanding balance of loans and advances. Done once per person.
+     * Salary up to the exit date is paid by the normal run for the exit month, not here.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> settle(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if (!"TERMINATED".equals(e.getStatus()) || e.getExitDate() == null) throw HrException.conflict("NOT_LEFT", "Settlement is only for someone whose exit has been recorded.");
+        YearMonth exit = YearMonth.parse(e.getExitDate().substring(0, 7)), target = month(b.get("targetMonth"), "targetMonth");
+        if (target.isBefore(exit)) throw HrException.invalid("INVALID_MONTH", "The settlement can't be paid before the month the person left.");
+        if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        requireOpenMonth(c, target.toString());
+        PayAssignment pa = latestAssignment(c.org(), employeeId, e.getExitDate());
+        if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up, so nothing can be worked out.");
+        List<PaySettlement.Encashment> enc = new ArrayList<>();
+        BigDecimal encTotal = BigDecimal.ZERO;
+        BigDecimal rate = dayRate(pa, exit, cur);
+        if (b.get("encashments") instanceof List<?> raw) {
+            Set<String> seen = new HashSet<>();
+            for (Object o : raw) {
+                if (!(o instanceof Map<?, ?> m)) throw HrException.invalid("INVALID_ENCASHMENT", "Each entry needs a leave type and days.");
+                String typeId = String.valueOf(m.get("typeId"));
+                if (!seen.add(typeId)) throw HrException.invalid("INVALID_ENCASHMENT", "A leave type can be paid out only once.");
+                BigDecimal days;
+                try { days = new BigDecimal(String.valueOf(m.get("days")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_DAYS", "Days must be a number."); }
+                if (days.signum() <= 0 || days.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0 || days.compareTo(BigDecimal.valueOf(366)) > 0) throw HrException.invalid("INVALID_DAYS", "Days must be more than zero, in whole or half days.");
+                PaySettlement.Encashment en = new PaySettlement.Encashment(); en.setTypeId(typeId); en.setHalves(days.multiply(BigDecimal.valueOf(2)).longValueExact()); en.setYear(exit.getYear());
+                HrLeaveType lt = mongo.findOne(Query.query(org(c.org()).and("_id").is(typeId)), HrLeaveType.class);
+                if (lt == null) throw HrException.invalid("TYPE_NOT_FOUND", "That leave type doesn't exist.");
+                en.setType(lt.getName());
+                enc.add(en); encTotal = encTotal.add(round(rate.multiply(days), cur));
+            }
+        }
+        BigDecimal loans = outstandingLoans(c.org(), employeeId);
+        if (enc.isEmpty() && loans.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out and no loan balance to recover.");
+        PaySettlement s = new PaySettlement(); s.setId(c.org() + ":" + employeeId); s.setOrganizationId(c.org()); s.setEmployeeId(employeeId); s.setTargetMonth(target.toString());
+        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
+        try { mongo.insert(s); } catch (DuplicateKeyException dup) { throw HrException.conflict("ALREADY_SETTLED", "This person's settlement has already been done."); }
+        List<PaySettlement.Encashment> doneEnc = new ArrayList<>();
+        try {
+            for (PaySettlement.Encashment en : enc) { leave.encash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves(), c.email()); doneEnc.add(en); }
+            for (PaySettlement.Encashment en : enc) {
+                BigDecimal days = BigDecimal.valueOf(en.getHalves()).divide(BigDecimal.valueOf(2));
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Leave pay-out: " + en.getType());
+                a.setAmount(round(rate.multiply(days), cur)); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+                mongo.insert(a);
+            }
+            if (loans.signum() > 0) {
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("DEDUCTION"); a.setName("Loan and advance balance recovered at exit");
+                a.setAmount(loans); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+                mongo.insert(a);
+                mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("changedAt", Instant.now()), PayLoanInstalment.class);
+                mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("ACTIVE")), new Update().set("status", "CLOSED"), PayLoan.class);
+            }
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("status", "APPLIED"), PaySettlement.class);
+        } catch (RuntimeException ex) {
+            mongo.remove(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId)), PayAdjustment.class);
+            for (PaySettlement.Encashment en : doneEnc) leave.unEncash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves());
+            mongo.remove(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
+            throw ex;
+        }
+        Map<String, Object> out = settlementPreview(c, employeeId);
+        out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans);
+        return out;
     }
 
     // ───────────────────────── arrears ─────────────────────────

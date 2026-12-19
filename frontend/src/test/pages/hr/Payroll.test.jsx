@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -31,6 +31,7 @@ function app(path, status) {
 beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
+  api.getPaySettlement.mockRejectedValue({ response: { data: { message: "Settlement is only for someone whose exit has been recorded." } } });
   api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
@@ -204,5 +205,26 @@ describe("Payroll", () => {
     fireEvent.click(screen.getByRole("button", { name: `Add to ${month}` }));
     await waitFor(() => expect(api.applyPayArrears).toHaveBeenCalledWith("e1", { effectiveFrom: "2024-12", targetMonth: month, monthlyBasic: "12000.00", items: [] }));
     expect(await screen.findByText(/Recalculate that month to include it/)).toBeTruthy();
+  });
+
+  it("says settlement is only for leavers, and settles a leaver with paid-out leave", async () => {
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    expect(await screen.findByText(/only for someone whose exit has been recorded/)).toBeTruthy();
+  });
+
+  it("shows the settlement basis and sends only the leave days entered", async () => {
+    const pre = { employeeId: "e1", exitDate: "2025-02-15", settled: false, rateBasis: "monthly basic 31000.00 divided by the 28 days of 2025-02", monthsNotYetApproved: ["2025-02"], loanOutstanding: "2000.00", paidLeave: [{ typeId: "t1", type: "Annual", available: 12 }, { typeId: "t2", type: "Casual", available: 3 }] };
+    api.getPaySettlement.mockReset(); api.getPaySettlement.mockResolvedValue(pre); api.settlePay.mockResolvedValue({ ...pre, settled: true, targetMonth: month });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    expect(await screen.findByText(/divided by the 28 days/)).toBeTruthy();
+    expect(screen.getByText("2000.00")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Pay out Annual days/), { target: { value: "4.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Settle" }));
+    await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [{ typeId: "t1", days: "4.5" }] }));
+    expect(await screen.findByText(/Settled, paid in/)).toBeTruthy();
   });
 });
