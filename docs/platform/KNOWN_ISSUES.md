@@ -101,4 +101,13 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-061: Performance: a review row is created for every active employee when a cycle opens; people hired later get no row in that cycle. Manager is the manager at the moment the cycle opens. Calibration and sharing are per review, no bulk actions.
 - KI-062: Learning: question order and options are fixed, correct answers are sent only to the course owner and HR. Editing a published course bumps its version but existing passes stay valid. The expiry job runs daily at 02:40 server time.
 - KI-063: Existing frontend tests that mock api/crm for TicketRecord may need the new exports (listCanned, ticketChildren, etc.). Not run.
-
+- KI-064: New open routes (no login): /api/public/forms/** (random form key, honeypot, response limits) and /api/public/shop/** (store slug; checkout limited to 5 unpaid web orders per email per store plus the shared rate limiter; no CAPTCHA).
+- KI-065: Public checkout holds stock before payment. A person can tie up stock with unpaid orders until staff cancel them. There is no automatic expiry of unpaid orders.
+- KI-066: Shop has no payment gateway, customer accounts or wishlists. Storefront is a single-page app, so search-engine visibility is limited (a sitemap endpoint exists).
+- KI-067: POS: no card terminal or receipt-printer commands; cashiers are module managers; offline sales are queued in the browser (localStorage) and sent later, and stock shortfall is flagged for review instead of blocking.
+- KI-068: Expenses and assets post nothing to accounting or payroll. Expense claims use one currency. Assets have Code 39 barcodes only.
+- KI-069: Forms: no public file upload; conversion to task/lead/ticket is manual. Whiteboard: polling, not live; image elements are placeholders.
+- KI-070: Manufacturing: costing uses rates typed on work centres; sub-assemblies need their own orders; component holds and issues go through Inventory with best-effort undo if a later step fails (no database transactions in this setup).
+- KI-071: Field service: no route optimisation or maps provider; invoice is a draft; location pings expire after 6 hours; no true offline mode.
+- KI-072: Planning is simulation only and never reads accounting. DevQA records builds, deployments, commits and pull requests entered by hand; no GitHub/GitLab/Bitbucket/Jenkins connectors and no browser-automation runner yet.
+- KI-073: B18 to B22 have never been run: no unit, integration or end-to-end tests, and the app has not been started, so Spring wiring (lazy optional services, unique indexes at startup) is unverified.

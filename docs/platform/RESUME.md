@@ -1,9 +1,9 @@
-# RESUME (checkpoint 2026-12-23, after B17)
-Phase: batch build, code only. Just finished B13-B17: AI governance (aigov), service desk extras, marketing tools, contract documents and signing, performance (hr/perf) and learning (hr/learn). Next: B18 expenses and travel (Part 37), assets and IT service (Part 29).
-Last feature IDs: AI-010, SUP-010, MKT-010, CTR-010, PRF-010, LMS-010. Next: B18.
-New collections: ai_limits, ai_usage, ai_feedback, crm_canned, crm_desk_config, crm_suppressions, crm_mkt_lists, crm_lead_forms, crm_mkt_secret, crm_clauses, crm_contract_templates, crm_contract_docs, hr_review_cycles, hr_reviews, hr_feedback, hr_one_on_ones, hr_dev_plans, hr_role_competencies, hr_succession, lms_courses, lms_paths, lms_enrollments. New fields on crm_tickets (parent, group, escalation, csat) and crm_leads (consent).
-New open routes (no login): /api/public/crm/desk/**, /api/public/crm/mkt/**, /api/public/crm/contract-sign/**.
-Existing code changed: ConfiguredLlmClient (optional governance hook), CrmServiceDesk (routing and child-ticket guard), CrmLeads (consent copied to the contact on convert), CrmIndexes, HrIndexes, OpsAdvice, App.jsx, CrmLayout, HrLayout, AIAssistant.jsx (thumbs), AdminCenter (flag aigov), navConfig.
-Tests: none run for B1-B17. Compile, vite build and the nav config test (14) pass. The app was never started, so Spring wiring (for example the lazy CrmDeskPlus and the optional AiGovernance field) is unverified at runtime.
-Defects: KI-043 to KI-063. No PR to main until all features are done. B2 statutory waits for 'start statutory'.
-Immediate task: B18.
+# RESUME (checkpoint 2026-12-23, after B22)
+Phase: batch build, code only. Just finished B18-B22: expenses and travel, assets and IT service, forms and surveys, whiteboards, website/e-commerce/POS, manufacturing, field service and logistics, business planning, software development and QA. Shared toolkit: ops/OpsStore, ops/OpsModuleIndexes, frontend components/OpsKit.jsx. Next: B23 subscriptions (Part 38).
+Last feature IDs: EXP-010, AST-010, FRM-010, BRD-010, COM-010, MFG-010, FSV-010, PLN-010, DEV-010. Next: B23.
+New collections: exp_*, ast_*, frm_*, brd_*, cm_*, mf_*, fs_*, pl_*, dq_* (see each service class header). Indexes in OpsModuleIndexes.
+New open routes (no login): /api/public/forms/**, /api/public/shop/** (plus earlier crm desk, mkt, contract-sign, files, booking).
+Modules added to OpsContext: expense, assets, forms, board, commerce, manufacturing, fieldservice, planning, devqa (feature flags in Admin Center).
+Tests: none run for B1-B22. Backend compileJava, vite build and the nav config test (14) pass. The app was never started.
+Defects: KI-043 to KI-073. No PR to main until all features are done. B2 statutory waits for 'start statutory'.
+Immediate task: B23 subscriptions and recurring business (Part 38), then B24 low-code (39), B25 security and identity (40), B26 setup and differentiators (41-42), B27 cross-module workflows (43), B28 UI polish (44-45), B29 mobile and i18n (46-47), B30 integrations (49), B31 SaaS admin and performance (50-51), then test batches T1-T3.

@@ -23,11 +23,11 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | B15 | Marketing automation (Part 23) | DONE, code only, not tested |
 | B16 | Contracts and e-signatures (Part 25) | DONE, code only, not tested |
 | B17 | Goals and performance (Part 30) and learning (Part 31) | DONE, code only, not tested |
-| B18 | Expenses and travel (Part 37) and assets and IT service (Part 29) | |
-| B19 | Forms and surveys (Part 27) and whiteboard (Part 28) | |
-| B20 | Website, e-commerce, POS (Part 32) | |
-| B21 | Manufacturing (Part 33) and field service, logistics (Part 34) | |
-| B22 | Business planning (Part 35) and software development and QA (Part 36) | |
+| B18 | Expenses and travel (Part 37) and assets and IT service (Part 29) | DONE, code only, not tested |
+| B19 | Forms and surveys (Part 27) and whiteboard (Part 28) | DONE, code only, not tested |
+| B20 | Website, e-commerce and POS (Part 32) | DONE, code only, not tested |
+| B21 | Manufacturing (Part 33) and field service and logistics (Part 34) | DONE, code only, not tested |
+| B22 | Business planning (Part 35) and software development and QA (Part 36) | DONE, code only, not tested |
 | B23 | Subscriptions and recurring business (Part 38) | |
 | B24 | Low-code builder (Part 39) | |
 | B25 | Security, identity, governance (Part 40) | |
@@ -55,4 +55,4 @@ B9 note: Part 15 (meetings) was NOT audited or extended; the existing meeting as
 
 ## Status update (2026-12-23, third set)
 B13 AI governance, B14 service desk, B15 marketing tools, B16 contract documents and signing, B17 performance and learning are DONE as code only: backend compiles, frontend builds, nav test passes (14), no new tests.
-Next: B18 expenses and travel (Part 37), assets and IT service (Part 29).
+B18 to B22 are also DONE as code only (same checks). Next: B23 subscriptions and recurring business (Part 38).
