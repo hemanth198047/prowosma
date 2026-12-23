@@ -72,4 +72,21 @@ class EditorTimerApiTest extends ProwosmaTestBase {
         assertThat(t.get("mode").asText()).isEqualTo("CLOCK_IN");
         assertThat(Duration.between(Instant.parse(t.get("startedAt").asText()), Instant.parse(t.get("serverNow").asText())).toMinutes()).isLessThan(2L);
     }
+
+    @Test void aBreakIsNotWork_finishedBreaksAreTakenOff_andARunningBreakFreezesTheClock() throws Exception {
+        call(post("/api/attendance/me/clock-in"), memberToken(), "{\"workMode\":\"IN_OFFICE\"}", 200);
+        call(post("/api/attendance/me/break/start"), memberToken(), "{\"type\":\"TEA\"}", 200);
+        JsonNode t = call(get("/api/work-sessions/editor-timer"), memberToken(), null, 200);
+        assertThat(t.get("onBreak").asBoolean()).isTrue();
+        assertThat(t.get("pausedAt").asText()).isNotBlank();
+        call(post("/api/attendance/me/break/end"), memberToken(), "{}", 200);
+        t = call(get("/api/work-sessions/editor-timer"), memberToken(), null, 200);
+        assertThat(t.get("onBreak").asBoolean()).isFalse();
+        // the start the screen counts from has moved forward by the break, so the break is not counted as work
+        assertThat(Instant.parse(t.get("startedAt").asText())).isAfterOrEqualTo(Instant.now().minus(Duration.ofMinutes(1)));
+    }
+
+    @Test void theServerNamesWhoSeesTheTimer() throws Exception {
+        assertThat(call(get("/api/work-sessions/editor-timer/roles"), memberToken(), null, 200).get("roles").get(0).asText()).isEqualTo("EDITOR");
+    }
 }

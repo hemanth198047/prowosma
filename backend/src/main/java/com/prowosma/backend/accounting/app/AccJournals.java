@@ -108,6 +108,7 @@ public class AccJournals {
         AccJournalEntry orig = load(c, id);
         if ("REVERSAL".equals(orig.getKind())) throw AccException.conflict("REVERSAL_OF_REVERSAL", "This entry is already a reversal. Post a new entry instead.");
         if (List.of("INVOICE", "RECEIPT", "BILL", "PAYMENT", "CREDIT_NOTE", "DEBIT_NOTE").contains(orig.getKind())) throw AccException.conflict("SUBLEDGER_ENTRY", "This entry came from an invoice, bill, receipt or payment. Void the invoice or bill instead of reversing the entry.");
+        if ("FX_REALISED".equals(orig.getKind())) throw AccException.conflict("FX_REALISED_ENTRY", "A realised exchange difference is final and can't be reversed. Post a new entry if it needs correcting.");
         if ("PAYROLL".equals(orig.getKind())) throw AccException.conflict("PAYROLL_ENTRY", "This entry came from a payroll run. It can't be reversed from here.");
         if ("CLOSING".equals(orig.getKind())) throw AccException.conflict("CLOSING_ENTRY", "A closing entry is undone by reopening the fiscal year, not by reversing it here.");
         return reverseEntry(c, orig, date, memo);

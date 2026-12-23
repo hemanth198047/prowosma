@@ -155,6 +155,8 @@ class AccessScopeTest {
         // a restricted person may turn on their own desktop notifications and time their own work
         assertTrue(AccessGatePolicy.isAllowed("/api/push/subscribe", "POST", editor));
         assertTrue(AccessGatePolicy.isAllowed("/api/work-sessions/start", "POST", editor));
+        assertTrue(AccessGatePolicy.isAllowed("/api/work-sessions/editor-timer", "GET", editor));   // the big timer must also reach scoped editors
+        assertTrue(AccessGatePolicy.isAllowed("/api/work-sessions/editor-timer/roles", "GET", editor));
         assertTrue(AccessGatePolicy.isAllowed("/api/access/options", "GET", editor));
         assertFalse(AccessGatePolicy.isAllowed("/api/admin/access/settings", "GET", editor));
         assertFalse(AccessGatePolicy.isAllowed("/api/admin/access/org-setup", "POST", editor));

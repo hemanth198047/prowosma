@@ -3,14 +3,15 @@ import { render, screen, act } from "@testing-library/react";
 import { RoleContext } from "../../context/RoleContext";
 
 const getEditorTimer = vi.fn();
-vi.mock("../../api/workSessions", () => ({ getEditorTimer: (...a) => getEditorTimer(...a), getMyWork: vi.fn().mockResolvedValue({ data: { running: null, todayMinutes: 0 } }), startWork: vi.fn(), stopWork: vi.fn() }));
+const getEditorTimerRoles = vi.fn();
+vi.mock("../../api/workSessions", () => ({ getEditorTimer: (...a) => getEditorTimer(...a), getEditorTimerRoles: (...a) => getEditorTimerRoles(...a), getMyWork: vi.fn().mockResolvedValue({ data: { running: null, todayMinutes: 0 } }), startWork: vi.fn(), stopWork: vi.fn() }));
 
 import EditorWorkTimer, { clockText } from "../../components/EditorWorkTimer";
 
 const wrap = (role) => render(<RoleContext.Provider value={{ role }}><EditorWorkTimer /></RoleContext.Provider>);
 
 describe("EditorWorkTimer", () => {
-  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); getEditorTimer.mockReset(); });
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); getEditorTimer.mockReset(); getEditorTimerRoles.mockReset(); getEditorTimerRoles.mockResolvedValue({ data: { roles: ["EDITOR"] } }); });
   afterEach(() => vi.useRealTimers());
 
   it("formats hours, minutes and seconds", () => {
@@ -40,5 +41,23 @@ describe("EditorWorkTimer", () => {
     wrap("EDITOR");
     await act(async () => {});
     expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it("follows the roles the server names, not a hard-coded one", async () => {
+    getEditorTimerRoles.mockResolvedValue({ data: { roles: ["EDITOR", "MEMBER"] } });
+    const serverNow = Date.now();
+    getEditorTimer.mockResolvedValue({ data: { mode: "CLOCK_IN", label: "Clocked in", startedAt: new Date(serverNow - 60000).toISOString(), serverNow: new Date(serverNow).toISOString() } });
+    wrap("MEMBER");
+    await act(async () => {});
+    expect(screen.getByTestId("editor-timer-clock").textContent).toBe("00:01:00");
+  });
+
+  it("freezes the clock and says so while the person is on a break", async () => {
+    const serverNow = Date.now();
+    getEditorTimer.mockResolvedValue({ data: { mode: "CLOCK_IN", label: "Clocked in", onBreak: true, startedAt: new Date(serverNow - 3600000).toISOString(), pausedAt: new Date(serverNow - 1800000).toISOString(), serverNow: new Date(serverNow).toISOString() } });
+    wrap("EDITOR");
+    await act(async () => {});
+    expect(screen.getByTestId("editor-timer-clock").textContent).toBe("00:30:00");
+    expect(screen.getByText("On break")).toBeTruthy();
   });
 });

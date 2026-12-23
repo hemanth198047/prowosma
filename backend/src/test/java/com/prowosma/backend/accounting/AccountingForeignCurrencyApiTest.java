@@ -125,7 +125,7 @@ class AccountingForeignCurrencyApiTest extends TwoWorkspaceTestBase {
         assertThat(bal("4900").v()).isEqualByComparingTo("-87.66");                 // gain (credit)
         assertThat(r.get("realised").isNull()).isTrue();
         // the same day again returns the same entry and posts nothing new
-        assertThat(reval("USD", "2026-03-31", null, 200).get("unrealised").isNull()).isTrue();     // already at the closing rate: nothing to post
+        assertThat(reval("USD", "2026-03-31", null, 200).get("unrealisedPosted").asBoolean()).isFalse();     // already at the closing rate: nothing new to post
         assertThat(bal("1120").v()).isEqualByComparingTo("8400.00");
         // reversal on 1 April puts the books back to the entered amounts
         assertThat(parse(owner(post(S + "/run"), null, 200)).get("done").asInt()).isEqualTo(1);
@@ -144,8 +144,29 @@ class AccountingForeignCurrencyApiTest extends TwoWorkspaceTestBase {
         assertThat(r.get("unrealised").isNull()).isTrue();
         assertThat(bal("1120").v()).isEqualByComparingTo("0");
         assertThat(bal("4900").v()).isEqualByComparingTo("-187.66");
-        assertThat(reval("USD", "2026-04-10", null, 200).get("realised").isNull()).isTrue();       // asking again books nothing twice
+        assertThat(reval("USD", "2026-04-10", null, 200).get("realisedPosted").asBoolean()).isFalse();       // asking again books nothing twice
         assertThat(bal("4900").v()).isEqualByComparingTo("-187.66");
+    }
+
+    @Test void aLateEntryDatedBeforeAnEarlierRevaluationCanBeRevaluedAgain() throws Exception {
+        rate("USD", "2026-03-01", "83.1234", 201);
+        rate("USD", "2026-03-31", "84.00", 201);
+        fx("USD", "2026-03-05", two("1120", "4200", "100.00"), 201);
+        reval("USD", "2026-03-31", null, 200);
+        assertThat(bal("1120").v()).isEqualByComparingTo("8400.00");
+        fx("USD", "2026-03-10", two("1120", "4200", "50.00"), 201);       // a backdated entry arrives after the revaluation was run
+        reval("USD", "2026-03-31", null, 200);                            // asking again posts only the new difference, not a conflict
+        assertThat(bal("1120").v()).isEqualByComparingTo("12600.00");     // 150 USD x 84.00
+    }
+
+    @Test void gainsAndLossesGoToAnIncomeOrExpenseAccountOnly_andARealisedDifferenceCannotBeReversed() throws Exception {
+        rate("USD", "2026-03-01", "83.1234", 201);
+        owner(post(BASE + "/fx/revalue"), "{\"currency\":\"USD\",\"asOf\":\"2026-03-05\",\"unrealisedAccountId\":\"" + ids.get("1120") + "\"}", 400);
+        rate("USD", "2026-04-05", "85.00", 201);
+        fx("USD", "2026-03-05", two("1120", "4200", "100.00"), 201);
+        fx("USD", "2026-04-06", two("5900", "1120", "100.00"), 201);
+        String id = reval("USD", "2026-04-10", null, 200).get("realised").get("id").asText();
+        owner(post(BASE + "/journals/" + id + "/reverse"), "{\"date\":\"2026-04-11\"}", 409);
     }
 
     @Test void ratesAndEntriesBelongToOneWorkspace() throws Exception {

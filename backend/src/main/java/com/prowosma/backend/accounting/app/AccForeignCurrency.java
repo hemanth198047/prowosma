@@ -133,12 +133,14 @@ public class AccForeignCurrency {
         return journals.postForeign(c, "MANUAL", d, memo, reference, key, baseLines, new AccJournals.Foreign(cur, rate.getRate(), rate.getDate(), rounding, amounts));
     }
 
-    public record Revaluation(String currency, String asOf, String rate, String rateDate, AccJournalEntry unrealised, AccJournalEntry realised, AccScheduledReversalInfo reversal) {}
+    /** {@code unrealised} / {@code realised} are the entry posted by this call, or (when the books were already at the closing rate) the latest one posted for that day; {@code posted...} says which. */
+    public record Revaluation(String currency, String asOf, String rate, String rateDate, AccJournalEntry unrealised, boolean unrealisedPosted, AccJournalEntry realised, boolean realisedPosted, AccScheduledReversalInfo reversal) {}
     public record AccScheduledReversalInfo(String on, String status) {}
 
     /**
-     * Revalues every asset and liability account that holds {@code currency} to the rate in force on {@code asOf}. Running it again for the same
-     * day returns the same entries. {@code reverseOn} (optional, after asOf) schedules the unrealised entry to be reversed automatically.
+     * Revalues every asset and liability account that holds {@code currency} to the rate in force on {@code asOf}. It only ever posts the difference
+     * between the books as they are now and the closing rate, so running it again after a late entry posts just the new difference, and running it
+     * with nothing new posts nothing (it returns the day's existing entry instead). {@code reverseOn} (optional, after asOf) schedules the unrealised entry to be reversed automatically.
      */
     public Revaluation revalue(AccContext.Ctx c, String currency, String asOf, String unrealisedAccountId, String realisedAccountId, String reverseOn) {
         c.require(AccAction.POST_JOURNAL);
@@ -146,6 +148,13 @@ public class AccForeignCurrency {
         String base = periods.settings(c).getBaseCurrency();
         String d = PostingGate.parse(asOf, "date").toString();
         if (unrealisedAccountId == null || unrealisedAccountId.isBlank()) throw AccException.invalid("GAIN_LOSS_ACCOUNT", "Choose the account that takes exchange gains and losses.");
+        for (String id : new String[]{ unrealisedAccountId, realisedAccountId }) {
+            if (id == null || id.isBlank()) continue;
+            AccAccount g = mongo.findOne(Query.query(org(c).and("_id").is(id)), AccAccount.class);
+            if (g == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "The gain/loss account doesn't exist in this workspace.");
+            if (!"INCOME".equals(g.getRootType()) && !"EXPENSE".equals(g.getRootType()))
+                throw AccException.invalid("GAIN_LOSS_ACCOUNT", "Exchange gains and losses go to an income or expense account, not " + g.getCode() + " " + g.getName() + ".");
+        }
         AccExchangeRate rate = rateOn(c, cur, d);
 
         Map<String, BigDecimal> foreignBal = new LinkedHashMap<>(), baseBal = new LinkedHashMap<>();
@@ -171,11 +180,19 @@ public class AccForeignCurrency {
         }
         String realAcc = realisedAccountId == null || realisedAccountId.isBlank() ? unrealisedAccountId : realisedAccountId;
         AccJournals.Foreign tag = new AccJournals.Foreign(cur, rate.getRate(), rate.getDate(), null, null);
-        AccJournalEntry u = unreal.isEmpty() ? null : journals.postForeign(c, "REVALUATION", d, "Revaluation of " + cur + " balances at " + d, cur, "fx-reval:" + cur + ":" + d, withGainLoss(unreal, unrealisedAccountId, netUnreal), tag);
-        AccJournalEntry r = real.isEmpty() ? null : journals.postForeign(c, "FX_REALISED", d, "Realised exchange difference on settled " + cur + " balances at " + d, cur, "fx-real:" + cur + ":" + d, withGainLoss(real, realAcc, netReal), tag);
+        AccJournalEntry u = unreal.isEmpty() ? latest(c, "REVALUATION", cur, d) : journals.postForeign(c, "REVALUATION", d, "Revaluation of " + cur + " balances at " + d, cur, "fx-reval:" + cur + ":" + d + ":" + count(c, "REVALUATION", cur, d), withGainLoss(unreal, unrealisedAccountId, netUnreal), tag);
+        AccJournalEntry r = real.isEmpty() ? latest(c, "FX_REALISED", cur, d) : journals.postForeign(c, "FX_REALISED", d, "Realised exchange difference on settled " + cur + " balances at " + d, cur, "fx-real:" + cur + ":" + d + ":" + count(c, "FX_REALISED", cur, d), withGainLoss(real, realAcc, netReal), tag);
         AccScheduledReversalInfo rev = null;
         if (u != null && reverseOn != null && !reverseOn.isBlank()) { var s = reversals.schedule(c, u.getId(), reverseOn); rev = new AccScheduledReversalInfo(s.getReverseOn(), s.getStatus()); }
-        return new Revaluation(cur, d, rate.getRate().toPlainString(), rate.getDate(), u, r, rev);
+        return new Revaluation(cur, d, rate.getRate().toPlainString(), rate.getDate(), u, !unreal.isEmpty(), r, !real.isEmpty(), rev);
+    }
+
+    private long count(AccContext.Ctx c, String kind, String cur, String date) {
+        return mongo.count(Query.query(org(c).and("kind").is(kind).and("foreignCurrency").is(cur).and("date").is(date)), AccJournalEntry.class);
+    }
+
+    private AccJournalEntry latest(AccContext.Ctx c, String kind, String cur, String date) {
+        return mongo.findOne(Query.query(org(c).and("kind").is(kind).and("foreignCurrency").is(cur).and("date").is(date)).with(Sort.by(Sort.Direction.DESC, "number")), AccJournalEntry.class);
     }
 
     private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
