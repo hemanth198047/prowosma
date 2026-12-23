@@ -7,7 +7,8 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | B1 | Payroll rest: calendar PAY-003, overtime PAY-010, tax declarations PAY-017, statutory rules framework PAY-018 | DONE (code only) |
 | B2 | Payroll statutory: EPF, ESI, professional tax, gratuity, bonus, TDS, Form 16, statutory reports (PAY-020..027). Needs official sources fetched and cited, so it waits for the user's go-ahead to research | WAITING |
 | B3 | HR part 1: shifts and attendance (HR-016), promotions (HR-012), announcements and policy acknowledgment (HR-015) | DONE (code only) |
-| B3b | HR part 2: teams HR-002, skills HR-014, overtime/remote/timesheets HR-018, benefits HR-019, surveys and recognition HR-020, grievances HR-021, workforce planning HR-022, attrition analytics HR-023, policies by scope HR-024, contracts HR-009 and self-service HR-013 gaps | NEXT |
+| B3b | HR part 2: skills HR-014, grievances HR-021, attrition analytics HR-023 | DONE (code only) |
+| B3c | HR part 3: teams HR-002, timesheets/remote work HR-018, benefits HR-019, surveys and recognition HR-020, workforce planning HR-022, policies by scope HR-024, contracts HR-009 and self-service HR-013 gaps | NEXT |
 | B4 | Recruitment and applicant tracking (Part 11) | |
 | B5 | Accounting remainder (ACC-011 multi-currency, ACC-012, ACC-020) and CRM open rows (7) | |
 | B6 | Inventory, warehouses (Part 13) | |

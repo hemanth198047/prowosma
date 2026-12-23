@@ -24,12 +24,15 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrAttendanceService att;
     private final com.prowosma.backend.hr.app.HrAnnouncements news;
     private final com.prowosma.backend.hr.app.HrPromotions promos;
+    private final com.prowosma.backend.hr.app.HrSkills skills;
+    private final com.prowosma.backend.hr.app.HrGrievances cases;
+    private final com.prowosma.backend.hr.app.HrWorkforce workforce;
     private final com.prowosma.backend.hr.app.HrChecklists lists;
     private final com.prowosma.backend.hr.app.HrDocuments docs;
     private final com.prowosma.backend.hr.payroll.HrPayroll pay;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos) { this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrWorkforce workforce) { this.skills = skills; this.cases = cases; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -118,6 +121,19 @@ public class HrController {
     @GetMapping("/announcements/{id}/acknowledgments") public Map<String, Object> acknowledgments(Authentication a, @PathVariable String id) { return news.status(ctx(a), id); }
     @GetMapping("/employees/{id}/promotions") public List<Map<String, Object>> promotions(Authentication a, @PathVariable String id) { return promos.list(ctx(a), id); }
     @PostMapping("/employees/{id}/promotions") public ResponseEntity<Map<String, Object>> promote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(promos.record(ctx(a), id, b)); }
+    @GetMapping("/skills") public List<Map<String, Object>> skillCatalogue(Authentication a) { return skills.catalogue(ctx(a)); }
+    @PostMapping("/skills") public ResponseEntity<Map<String, Object>> addSkill(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(skills.saveSkill(ctx(a), null, b)); }
+    @PutMapping("/skills/{id}") public Map<String, Object> editSkill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return skills.saveSkill(ctx(a), id, b); }
+    @GetMapping("/skills/{id}/people") public List<Map<String, Object>> whoHasSkill(Authentication a, @PathVariable String id, @RequestParam(defaultValue = "1") int minLevel) { return skills.whoHas(ctx(a), id, minLevel); }
+    @GetMapping("/employees/{id}/skills") public List<Map<String, Object>> employeeSkills(Authentication a, @PathVariable String id) { return skills.forEmployee(ctx(a), id); }
+    @PostMapping("/employees/{id}/skills") public Map<String, Object> setSkill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return skills.setSkill(ctx(a), id, b); }
+    @DeleteMapping("/employees/{id}/skills/{skillId}") public Map<String, Object> removeSkill(Authentication a, @PathVariable String id, @PathVariable String skillId) { skills.removeSkill(ctx(a), id, skillId); return Map.of("ok", true); }
+    @PostMapping("/grievances") public ResponseEntity<Map<String, Object>> raiseGrievance(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(cases.raise(ctx(a), b)); }
+    @GetMapping("/grievances") public List<Map<String, Object>> grievances(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return cases.list(ctx(a), scope, status); }
+    @GetMapping("/grievances/{id}") public Map<String, Object> grievance(Authentication a, @PathVariable String id) { return cases.get(ctx(a), id); }
+    @PostMapping("/grievances/{id}/notes") public Map<String, Object> grievanceNote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return cases.addNote(ctx(a), id, b.get("text") == null ? null : String.valueOf(b.get("text"))); }
+    @PostMapping("/grievances/{id}/status") public Map<String, Object> grievanceStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return cases.setStatus(ctx(a), id, b); }
+    @GetMapping("/workforce") public Map<String, Object> workforceAnalytics(Authentication a, @RequestParam(defaultValue = "12") int months) { return workforce.analytics(ctx(a), months); }
     @GetMapping("/checklist-templates") public List<Map<String, Object>> templates(Authentication a) { return lists.templates(ctx(a)); }
     @PostMapping("/checklist-templates") public ResponseEntity<Map<String, Object>> addTemplate(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(lists.saveTemplate(ctx(a), null, b)); }
     @PutMapping("/checklist-templates/{id}") public Map<String, Object> editTemplate(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return lists.saveTemplate(ctx(a), id, b); }

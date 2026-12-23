@@ -115,3 +115,14 @@ export const acknowledgePolicy = (id) => client.post(`/hr/announcements/${id}/ac
 export const getPolicyAcknowledgments = (id) => client.get(`/hr/announcements/${id}/acknowledgments`).then(unwrap);
 export const getEmployeePromotions = (id) => client.get(`/hr/employees/${id}/promotions`).then(unwrap);
 export const recordPromotion = (id, body) => client.post(`/hr/employees/${id}/promotions`, body).then(unwrap);
+export const getSkillCatalogue = () => client.get("/hr/skills").then(unwrap);
+export const saveSkill = (id, body) => (id ? client.put(`/hr/skills/${id}`, body) : client.post("/hr/skills", body)).then(unwrap);
+export const getEmployeeSkills = (id) => client.get(`/hr/employees/${id}/skills`).then(unwrap);
+export const setEmployeeSkill = (id, body) => client.post(`/hr/employees/${id}/skills`, body).then(unwrap);
+export const removeEmployeeSkill = (id, skillId) => client.delete(`/hr/employees/${id}/skills/${skillId}`).then(unwrap);
+export const getSkillPeople = (skillId, minLevel) => client.get(`/hr/skills/${skillId}/people`, { params: { minLevel } }).then(unwrap);
+export const raiseGrievance = (body) => client.post("/hr/grievances", body).then(unwrap);
+export const getGrievances = (scope, status) => client.get("/hr/grievances", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const addGrievanceNote = (id, text) => client.post(`/hr/grievances/${id}/notes`, { text }).then(unwrap);
+export const setGrievanceStatus = (id, body) => client.post(`/hr/grievances/${id}/status`, body).then(unwrap);
+export const getWorkforce = (months) => client.get("/hr/workforce", { params: { months } }).then(unwrap);

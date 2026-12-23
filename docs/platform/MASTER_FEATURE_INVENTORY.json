@@ -1138,10 +1138,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Skills exist on TeamMember (separate, older feature)"
+      "limitations": "Skills exist on TeamMember (separate, older feature)",
+      "notes": "Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, no expiry reminders. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-015",
@@ -1245,10 +1246,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no SLA or escalation. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-022",
@@ -1275,10 +1277,11 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "",
+      "notes": "Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-024",
