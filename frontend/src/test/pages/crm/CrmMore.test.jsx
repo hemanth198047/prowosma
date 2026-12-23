@@ -81,7 +81,7 @@ describe("saved reports and export", () => {
     fireEvent.change(await screen.findByLabelText("Name this report"), { target: { value: "Q1 pipeline" } });
     fireEvent.click(screen.getByLabelText(/Share with everyone/));
     fireEvent.click(screen.getByRole("button", { name: "Save report" }));
-    await waitFor(() => expect(api.createSavedReport).toHaveBeenCalledWith({ name: "Q1 pipeline", section: "pipeline", filters: {}, shared: true }));
+    await waitFor(() => expect(api.createSavedReport).toHaveBeenCalledWith({ name: "Q1 pipeline", section: "pipeline", filters: {}, shared: true, schedule: null }));
   });
   it("only the owner can delete a saved report, and opening one runs it", async () => {
     api.getSavedReports.mockResolvedValue([{ id: "r1", name: "Mine", section: "forecast", filters: { owner: "x@a.com" }, shared: false, ownerEmail: "a@a.com" }, { id: "r2", name: "Theirs", section: "pipeline", filters: {}, shared: true, ownerEmail: "o@a.com" }]);
