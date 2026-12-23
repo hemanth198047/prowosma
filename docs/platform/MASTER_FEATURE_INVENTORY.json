@@ -2033,6 +2033,76 @@
       "authors_status": null,
       "research_confidence": null,
       "limitations": "No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no roadmap view, no screenshots upload in the screen"
+    },
+    {
+      "id": "SUB-010",
+      "module": "Subscriptions",
+      "master_part": 38,
+      "category": null,
+      "name": "Plans (flat, per user, tiered, volume, metered), add-ons, trials, coupons, idempotent billing runs, proration, pause/resume/cancel, usage, manual payments, dunning list, straight-line revenue view, MRR/ARR/churn/NRR/LTV report",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; nothing posts to accounting; switching interval or currency refused; metrics only cover events since first use; usage billed in arrears"
+    },
+    {
+      "id": "LCD-010",
+      "module": "Low-code app builder",
+      "master_part": 39,
+      "category": null,
+      "name": "Typed objects and fields, safe formula language (no server code), validation and business rules, in-app notifications, views, dashboards, approval step, sandbox vs live, maker-checker publish, versions and rollback, export/import, templates",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No drag-and-drop layout; roles limited to managers and members plus own-records; formulas cannot read other objects; views and dashboards computed in memory (5000 records); notifications in-app only"
+    },
+    {
+      "id": "SEC-010",
+      "module": "Security and governance",
+      "master_part": 40,
+      "category": null,
+      "name": "Temporary access grants (counted as manager access while active) with separation-of-duties checks, access reviews, sensitive-operation approvals, policies with acknowledgements, data register, privacy requests with deadline, security incidents, risks, backup/restore-test records, admin-entered compliance frameworks with evidence, hash-chained audit seals",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No certification is claimed and no framework texts are seeded; revocations are recorded, not executed; approvals are not yet checked by other modules; retention never deletes; backups not run from here; not built: passkeys, device management, OAuth/OIDC provider, field/row-level permissions, encryption and secrets management, masking"
+    },
+    {
+      "id": "CMD-010",
+      "module": "Setup guide, command centre and differentiators",
+      "master_part": 41,
+      "category": null,
+      "name": "Rule-based module recommendation reviewed by an admin and undoable (feature switches only), attention feed, health thresholds, briefing, decisions memory, feedback, timeline, fixed explanations",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No AI generation: not built: automatic process generation, self-repair assistant (deliberately: no code is generated or run against production), smart follow-up engine, natural-language questions; digital twin only through planning scenarios; attention feed covers the newer modules only"
+    },
+    {
+      "id": "FLW-010",
+      "module": "Cross-module business workflows",
+      "master_part": 43,
+      "category": null,
+      "name": "Nine workflows as ordered step trackers with a one-per-anchor duplicate guard; real repeat-safe links: shop order to field delivery, incident to bug",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "Most steps are ticked by hand; no recruitment, payroll, tickets, contracts or timesheet modules behind some steps; no automatic ledger posting; guard covers only processes started here and the two links"
     }
   ]
 }

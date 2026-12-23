@@ -111,3 +111,10 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-071: Field service: no route optimisation or maps provider; invoice is a draft; location pings expire after 6 hours; no true offline mode.
 - KI-072: Planning is simulation only and never reads accounting. DevQA records builds, deployments, commits and pull requests entered by hand; no GitHub/GitLab/Bitbucket/Jenkins connectors and no browser-automation runner yet.
 - KI-073: B18 to B22 have never been run: no unit, integration or end-to-end tests, and the app has not been started, so Spring wiring (lazy optional services, unique indexes at startup) is unverified.
+
+- KI-074: Subscriptions: no payment gateway, dunning sends nothing, nothing posts to accounting, interval/currency switch refused, metrics cover only recorded events.
+- KI-075: Low-code: small formula language, no cross-object reads, in-memory views over at most 5000 records, in-app notifications only.
+- KI-076: Security and governance: no certification claimed; approvals are records that other modules do not yet check; reviews record revocations but do not change roles; grants only raise module-manager access; passkeys, device management, OIDC provider, field/row permissions, secrets management and masking not built.
+- KI-077: Command centre: recommendations are fixed rules; self-repair assistant, automatic process generation and smart follow-ups are NOT built. Command collections use the cm_ prefix like commerce (names differ: cm_setup, cm_decisions, cm_feedback); worth renaming to avoid confusion.
+- KI-078: Workflows: most steps are manual ticks; only order-to-delivery and incident-to-bug are real links.
+- KI-079: B23 to B27 have never been run: no tests, app never started; Spring wiring (FlowService depends on FieldService and DevQaService; OpsContext checks sg_grants on every manager check) and index creation are unverified. LowCode delete() has an odd existence check to review.
