@@ -86,3 +86,9 @@ export const setCashAccounts = (accountIds) => client.put("/accounting/settings/
 export const importStatement = (accountId, csv) => client.post(`/accounting/statements/${accountId}`, { csv }).then((r) => r.data);
 export const getStatementLines = (accountId, upTo) => client.get(`/accounting/statements/${accountId}`, { params: { upTo } }).then((r) => r.data);
 export const removeStatementLine = (id) => client.delete(`/accounting/statements/line/${encodeURIComponent(id)}`).then((r) => r.data);
+
+// Foreign currency (ACC-011, journal level)
+export const listExchangeRates = (currency) => client.get("/accounting/exchange-rates", { params: currency ? { currency } : undefined }).then(unwrap);
+export const setExchangeRate = (body) => client.post("/accounting/exchange-rates", body).then(unwrap);
+export const postForeignJournal = (body) => client.post("/accounting/journals/foreign", body).then(unwrap);
+export const revalueForeign = (body) => client.post("/accounting/fx/revalue", body).then(unwrap);
