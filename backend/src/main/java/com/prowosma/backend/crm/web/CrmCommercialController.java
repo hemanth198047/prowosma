@@ -23,9 +23,10 @@ public class CrmCommercialController {
     private final CrmAutomation automation;
     private final CrmReports reports;
     private final CrmQuotePdf quotePdf;
+    private final CrmSuccessPlans plans;
 
-    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports, CrmQuotePdf quotePdf) {
-        this.quotePdf = quotePdf;
+    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports, CrmQuotePdf quotePdf, CrmSuccessPlans plans) {
+        this.quotePdf = quotePdf; this.plans = plans;
         this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk; this.success = success; this.automation = automation; this.reports = reports;
     }
 
@@ -96,6 +97,14 @@ public class CrmCommercialController {
     @PatchMapping("/articles/{id}") public CrmArticle updateArticle(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return desk.updateArticle(ctx(a), id, b); }
     @PostMapping("/articles/{id}/publish") public CrmArticle publish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, true); }
     @PostMapping("/articles/{id}/unpublish") public CrmArticle unpublish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, false); }
+
+    // ── customer success plans and playbooks ──
+    @GetMapping("/success/playbooks") public Map<String, List<Object[]>> playbooks() { return plans.playbooks(); }
+    @GetMapping("/success/companies/{companyId}/plans") public List<CrmSuccessPlan> companyPlans(Authentication a, @PathVariable String companyId) { return plans.forCompany(ctx(a), companyId); }
+    @PostMapping("/success/companies/{companyId}/plans") public ResponseEntity<CrmSuccessPlan> createPlan(Authentication a, @PathVariable String companyId, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(plans.create(ctx(a), companyId, b)); }
+    @PatchMapping("/success/plans/{id}") public CrmSuccessPlan updatePlan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return plans.update(ctx(a), id, b); }
+    @PostMapping("/success/plans/{id}/steps/{stepId}") public CrmSuccessPlan tickStep(Authentication a, @PathVariable String id, @PathVariable String stepId, @RequestBody Map<String, Object> b) { return plans.setStepDone(ctx(a), id, stepId, Boolean.TRUE.equals(b.get("done"))); }
+    @DeleteMapping("/success/plans/{id}") public ResponseEntity<Void> deletePlan(Authentication a, @PathVariable String id) { plans.remove(ctx(a), id); return ResponseEntity.noContent().build(); }
 
     // ── customer success ──
     @GetMapping("/success/accounts") public Map<String, Object> accounts(Authentication a, @RequestParam(required = false) String band) { return success.overview(ctx(a), band); }

@@ -248,11 +248,11 @@
       "name": "Success plans, surveys, playbooks",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
+      "evidence": "backend CrmSuccessPlansTest (4) and frontend SuccessPlans.test (4) passed 2026-12-23",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): CSAT/NPS surveys exist; account health exists (CrmSuccess). Not found: success plans and playbooks."
+      "limitations": "CSAT/NPS surveys and account health existed. Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-23: per company, dated checklist steps, who ticked each, status, same access as the company; playbooks are fixed checklists and run nothing by themselves. Not done: custom playbooks, playbook automation, plan reports."
     },
     {
       "id": "CRM-016",

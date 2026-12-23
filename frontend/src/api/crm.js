@@ -184,3 +184,10 @@ export const cdSign = (token, b) => client.post(`/public/crm/contract-sign/${enc
 export const cdDeclineSign = (token, reason) => client.post(`/public/crm/contract-sign/${encodeURIComponent(token)}/decline`, { reason }).then(unwrap);
 
 export const downloadQuotePdf = (id) => client.get(`/crm/quotes/${id}/pdf`, { responseType: "blob" }).then((r) => r.data);
+
+// Customer success plans and playbooks
+export const getPlaybooks = () => client.get("/crm/success/playbooks").then(unwrap);
+export const getSuccessPlans = (companyId) => client.get(`/crm/success/companies/${companyId}/plans`).then(unwrap);
+export const createSuccessPlan = (companyId, body) => client.post(`/crm/success/companies/${companyId}/plans`, body).then(unwrap);
+export const updateSuccessPlan = (id, body) => client.patch(`/crm/success/plans/${id}`, body).then(unwrap);
+export const tickSuccessStep = (id, stepId, done) => client.post(`/crm/success/plans/${id}/steps/${stepId}`, { done }).then(unwrap);

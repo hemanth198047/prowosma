@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { KINDS, money } from "./crmConfig";
 import { DealQuotes } from "./QuoteViews";
+import SuccessPlans from "./SuccessPlans";
 import { DealMerge, DealPartner, PartnerPerformance } from "./DealTools";
 import { CustomFieldInputs, cleanCustom, useCustomFields } from "./CustomFields";
 
@@ -62,6 +63,7 @@ export default function CrmRecord() {
 
       {rec.mergedInto && <p className="crm-muted">This record was merged into <Link to={`/crm/${kind}/${rec.mergedInto}`}>another one</Link>.</p>}
       {defs.length > 0 && <CustomValues kind={kind} defs={defs} rec={rec} canEdit={canUpdate && !rec.archived} onSaved={() => { show("Saved", "success"); load(); }} />}
+      {kind === "companies" && <SuccessPlans company={rec} can={can} />}
       {kind === "deals" && <DealQuotes deal={rec} can={can} />}
       {kind === "deals" && <DealPartner deal={rec} can={can} onChanged={load} />}
       {kind === "deals" && <DealMerge deal={rec} can={can} onMerged={() => { show("Deals merged", "success"); load(); }} />}
