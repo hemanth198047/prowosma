@@ -92,3 +92,13 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-052: Booking pages and scheduled chat messages send no emails or notifications to outsiders; the confirmation page shows a private cancel link.
 - KI-053: Public share and booking links rely on the shared rate limiter plus per-link attempt counters; no CAPTCHA.
 - KI-054: Part 15 (meetings) not audited in B9.
+- KI-055: AI governance wraps ConfiguredLlmClient only. Any AI call that bypasses it is not counted or capped. The monthly total is cached for about a minute per workspace per server, so a cap can be overshot slightly, and more with several servers.
+- KI-056: Redaction is pattern-based (email, phone, card-like, Aadhaar-like, PAN-like). It can miss or over-mask. It applies to the user text only, not the system prompt.
+- KI-057: Service desk: the escalation job and round-robin counters run per server; two servers could each flag the same ticket once (the level check keeps it to one note per level in practice). Web form uses count limits per workspace and sender, no CAPTCHA.
+- KI-058: Public routes added (no login): /api/public/crm/desk/**, /api/public/crm/mkt/**, /api/public/crm/contract-sign/**. Each is a random token or key.
+- KI-059: Marketing lists read at most 5000 records; larger lists report partial. Unsubscribe tokens are signed with a per-workspace secret created on first use and cannot be revoked individually.
+- KI-060: Contract signing is BASIC_ELECTRONIC only. Sequential order is enforced when a signer opens or signs; tokens for later signers exist from the start. A reminder only logs and issues a fresh link, nothing is e-mailed. Existing CrmContract records are not linked to signing state yet.
+- KI-061: Performance: a review row is created for every active employee when a cycle opens; people hired later get no row in that cycle. Manager is the manager at the moment the cycle opens. Calibration and sharing are per review, no bulk actions.
+- KI-062: Learning: question order and options are fixed, correct answers are sent only to the course owner and HR. Editing a published course bumps its version but existing passes stay valid. The expiry job runs daily at 02:40 server time.
+- KI-063: Existing frontend tests that mock api/crm for TicketRecord may need the new exports (listCanned, ticketChildren, etc.). Not run.
+

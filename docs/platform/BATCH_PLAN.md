@@ -18,11 +18,11 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | B10 | Calendar and scheduling (Part 26) and time, productivity, resources (Part 24) | |
 | B11 | Automation and workflow builder (Part 20) | |
 | B12 | Analytics and BI (Part 21) | |
-| B13 | AI platform (Part 19) | |
-| B14 | Customer support and service desk (Part 22) | |
-| B15 | Marketing automation (Part 23) | |
-| B16 | Contracts and e-signatures (Part 25) | |
-| B17 | Goals and performance (Part 30) and learning (Part 31) | |
+| B13 | AI platform (Part 19) | DONE, code only, not tested |
+| B14 | Customer support and service desk (Part 22) | DONE, code only, not tested |
+| B15 | Marketing automation (Part 23) | DONE, code only, not tested |
+| B16 | Contracts and e-signatures (Part 25) | DONE, code only, not tested |
+| B17 | Goals and performance (Part 30) and learning (Part 31) | DONE, code only, not tested |
 | B18 | Expenses and travel (Part 37) and assets and IT service (Part 29) | |
 | B19 | Forms and surveys (Part 27) and whiteboard (Part 28) | |
 | B20 | Website, e-commerce, POS (Part 32) | |
@@ -51,3 +51,8 @@ Still open from these: ACC-011 multi-currency, rest of ACC-012, CRM segments/for
 ## Status update (2026-12-23, second set)
 B8 file library, B9 chat extras (Part 16 only), B10 time and scheduling, B11 automation (task events wired, limits, templates, monitoring), B12 business overview are DONE as code only: backend compiles, frontend builds, no tests.
 B9 note: Part 15 (meetings) was NOT audited or extended; the existing meeting assistant stays as is. B13 onward unchanged. Next: B13 AI platform (Part 19).
+
+
+## Status update (2026-12-23, third set)
+B13 AI governance, B14 service desk, B15 marketing tools, B16 contract documents and signing, B17 performance and learning are DONE as code only: backend compiles, frontend builds, nav test passes (14), no new tests.
+Next: B18 expenses and travel (Part 37), assets and IT service (Part 29).
