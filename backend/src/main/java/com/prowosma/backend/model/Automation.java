@@ -37,6 +37,10 @@ public class Automation {
     private List<Action> actions = new ArrayList<>();
 
     // ── Execution history ───────────────────────────────────────
+    /** Runs allowed per hour before the rule pauses itself for the rest of that hour. 0 means the default of 120. A guard against loops and floods. */
+    private int maxRunsPerHour = 0;
+    private LocalDateTime windowStart;
+    private int windowRuns = 0;
     private int runCount  = 0;
     private int failCount = 0;
     private LocalDateTime lastRunAt;

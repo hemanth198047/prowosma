@@ -98,3 +98,10 @@ export const getBookingSlots = (publicId, from, to) => client.get(`/public/booki
 export const bookSlot = (publicId, body) => client.post(`/public/booking/${encodeURIComponent(publicId)}/book`, body).then(unwrap);
 export const getBookingInfo = (token) => client.get(`/public/booking/cancel/${encodeURIComponent(token)}`).then(unwrap);
 export const cancelPublicBooking = (token, reason) => client.post(`/public/booking/cancel/${encodeURIComponent(token)}`, { reason });
+
+// Automation hub
+export const getRuleTemplates = () => client.get("/automation-hub/templates").then(unwrap);
+export const createRuleFromTemplate = (key) => client.post(`/automation-hub/templates/${key}/create`).then(unwrap);
+export const duplicateRule = (id) => client.post(`/automation-hub/${id}/duplicate`).then(unwrap);
+export const setRuleLimit = (id, maxRunsPerHour) => client.put(`/automation-hub/${id}/limit`, { maxRunsPerHour }).then(unwrap);
+export const getRuleAnalytics = () => client.get("/automation-hub/analytics").then(unwrap);

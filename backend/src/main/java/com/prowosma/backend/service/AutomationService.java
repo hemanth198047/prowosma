@@ -98,7 +98,9 @@ public class AutomationService {
 
         for (Automation automation : candidates) {
             try {
+                if (!matchesTriggerConfig(automation, context)) continue;
                 if (evaluateConditions(automation, context)) {
+                    if (!withinRateLimit(automation)) { logExecution(automation, entityType, entityId, false, "Skipped: more than " + limitOf(automation) + " runs in an hour"); continue; }
                     executeActions(automation, entityType, entityId, context);
                     logExecution(automation, entityType, entityId, true, "OK");
                 }
@@ -107,6 +109,30 @@ public class AutomationService {
                 logExecution(automation, entityType, entityId, false, e.getMessage());
             }
         }
+    }
+
+    /** A trigger can be narrowed, for example {status: "DONE"} only runs when the status became DONE. Other keys are compared with the event the same way. */
+    private boolean matchesTriggerConfig(Automation a, Map<String, Object> ctx) {
+        Map<String, Object> cfg = a.getTriggerConfig();
+        if (cfg == null) return true;
+        for (String key : List.of("status", "priority")) {
+            Object want = cfg.get(key);
+            if (want == null || want.toString().isBlank()) continue;
+            Object got = ctx.get(key);
+            if (got == null || !got.toString().equalsIgnoreCase(want.toString())) return false;
+        }
+        return true;
+    }
+
+    private static int limitOf(Automation a) { return a.getMaxRunsPerHour() > 0 ? a.getMaxRunsPerHour() : 120; }
+
+    /** Counts runs in the current hour. Past the limit the rule skips (and says so in its log) until the next hour. */
+    private boolean withinRateLimit(Automation a) {
+        LocalDateTime now = LocalDateTime.now();
+        if (a.getWindowStart() == null || a.getWindowStart().plusHours(1).isBefore(now)) { a.setWindowStart(now); a.setWindowRuns(0); }
+        if (a.getWindowRuns() >= limitOf(a)) return false;
+        a.setWindowRuns(a.getWindowRuns() + 1);
+        return true;
     }
 
     private boolean evaluateConditions(Automation automation, Map<String, Object> ctx) {
@@ -189,6 +215,23 @@ public class AutomationService {
                             t.getComments().add(comment);
                             taskRepository.save(t);
                         });
+                    }
+                }
+                case "CREATE_TASK" -> {
+                    // A follow-up task. It is saved directly, so it does not set off task rules again.
+                    String title = interpolate((String) cfg.getOrDefault("title", ""), ctx).strip();
+                    if (!title.isEmpty()) {
+                        Task t = new Task();
+                        t.setOrganizationId(workspaceContext.getWorkspaceId());
+                        t.setTitle(title.length() > 150 ? title.substring(0, 150) : title);
+                        t.setDescription(interpolate((String) cfg.getOrDefault("description", ""), ctx));
+                        t.setPriority((String) cfg.getOrDefault("priority", "MEDIUM"));
+                        t.setCreatedBy("Automation: " + automation.getName());
+                        Object proj = ctx.get("project");
+                        if (proj != null && !proj.toString().isBlank()) t.setProjectId(proj.toString());
+                        Object days = cfg.get("dueInDays");
+                        if (days instanceof Number n && n.intValue() >= 0 && n.intValue() <= 365) t.setDueDate(LocalDateTime.now().plusDays(n.intValue()));
+                        taskRepository.save(t);
                     }
                 }
                 case "REQUEST_APPROVAL" -> {

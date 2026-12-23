@@ -28,6 +28,8 @@ public class TaskService {
     private final VisibilityService visibility;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
     private final com.prowosma.backend.schedule.TimesheetGuard timesheetGuard;
+    /** Looked up when needed, so the two services never wait on each other while the app starts. */
+    private final org.springframework.beans.factory.ObjectProvider<AutomationService> automations;
 
     public List<Task> getByProjectId(String projectId) {
         if (visibility.isRestricted()) return visibility.visibleTasks(workspaceContext.getWorkspaceId(), null, projectId);
@@ -108,7 +110,24 @@ public class TaskService {
         realtimeService.broadcast(workspaceContext.getWorkspaceId(), "TASK_CREATED",
                 "TASK", saved.getId(), saved.getTitle(), null,
                 "New task created: " + saved.getTitle());
+        fireAutomations("TASK_CREATED", saved, null);
         return saved;
+    }
+
+    /** Lets the automation rules react to a task event. A rule failing never fails the task change. */
+    private void fireAutomations(String type, Task t, String oldStatus) {
+        try {
+            AutomationService svc = automations.getIfAvailable();
+            if (svc == null) return;
+            java.util.Map<String, Object> ctx = new java.util.HashMap<>();
+            ctx.put("title", t.getTitle() == null ? "" : t.getTitle()); ctx.put("status", t.getStatus() == null ? "" : t.getStatus()); ctx.put("priority", t.getPriority() == null ? "" : t.getPriority());
+            ctx.put("project", t.getProjectId() == null ? "" : t.getProjectId()); ctx.put("oldStatus", oldStatus == null ? "" : oldStatus);
+            ctx.put("assignee", t.getAssigneeIds() == null || t.getAssigneeIds().isEmpty() ? "" : t.getAssigneeIds().get(0));
+            ctx.put("tag", t.getTags() == null ? "" : String.join(",", t.getTags())); ctx.put("dueDate", t.getDueDate() == null ? "" : t.getDueDate().toLocalDate().toString());
+            svc.trigger(type, "TASK", t.getId(), ctx);
+        } catch (Exception e) {
+            log.warn("automation rules failed after task event {} on {}: {}", type, t.getId(), e.getMessage());
+        }
     }
 
     /**
@@ -234,6 +253,7 @@ public class TaskService {
                 log.warn("syncGoalProgress failed after updating task {}: {}", saved.getId(), e.getMessage());
             }
         }
+        if (!java.util.Objects.equals(oldStatus, saved.getStatus())) fireAutomations("TASK_STATUS_CHANGED", saved, oldStatus);
         return saved;
     }
 

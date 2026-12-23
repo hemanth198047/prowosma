@@ -78,6 +78,7 @@ export const NAV_GROUPS = [
   { id: "automate", label: "Automate", icon: Workflow, items: [
     { to: "/bpm", label: "BPM studio", icon: Workflow },
     { to: "/automations", label: "Automations", icon: Zap },
+    { to: "/automation-hub", label: "Automation hub", icon: Zap },
     { to: "/import-export", label: "Import / Export", icon: ArrowLeftRight },
     { to: "/integrations", label: "Integrations", icon: Plug },
     { to: "/import", label: "Import", icon: Download, end: true },

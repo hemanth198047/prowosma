@@ -46,6 +46,7 @@ const ACTION_META = [
   { value:"CHANGE_STATUS",     label:"Change Task Status", icon:<IcRefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
   { value:"CHANGE_PRIORITY",   label:"Change Priority",    icon:<IcFlame size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
   { value:"ADD_TAG",           label:"Add Tag",            icon:<IcTag size={16} strokeWidth={1.5} aria-hidden="true" />,  group:"Tasks" },
+  { value:"CREATE_TASK",       label:"Create follow-up task", icon:<IcTag size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
   { value:"POST_COMMENT",      label:"Post Comment",       icon:<IcMessageSquare size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
   { value:"REQUEST_APPROVAL",  label:"Request Approval",   icon:<IcCircleCheck size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Approvals" },
   { value:"AI_SUMMARISE",      label:"AI: Summarise",      icon:<IcBot size={16} strokeWidth={1.5} aria-hidden="true" />, group:"AI Actions" },
@@ -291,6 +292,18 @@ function ActionEditor({ actions, onChange }) {
                   <input value={a.config?.tag || ""} placeholder="e.g. urgent"
                     onChange={e => updateConfig(a.id, "tag", e.target.value)} id={"automations-tag-to-add"} />
                 </div>
+              )}
+              {a.type === "CREATE_TASK" && (
+                <>
+                  <div className="form-group">
+                    <label htmlFor={`automations-newtask-title-${a.id}`}>Task title <span className="auto-hint">Use {"{{title}}"} for the task's name</span></label>
+                    <input id={`automations-newtask-title-${a.id}`} value={a.config?.title || ""} placeholder="Review: {{title}}" onChange={e => updateConfig(a.id, "title", e.target.value)} />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor={`automations-newtask-due-${a.id}`}>Due in (days)</label>
+                    <input id={`automations-newtask-due-${a.id}`} type="number" min={0} max={365} value={a.config?.dueInDays ?? ""} onChange={e => updateConfig(a.id, "dueInDays", e.target.value === "" ? undefined : Number(e.target.value))} />
+                  </div>
+                </>
               )}
               {a.type === "POST_COMMENT" && (
                 <div className="form-group">
