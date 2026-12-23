@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
 }));
-vi.mock("../../../api/hr", () => api);
+vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
 vi.mock("../../../api/accounting", () => acc);
 const show = vi.hoisted(() => vi.fn());

@@ -26,7 +26,7 @@ export default function ShopPage() {
     <div style={{ background: t.bg, color: t.fg, minHeight: "100vh" }}>
       <header style={{ display: "flex", gap: 16, alignItems: "center", padding: "12px 24px", borderBottom: `3px solid ${accent}`, flexWrap: "wrap" }}>
         <h1 style={{ margin: 0, cursor: "pointer" }} onClick={() => setView({ name: "home" })}>{store.name}</h1>
-        <nav aria-label="Shop" style={{ display: "flex", gap: 12, flex: 1, flexWrap: "wrap" }}>{store.pages.map((p) => <a key={p.slug} href="#page" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "page", slug: p.slug }); }}>{p.title}</a>)}<a href="#track" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "track" }); }}>Track an order</a></nav>
+        <nav aria-label="Shop" style={{ display: "flex", gap: 12, flex: 1, flexWrap: "wrap" }}>{(store.pages || []).map((p) => <a key={p.slug} href="#page" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "page", slug: p.slug }); }}>{p.title}</a>)}<a href="#track" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "track" }); }}>Track an order</a></nav>
         <button style={btn} type="button" onClick={() => setView({ name: "cart" })}>Basket ({cart.reduce((s, l) => s + l.quantity, 0)})</button>
       </header>
       <main style={{ maxWidth: 960, margin: "0 auto", padding: 24 }}>

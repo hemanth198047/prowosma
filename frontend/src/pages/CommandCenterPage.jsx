@@ -33,9 +33,9 @@ function Today({ manager }) {
   if (!d) return <p>{s.error ? "Couldn't load." : "Loading…"}</p>;
   return (
     <div>
-      <div className="crm-panel"><h3>{d.b.greeting} ({d.b.date})</h3>{d.b.lines.length ? <ul>{d.b.lines.map((l) => <li key={l}>{l}</li>)}</ul> : <p>Nothing is waiting.</p>}<p>{d.b.activeDecisions} active decisions on record.</p></div>
-      <Table title="Needs attention" rows={d.a.items.map((i, n) => ({ ...i, id: n }))} cols={[["text", "What"], ["count", "How many"], ["module", "Area"]]} actions={(i) => <Link className="btn btn-secondary" to={i.link}>Open</Link>} empty="Nothing needs attention." />
-      {d.h && <Table title="Health by area" rows={d.h.areas.map((x) => ({ ...x, id: x.module }))} cols={[["module", "Area"], ["waiting", "Waiting"], ["status", "Status"]]} />}
+      <div className="crm-panel"><h3>{d.b.greeting} ({d.b.date})</h3>{(d.b?.lines || []).length ? <ul>{(d.b?.lines || []).map((l) => <li key={l}>{l}</li>)}</ul> : <p>Nothing is waiting.</p>}<p>{d.b.activeDecisions} active decisions on record.</p></div>
+      <Table title="Needs attention" rows={(d.a?.items || []).map((i, n) => ({ ...i, id: n }))} cols={[["text", "What"], ["count", "How many"], ["module", "Area"]]} actions={(i) => <Link className="btn btn-secondary" to={i.link}>Open</Link>} empty="Nothing needs attention." />
+      {d.h && <Table title="Health by area" rows={(d.h?.areas || []).map((x) => ({ ...x, id: x.module }))} cols={[["module", "Area"], ["waiting", "Waiting"], ["status", "Status"]]} />}
       {d.h && <p>{d.h.rule}</p>}
     </div>
   );

@@ -1,6 +1,17 @@
 import client from "./client";
 
-const unwrap = (r) => r.data;
+/** Never hand a page something it can't render: a null body or an error object becomes a failed load, and an empty object where a list is expected becomes an empty list. */
+const fail = (status, message) => Object.assign(new Error(message), { response: { status, data: { message } } });
+const unwrap = (r) => {
+  const d = r?.data;
+  if (d === null) throw fail(502, "The server sent an empty answer.");
+  if (d && typeof d === "object" && !Array.isArray(d)) {
+    const keys = Object.keys(d);
+    if (keys.length === 0) return [];
+    if (typeof d.error === "string" && keys.length <= 3) throw fail(429, d.error);
+  }
+  return d;
+};
 
 // Inventory
 export const invMe = () => client.get("/inventory/me").then(unwrap);

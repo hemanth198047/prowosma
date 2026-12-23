@@ -40,8 +40,8 @@ export default function InventoryPage() {
   return (
     <div className="acc-page">
       <PageHeader title="Inventory" description="Items, warehouses and stock. Stock value uses weighted average cost. Nothing here posts to accounting yet." />
-      <p className="muted">Stock value {overview.stockValue}. {overview.lowStock.length} item(s) at or under their reorder level.</p>
-      {overview.lowStock.length > 0 && <ul>{overview.lowStock.map((l) => <li key={l.itemId}>{l.sku} {l.name}: {l.onHand} on hand, reorder at {l.reorderLevel}{Number(l.suggestedOrder) > 0 ? `, suggest ordering ${l.suggestedOrder}` : ""}</li>)}</ul>}
+      <p className="muted">Stock value {overview.stockValue}. {(overview.lowStock || []).length} item(s) at or under their reorder level.</p>
+      {(overview.lowStock || []).length > 0 && <ul>{(overview.lowStock || []).map((l) => <li key={l.itemId}>{l.sku} {l.name}: {l.onHand} on hand, reorder at {l.reorderLevel}{Number(l.suggestedOrder) > 0 ? `, suggest ordering ${l.suggestedOrder}` : ""}</li>)}</ul>}
       {me.manager && <>
         <form className="crm-panel acc-form-grid" aria-label="Move stock" onSubmit={async (e) => { e.preventDefault(); if (await run(() => invAction(mv.action, body()), "Done.")) setMv({ ...mv, quantity: "", reason: "" }); }}>
           <label>Action<select value={mv.action} onChange={(e) => setMv({ ...mv, action: e.target.value })}><option value="receive">Receive stock</option><option value="issue">Issue stock</option><option value="count">Physical count</option><option value="transfer">Transfer</option><option value="reserve">Reserve</option><option value="release">Release reservation</option></select></label>
@@ -78,7 +78,7 @@ export default function InventoryPage() {
         <table className="crm-table"><thead><tr><th>When</th><th>Item</th><th>Warehouse</th><th>Type</th><th className="acc-num">Quantity</th><th>By</th></tr></thead>
           <tbody>{movements.slice(0, 50).map((m) => <tr key={m.id}><td>{new Date(m.at).toLocaleString()}</td><td>{name(m.itemId)}</td><td>{wname(m.warehouseId)}</td><td>{m.type}{m.note ? `: ${m.note}` : ""}</td><td className="acc-num">{m.quantity}</td><td>{m.by}</td></tr>)}</tbody></table>
       </section>
-      {overview.noRecentIssues.length > 0 && <section><h3>Nothing issued in {overview.deadStockDays} days</h3><ul>{overview.noRecentIssues.map((d) => <li key={d.itemId}>{d.sku} {d.name}: {d.onHand} on hand</li>)}</ul></section>}
+      {(overview.noRecentIssues || []).length > 0 && <section><h3>Nothing issued in {overview.deadStockDays} days</h3><ul>{(overview.noRecentIssues || []).map((d) => <li key={d.itemId}>{d.sku} {d.name}: {d.onHand} on hand</li>)}</ul></section>}
     </div>
   );
 }

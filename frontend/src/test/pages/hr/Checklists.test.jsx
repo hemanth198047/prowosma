@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   startChecklist: vi.fn(), cancelChecklist: vi.fn(), getMyTasks: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
   getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), listEmployees: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(),
 }));
-vi.mock("../../../api/hr", () => api);
+vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const toast = vi.hoisted(() => ({ show: vi.fn() }));
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => toast }));
 
@@ -37,6 +37,7 @@ beforeEach(() => {
   api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1" });
   api.getEmployee.mockResolvedValue(PERSON);
   api.getEmployeeHistory.mockResolvedValue([]);
+  for (const k of ["getHrDesignations", "getHrDepartments", "getEmployeePromotions"]) if (api[k]?.mockResolvedValue) api[k].mockResolvedValue([]);
   api.getEmployeeDocuments.mockRejectedValue({ response: { status: 404 } });
   api.getEmployeeChecklists.mockResolvedValue([LIST]);
   api.getChecklistTemplates.mockResolvedValue([{ id: "t1", name: "Standard onboarding", kind: "ONBOARDING", active: true, items: [{}, {}] }]);

@@ -40,14 +40,15 @@ export default function FormRunner({ form, onSubmit, onSaveDraft, onResume, hone
   const [resume, setResume] = useState("");
   const [busy, setBusy] = useState(false);
   const [hp, setHp] = useState("");
-  const path = useMemo(() => pathOf(form.pages, answers), [form, answers]);
+  const path = useMemo(() => pathOf(Array.isArray(form?.pages) ? form.pages : [], answers), [form, answers]);
   const pageIdx = path[Math.min(step, path.length - 1)];
-  const page = form.pages[pageIdx];
+  const page = form?.pages?.[pageIdx];
   const last = step >= path.length - 1;
   const set = (id, v) => setAnswers((a) => ({ ...a, [id]: v }));
   const visible = (f) => test(f.visibleIf, answers);
   const pageMissing = () => (page.fields || []).filter((f) => visible(f) && f.required && f.type !== "CALC" && (answers[f.id] === undefined || answers[f.id] === "" || (Array.isArray(answers[f.id]) && !answers[f.id].length)));
 
+  if (!page) return <p role="alert">This form has no pages to fill in.</p>;
   if (done) return <div role="status"><h2>Thank you</h2><p>{done.message || "Your response was recorded."}</p>{done.score !== undefined && <p>Your score: {done.score} out of {done.maxScore}.</p>}</div>;
 
   const next = () => { const m = pageMissing(); if (m.length) { setError(`Please answer: ${m.map((f) => f.label).join(", ")}`); return; } setError(""); setStep(step + 1); };

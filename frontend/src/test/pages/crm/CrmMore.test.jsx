@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
+  listCanned: vi.fn(), renderCanned: vi.fn(), mergeTicket: vi.fn(), splitTicket: vi.fn(), ticketChildren: vi.fn(), ticketCsatLink: vi.fn(),
   crmStatus: vi.fn(), crmMe: vi.fn(), listRecords: vi.fn(), getRecord: vi.fn(), updateRecord: vi.fn(), createRecord: vi.fn(), getTimeline: vi.fn(), getAudit: vi.fn(), getDealHistory: vi.fn(),
   getCustomFields: vi.fn(), getReportSummary: vi.fn(), getReportTable: vi.fn(), getSavedReports: vi.fn(), createSavedReport: vi.fn(), deleteSavedReport: vi.fn(), runSavedReport: vi.fn(), reportCsv: vi.fn(), savedReportCsv: vi.fn(),
   getPriceBooks: vi.fn(), createPriceBook: vi.fn(), updatePriceBook: vi.fn(), getTerritories: vi.fn(), createTerritory: vi.fn(), updateTerritory: vi.fn(), deleteTerritory: vi.fn(), previewTerritory: vi.fn(),
@@ -46,6 +47,7 @@ const page = (items) => ({ items, total: items.length, page: 0, size: 25 });
 
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset());
+  api.listCanned.mockResolvedValue([]); api.ticketChildren.mockResolvedValue([]);
   api.crmStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.crmMe.mockResolvedValue({ email: "a@a.com", role: "CRM_ADMIN", can: adminCan });
   api.getCustomFields.mockResolvedValue({});
@@ -112,7 +114,7 @@ describe("price books", () => {
     api.createPriceBook.mockResolvedValue({});
     app("/crm/price-books");
     expect(await screen.findByText("Partners")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "New price book" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New price book" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Region" } });
     fireEvent.click(screen.getByRole("button", { name: "Add product" }));
     expect(screen.queryByRole("option", { name: "US plan" })).toBeNull();

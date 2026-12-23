@@ -46,8 +46,8 @@ function Timesheet({ fail, show }) {
     <section>
       <p><button className="btn" type="button" onClick={() => setWeek(addDays(week, -7))}>Earlier</button> Week of {week} <button className="btn" type="button" onClick={() => setWeek(addDays(week, 7))}>Later</button></p>
       {!t ? <p role="status">Loading…</p> : <>
-        <p><strong>{hm(t.totalMinutes)}</strong> logged, {hm(t.billableMinutes)} billable. Status: {t.status.toLowerCase()}.{t.decisionNote ? ` Note from ${t.decidedBy}: ${t.decisionNote}` : ""}</p>
-        <table className="crm-table"><thead><tr><th>Day</th><th className="acc-num">Time</th></tr></thead><tbody>{Object.entries(t.perDay).map(([d, m]) => <tr key={d}><td>{d}</td><td className="acc-num">{hm(m)}</td></tr>)}</tbody></table>
+        <p><strong>{hm(t.totalMinutes)}</strong> logged, {hm(t.billableMinutes)} billable. Status: {(t.status || "").toLowerCase()}.{t.decisionNote ? ` Note from ${t.decidedBy}: ${t.decisionNote}` : ""}</p>
+        <table className="crm-table"><thead><tr><th>Day</th><th className="acc-num">Time</th></tr></thead><tbody>{Object.entries(t.perDay || {}).map(([d, m]) => <tr key={d}><td>{d}</td><td className="acc-num">{hm(m)}</td></tr>)}</tbody></table>
         <p className="muted">Log time on a task. Once the week is submitted, time in it can't be added or removed until it's sent back.</p>
         {(t.status === "OPEN" || t.status === "REJECTED") && <button className="btn" type="button" disabled={t.totalMinutes === 0} onClick={async () => { try { await submitTimesheet(week); show("Submitted for approval.", "success"); load(); } catch (e) { fail(e); } }}>Submit week</button>}
       </>}

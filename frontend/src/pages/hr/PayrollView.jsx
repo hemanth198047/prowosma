@@ -112,6 +112,7 @@ export default function PayrollView() {
   const [an, setAn] = useState(null);
   const [decls, setDecls] = useState([]);
   const [rules, setRules] = useState([]);
+  const [showStat, setShowStat] = useState(false);
   const [rf, setRf] = useState({ kind: "", jurisdiction: "", effectiveFrom: "", effectiveTo: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" });
   const [ot, setOt] = useState({ hours: "", multiplier: "1.5" });
   const [cal, setCal] = useState({ payDay: "0", paidInNextMonth: false, standardMonthlyHours: "" });
@@ -339,7 +340,8 @@ export default function PayrollView() {
         {rules.length === 0 ? <p className="muted">No rules on file.</p> : <table className="crm-table"><thead><tr><th>Kind</th><th>Where</th><th>From</th><th>Last month</th><th>Parameters</th><th>Source</th><th>Checked</th></tr></thead>
           <tbody>{rules.map((r) => <tr key={r.id}><td>{r.kind}</td><td>{r.jurisdiction}</td><td>{r.effectiveFrom}</td><td>{r.effectiveTo || "open"}</td><td>{Object.entries(r.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td><td><a href={r.sourceUrl} target="_blank" rel="noreferrer">{r.sourceTitle}</a></td><td>{r.verifiedOn} by {r.verifiedBy}</td></tr>)}</tbody></table>}
       </section>
-      <StatutorySection />
+      <section><button className="btn btn-secondary" type="button" aria-expanded={showStat} onClick={() => setShowStat((v) => !v)}>{showStat ? "Hide statutory payroll" : "Statutory payroll (EPF, ESI, tax, bonus, gratuity)"}</button></section>
+      {showStat && <StatutorySection />}
       <section>
         <h3>Settings and access</h3>
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>

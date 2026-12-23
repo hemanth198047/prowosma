@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
+  listCanned: vi.fn(), renderCanned: vi.fn(), mergeTicket: vi.fn(), splitTicket: vi.fn(), ticketChildren: vi.fn(), ticketCsatLink: vi.fn(),
   crmStatus: vi.fn(), crmMe: vi.fn(), listRecords: vi.fn(), createRecord: vi.fn(), getRecord: vi.fn(), updateRecord: vi.fn(),
   quoteAction: vi.fn(), contractFromQuote: vi.fn(), terminateContract: vi.fn(), startRenewal: vi.fn(), campaignPerformance: vi.fn(),
   setTicketStatus: vi.fn(), addTicketComment: vi.fn(), publishArticle: vi.fn(), crmSummary: vi.fn(),
@@ -35,6 +36,7 @@ const quote = (over = {}) => ({ id: "q1", number: "Q-2027-0001", dealId: "d1", s
 
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset());
+  api.listCanned.mockResolvedValue([]); api.ticketChildren.mockResolvedValue([]);
   api.crmStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.crmMe.mockResolvedValue({ email: "m@a.com", role: "SALES_MANAGER", can: can(["QUOTE", "CONTRACT", "TICKET", "CAMPAIGN", "KNOWLEDGE", "PRODUCT", "LEAD", "DEAL"]) });
 });

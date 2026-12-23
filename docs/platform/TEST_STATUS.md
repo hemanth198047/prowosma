@@ -81,3 +81,11 @@ Backend full: 1,436 tests, 0 failures, 1 skipped. Frontend 1,365 tests, 0 failur
 Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failures; vite build OK. In-memory Mongo only.
 
 - 2026-12-23 B2: StatutoryCalcTest (10 arithmetic checks) passes; existing HrPayrollApiTest (16) and HrPayrollPostingApiTest (11) still pass. PayStatutory integration with MongoDB, the posting of employer contributions, and the screens are untested.
+
+## T1-T3 run (2026-12-23)
+- Backend: 1,464 tests, 0 failures (embedded in-memory database, not real MongoDB; no multi-document transactions).
+- Frontend (vitest): 136 files, 1,517 tests, 0 failures. 66 smoke failures were real page crashes (empty object, null or error body where a list was expected) and are fixed; 25 failures were stale test mocks (payroll, CRM tickets, checklists) plus one timing race in the price-book test.
+- New tests: OpsModulesApiTest (22 module endpoints: owner 200, no sign-in 401/403, outsider refused; platform console closed when no owners configured; inventory weighted average and no negative stock; per-workspace items), StatutoryPayrollApiTest (5: off by default, refusals at each missing piece, EPF on the statutory wage and ceiling, rules frozen on the payslip, balanced journal with employer share and reconciliation, rule validation), LcExprTest (6), StatutoryCalcTest (10).
+- Bug found and fixed by these tests: the global exception handler answered before OpsAdvice, so every refusal in the operations modules (feature off, forbidden, conflict) returned HTTP 500. OpsAdvice is now ordered first.
+- NOT done: browser end-to-end tests, real MongoDB, load tests, accessibility audit, mobile app tests, a penetration-style security review, and tests for most B6-B31 module logic beyond the cases above (subscriptions billing, workflows, command centre, hub, prefs, security and governance, planning, procurement, manufacturing, field service, assets, forms, commerce). The app has never been started against a real database.
+

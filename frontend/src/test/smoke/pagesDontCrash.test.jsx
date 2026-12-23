@@ -40,7 +40,7 @@ vi.mock("recharts", () => {
 class Boundary extends React.Component {
   constructor(p) { super(p); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
-  componentDidCatch() { /* swallowed: the test reads state */ }
+  componentDidCatch(e) { if (process.env.SMOKE_STACK) process.stderr.write("STACK " + String(e.stack).split("\n").slice(0, 3).join(" | ") + "\n"); }
   render() { return this.state.error ? <div data-testid="crashed">{String(this.state.error?.message || this.state.error)}</div> : this.props.children; }
 }
 

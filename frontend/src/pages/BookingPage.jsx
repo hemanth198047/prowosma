@@ -50,3 +50,5 @@ export function CancelBookingPage() {
   return shell(<><h1>{info.name}</h1><p>{new Date(info.start).toLocaleString()}</p>{error && <p role="alert">{error}</p>}
     <button className="btn" type="button" onClick={async () => { try { await cancelPublicBooking(token, ""); setGone(true); } catch (x) { setError(apiErrorMessage(x, "Couldn't cancel.")); } }}>Cancel this booking</button></>);
 }
+
+export default BookingPage;
