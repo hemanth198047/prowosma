@@ -23,6 +23,41 @@ public class CrmServiceDesk {
 
     public CrmServiceDesk(CrmStore store, CrmAudit audit, CrmAutomation automation) { this.store = store; this.audit = audit; this.automation = automation; }
 
+    // ── support hours ────────────────────────────────────────────────────────
+    public CrmSlaHours hours(CrmContext.Ctx ctx) {
+        CrmSlaHours h = store.mongo().findById(ctx.org(), CrmSlaHours.class);
+        if (h == null) { h = new CrmSlaHours(); h.setId(ctx.org()); }
+        return h;
+    }
+
+    public CrmSlaHours saveHours(CrmContext.Ctx ctx, Map<String, Object> body) {
+        if (!ctx.admin()) throw CrmException.forbidden("Only CRM administrators can change support hours.");
+        CrmSlaHours h = hours(ctx);
+        try {
+            java.time.LocalTime open = java.time.LocalTime.parse(String.valueOf(body.getOrDefault("startTime", h.getStartTime())).trim()), close = java.time.LocalTime.parse(String.valueOf(body.getOrDefault("endTime", h.getEndTime())).trim());
+            if (!close.isAfter(open)) throw CrmException.invalid("The day must end after it starts.");
+            h.setStartTime(open.toString()); h.setEndTime(close.toString());
+        } catch (java.time.DateTimeException e) { throw CrmException.invalid("Enter times such as 09:00."); }
+        if (body.get("workdays") instanceof List<?> l) {
+            List<Integer> days = new ArrayList<>();
+            for (Object o : l) { try { int d = Integer.parseInt(String.valueOf(o)); if (d < 1 || d > 7) throw new NumberFormatException(); if (!days.contains(d)) days.add(d); } catch (NumberFormatException e) { throw CrmException.invalid("Days are 1 (Monday) to 7 (Sunday)."); } }
+            if (days.isEmpty()) throw CrmException.invalid("Choose at least one working day.");
+            h.setWorkdays(days);
+        }
+        if (body.get("timezone") != null) { try { java.time.ZoneId.of(String.valueOf(body.get("timezone")).trim()); h.setTimezone(String.valueOf(body.get("timezone")).trim()); } catch (RuntimeException e) { throw CrmException.invalid("Use a time zone such as Asia/Kolkata."); } }
+        if (body.get("enabled") != null) h.setEnabled(Boolean.parseBoolean(String.valueOf(body.get("enabled"))));
+        h.setUpdatedBy(ctx.email());
+        store.mongo().save(h);
+        return h;
+    }
+
+    /** The due time for a new target. Applies to tickets created or re-prioritised from now on; existing due times are left as they were. */
+    private Instant slaDue(String org, Instant start, java.time.Duration target, long paused) {
+        CrmSlaHours h = store.mongo().findById(org, CrmSlaHours.class);
+        if (h == null || !h.isEnabled()) return SlaPolicy.due(start, target, paused);
+        return SlaPolicy.dueInHours(start, target, paused, java.time.LocalTime.parse(h.getStartTime()), java.time.LocalTime.parse(h.getEndTime()), h.getWorkdays(), java.time.ZoneId.of(h.getTimezone()));
+    }
+
     // ── tickets ──────────────────────────────────────────────────────────────
     public CrmStore.Page<CrmTicket> tickets(CrmContext.Ctx ctx, String q, String status, String priority, String companyId, int page, int size) {
         List<Criteria> parts = new ArrayList<>();
@@ -46,7 +81,7 @@ public class CrmServiceDesk {
         if (t.getContactId() != null && !t.getContactId().isBlank()) store.loadForLink(CrmContact.class, ctx, CrmObject.CONTACT, t.getContactId(), "contact"); else t.setContactId(null);
         Instant now = Instant.now();
         SlaPolicy.Targets tg = SlaPolicy.targets(t.getPriority());
-        t.setResponseDueAt(SlaPolicy.due(now, tg.response(), 0)); t.setResolutionDueAt(SlaPolicy.due(now, tg.resolution(), 0));
+        t.setResponseDueAt(slaDue(ctx.org(), now, tg.response(), 0)); t.setResolutionDueAt(slaDue(ctx.org(), now, tg.resolution(), 0));
         t.setNumber(String.format("T-%05d", store.nextNumber(ctx.org(), "ticket")));
         t.setStatus("OPEN");
         CrmTicket saved = store.insert(t, ctx, CrmObject.TICKET);
@@ -68,8 +103,8 @@ public class CrmServiceDesk {
         if (!priorityBefore.equals(t.getPriority())) {
             SlaPolicy.Targets tg = SlaPolicy.targets(t.getPriority());
             Instant from = t.getCreatedAt() == null ? Instant.now() : t.getCreatedAt();
-            if (t.getFirstResponseAt() == null) t.setResponseDueAt(SlaPolicy.due(from, tg.response(), t.getPausedSeconds()));
-            t.setResolutionDueAt(SlaPolicy.due(from, tg.resolution(), t.getPausedSeconds()));
+            if (t.getFirstResponseAt() == null) t.setResponseDueAt(slaDue(ctx.org(), from, tg.response(), t.getPausedSeconds()));
+            t.setResolutionDueAt(slaDue(ctx.org(), from, tg.resolution(), t.getPausedSeconds()));
         }
         CrmTicket saved = store.save(t, ctx, body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "TICKET", id, changes, null);

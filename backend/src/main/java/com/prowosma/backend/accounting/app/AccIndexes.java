@@ -27,6 +27,7 @@ public class AccIndexes {
     @EventListener(ContextRefreshedEvent.class)
     public void ensureAll() {
         try {
+            mongo.indexOps("acc_statement_lines").ensureIndex(on(false, "organizationId", "accountId", "date"));
             mongo.indexOps("acc_accounts").ensureIndex(on(true, "organizationId", "code"));
             mongo.indexOps("acc_fiscal_years").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("acc_settings").ensureIndex(on(true, "organizationId"));

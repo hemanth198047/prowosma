@@ -67,6 +67,9 @@ public class CrmCommercialController {
     @PostMapping("/campaigns") public ResponseEntity<CrmCampaign> createCampaign(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(marketing.create(ctx(a), b)); }
     @PatchMapping("/campaigns/{id}") public CrmCampaign updateCampaign(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return marketing.update(ctx(a), id, b); }
 
+    @GetMapping("/support-hours") public CrmSlaHours supportHours(Authentication a) { return desk.hours(ctx(a)); }
+    @PutMapping("/support-hours") public CrmSlaHours saveSupportHours(Authentication a, @RequestBody Map<String, Object> b) { return desk.saveHours(ctx(a), b); }
+
     // ── tickets ──
     @GetMapping("/tickets") public CrmStore.Page<CrmTicket> tickets(Authentication a, @RequestParam(required = false) String q, @RequestParam(required = false) String status, @RequestParam(required = false) String priority, @RequestParam(required = false) String companyId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return desk.tickets(ctx(a), q, status, priority, companyId, page, size); }
     @GetMapping("/tickets/{id}") public CrmTicket ticket(Authentication a, @PathVariable String id) { return desk.ticket(ctx(a), id); }

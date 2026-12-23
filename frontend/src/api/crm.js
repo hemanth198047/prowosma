@@ -117,3 +117,5 @@ export const signDecline = (token, name, reason) => client.post(`/public/crm/sig
 export const googleCalendarStatus = () => client.get("/crm/calendar/google/status").then(unwrap);
 export const addAllToGoogle = (timezone) => client.post("/crm/calendar/google/add-all", { timezone }).then(unwrap);
 export const addActivityToGoogle = (id, timezone) => client.post(`/crm/activities/${id}/google-event`, { timezone }).then(unwrap);
+export const getSupportHours = () => client.get("/crm/support-hours").then(unwrap);
+export const saveSupportHours = (body) => client.put("/crm/support-hours", body).then(unwrap);

@@ -1,7 +1,7 @@
 package com.prowosma.backend.crm.core;
 
-import java.time.Duration;
-import java.time.Instant;
+import java.time.*;
+import java.util.List;
 
 /**
  * Response and resolution targets by priority. Targets run on the calendar clock (no business-hours calendar yet - recorded in the status
@@ -25,6 +25,28 @@ public final class SlaPolicy {
 
     public static Instant due(Instant start, Duration target, long pausedSeconds) {
         return start.plus(target).plusSeconds(Math.max(0, pausedSeconds));
+    }
+
+    /**
+     * The due time when only support hours count: the target is spent inside the daily window on the listed days, in the workspace's time zone.
+     * Time spent waiting on the customer is added afterwards as plain clock time, as in {@link #due}.
+     */
+    public static Instant dueInHours(Instant start, Duration target, long pausedSeconds, LocalTime open, LocalTime close, List<Integer> workdays, ZoneId zone) {
+        if (workdays == null || workdays.isEmpty() || !close.isAfter(open)) return due(start, target, pausedSeconds);
+        ZonedDateTime cur = start.atZone(zone);
+        long left = target.getSeconds();
+        for (int i = 0; i < 800; i++) {
+            LocalDate d = cur.toLocalDate();
+            boolean workday = workdays.contains(d.getDayOfWeek().getValue());
+            ZonedDateTime from = d.atTime(open).atZone(zone), to = d.atTime(close).atZone(zone);
+            if (!workday || !cur.isBefore(to)) { cur = d.plusDays(1).atTime(open).atZone(zone); continue; }
+            if (cur.isBefore(from)) cur = from;
+            long avail = Duration.between(cur, to).getSeconds();
+            if (left <= avail) return cur.plusSeconds(left).toInstant().plusSeconds(Math.max(0, pausedSeconds));
+            left -= avail;
+            cur = d.plusDays(1).atTime(open).atZone(zone);
+        }
+        return due(start, target, pausedSeconds);
     }
 
     /** MET when it was done in time, BREACHED when the due time passed without it, AT_RISK in the last quarter of the time, otherwise ON_TRACK. */

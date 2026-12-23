@@ -33,9 +33,10 @@ public class AccountingController {
     private final AccNotes notes;
     private final AccTax tax;
     private final AccReconciliations recs;
+    private final AccStatements statements;
     private final AccScheduledReversals reversals;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals) {
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements) { this.statements = statements;
         this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs; this.reversals = reversals;
     }
 
@@ -168,6 +169,10 @@ public class AccountingController {
     @GetMapping("/reconciliation/{accountId}") public List<AccReconciliation> reconHistory(Authentication a, @PathVariable String accountId) { return recs.history(ctx(a), accountId); }
     @PostMapping("/reconciliation/{accountId}") public ResponseEntity<AccReconciliation> reconcile(Authentication a, @PathVariable String accountId, @RequestBody ReconcileBody b) {
         return ResponseEntity.status(HttpStatus.CREATED).body(recs.complete(ctx(a), accountId, b.statementDate(), b.statementBalance(), b.lines())); }
+    public record StatementBody(String csv) {}
+    @PostMapping("/statements/{accountId}") public AccStatements.ImportResult importStatement(Authentication a, @PathVariable String accountId, @RequestBody StatementBody b) { return statements.importCsv(ctx(a), accountId, b.csv()); }
+    @GetMapping("/statements/{accountId}") public List<AccStatements.Row> statementLines(Authentication a, @PathVariable String accountId, @RequestParam String upTo) { return statements.lines(ctx(a), accountId, upTo); }
+    @DeleteMapping("/statements/line/{id}") public Map<String, Object> removeStatementLine(Authentication a, @PathVariable String id) { statements.remove(ctx(a), id); return Map.of("ok", true); }
     @PostMapping("/reconciliation/undo/{id}") public AccReconciliation undoReconciliation(Authentication a, @PathVariable String id) { return recs.undo(ctx(a), id); }
 
     // ── tax ──

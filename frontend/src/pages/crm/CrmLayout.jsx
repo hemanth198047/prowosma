@@ -8,7 +8,7 @@ import "../../styles/pages/crm.css";
 const TABS = [["/crm", "Home", true], ["/crm/leads", "Leads", false, "LEAD"], ["/crm/deals", "Deals", false, "DEAL"], ["/crm/companies", "Companies", false, "COMPANY"], ["/crm/contacts", "Contacts", false, "CONTACT"],
   ["/crm/quotes", "Quotes", false, "QUOTE"], ["/crm/contracts", "Contracts", false, "CONTRACT"], ["/crm/products", "Products", false, "PRODUCT"], ["/crm/price-books", "Price books", false, "PRODUCT"], ["/crm/partners", "Partners", false, "PARTNER"],
   ["/crm/campaigns", "Campaigns", false, "CAMPAIGN"], ["/crm/tickets", "Tickets", false, "TICKET"], ["/crm/articles", "Knowledge base", false, "KNOWLEDGE"],
-  ["/crm/success", "Customer success", false, "HEALTH"], ["/crm/reports", "Reports", false, "DEAL|LEAD|TICKET|CONTRACT"], ["/crm/targets", "Targets", false, "FORECAST"], ["/crm/data", "Data", false, "COMPANY|CONTACT|LEAD|DEAL", "IMPORT|EXPORT"], ["/crm/automations", "Automations", false, "SETTINGS", "CONFIGURE"], ["/crm/territories", "Territories", false, "SETTINGS", "CONFIGURE"], ["/crm/integrations", "Integrations", false, "SETTINGS", "CONFIGURE"]];
+  ["/crm/success", "Customer success", false, "HEALTH"], ["/crm/reports", "Reports", false, "DEAL|LEAD|TICKET|CONTRACT"], ["/crm/targets", "Targets", false, "FORECAST"], ["/crm/data", "Data", false, "COMPANY|CONTACT|LEAD|DEAL", "IMPORT|EXPORT"], ["/crm/automations", "Automations", false, "SETTINGS", "CONFIGURE"], ["/crm/support-hours", "Support hours", false, "SETTINGS", "CONFIGURE"], ["/crm/territories", "Territories", false, "SETTINGS", "CONFIGURE"], ["/crm/integrations", "Integrations", false, "SETTINGS", "CONFIGURE"]];
 
 export const CrmContext = { me: null };
 

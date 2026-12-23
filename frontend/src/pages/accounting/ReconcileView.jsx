@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { completeReconciliation, getAccounts, getAccSettings, getReconCandidates, getReconHistory, undoReconciliation } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
+import StatementImport from "./StatementImport";
 import { digits, fmt, fromMinor, signedMinor, today } from "./accHelpers";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -113,6 +114,7 @@ export default function ReconcileView() {
           </table>
         </>
       )}
+      {accountId && can("POST_JOURNAL") && <StatementImport accountId={accountId} upTo={date} />}
     </div>
   );
 }

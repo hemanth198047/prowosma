@@ -83,3 +83,6 @@ export const cancelScheduledReversal = (id) => client.delete(`/accounting/schedu
 export const runScheduledReversals = () => client.post("/accounting/scheduled-reversals/run").then(unwrap);
 export const getCashFlow = (params) => client.get("/accounting/reports/cash-flow", { params }).then(unwrap);
 export const setCashAccounts = (accountIds) => client.put("/accounting/settings/cash-accounts", { accountIds }).then(unwrap);
+export const importStatement = (accountId, csv) => client.post(`/accounting/statements/${accountId}`, { csv }).then((r) => r.data);
+export const getStatementLines = (accountId, upTo) => client.get(`/accounting/statements/${accountId}`, { params: { upTo } }).then((r) => r.data);
+export const removeStatementLine = (id) => client.delete(`/accounting/statements/line/${encodeURIComponent(id)}`).then((r) => r.data);

@@ -68,6 +68,7 @@ const CrmHome = lazy(() => import("./pages/crm/CrmHome"));
 const CrmList = lazy(() => import("./pages/crm/CrmList"));
 const CrmRecord = lazy(() => import("./pages/crm/RecordRouter"));
 const DealsBoard = lazy(() => import("./pages/crm/DealsBoard"));
+const CrmSupportHours = lazy(() => import("./pages/crm/SupportHoursView"));
 const CrmSuccess = lazy(() => import("./pages/crm/SuccessView"));
 const CrmReports = lazy(() => import("./pages/crm/ReportsView"));
 const CrmAutomations = lazy(() => import("./pages/crm/AutomationView"));
@@ -640,6 +641,7 @@ function AppShell() {
                     <Route path="deals" element={<DealsBoard />} />
                     {["quotes", "contracts", "products", "partners", "campaigns", "tickets", "articles"].map((k) => <Route key={k} path={k} element={<CrmList kind={k} />} />)}
                     <Route path="success" element={<CrmSuccess />} />
+                    <Route path="support-hours" element={<CrmSupportHours />} />
                     <Route path="reports" element={<CrmReports />} />
                     <Route path="automations" element={<CrmAutomations />} />
                     <Route path="data" element={<CrmData />} />
