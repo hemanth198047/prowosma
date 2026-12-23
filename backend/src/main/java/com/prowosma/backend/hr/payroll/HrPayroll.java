@@ -36,7 +36,7 @@ import java.util.*;
 
 /**
  * Payroll: components, pay assignments, monthly runs and payslips. See DECISIONS D-008.
- * Calculation is separate from payment: nothing here pays anyone. No statutory deduction (EPF, ESI, professional tax, TDS, gratuity, bonus) is calculated,
+ * Calculation is separate from payment: nothing here pays anyone. Statutory deductions (EPF, ESI, professional tax, TDS) are calculated only when switched on in settings, from rules held as data (see PayStatutory); gratuity and bonus are previews only; otherwise no statutory deduction is calculated,
  * because no official rate has been fetched and cited; a deduction like that has to be set up by hand as an ordinary component.
  */
 @Service
@@ -131,9 +131,6 @@ public class HrPayroll {
         }
         for (String flag : List.of("epfOn", "esiOn", "ptOn", "tdsOn")) if (b.containsKey(flag)) {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get(flag)));
-            boolean was = switch (flag) { case "epfOn" -> s.isEpfOn(); case "esiOn" -> s.isEsiOn(); case "ptOn" -> s.isPtOn(); default -> s.isTdsOn(); };
-            if (on != was && mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED")), PayrollRun.class) && !on)
-                throw HrException.conflict("STATUTORY_LOCKED", "Statutory deductions can't be switched off once a run has been approved: earlier months would no longer match later ones. Add a rule end date or a manual adjustment instead.");
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
@@ -458,6 +455,9 @@ public class HrPayroll {
         Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()));
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).andOperator(changed)), PayAdjustment.class))
             throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
+        PaySettings ps = settings(c.org());
+        if ((ps.isEpfOn() || ps.isEsiOn() || ps.isPtOn() || ps.isTdsOn()) && (mongo.exists(Query.query(org(c.org()).and("updatedAt").gt(r.getCalculatedAt())), PayStatProfile.class) || mongo.exists(Query.query(org(c.org()).and("createdAt").gt(r.getCalculatedAt())), PayStatutoryRule.class)))
+            throw HrException.conflict("STALE_RUN", "A statutory profile or rule changed after this run was calculated. Recalculate before approving.");
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("changedAt").gt(r.getCalculatedAt())), PayLoanInstalment.class))
             throw HrException.conflict("STALE_RUN", "A loan or advance changed after this run was calculated. Recalculate before approving.");
         PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
@@ -807,6 +807,10 @@ public class HrPayroll {
             try { new BigDecimal(v); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_PARAMETERS", "Parameter " + k + " must be a number."); }
             params.put(k, v);
         }
+        List<String> need = PayStatCatalogue.KINDS.get(kind);
+        if (need != null) for (String k : need) if (!params.containsKey(k)) throw HrException.invalid("INVALID_PARAMETERS", kind + " needs the parameter " + k + ". Needed: " + String.join(", ", need) + ".");
+        if (kind.equals("PT") && !jur.matches("[A-Z]{2}-[A-Z0-9]{1,3}")) throw HrException.invalid("INVALID_JURISDICTION", "Professional tax rules are per state, e.g. IN-MH.");
+        if (need == null && (kind.startsWith("EPF") || kind.startsWith("ESI") || kind.startsWith("TDS") || kind.startsWith("PROFESSIONAL") || kind.startsWith("BONUS") || kind.startsWith("GRATUITY"))) throw HrException.invalid("INVALID_KIND", "Unknown kind " + kind + ". The calculations look up only: " + String.join(", ", PayStatCatalogue.KINDS.keySet()) + ".");
         if (mongo.exists(Query.query(org(c.org()).and("kind").is(kind).and("jurisdiction").is(jur).and("effectiveFrom").is(from.atDay(1).toString())), PayStatutoryRule.class))
             throw HrException.conflict("RULE_EXISTS", "A rule for " + kind + " in " + jur + " from " + from + " already exists. Rules are never edited: add one that is effective from a later month.");
         PayStatutoryRule overlap = to == null ? mongo.findOne(Query.query(org(c.org()).and("kind").is(kind).and("jurisdiction").is(jur).and("effectiveTo").is(null).and("effectiveFrom").gt(from.atDay(1).toString())), PayStatutoryRule.class) : null;
@@ -843,11 +847,18 @@ public class HrPayroll {
         if (mongo.exists(Query.query(org(c.org()).and("origin").is("CATALOGUE:" + key)), PayStatutoryRule.class)) throw HrException.conflict("ALREADY_ADOPTED", "This entry is already in this workspace's rules.");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("kind", e.kind()); body.put("jurisdiction", e.jurisdiction()); body.put("effectiveFrom", e.effectiveFrom().substring(0, 7)); if (e.effectiveTo() != null) body.put("effectiveTo", e.effectiveTo().substring(0, 7));
-        body.put("sourceUrl", e.sourceUrl()); body.put("sourceTitle", e.sourceTitle()); body.put("verifiedOn", PayStatCatalogue.VERIFIED); body.put("parameters", e.params());
+        body.put("sourceUrl", e.sourceUrl()); body.put("sourceTitle", e.sourceTitle()); body.put("verifiedOn", LocalDate.now().toString()); body.put("parameters", e.params());
         Map<String, Object> v = addRule(c, body);
         mongo.updateFirst(Query.query(Criteria.where("_id").is(v.get("id"))), new Update().set("origin", "CATALOGUE:" + key), PayStatutoryRule.class);
         v.put("origin", "CATALOGUE:" + key);
         return v;
+    }
+
+    public List<Map<String, Object>> statKinds(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<String, List<String>> k : PayStatCatalogue.KINDS.entrySet()) out.add(Map.of("kind", k.getKey(), "required", k.getValue(), "note", PayStatCatalogue.KIND_NOTES.getOrDefault(k.getKey(), "")));
+        return out;
     }
 
     public List<Map<String, Object>> statProfiles(HrContext.Ctx c) {
@@ -867,7 +878,10 @@ public class HrPayroll {
         requireAdmin(c);
         employee(c, employeeId);
         PayStatProfile p = stat.profile(c.org(), employeeId);
-        if (p == null) { p = new PayStatProfile(); p.setId(c.org() + ":" + employeeId); p.setOrganizationId(c.org()); p.setEmployeeId(employeeId); p.setTaxRegime("NONE"); }
+        if (p == null) {
+            for (String k : List.of("epfMember", "esiMember", "ptJurisdiction", "taxRegime")) if (!b.containsKey(k)) throw HrException.invalid("PROFILE_INCOMPLETE", "A first profile must state all four: epfMember, esiMember, ptJurisdiction (empty if none) and taxRegime (NONE if none).");
+            p = new PayStatProfile(); p.setId(c.org() + ":" + employeeId); p.setOrganizationId(c.org()); p.setEmployeeId(employeeId);
+        }
         if (b.containsKey("epfMember")) p.setEpfMember(Boolean.parseBoolean(String.valueOf(b.get("epfMember"))));
         if (b.containsKey("esiMember")) p.setEsiMember(Boolean.parseBoolean(String.valueOf(b.get("esiMember"))));
         if (b.containsKey("ptJurisdiction")) {
@@ -1356,6 +1370,9 @@ public class HrPayroll {
         m.put("daysInMonth", p.getDaysInMonth()); m.put("employedDays", p.getEmployedDays()); m.put("lopDays", p.getLopDays()); m.put("payableDays", p.getPayableDays());
         List<Map<String, Object>> lines = new ArrayList<>();
         for (Payslip.Line l : p.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("kind", l.getKind()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); lines.add(x); }
+        List<Map<String, Object>> el = new ArrayList<>();
+        for (Payslip.Line l : p.getEmployerLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); el.add(x); }
+        m.put("employerLines", el); m.put("employerTotal", p.getEmployerTotal()); m.put("statutoryWage", p.getStatutoryWage());
         m.put("lines", lines); m.put("gross", p.getGross()); m.put("totalDeductions", p.getTotalDeductions()); m.put("net", p.getNet());
         PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(p.getRunId())), PayrollRun.class);
         m.put("currency", r == null ? null : r.getCurrency()); m.put("runStatus", r == null ? null : r.getStatus()); m.put("paymentDate", paymentDate(settings(p.getOrganizationId()), YearMonth.parse(p.getMonth())));

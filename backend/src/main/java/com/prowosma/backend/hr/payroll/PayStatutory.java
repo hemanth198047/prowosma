@@ -52,7 +52,7 @@ class PayStatutory {
         String who = e.getEmployeeNumber() + " " + p.getEmployeeName();
         PayStatProfile pr = profile(org, e.getId());
         if (pr == null) throw HrException.conflict("STAT_PROFILE_MISSING", "Statutory payroll is on, but " + who + " has no statutory profile. Set their provident fund, ESI, professional tax state and tax regime first (it can say none apply).").with("employee", who);
-        BigDecimal basicDa = BigDecimal.ZERO, excluded = BigDecimal.ZERO, taxable = BigDecimal.ZERO;
+        BigDecimal basicDa = BigDecimal.ZERO, excluded = BigDecimal.ZERO, taxable = BigDecimal.ZERO, recurring = BigDecimal.ZERO;
         for (Payslip.Line l : p.getLines()) {
             if (!"EARNING".equals(l.getKind()) || "REIMBURSEMENT".equals(l.getSource())) continue;
             String cls; boolean tax = true;
@@ -65,7 +65,7 @@ class PayStatutory {
                     throw HrException.conflict("COMPONENT_UNCLASSIFIED", "The earning \"" + l.getName() + "\" has no wage class (basic and dearness allowance, excluded payment, or not part), so the statutory wage can't be worked out.").with("component", l.getName());
             }
             if ("BASIC_DA".equals(cls)) basicDa = basicDa.add(l.getAmount()); else if ("EXCLUDED".equals(cls)) excluded = excluded.add(l.getAmount());
-            if (tax) taxable = taxable.add(l.getAmount());
+            if (tax) { taxable = taxable.add(l.getAmount()); if (!"ONEOFF".equals(l.getSource())) recurring = recurring.add(l.getAmount()); }
         }
         List<Payslip.Line> add = new ArrayList<>(), employer = new ArrayList<>();
         List<Payslip.RuleUse> used = new ArrayList<>();
@@ -102,21 +102,30 @@ class PayStatutory {
                 if (!"NEW".equals(pr.getTaxRegime())) throw HrException.conflict("TDS_REGIME_UNSUPPORTED", who + " is on the " + pr.getTaxRegime() + " regime. Only the new regime is computed; deduct their tax with a manual component.");
                 PayStatutoryRule tr = ruleFor(org, "TDS_SLABS", IN, ym);
                 int fyStartYear = ym.getMonthValue() >= 4 ? ym.getYear() : ym.getYear() - 1;
-                String fyFrom = YearMonth.of(fyStartYear, 4).toString();
+                YearMonth fyStart = YearMonth.of(fyStartYear, 4);
+                if (tr.getEffectiveFrom().compareTo(fyStart.atDay(1).toString()) < 0)
+                    throw HrException.conflict("TDS_RULE_STALE", "The income-tax rule on file starts " + tr.getEffectiveFrom().substring(0, 7) + ", before this tax year began (" + fyStart + "). Slabs and rebates change by year: add a checked rule for the tax year starting " + fyStart + ".");
                 int monthsLeft = (fyStartYear + 1 - ym.getYear()) * 12 + 3 - ym.getMonthValue() + 1;
+                YearMonth joined = YearMonth.parse(e.getJoinDate().substring(0, 7));
+                YearMonth first = joined.isAfter(fyStart) ? joined : fyStart;
+                Map<String, Payslip> priorByMonth = new HashMap<>();
+                for (Payslip q : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(first.toString()).lt(ym.toString())), Payslip.class)) priorByMonth.put(q.getMonth(), q);
+                Set<String> runIds = new HashSet<>(); for (Payslip q : priorByMonth.values()) runIds.add(q.getRunId());
+                Set<String> final_ = new HashSet<>(); if (!runIds.isEmpty()) for (PayrollRun r : mongo.find(Query.query(Criteria.where("_id").in(runIds).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) final_.add(r.getId());
                 BigDecimal priorGross = BigDecimal.ZERO, priorTds = BigDecimal.ZERO;
-                List<Payslip> prior = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(fyFrom).lt(ym.toString())), Payslip.class);
-                if (!prior.isEmpty()) {
-                    Set<String> runIds = new HashSet<>(); for (Payslip q : prior) runIds.add(q.getRunId());
-                    Set<String> final_ = new HashSet<>(); for (PayrollRun r : mongo.find(Query.query(Criteria.where("_id").in(runIds).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) final_.add(r.getId());
-                    for (Payslip q : prior) if (final_.contains(q.getRunId())) { priorGross = priorGross.add(q.getTaxableGross() == null ? BigDecimal.ZERO : q.getTaxableGross()); priorTds = priorTds.add(q.getTdsAmount() == null ? BigDecimal.ZERO : q.getTdsAmount()); }
+                List<String> gaps = new ArrayList<>();
+                for (YearMonth m = first; m.isBefore(ym); m = m.plusMonths(1)) {
+                    Payslip q = priorByMonth.get(m.toString());
+                    if (q == null || !final_.contains(q.getRunId()) || q.getTaxableGross() == null) { gaps.add(m.toString()); continue; }
+                    priorGross = priorGross.add(q.getTaxableGross()); priorTds = priorTds.add(q.getTdsAmount() == null ? BigDecimal.ZERO : q.getTdsAmount());
                 }
-                BigDecimal projected = priorGross.add(taxable.multiply(BigDecimal.valueOf(monthsLeft)));
+                if (!gaps.isEmpty()) throw HrException.conflict("TDS_HISTORY_INCOMPLETE", "Income tax needs every earlier month of the tax year for " + who + " from an approved run with statutory figures, but these are missing: " + String.join(", ", gaps) + ". Approve those runs (recalculated with statutory payroll on), or switch income tax on from April.").with("months", gaps);
+                BigDecimal projected = StatutoryCalc.projectAnnual(priorGross, taxable, recurring, monthsLeft);
                 BigDecimal surchargeFloor = StatutoryCalc.p(tr.getParameters(), "surchargeFloor");
                 StatutoryCalc.TaxResult t = StatutoryCalc.annualTax(projected, tr.getParameters(), digits);
                 if (t.taxableIncome().compareTo(surchargeFloor) > 0) throw HrException.conflict("TDS_SURCHARGE_UNSUPPORTED", who + "'s projected taxable income is above " + surchargeFloor.toPlainString() + ", where surcharge applies. Surcharge isn't computed; deduct their tax manually.");
                 tds = StatutoryCalc.monthlyTds(t.total(), priorTds, monthsLeft, digits);
-                String basis = "projected annual earnings " + projected.toPlainString() + " (earlier months " + priorGross.toPlainString() + " + " + monthsLeft + " x " + taxable.toPlainString() + "), annual tax " + t.total().toPlainString() + ", less already deducted " + priorTds.toPlainString() + ", over " + monthsLeft + " month(s)";
+                String basis = "projected annual earnings " + projected.toPlainString() + " (earlier months " + priorGross.toPlainString() + " + this month " + taxable.toPlainString() + " + " + (monthsLeft - 1) + " x recurring " + recurring.toPlainString() + "), annual tax " + t.total().toPlainString() + ", less already deducted " + priorTds.toPlainString() + ", over " + monthsLeft + " month(s)";
                 if (tds.signum() > 0) add.add(line("Income tax (TDS)", "STAT_TDS", basis, tds));
                 used.add(use(tr, basis));
             }

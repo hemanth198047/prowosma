@@ -226,6 +226,7 @@ public class HrController {
     @PostMapping("/payroll/statutory-rules") public ResponseEntity<Map<String, Object>> addStatutoryRule(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addRule(ctx(a), b)); }
     @GetMapping("/payroll/statutory/catalogue") public List<Map<String, Object>> statCatalogue(Authentication a) { return pay.catalogue(ctx(a)); }
     @PostMapping("/payroll/statutory/catalogue/{key}/adopt") public ResponseEntity<Map<String, Object>> statAdopt(Authentication a, @PathVariable String key, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.adoptCatalogue(ctx(a), key, b)); }
+    @GetMapping("/payroll/statutory/kinds") public List<Map<String, Object>> statKinds(Authentication a) { return pay.statKinds(ctx(a)); }
     @GetMapping("/payroll/statutory/profiles") public List<Map<String, Object>> statProfiles(Authentication a) { return pay.statProfiles(ctx(a)); }
     @PutMapping("/payroll/statutory/profiles/{employeeId}") public Map<String, Object> saveStatProfile(Authentication a, @PathVariable String employeeId, @RequestBody Map<String, Object> b) { return pay.saveStatProfile(ctx(a), employeeId, b); }
     @PostMapping("/payroll/statutory/bonus-preview") public Map<String, Object> bonusPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.bonusPreview(ctx(a), b); }

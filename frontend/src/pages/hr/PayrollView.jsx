@@ -16,6 +16,8 @@ function Payslip({ slip }) {
       <table className="crm-table"><thead><tr><th>Item</th><th>How it was worked out</th><th className="acc-num">Amount ({slip.currency})</th></tr></thead>
         <tbody>{slip.lines.map((l, i) => <tr key={i}><td>{l.name}{l.kind === "DEDUCTION" ? " (deduction)" : ""}</td><td className="muted">{l.basis}</td><td className="acc-num">{l.amount}</td></tr>)}</tbody>
         <tfoot><tr><th colSpan="2">Gross</th><td className="acc-num">{slip.gross}</td></tr><tr><th colSpan="2">Deductions</th><td className="acc-num">{slip.totalDeductions}</td></tr><tr><th colSpan="2">Net pay</th><td className="acc-num">{slip.net}</td></tr></tfoot></table>
+      {slip.employerLines?.length > 0 && <div><p className="muted">Employer contributions (paid by the employer, not deducted from pay){slip.statutoryWage != null ? `; statutory wage ${slip.statutoryWage}` : ""}</p>
+        <table className="crm-table"><tbody>{slip.employerLines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="muted">{l.basis}</td><td className="acc-num">{l.amount}</td></tr>)}</tbody><tfoot><tr><th colSpan="2">Employer total</th><td className="acc-num">{slip.employerTotal}</td></tr></tfoot></table></div>}
     </div>
   );
 }
@@ -110,7 +112,7 @@ export default function PayrollView() {
   const [an, setAn] = useState(null);
   const [decls, setDecls] = useState([]);
   const [rules, setRules] = useState([]);
-  const [rf, setRf] = useState({ kind: "", jurisdiction: "", effectiveFrom: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" });
+  const [rf, setRf] = useState({ kind: "", jurisdiction: "", effectiveFrom: "", effectiveTo: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" });
   const [ot, setOt] = useState({ hours: "", multiplier: "1.5" });
   const [cal, setCal] = useState({ payDay: "0", paidInNextMonth: false, standardMonthlyHours: "" });
   const [pending, setPending] = useState([]);
@@ -323,20 +325,21 @@ export default function PayrollView() {
       <section>
         <h3>Statutory rules on file</h3>
         <p className="muted">Rates, ceilings and similar numbers are held as data with the official source they were checked against and the date they were checked. Nothing here is built in or assumed: a calculation that needs a rule refuses to run until one is on file. Rules are never edited; add one effective from a later month.</p>
-        <form className="crm-panel acc-form-grid" aria-label="New rule" onSubmit={async (e) => { e.preventDefault(); const parameters = {}; for (const line of rf.params.split("\n")) { const [k, v] = line.split("="); if (k && v !== undefined) parameters[k.trim()] = v.trim(); } if (await act(() => addStatutoryRule({ ...rf, parameters }), "Rule saved.")) setRf({ kind: "", jurisdiction: "", effectiveFrom: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" }); }}>
-          <label>Kind<input required placeholder="EPF" value={rf.kind} onChange={(e) => setRf({ ...rf, kind: e.target.value })} /></label>
+        <form className="crm-panel acc-form-grid" aria-label="New rule" onSubmit={async (e) => { e.preventDefault(); const parameters = {}; for (const line of rf.params.split("\n")) { const [k, v] = line.split("="); if (k && v !== undefined) parameters[k.trim()] = v.trim(); } if (await act(() => addStatutoryRule({ ...rf, parameters }), "Rule saved.")) setRf({ kind: "", jurisdiction: "", effectiveFrom: "", effectiveTo: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" }); }}>
+          <label>Kind<input required placeholder="e.g. EPF_RATE, PT, TDS_SLABS" value={rf.kind} onChange={(e) => setRf({ ...rf, kind: e.target.value })} /></label>
           <label>Jurisdiction<input required placeholder="IN" value={rf.jurisdiction} onChange={(e) => setRf({ ...rf, jurisdiction: e.target.value })} /></label>
           <label>Effective from<input type="month" required aria-label="Rule effective from" value={rf.effectiveFrom} onChange={(e) => setRf({ ...rf, effectiveFrom: e.target.value })} /></label>
+          <label>Last month it applies (leave empty while in force)<input type="month" aria-label="Rule last month" value={rf.effectiveTo} onChange={(e) => setRf({ ...rf, effectiveTo: e.target.value })} /></label>
           <label>Official source title<input required value={rf.sourceTitle} onChange={(e) => setRf({ ...rf, sourceTitle: e.target.value })} /></label>
           <label>Official source link<input type="url" required value={rf.sourceUrl} onChange={(e) => setRf({ ...rf, sourceUrl: e.target.value })} /></label>
           <label>Checked on<input type="date" required value={rf.verifiedOn} onChange={(e) => setRf({ ...rf, verifiedOn: e.target.value })} /></label>
           <label>Parameters, one per line as name=value<textarea required rows={3} value={rf.params} onChange={(e) => setRf({ ...rf, params: e.target.value })} /></label>
           <button className="btn" type="submit">Save rule</button>
         </form>
-        {rules.length === 0 ? <p className="muted">No rules on file.</p> : <table className="crm-table"><thead><tr><th>Kind</th><th>Where</th><th>From</th><th>Parameters</th><th>Source</th><th>Checked</th></tr></thead>
-          <tbody>{rules.map((r) => <tr key={r.id}><td>{r.kind}</td><td>{r.jurisdiction}</td><td>{r.effectiveFrom}</td><td>{Object.entries(r.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td><td><a href={r.sourceUrl} target="_blank" rel="noreferrer">{r.sourceTitle}</a></td><td>{r.verifiedOn} by {r.verifiedBy}</td></tr>)}</tbody></table>}
+        {rules.length === 0 ? <p className="muted">No rules on file.</p> : <table className="crm-table"><thead><tr><th>Kind</th><th>Where</th><th>From</th><th>Last month</th><th>Parameters</th><th>Source</th><th>Checked</th></tr></thead>
+          <tbody>{rules.map((r) => <tr key={r.id}><td>{r.kind}</td><td>{r.jurisdiction}</td><td>{r.effectiveFrom}</td><td>{r.effectiveTo || "open"}</td><td>{Object.entries(r.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td><td><a href={r.sourceUrl} target="_blank" rel="noreferrer">{r.sourceTitle}</a></td><td>{r.verifiedOn} by {r.verifiedBy}</td></tr>)}</tbody></table>}
       </section>
-      <StatutorySection people={people} />
+      <StatutorySection />
       <section>
         <h3>Settings and access</h3>
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>

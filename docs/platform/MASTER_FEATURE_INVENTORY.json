@@ -1650,7 +1650,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Monthly TDS from a projected annual figure under a data-driven new-regime slab rule (standard deduction, rebate with marginal relief, cess), spreading remaining tax over remaining months",
-      "limitations": "No slab rule is shipped (tax-year 2026-27 rebate and cess were not confirmed from an official page), so it refuses with RULE_MISSING until one is added; old regime, declarations, surcharge, previous-employer income and mid-year regime changes are not handled"
+      "limitations": "No slab rule is shipped (tax-year 2026-27 rebate and cess were not confirmed from an official page), so it refuses with RULE_MISSING until one is added; refuses if earlier months of the tax year have no approved statutory payslip (TDS_HISTORY_INCOMPLETE) or the rule predates the tax year; old regime, declarations, surcharge, previous-employer income not handled"
     },
     {
       "id": "PAY-024",
@@ -1664,8 +1664,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Gratuity estimate (days per year, wage divisor, years with the over-six-months rule, cap, fixed-term and death/disablement thresholds) from a GRATUITY rule",
-      "limitations": "Preview only: not added to full-and-final settlement; the wage divisor was not read from an official page this session so no rule is shipped and the estimate refuses until one is added"
+      "evidence": "code only, not tested beyond StatutoryCalcTest arithmetic checks; estimate from a GRATUITY rule; catalogue entry from Code on Social Security s.53 (divisor 26, read this session) with cap and fixed-term service from the Labour Ministry FAQ",
+      "limitations": "Preview only: not added to full-and-final settlement; the Rs 20 lakh cap comes from the FAQ, not the notification; must be adopted from the catalogue by an administrator"
     },
     {
       "id": "PAY-025",

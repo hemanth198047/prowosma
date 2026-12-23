@@ -106,6 +106,12 @@ public final class StatutoryCalc {
         return r(remaining.divide(BigDecimal.valueOf(monthsLeft), 12, RoundingMode.HALF_UP), digits);
     }
 
+    /** Projected annual taxable earnings: earlier months as actually paid, this month in full (including one-offs), and the recurring part for each month left after this one. A one-off is never repeated. */
+    public static BigDecimal projectAnnual(BigDecimal priorActual, BigDecimal thisMonthTaxable, BigDecimal thisMonthRecurring, int monthsLeft) {
+        if (monthsLeft < 1) throw new IllegalArgumentException("monthsLeft");
+        return priorActual.add(thisMonthTaxable).add(thisMonthRecurring.multiply(BigDecimal.valueOf(monthsLeft - 1L)));
+    }
+
     public record Bonus(boolean eligible, String reason, BigDecimal amount) {}
 
     /** Annual bonus preview: eligible when the monthly wage is within the ceiling and at least the minimum days were worked. The percentage is chosen by the employer within the rule's minimum and maximum. */

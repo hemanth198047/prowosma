@@ -39,10 +39,28 @@ final class PayStatCatalogue {
         new Entry("bonus-rate-2025-12", "BONUS_RATE", "IN", "2025-12-01", null, m("minPct", "8.333333333", "maxPct", "20", "minAmount", "100", "minDays", "30"),
             "Code on Wages, 2019, section 26 (Ministry of Labour & Employment text)", "https://www.labour.gov.in/static/uploads/2025/06/c328da14bbb15fc4ad571dc33e7a4ab3.pdf",
             "Minimum bonus eight and one-third per cent of wages or Rs 100 whichever is higher; maximum 20%; at least 30 days worked. 8.333333333 is a rounding of one-third of 25."),
+        new Entry("gratuity-2025-12", "GRATUITY", "IN", "2025-12-01", null, m("daysPerYear", "15", "wageDivisor", "26", "maxAmount", "2000000", "minYears", "5", "fixedTermMinYears", "1"),
+            "Code on Social Security, 2020, section 53 (Ministry of Labour & Employment text); cap and fixed-term service from the FAQ compilation as on 25.10.2026", "https://apps.labour.gov.in/cgit/sites/default/files/Social%20Security%20Code,%202020.pdf",
+            "Fifteen days' wages per year of service, a monthly-rated employee's day rate is the last monthly wage divided by twenty-six (section 53, Explanation 3), five years' continuous service. The Act leaves the maximum amount to a notification; the Rs 20 lakh cap and one-year service for fixed-term employees come from the Labour Ministry FAQ compilation (" + FAQ + "), not from the notification itself."),
         new Entry("bonus-ceiling-2026-08", "BONUS_CEILING", "IN", "2026-08-01", null, m("wageCeiling", "21000"),
             "Ministry of Labour & Employment, Compilation of FAQs on Four Labour Codes (as on 25.10.2026), question 56: the Rs 21,000 ceiling continues under the notification dated 25.08.2026", FAQ,
             "The start month is the notification's month; the FAQ says the ceiling continues, so earlier months may also be covered by the previous notification, which was not read.")
     );
+
+    /** What each rule kind the engine looks up needs. A rule saved under any other kind or without these is never found or refused at once. */
+    static final Map<String, List<String>> KINDS = new LinkedHashMap<>();
+    static {
+        KINDS.put("WAGE_DEFINITION", List.of("addBackThresholdPct"));
+        KINDS.put("EPF_RATE", List.of("employeeRate", "employerRate")); KINDS.put("EPF_CEILING", List.of("wageCeiling"));
+        KINDS.put("ESI_RATE", List.of("employeeRate", "employerRate")); KINDS.put("ESI_CEILING", List.of("wageCeiling"));
+        KINDS.put("PT", List.of("slab1_from", "slab1_amount"));
+        KINDS.put("TDS_SLABS", List.of("standardDeduction", "slab1_rate", "rebateLimit", "rebateMax", "cessPct", "surchargeFloor"));
+        KINDS.put("BONUS_RATE", List.of("minPct", "maxPct", "minAmount", "minDays")); KINDS.put("BONUS_CEILING", List.of("wageCeiling"));
+        KINDS.put("GRATUITY", List.of("daysPerYear", "wageDivisor", "maxAmount", "minYears", "fixedTermMinYears"));
+    }
+    static final Map<String, String> KIND_NOTES = Map.of("PT", "Jurisdiction is a state such as IN-MH; add slabN_from and slabN_amount pairs (N=1..12).",
+        "TDS_SLABS", "Add slabN_upto and slabN_rate for N=1.. (the last slab has a rate and no upto). surchargeFloor is the taxable income above which surcharge applies and payroll refuses.",
+        "GRATUITY", "wageDivisor is the days a month is divided into (see the Act).");
 
     static Entry find(String key) { for (Entry e : ENTRIES) if (e.key().equals(key)) return e; return null; }
 }

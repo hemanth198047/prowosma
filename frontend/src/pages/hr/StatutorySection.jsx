@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatProfiles, getStatReport, previewBonus, previewGratuity, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
+import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatKinds, getStatProfiles, listEmployees, getStatReport, previewBonus, previewGratuity, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
 import { getAccounts } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
@@ -8,7 +8,7 @@ const monthNow = () => new Date().toISOString().slice(0, 7);
 const SWITCHES = [["epfOn", "Provident fund (EPF)"], ["esiOn", "ESI"], ["ptOn", "Professional tax"], ["tdsOn", "Income tax (TDS, new regime only)"]];
 
 /** Statutory payroll: switches, sourced catalogue, wage classes, employee profiles, previews and the monthly working paper. Nothing here files or pays anything. */
-export default function StatutorySection({ people }) {
+export default function StatutorySection() {
   const { show } = useToast();
   const [settings, setSettings] = useState(null);
   const [cat, setCat] = useState([]);
@@ -22,9 +22,14 @@ export default function StatutorySection({ people }) {
   const [out, setOut] = useState(null);
   const [stmt, setStmt] = useState({ employeeId: "", year: String(new Date().getFullYear()) });
   const [statement, setStatement] = useState(null);
+  const [people, setPeople] = useState([]);
+  const [kinds, setKinds] = useState([]);
+  const [drafts, setDrafts] = useState({});
 
   const load = useCallback(async () => {
     try { setSettings(await getPaySettings()); } catch { setSettings(null); }
+    try { setKinds(await getStatKinds()); } catch { setKinds([]); }
+    try { const all = []; for (let page = 0; page < 200; page++) { const r = await listEmployees({ size: 100, page }); const items = r.items || []; all.push(...items); if (items.length < 100) break; } setPeople(all); } catch { setPeople([]); }
     try { setCat(await getStatCatalogue()); } catch { setCat([]); }
     try { setComps((await getPayComponents()).filter((c) => c.kind === "EARNING")); } catch { setComps([]); }
     try { const m = {}; for (const p of await getStatProfiles()) m[p.employeeId] = p; setProfiles(m); } catch { setProfiles({}); }
@@ -50,18 +55,24 @@ export default function StatutorySection({ people }) {
         <tbody>{cat.map((e) => <tr key={e.key}><td>{e.kind}<div className="muted">{e.note}</div></td><td>{e.effectiveFrom?.slice(0, 7)}</td><td>{e.effectiveTo?.slice(0, 7) || "open"}</td><td>{Object.entries(e.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td>
           <td><a href={e.sourceUrl} target="_blank" rel="noreferrer">{e.sourceTitle}</a></td>
           <td>{e.adopted ? "Adopted" : <button className="btn" type="button" onClick={() => { if (window.confirm("Have you opened the source and checked these figures against it? Adopting records you as the person who verified the rule.")) act(() => adoptStatCatalogue(e.key, { confirmChecked: true }), "Rule adopted."); }}>Check and adopt</button>}</td></tr>)}</tbody></table>
-      <p className="muted">Not in the catalogue because no official page was read: professional-tax slabs for any state, income-tax slabs, rebate and standard deduction for the current tax year, the gratuity wage divisor, and the pension/insurance split of the employer provident fund share. Add those as rules above once you have checked them; until then the matching calculation refuses.</p>
+      <p className="muted">Not in the catalogue because no official page was read: professional-tax slabs for any state, income-tax slabs, rebate and standard deduction for the current tax year, and the pension/insurance split of the employer provident fund share. Professional tax and income tax are therefore not usable until you add checked rules. Add those as rules above once you have checked them; until then the matching calculation refuses.</p>
       <h4>Wage class of each earning</h4>
       <p className="muted">Basic itself is always basic and dearness allowance. Classify every other earning: BASIC_DA, EXCLUDED (allowances and other excluded payments, which are added back to wages if they exceed half of total pay) or NOT_PART. One-off earnings count as EXCLUDED and reimbursements are ignored.</p>
       {comps.length === 0 ? <p className="muted">No earning components.</p> : <table className="crm-table"><thead><tr><th>Component</th><th>Wage class</th></tr></thead>
         <tbody>{comps.map((c) => <tr key={c.id}><td>{c.name}</td><td><select aria-label={`Wage class for ${c.name}`} value={c.wageClass || ""} onChange={(e) => act(() => savePayComponent(c.id, { wageClass: e.target.value }), "Saved.")}><option value="">Not classified</option><option value="BASIC_DA">BASIC_DA</option><option value="EXCLUDED">EXCLUDED</option><option value="NOT_PART">NOT_PART</option></select></td></tr>)}</tbody></table>}
       <h4>Employee statutory profiles</h4>
-      <table className="crm-table"><thead><tr><th>Employee</th><th>EPF</th><th>ESI</th><th>Professional tax state</th><th>Tax regime</th></tr></thead>
-        <tbody>{people.map((p) => { const pr = profiles[p.id]; const save = (patch) => act(() => saveStatProfile(p.id, patch), "Saved."); return <tr key={p.id}><td>{p.firstName} {p.lastName}{pr ? "" : " (no profile)"}</td>
-          <td><input type="checkbox" aria-label={`EPF member ${p.firstName}`} checked={!!pr?.epfMember} onChange={(e) => save({ epfMember: e.target.checked })} /></td>
-          <td><input type="checkbox" aria-label={`ESI member ${p.firstName}`} checked={!!pr?.esiMember} onChange={(e) => save({ esiMember: e.target.checked })} /></td>
-          <td><input aria-label={`PT state ${p.firstName}`} placeholder="IN-MH or empty" defaultValue={pr?.ptJurisdiction || ""} onBlur={(e) => { if ((pr?.ptJurisdiction || "") !== e.target.value.trim()) save({ ptJurisdiction: e.target.value }); }} /></td>
-          <td><select aria-label={`Tax regime ${p.firstName}`} value={pr?.taxRegime || "NONE"} onChange={(e) => save({ taxRegime: e.target.value })}><option value="NONE">None</option><option value="NEW">New regime</option><option value="OLD">Old regime (not computed)</option></select></td></tr>; })}</tbody></table>
+      <p className="muted">Every employee needs a profile once any statutory scheme is on, even if none apply: choose, then Save. Until then, a payroll run refuses.</p>
+      <table className="crm-table"><thead><tr><th>Employee</th><th>EPF</th><th>ESI</th><th>Professional tax state</th><th>Tax regime</th><th></th></tr></thead>
+        <tbody>{people.map((p) => { const pr = profiles[p.id]; const d = drafts[p.id] || { epfMember: !!pr?.epfMember, esiMember: !!pr?.esiMember, ptJurisdiction: pr?.ptJurisdiction || "", taxRegime: pr?.taxRegime || "NONE" }; const set = (patch) => setDrafts({ ...drafts, [p.id]: { ...d, ...patch } });
+          return <tr key={p.id}><td>{p.firstName} {p.lastName}{pr ? "" : " (no profile)"}</td>
+          <td><input type="checkbox" aria-label={`EPF member ${p.firstName}`} checked={d.epfMember} onChange={(e) => set({ epfMember: e.target.checked })} /></td>
+          <td><input type="checkbox" aria-label={`ESI member ${p.firstName}`} checked={d.esiMember} onChange={(e) => set({ esiMember: e.target.checked })} /></td>
+          <td><input aria-label={`PT state ${p.firstName}`} placeholder="IN-MH, or empty for none" value={d.ptJurisdiction} onChange={(e) => set({ ptJurisdiction: e.target.value })} /></td>
+          <td><select aria-label={`Tax regime ${p.firstName}`} value={d.taxRegime} onChange={(e) => set({ taxRegime: e.target.value })}><option value="NONE">None</option><option value="NEW">New regime</option><option value="OLD">Old regime (not computed)</option></select></td>
+          <td><button className="btn" type="button" aria-label={`Save profile ${p.firstName}`} onClick={async () => { if (await act(() => saveStatProfile(p.id, d), "Profile saved.")) setDrafts((x) => { const n = { ...x }; delete n[p.id]; return n; }); }}>Save</button></td></tr>; })}</tbody></table>
+      <h4>Rule kinds the calculations look up</h4>
+      <p className="muted">A rule saved under any other kind is never used. Add them in the rules section above (give a last month when a newer rule replaces an older one).</p>
+      <ul>{kinds.map((k) => <li key={k.kind}><strong>{k.kind}</strong>: {k.required.join(", ")}{k.note ? `. ${k.note}` : ""}</li>)}</ul>
       <h4>Estimates (nothing is paid or posted)</h4>
       <form className="crm-panel acc-form-grid" aria-label="Bonus estimate" onSubmit={(e) => { e.preventDefault(); preview(previewBonus, bonus); }}>
         <strong>Bonus</strong>

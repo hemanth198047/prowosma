@@ -80,4 +80,4 @@ Backend full: 1,436 tests, 0 failures, 1 skipped. Frontend 1,365 tests, 0 failur
 ## After payroll reimbursements
 Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failures; vite build OK. In-memory Mongo only.
 
-- 2026-12-23 B2: StatutoryCalcTest (9 arithmetic checks) passes. Payslip integration, posting and screens untested.
+- 2026-12-23 B2: StatutoryCalcTest (10 arithmetic checks) passes; existing HrPayrollApiTest (16) and HrPayrollPostingApiTest (11) still pass. PayStatutory integration with MongoDB, the posting of employer contributions, and the screens are untested.

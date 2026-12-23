@@ -62,6 +62,13 @@ class StatutoryCalcTest {
         assertEquals(0, b("1500.00").compareTo(StatutoryCalc.monthlyTds(b("12000"), b("3000"), 6, 2)));
         assertEquals(0, StatutoryCalc.monthlyTds(b("1000"), b("5000"), 3, 2).signum());
     }
+    @Test void projectionDoesNotRepeatOneOffs() {
+        // April: 100,000 recurring plus a 100,000 one-off, 12 months left. Only the recurring part repeats.
+        assertEquals(0, b("1300000").compareTo(StatutoryCalc.projectAnnual(BigDecimal.ZERO, b("200000"), b("100000"), 12)));
+        // December: 8 months paid at 100,000, this month 100,000, 3 months left including this one.
+        assertEquals(0, b("1100000").compareTo(StatutoryCalc.projectAnnual(b("800000"), b("100000"), b("100000"), 3)));
+        assertEquals(0, b("100000").compareTo(StatutoryCalc.projectAnnual(BigDecimal.ZERO, b("100000"), b("100000"), 1)));
+    }
     @Test void bonusRules() {
         Map<String, String> rate = Map.of("minPct", "8.333333333", "maxPct", "20", "minAmount", "100", "minDays", "30");
         StatutoryCalc.Bonus ok = StatutoryCalc.bonus(b("21000"), b("252000"), 300, 300, b("8.333333333"), rate, b("21000"), 2);

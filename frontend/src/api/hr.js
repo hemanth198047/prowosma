@@ -188,3 +188,4 @@ export const previewBonus = (body) => client.post("/hr/payroll/statutory/bonus-p
 export const previewGratuity = (body) => client.post("/hr/payroll/statutory/gratuity-preview", body).then(unwrap);
 export const getStatReport = (month) => client.get(`/hr/payroll/statutory/report/${encodeURIComponent(month)}`).then(unwrap);
 export const getAnnualStatement = (employeeId, year) => client.get(`/hr/payroll/statutory/annual-statement/${encodeURIComponent(employeeId)}/${encodeURIComponent(year)}`).then(unwrap);
+export const getStatKinds = () => client.get("/hr/payroll/statutory/kinds").then(unwrap);
