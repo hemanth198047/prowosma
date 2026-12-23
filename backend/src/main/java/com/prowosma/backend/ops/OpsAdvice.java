@@ -1,0 +1,19 @@
+package com.prowosma.backend.ops;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** One error shape for the inventory and procurement controllers. */
+@RestControllerAdvice(basePackages = {"com.prowosma.backend.inventory", "com.prowosma.backend.procurement"})
+public class OpsAdvice {
+    @ExceptionHandler(OpsException.class)
+    public ResponseEntity<Map<String, Object>> handle(OpsException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", e.getCode()); body.put("message", e.getMessage()); body.putAll(e.getDetail());
+        return ResponseEntity.status(e.getStatus()).body(body);
+    }
+}

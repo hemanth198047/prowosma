@@ -79,3 +79,9 @@ A reimbursement is part of the run gross and so is debited to the salary expense
 
 ## KI-043 Batch code is untested by design
 From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3, see BATCH_PLAN.md). B1 (PAY-003, 010, 017, 018) is compiled and built only. Existing payroll tests were not rerun after B1.
+
+- KI-044: Inventory and procurement post nothing to accounting; stock value is not reconciled to the ledger.
+- KI-045: Recruitment has no public page, email or resume handling; offers are recorded as 'sent' only.
+- KI-046: Bank statement CSV import accepts yyyy-MM-dd dates only, max 5000 lines.
+- KI-047: Support-hours SLA applies only to tickets created or re-prioritised after the hours are saved.
+- KI-048: Existing payroll tests not rerun since B1 (bank CSV gained payment_date).

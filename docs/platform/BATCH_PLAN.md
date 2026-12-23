@@ -42,3 +42,8 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | |
 
 About 32 build batches plus 3 test batches. This is an estimate: a batch is a module-sized vertical slice (data, API, screens, permissions), and sizes vary. Phase 01 to 05 items (audit, shared foundation, design system, project management completion) are folded into B25, B28 and the first test batch rather than run separately.
+
+
+## Status update (2026-12-23)
+B3c (teams, recognition, headcount plans), B4 (recruitment), B5 (CRM support-hours SLA, bank statement CSV import), B6 (inventory), B7 (procurement) are DONE as code only: backend compiles, frontend builds, no tests written or run.
+Still open from these: ACC-011 multi-currency, rest of ACC-012, CRM segments/forms/journeys/surveys/escalations, procurement budgets/invoices/3-way match. B2 (statutory payroll) still waits for the user's go-ahead. Next: B8 documents and knowledge.

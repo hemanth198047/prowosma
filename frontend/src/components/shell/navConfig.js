@@ -8,7 +8,7 @@ import {
   FileStack, Gauge, Presentation, PiggyBank, Shuffle, Clock, Users, Building2,
   MessageSquare, History, Workflow, Zap, ArrowLeftRight, Plug, Download,
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
-  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake, Calculator, Contact,
+  KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake, Calculator, Contact, Boxes, ShoppingCart,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -23,6 +23,9 @@ export const NAV_TOP = [
   { to: "/accounting", label: "Accounting", icon: Calculator },
   // HR checks its own switch (Feature flags: hr) and says so plainly when it is off.
   { to: "/hr", label: "HR", icon: Contact },
+  // Inventory and Procurement check their own switches (Feature flags: inventory, procurement) and say so plainly when off.
+  { to: "/inventory", label: "Inventory", icon: Boxes },
+  { to: "/procurement", label: "Procurement", icon: ShoppingCart },
 ];
 
 export const NAV_GROUPS = [

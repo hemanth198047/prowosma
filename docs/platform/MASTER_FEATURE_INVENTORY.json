@@ -1109,9 +1109,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10)",
-      "notes": "Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10) Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-013",
@@ -1140,9 +1139,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Skills exist on TeamMember (separate, older feature)",
-      "notes": "Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, no expiry reminders. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Skills exist on TeamMember (separate, older feature) Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, no expiry reminders. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-015",
@@ -1156,9 +1154,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Announcements and policies scoped to everyone, department, location or employment type; policy acknowledgment per version with who-has-not list. No helpdesk tickets, no read receipts for announcements, no notifications. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Announcements and policies scoped to everyone, department, location or employment type; policy acknowledgment per version with who-has-not list. No helpdesk tickets, no read receipts for announcements, no notifications. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-016",
@@ -1172,9 +1169,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Attendance module exists separately and is not linked to HR records",
-      "notes": "Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Attendance module exists separately and is not linked to HR records Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-017",
@@ -1248,9 +1244,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no SLA or escalation. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no SLA or escalation. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-022",
@@ -1279,9 +1274,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts. CODE ONLY, NOT TESTED."
     },
     {
       "id": "HR-024",
@@ -1325,9 +1319,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet",
-      "notes": "Components (fixed, % of basic, % of gross deduction) exist; no salary grades or reusable structure templates."
+      "evidence": "code only, not tested",
+      "limitations": "Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction) exist; no salary grades or reusable structure templates."
     },
     {
       "id": "PAY-002",
@@ -1341,9 +1334,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Append-only, effective from the first of a month; a raise is a new version; locked once a run for that month is approved",
-      "notes": "Append-only monthly versions with lock after approval; no bulk import, no approval workflow for pay changes."
+      "evidence": "code only, not tested",
+      "limitations": "Append-only, effective from the first of a month; a raise is a new version; locked once a run for that month is approved Append-only monthly versions with lock after approval; no bulk import, no approval workflow for pay changes."
     },
     {
       "id": "PAY-003",
@@ -1357,9 +1349,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars",
-      "notes": "Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-004",
@@ -1373,9 +1364,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "One run per workspace and month; prorated for joiners and leavers; calendar-day basis (D-008)",
-      "notes": "Calculate only. Real exact-amount tests in-memory Mongo; not run against real Mongo."
+      "evidence": "code only, not tested",
+      "limitations": "One run per workspace and month; prorated for joiners and leavers; calendar-day basis (D-008) Calculate only. Real exact-amount tests in-memory Mongo; not run against real Mongo."
     },
     {
       "id": "PAY-005",
@@ -1389,9 +1379,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Approver must differ from the calculator unless the workspace turns that off",
-      "notes": "Calculated-by vs approved-by separation, configurable; no posting yet."
+      "evidence": "code only, not tested",
+      "limitations": "Approver must differ from the calculator unless the workspace turns that off Calculated-by vs approved-by separation, configurable; no posting yet."
     },
     {
       "id": "PAY-006",
@@ -1405,9 +1394,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "On screen only; no PDF, no email delivery",
-      "notes": "Payslips as data and on-screen; no PDF, no email delivery."
+      "evidence": "code only, not tested",
+      "limitations": "On screen only; no PDF, no email delivery Payslips as data and on-screen; no PDF, no email delivery."
     },
     {
       "id": "PAY-007",
@@ -1421,9 +1409,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Approved leave of unpaid types, counted in working days",
-      "notes": "Unpaid-type approved leave reduces payable days."
+      "evidence": "code only, not tested",
+      "limitations": "Approved leave of unpaid types, counted in working days Unpaid-type approved leave reduces payable days."
     },
     {
       "id": "PAY-008",
@@ -1437,9 +1424,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Approved payslips are immutable; corrections need a supplementary run",
-      "notes": "Pay revised back to approved months: per-month net difference (both sides recomputed with the same leave and proration, ignoring one-offs and loans), previewed then added to an open month as one-off lines; approved months untouched; not applied twice. Net only (no gross/deduction split), nothing for statutory effects or revisions to leave/attendance, revised pay for later months is a separate normal pay version."
+      "evidence": "code only, not tested",
+      "limitations": "Approved payslips are immutable; corrections need a supplementary run Pay revised back to approved months: per-month net difference (both sides recomputed with the same leave and proration, ignoring one-offs and loans), previewed then added to an open month as one-off lines; approved months untouched; not applied twice. Net only (no gross/deduction split), nothing for statutory effects or revisions to leave/attendance, revised pay for later months is a separate normal pay version."
     },
     {
       "id": "PAY-009",
@@ -1453,9 +1439,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). No bulk import, no approval workflow, no tax treatment (taxable flag not stored)."
+      "evidence": "code only, not tested",
+      "limitations": "One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). No bulk import, no approval workflow, no tax treatment (taxable flag not stored)."
     },
     {
       "id": "PAY-010",
@@ -1469,9 +1454,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Attendance is not linked to payroll",
-      "notes": "Overtime as a voidable one-off: hours x multiplier x monthly basic / standard monthly hours. No attendance link, no approval step, no per-rule overtime policies. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Attendance is not linked to payroll Overtime as a voidable one-off: hours x multiplier x monthly basic / standard monthly hours. No attendance link, no approval step, no per-rule overtime policies. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-011",
@@ -1485,9 +1469,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Interest-free advances and loans recovered in equal monthly instalments (remainder on the last), defer and cancel, recovery posted to its own account. No interest, no disbursement posting, no auto-recovery on exit (FnF)."
+      "evidence": "code only, not tested",
+      "limitations": "Interest-free advances and loans recovered in equal monthly instalments (remainder on the last), defer and cancel, recovery posted to its own account. No interest, no disbursement posting, no auto-recovery on exit (FnF)."
     },
     {
       "id": "PAY-012",
@@ -1501,9 +1484,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage deductions; marked PAID when that month is approved. No receipts/attachments, no policy limits or categories, no tax treatment, no benefits (only reimbursements)."
+      "evidence": "code only, not tested",
+      "limitations": "Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage deductions; marked PAID when that month is approved. No receipts/attachments, no policy limits or categories, no tax treatment, no benefits (only reimbursements)."
     },
     {
       "id": "PAY-013",
@@ -1517,9 +1499,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave types, capped at balance) and recovery of outstanding loan balance, added as one-offs to a chosen open month; the leaver is included in that month only for those items. Salary to the exit date comes from the normal exit-month run. No notice-period pay/recovery, gratuity, bonus or tax, no settlement letter/document, no undo (void the one-offs individually; leave days are not restored)."
+      "evidence": "code only, not tested",
+      "limitations": "Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave types, capped at balance) and recovery of outstanding loan balance, added as one-offs to a chosen open month; the leaver is included in that month only for those items. Salary to the exit date comes from the normal exit-month run. No notice-period pay/recovery, gratuity, bonus or tax, no settlement letter/document, no undo (void the one-offs individually; leave days are not restored)."
     },
     {
       "id": "PAY-014",
@@ -1533,9 +1514,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Planned next: one PAYROLL journal on posting, idempotent per run",
-      "notes": "One PAYROLL journal per approved run (expense=gross, net payable, deductions payable), key payroll:<runId>, month-end date, same books currency only; not reversible by hand. Tested on in-memory Mongo."
+      "evidence": "code only, not tested",
+      "limitations": "Planned next: one PAYROLL journal on posting, idempotent per run One PAYROLL journal per approved run (expense=gross, net payable, deductions payable), key payroll:<runId>, month-end date, same books currency only; not reversible by hand. Tested on in-memory Mongo."
     },
     {
       "id": "PAY-015",
@@ -1549,9 +1529,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action",
-      "notes": "CSV only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. Bank details held by payroll (masked in views). No bank-specific formats (NEFT/ACH/SEPA)."
+      "evidence": "code only, not tested",
+      "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action CSV only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. Bank details held by payroll (masked in views). No bank-specific formats (NEFT/ACH/SEPA)."
     },
     {
       "id": "PAY-016",
@@ -1565,9 +1544,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements."
+      "evidence": "code only, not tested",
+      "limitations": "Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements."
     },
     {
       "id": "PAY-017",
@@ -1581,9 +1559,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-018",
@@ -1597,9 +1574,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default",
-      "notes": "Statutory rules held as append-only data (kind, jurisdiction, effective month, numeric parameters, official source link, verified date and by whom); ruleFor() refuses with RULE_MISSING. No rules are seeded and no calculation consumes them yet. CODE ONLY, NOT TESTED."
+      "evidence": "code only, not tested",
+      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default Statutory rules held as append-only data (kind, jurisdiction, effective month, numeric parameters, official source link, verified date and by whom); ruleFor() refuses with RULE_MISSING. No rules are seeded and no calculation consumes them yet. CODE ONLY, NOT TESTED."
     },
     {
       "id": "PAY-019",
@@ -1613,9 +1589,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "",
-      "notes": "Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or variance analysis, no export, no tax or statutory views."
+      "evidence": "code only, not tested",
+      "limitations": "Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or variance analysis, no export, no tax or statutory views."
     },
     {
       "id": "PAY-020",
@@ -1736,6 +1711,48 @@
       "verification": "N/A",
       "evidence": null,
       "limitations": "Depends on statutory deductions"
+    },
+    {
+      "id": "REC-001",
+      "module": "Recruitment",
+      "master_part": null,
+      "category": null,
+      "name": "Requisitions, jobs, candidates, applications, interviews, scorecards, offers, convert to employee",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No public career page, resume upload or parsing, candidate email, background checks or cost-per-hire."
+    },
+    {
+      "id": "INV-001",
+      "module": "Inventory",
+      "master_part": null,
+      "category": null,
+      "name": "Items, warehouses, stock ledger, receive/issue/count/transfer/reserve, weighted-average cost, low stock",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "Nothing posts to accounting; no batches, serials, barcodes scanning or valuation methods besides weighted average."
+    },
+    {
+      "id": "PRC-001",
+      "module": "Procurement",
+      "master_part": null,
+      "category": null,
+      "name": "Suppliers, purchase orders with separate approver, goods receipts into inventory, delivery record",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No supplier invoices, 3-way match, bidding, requisitions with budgets or payments; nothing posts to accounting."
     }
   ]
 }

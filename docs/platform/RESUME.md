@@ -1,3 +1,14 @@
+# RESUME (checkpoint 2026-12-23)
+Phase: batch build, code only. Module: just finished B7 procurement. Next batch: B8 (documents and knowledge).
+Completed this stretch: B3c teams/recognition/headcount; B4 recruitment; B5 CRM support hours + bank statement CSV import; B6 inventory; B7 procurement. Clock-out bug fixed on main (auto clock-out off by default, JWT 30 days).
+Pending: B2 statutory payroll (waits for user's 'start statutory'), ACC-011, B8-B31, then T1-T3 tests.
+Last feature IDs: B7 / PRC-001. Next: B8.
+Files: hr/model+app (teams, recognition, headcount), hr/recruit/*, crm SlaHours, accounting AccStatements, ops/*, inventory/*, procurement/*, frontend api/ops.js, pages/InventoryPage.jsx, ProcurementPage.jsx, hr/PeopleView, hr/RecruitingView, nav, AdminCenter flags.
+DB changes: new collections hr_teams, hr_recognitions, hr_headcount_plans, rec_*, crm sla hours, acc statement lines, ops_roles, inv_*, prc_* (+indexes).
+Tests: none run for B1-B7. Compile and vite build pass. Earlier attendance tests 32 passed, frontend 22 passed (bug-fix branch).
+Defects: see KI-043 to KI-048. No PR to main until all features are done.
+Immediate task: B8.
+
 # RESUME
 ## NEW WAY OF WORKING (user, 2026-12-19): batches, code only, tests at the very end. See BATCH_PLAN.md.
 - B1 DONE (code only, NOT TESTED): payroll calendar (pay day, paid-next-month; payment date on run, payslip, bank file), overtime (one-off), tax declarations (capture and verification), statutory rules framework (append-only data with official source and verified date; ruleFor refuses with RULE_MISSING; nothing seeded). Backend compiles; frontend `vite build` OK. No tests run or written for B1. The existing payroll tests were not rerun after B1; the bank file CSV gained a payment_date column and settings gained three fields.

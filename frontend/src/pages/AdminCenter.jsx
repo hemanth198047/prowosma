@@ -641,6 +641,8 @@ const DEFAULT_FLAGS = [
   { key:"portfolio_view",    label:"Portfolio View",       desc:"Cross-project health and analytics",      group:"Insights" },
   { key:"crm",               label:"CRM",                 desc:"Leads, deals, companies, contacts and the sales tools around them", group:"Business" },
   { key:"accounting",        label:"Accounting",          desc:"Chart of accounts, journal entries, ledger and trial balance", group:"Business" },
+  { key:"inventory",         label:"Inventory",           desc:"Items, warehouses, stock movements and counts", group:"Business" },
+  { key:"procurement",       label:"Procurement",         desc:"Suppliers, purchase orders and goods receipts", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

@@ -1,0 +1,69 @@
+package com.prowosma.backend.ops;
+
+import com.prowosma.backend.config.WorkspaceContext;
+import com.prowosma.backend.model.TeamMember;
+import com.prowosma.backend.model.Workspace;
+import com.prowosma.backend.repository.TeamMemberRepository;
+import com.prowosma.backend.repository.WorkspaceConfigRepository;
+import com.prowosma.backend.repository.WorkspaceRepository;
+import com.prowosma.backend.service.VisibilityService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.stereotype.Component;
+
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Who is calling, in which workspace, and whether they manage the module. The workspace always comes from the signed-in session, never from a request body.
+ * Any member of the workspace can read; changes need a workspace owner or admin, or a manager role for that module. Each module has its own feature switch (on unless an admin turns it off).
+ */
+@Component
+public class OpsContext {
+    public static final String INVENTORY = "inventory", PROCUREMENT = "procurement";
+
+    private final WorkspaceContext workspace;
+    private final WorkspaceConfigRepository configs;
+    private final WorkspaceRepository workspaces;
+    private final TeamMemberRepository members;
+    private final VisibilityService visibility;
+    private final MongoTemplate mongo;
+
+    @Value("${app.ops.enabled:true}")
+    private boolean serverEnabled = true;
+
+    public OpsContext(WorkspaceContext workspace, WorkspaceConfigRepository configs, WorkspaceRepository workspaces, TeamMemberRepository members, VisibilityService visibility, MongoTemplate mongo) {
+        this.workspace = workspace; this.configs = configs; this.workspaces = workspaces; this.members = members; this.visibility = visibility; this.mongo = mongo;
+    }
+
+    public record Ctx(String org, String email, String module, boolean manager) {
+        public void requireManager() { if (!manager) throw OpsException.forbidden("Only managers of this module can do that."); }
+    }
+
+    public boolean isOn(String org, String module) {
+        if (!serverEnabled || org == null) return false;
+        return configs.findByWorkspaceId(org).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get(module))).orElse(true);
+    }
+
+    public Ctx of(String email, String module) {
+        String org = workspace.getWorkspaceId();
+        if (org == null || org.isBlank()) throw OpsException.forbidden("No workspace is selected.");
+        if (!isOn(org, module)) throw new OpsException(HttpStatus.NOT_FOUND, "FEATURE_DISABLED", "This isn't turned on for this workspace. An admin can turn it on under Admin Centre → Feature flags (" + module + ").");
+        String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        if (e.isEmpty()) throw OpsException.forbidden("Sign in first.");
+        boolean restricted;
+        try { restricted = visibility.isRestricted(); } catch (RuntimeException outsideRequest) { restricted = false; }
+        if (restricted) throw OpsException.forbidden("Your access profile doesn't include this.");
+        Optional<Workspace> ws = workspaces.findById(org);
+        String role;
+        if (ws.isPresent() && e.equalsIgnoreCase(ws.get().getOwnerEmail())) role = "OWNER";
+        else role = members.findAllByEmailAndOrganizationId(email, org).stream().findFirst().map(TeamMember::getRole).orElse("NONE");
+        if ("NONE".equals(role)) throw OpsException.forbidden("You aren't a member of this workspace.");
+        boolean manager = "OWNER".equals(role) || "ADMIN".equals(role)
+                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e)), OpsRole.class);
+        return new Ctx(org, e, module, manager);
+    }
+}
