@@ -430,3 +430,17 @@ export const ccTimeline = (type, id) => client.get("/command/timeline", { params
 export const ccActivity = () => cc("get", "/activity");
 export const ccExplain = (term) => client.get("/command/explain", { params: term ? { term } : {} }).then(unwrap);
 export const ccNotBuilt = () => cc("get", "/not-built");
+
+// ───────────── Business workflows ─────────────
+const fl = (m, u, b) => client[m](`/flows${u}`, b).then(unwrap);
+export const flMe = () => fl("get", "/me");
+export const flDefs = () => fl("get", "/definitions");
+export const flLimits = () => fl("get", "/limits");
+export const flList = (type, status) => client.get("/flows/instances", { params: { ...(type ? { type } : {}), ...(status ? { status } : {}) } }).then(unwrap);
+export const flStart = (b) => fl("post", "/instances", b);
+export const flGet = (id) => fl("get", `/instances/${encodeURIComponent(id)}`);
+export const flStep = (id, index, b) => fl("post", `/instances/${encodeURIComponent(id)}/steps/${index}`, b || {});
+export const flCancel = (id, reason) => fl("post", `/instances/${encodeURIComponent(id)}/cancel`, { reason });
+export const flOrderToDelivery = (orderId, b) => fl("post", `/bridges/order-to-delivery/${orderId}`, b);
+export const flIncidentToBug = (incidentId, projectId) => fl("post", `/bridges/incident-to-bug/${incidentId}`, { projectId });
+export const flBridges = () => fl("get", "/bridges");

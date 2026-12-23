@@ -23,7 +23,7 @@ import java.util.Optional;
  */
 @Component
 public class OpsContext {
-    public static final String INVENTORY = "inventory", PROCUREMENT = "procurement", EXPENSE = "expense", ASSETS = "assets", FORMS = "forms", BOARD = "board", COMMERCE = "commerce", MFG = "manufacturing", FIELD = "fieldservice", PLANNING = "planning", DEVQA = "devqa", SUBS = "subscriptions", LOWCODE = "lowcode", SECGOV = "secgov", COMMAND = "command";
+    public static final String INVENTORY = "inventory", PROCUREMENT = "procurement", EXPENSE = "expense", ASSETS = "assets", FORMS = "forms", BOARD = "board", COMMERCE = "commerce", MFG = "manufacturing", FIELD = "fieldservice", PLANNING = "planning", DEVQA = "devqa", SUBS = "subscriptions", LOWCODE = "lowcode", SECGOV = "secgov", COMMAND = "command", FLOWS = "flows";
 
     private final WorkspaceContext workspace;
     private final WorkspaceConfigRepository configs;

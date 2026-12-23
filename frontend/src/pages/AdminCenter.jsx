@@ -661,6 +661,7 @@ const DEFAULT_FLAGS = [
   { key:"lowcode", label:"App builder", desc:"Build your own business apps with tables, formulas, rules and approval", group:"Business" },
   { key:"secgov", label:"Security and governance", desc:"Security and governance records", group:"Business" },
   { key:"command", label:"Command centre", desc:"Setup guide and command centre", group:"Business" },
+  { key:"flows", label:"Business workflows", desc:"Cross-module business workflows", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

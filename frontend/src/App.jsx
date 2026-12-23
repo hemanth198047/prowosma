@@ -103,6 +103,7 @@ const SubscriptionsPage = lazy(() => import("./pages/SubscriptionsPage.jsx"));
 const LowCodePage = lazy(() => import("./pages/LowCodePage.jsx"));
 const SecGovPage = lazy(() => import("./pages/SecGovPage"));
 const CommandCenterPage = lazy(() => import("./pages/CommandCenterPage"));
+const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage"));
 const BusinessOverviewPage = lazy(() => import("./pages/BusinessOverviewPage"));
 const AiGovernancePage = lazy(() => import("./pages/AiGovernancePage"));
 const AutomationHubPage = lazy(() => import("./pages/AutomationHubPage"));
@@ -478,6 +479,7 @@ function AppShell() {
       "/accounting":        "Accounting",
       "/hr":                "HR",
       "/business-overview": "Business overview",
+      "/workflows": "Business workflows",
       "/command": "Command centre",
       "/secgov": "Security and governance",
       "/lowcode": "App builder",
@@ -675,6 +677,7 @@ function AppShell() {
                   <Route path="/lowcode" element={<ProtectedRoute><LowCodePage /></ProtectedRoute>} />
                   <Route path="/secgov" element={<ProtectedRoute><SecGovPage /></ProtectedRoute>} />
                   <Route path="/command" element={<ProtectedRoute><CommandCenterPage /></ProtectedRoute>} />
+                  <Route path="/workflows" element={<ProtectedRoute><WorkflowsPage /></ProtectedRoute>} />
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
                   <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />
