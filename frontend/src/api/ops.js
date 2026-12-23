@@ -410,3 +410,23 @@ export const sgSeal = () => sg("post", "/audit/seal");
 export const sgVerify = () => sg("get", "/audit/verify");
 export const sgLatestSeal = () => sg("get", "/audit/latest-seal");
 export const sgAudit = (module) => client.get("/secgov/audit", { params: module ? { module } : {} }).then(unwrap);
+
+// ───────────── Setup guide and command centre ─────────────
+const cc = (m, u, b) => client[m](`/command${u}`, b).then(unwrap);
+export const ccMe = () => cc("get", "/me");
+export const ccRecommend = (b) => cc("post", "/setup/recommend", b);
+export const ccApply = (b) => cc("post", "/setup/apply", b);
+export const ccUndo = (id) => cc("post", `/setup/${id}/undo`, {});
+export const ccSetups = () => cc("get", "/setup");
+export const ccAttention = () => cc("get", "/attention");
+export const ccHealth = () => cc("get", "/health");
+export const ccBriefing = () => cc("get", "/briefing");
+export const ccDecisions = (q) => client.get("/command/decisions", { params: q ? { q } : {} }).then(unwrap);
+export const ccAddDecision = (b) => cc("post", "/decisions", b);
+export const ccFeedback = () => cc("get", "/feedback");
+export const ccAddFeedback = (b) => cc("post", "/feedback", b);
+export const ccTriage = (id, status, reply) => cc("post", `/feedback/${id}/triage`, { status, reply });
+export const ccTimeline = (type, id) => client.get("/command/timeline", { params: { type, id } }).then(unwrap);
+export const ccActivity = () => cc("get", "/activity");
+export const ccExplain = (term) => client.get("/command/explain", { params: term ? { term } : {} }).then(unwrap);
+export const ccNotBuilt = () => cc("get", "/not-built");
