@@ -368,3 +368,25 @@ export const sbInvoiceAct = (id, act, b) => sb("post", `/invoices/${id}/${act}`,
 export const sbDunning = (apply) => (apply ? client.post("/subscriptions/dunning/apply").then(unwrap) : sb("get", "/dunning"));
 export const sbRevenue = () => sb("get", "/revenue");
 export const sbReport = () => sb("get", "/report");
+
+// ───────────── Low-code apps ─────────────
+const lc = (m, u, b) => client[m](`/lowcode${u}`, b).then(unwrap);
+export const lcMe = () => lc("get", "/me");
+export const lcApps = () => lc("get", "/apps");
+export const lcCreate = (b) => lc("post", "/apps", b);
+export const lcImport = (b) => lc("post", "/apps/import", b);
+export const lcApp = (id) => lc("get", `/apps/${id}`);
+export const lcSaveDraft = (id, definition) => lc("put", `/apps/${id}/draft`, { definition });
+export const lcDefinition = (id, env) => client.get(`/lowcode/apps/${id}/definition`, { params: { env } }).then(unwrap);
+export const lcExport = (id, which) => client.get(`/lowcode/apps/${id}/export`, { params: { which } }).then(unwrap);
+export const lcPublish = (id, act) => lc("post", `/apps/${id}/${act}`, {});
+export const lcVersions = (id) => lc("get", `/apps/${id}/versions`);
+export const lcVersionAct = (id, act, v) => lc("post", `/apps/${id}/${act}/${v}`, {});
+export const lcRecords = (id, object, params) => client.get(`/lowcode/apps/${id}/records/${object}`, { params }).then(unwrap);
+export const lcAddRecord = (id, object, env, b) => client.post(`/lowcode/apps/${id}/records/${object}`, b, { params: { env } }).then(unwrap);
+export const lcEditRecord = (id, rid, env, b) => client.put(`/lowcode/apps/${id}/record/${rid}`, b, { params: { env } }).then(unwrap);
+export const lcDelRecord = (id, rid, env) => client.delete(`/lowcode/apps/${id}/record/${rid}`, { params: { env } }).then(unwrap);
+export const lcApproval = (id, rid, env, action, note) => client.post(`/lowcode/apps/${id}/record/${rid}/${action}`, { note }, { params: { env } }).then(unwrap);
+export const lcDashboard = (id, name, env) => client.get(`/lowcode/apps/${id}/dashboards/${encodeURIComponent(name)}`, { params: { env } }).then(unwrap);
+export const lcNotifications = () => lc("get", "/notifications");
+export const lcTry = (expr, values) => lc("post", "/try-expression", { expr, values });
