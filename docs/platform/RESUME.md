@@ -44,3 +44,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - HR-018: hybrid-day planning (HrWorkPlans, /api/hr/work-plan/*, WorkPlanSection in Attendance). Timesheet approval was already in schedule module; inventory corrected. Tests: HrWorkPlanApiTest 4, WorkPlan.test 3, hr frontend 66, vite build clean.
 - Known: UI picks days using browser UTC date; server uses its own local date (edge near midnight).
 - Next: batch 5 (HR-019 benefits or HR-022 succession).
+
+## Checkpoint (batch 5 of 5)
+- HR-022: succession planning (HrSuccession, /api/hr/succession, SuccessionSection in Workforce tab). Tests: HrSuccessionApiTest 5, Succession.test 4, hr frontend 70, vite build clean.
+- All 5 requested batches coded. Next: fix KI-099 flake, run both full suites, advisor, final report.

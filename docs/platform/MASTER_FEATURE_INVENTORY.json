@@ -1259,8 +1259,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-23 (row was stale): headcount plans exist (HrHeadcountPlan). Not found: succession planning."
+      "evidence": "HrSuccessionApiTest (5), Succession.test.jsx (4).",
+      "limitations": "Headcount plans exist (HrHeadcountPlan). Succession planning added 2026-12-23 (HrSuccession): HR-admin-only named successors per role with readiness, gaps flagged for roles with one holder and nobody named. Not done: talent pools or 9-box grids, skills-based successor suggestions, notifying anyone, succession for named positions rather than designations."
     },
     {
       "id": "HR-023",

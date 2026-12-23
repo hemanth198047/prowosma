@@ -192,3 +192,6 @@ export const getStatKinds = () => client.get("/hr/payroll/statutory/kinds").then
 export const getMyWorkPlan = (from, to) => client.get("/hr/work-plan/mine", { params: { from, to } }).then(unwrap);
 export const setMyWorkPlan = (date, mode) => client.put(`/hr/work-plan/mine/${date}`, { mode }).then(unwrap);
 export const getTeamWorkPlan = (from, to) => client.get("/hr/work-plan/team", { params: { from, to } }).then(unwrap);
+export const getSuccessionPlan = () => client.get("/hr/succession").then(unwrap);
+export const addSuccessor = (body) => client.post("/hr/succession", body).then(unwrap);
+export const removeSuccessor = (id) => client.delete(`/hr/succession/${id}`);

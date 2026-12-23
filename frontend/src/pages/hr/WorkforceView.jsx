@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getWorkforce } from "../../api/hr";
+import SuccessionSection from "./SuccessionSection";
 
 /** Headcount, joiners, leavers and attrition. Counts people only, never pay. */
 export default function WorkforceView() {
@@ -17,6 +18,7 @@ export default function WorkforceView() {
       <ul>{Object.entries(data.currentByDepartment).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>
       <h3>Why people left in this period</h3>
       {Object.keys(data.exitReasons).length === 0 ? <p className="muted">Nobody left.</p> : <ul>{Object.entries(data.exitReasons).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>}
+      <SuccessionSection />
     </div>
   );
 }

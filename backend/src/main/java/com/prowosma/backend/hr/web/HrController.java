@@ -26,6 +26,7 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrPromotions promos;
     private final com.prowosma.backend.hr.app.HrSkills skills;
     private final com.prowosma.backend.hr.app.HrWorkPlans plans;
+    private final com.prowosma.backend.hr.app.HrSuccession succession;
     private final com.prowosma.backend.hr.app.HrGrievances cases;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
     private final com.prowosma.backend.hr.app.HrPeopleGroups groups;
@@ -34,7 +35,7 @@ public class HrController {
     private final com.prowosma.backend.hr.payroll.HrPayroll pay;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups, com.prowosma.backend.hr.app.HrWorkPlans plans) { this.plans = plans; this.groups = groups; this.skills = skills; this.cases = cases; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups, com.prowosma.backend.hr.app.HrWorkPlans plans, com.prowosma.backend.hr.app.HrSuccession succession) { this.succession = succession; this.plans = plans; this.groups = groups; this.skills = skills; this.cases = cases; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -126,6 +127,9 @@ public class HrController {
     @GetMapping("/work-plan/mine") public List<Map<String, Object>> myWorkPlan(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return plans.mine(ctx(a), from, to); }
     @PutMapping("/work-plan/mine/{date}") public Map<String, Object> setMyWorkPlan(Authentication a, @PathVariable String date, @RequestBody Map<String, Object> b) { return plans.setMine(ctx(a), date, b.get("mode") == null ? null : String.valueOf(b.get("mode"))); }
     @GetMapping("/work-plan/team") public List<Map<String, Object>> teamWorkPlan(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return plans.team(ctx(a), from, to); }
+    @GetMapping("/succession") public Map<String, Object> successionPlan(Authentication a) { return succession.plan(ctx(a)); }
+    @PostMapping("/succession") public ResponseEntity<Map<String, Object>> addSuccessor(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(succession.add(ctx(a), b.get("designationId") == null ? null : String.valueOf(b.get("designationId")), b.get("employeeId") == null ? null : String.valueOf(b.get("employeeId")), b.get("readiness") == null ? null : String.valueOf(b.get("readiness")), b.get("notes") == null ? null : String.valueOf(b.get("notes")))); }
+    @DeleteMapping("/succession/{id}") public ResponseEntity<Void> removeSuccessor(Authentication a, @PathVariable String id) { succession.remove(ctx(a), id); return ResponseEntity.noContent().build(); }
     @GetMapping("/skills") public List<Map<String, Object>> skillCatalogue(Authentication a) { return skills.catalogue(ctx(a)); }
     @PostMapping("/skills") public ResponseEntity<Map<String, Object>> addSkill(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(skills.saveSkill(ctx(a), null, b)); }
     @PutMapping("/skills/{id}") public Map<String, Object> editSkill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return skills.saveSkill(ctx(a), id, b); }
