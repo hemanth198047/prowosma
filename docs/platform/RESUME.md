@@ -1,3 +1,11 @@
+# RESUME (checkpoint 2026-12-23, after B12)
+Phase: batch build, code only. Just finished B8-B12 (files, chat extras, time and scheduling, automation, business overview). Next: B13 AI platform (Part 19).
+New collections: file_folders, file_items, file_shares, chat_pins/saved/reads/scheduled/polls/votes/status, sch_hours/sheets/types/bookings/locks/resources, bi_thresholds, bi_snapshots, plus new fields on automations and channel_messages.
+Open routes added (no login): /api/public/files/**, /api/public/booking/**.
+Existing code changed: TaskService (time-log guard, automation events), AutomationService (trigger narrowing, hourly limit, CREATE_TASK), ChannelController (canSeeChannel), Channels.jsx (pin/save/make-task, polls), Automations.jsx (create-task action).
+Tests: none run for B1-B12. Compile and vite build pass; nav config test passes.
+Defects: KI-043 to KI-054. No PR to main until all features are done. B2 statutory waits for 'start statutory'.
+
 # RESUME (checkpoint 2026-12-23)
 Phase: batch build, code only. Module: just finished B7 procurement. Next batch: B8 (documents and knowledge).
 Completed this stretch: B3c teams/recognition/headcount; B4 recruitment; B5 CRM support hours + bank statement CSV import; B6 inventory; B7 procurement. Clock-out bug fixed on main (auto clock-out off by default, JWT 30 days).

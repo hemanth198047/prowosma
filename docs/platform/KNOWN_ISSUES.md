@@ -85,3 +85,10 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-046: Bank statement CSV import accepts yyyy-MM-dd dates only, max 5000 lines.
 - KI-047: Support-hours SLA applies only to tickets created or re-prioritised after the hours are saved.
 - KI-048: Existing payroll tests not rerun since B1 (bank CSV gained payment_date).
+
+- KI-049: Before B11, automation rules for task events (TASK_CREATED, TASK_STATUS_CHANGED) were never fired by the app; only schedule, inbound webhook and the test button ran. B11 wires TASK_CREATED and TASK_STATUS_CHANGED. The other listed triggers (overdue, assigned, goal, sprint, project) are still not emitted.
+- KI-050: AutomationService.getById and a few older automation endpoints do not check the workspace of the rule (pre-existing). The new hub endpoints do.
+- KI-051: Timesheet locking is enforced only through TaskService.addTimeLog/deleteTimeLog. Other ways of changing a task's time logs, if any, bypass it.
+- KI-052: Booking pages and scheduled chat messages send no emails or notifications to outsiders; the confirmation page shows a private cancel link.
+- KI-053: Public share and booking links rely on the shared rate limiter plus per-link attempt counters; no CAPTCHA.
+- KI-054: Part 15 (meetings) not audited in B9.

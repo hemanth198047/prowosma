@@ -1753,6 +1753,76 @@
       "authors_status": null,
       "research_confidence": null,
       "limitations": "No supplier invoices, 3-way match, bidding, requisitions with budgets or payments; nothing posts to accounting."
+    },
+    {
+      "id": "DOC-010",
+      "module": "Documents and files",
+      "master_part": 17,
+      "category": null,
+      "name": "File library: folders with sharing, versions, check-out, share links with expiry/password/limit, recycle bin, retention, legal hold, quota",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No content search or OCR, previews limited to images and PDF, no co-editing of uploaded files, PDF tools, watermarks, conversion, comparison, backup/restore, approvals or e-acceptance on files."
+    },
+    {
+      "id": "COM-010",
+      "module": "Team communication",
+      "master_part": 16,
+      "category": null,
+      "name": "Chat extras: pins, saved messages, unread counts, read receipts (private), scheduled messages, polls, search with filters, chosen status, message to task",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No calls, screen share, live presence or typing indicators, guests, bots, retention, moderation, voice messages, message to ticket or document, e-mail or push for scheduled messages."
+    },
+    {
+      "id": "TIM-010",
+      "module": "Time and scheduling",
+      "master_part": 24,
+      "category": null,
+      "name": "Working hours, weekly timesheets with approval/locking/reopen (enforced when logging time), utilization, booking pages with round-robin, room and equipment reservations, ICS export",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No emails or reminders, no outside calendar sync or ICS import, no group or recurring appointments, leave not in capacity, no rounding, cost/billing rates, invoices from timesheets, focus time or suggested times."
+    },
+    {
+      "id": "AUT-010",
+      "module": "Automation",
+      "master_part": 20,
+      "category": null,
+      "name": "Task events now fire automation rules; trigger narrowing; hourly rate limit; create-task action; templates; copy; monitoring",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No parallel branches, loops, delays, outbound HTTP (needs destination allowlist and credential vault), retries, failure emails, sub-workflows or canvas. TASK_OVERDUE, TASK_ASSIGNED, goal, sprint and project triggers still not emitted."
+    },
+    {
+      "id": "BI-010",
+      "module": "Analytics and BI",
+      "master_part": 21,
+      "category": null,
+      "name": "Business overview: headline metrics across modules with definitions, alert limits, recorded history, CSV export",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": null,
+      "evidence": "code only, not tested",
+      "source": null,
+      "authors_status": null,
+      "research_confidence": null,
+      "limitations": "No dashboard designer, pivots, charts, scheduled or emailed reports, forecasting, anomaly detection, notifications on breach."
     }
   ]
 }

@@ -47,3 +47,7 @@ About 32 build batches plus 3 test batches. This is an estimate: a batch is a mo
 ## Status update (2026-12-23)
 B3c (teams, recognition, headcount plans), B4 (recruitment), B5 (CRM support-hours SLA, bank statement CSV import), B6 (inventory), B7 (procurement) are DONE as code only: backend compiles, frontend builds, no tests written or run.
 Still open from these: ACC-011 multi-currency, rest of ACC-012, CRM segments/forms/journeys/surveys/escalations, procurement budgets/invoices/3-way match. B2 (statutory payroll) still waits for the user's go-ahead. Next: B8 documents and knowledge.
+
+## Status update (2026-12-23, second set)
+B8 file library, B9 chat extras (Part 16 only), B10 time and scheduling, B11 automation (task events wired, limits, templates, monitoring), B12 business overview are DONE as code only: backend compiles, frontend builds, no tests.
+B9 note: Part 15 (meetings) was NOT audited or extended; the existing meeting assistant stays as is. B13 onward unchanged. Next: B13 AI platform (Part 19).
