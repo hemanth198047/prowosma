@@ -58,7 +58,11 @@ public class CrmContext {
     }
 
     public Ctx of(String email) {
-        String org = workspace.getWorkspaceId();
+        return forOrg(workspace.getWorkspaceId(), email);
+    }
+
+    /** Same checks for a named workspace, for jobs that run outside a request. (An access profile that hides the CRM can only be judged inside a request, so a job does not apply it.) */
+    public Ctx forOrg(String org, String email) {
         if (org == null || org.isBlank()) throw CrmException.forbidden("No workspace is selected.");
         feature.require(org);
         String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);

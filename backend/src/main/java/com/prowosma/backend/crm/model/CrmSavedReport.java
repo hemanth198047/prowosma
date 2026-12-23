@@ -18,4 +18,7 @@ public class CrmSavedReport extends CrmBase {
     /** Allowed keys: owner (email), from, to (YYYY-MM-DD). */
     private Map<String, String> filters = new LinkedHashMap<>();
     private boolean shared;
+    /** null (not scheduled), DAILY, WEEKLY or MONTHLY. When set, the report is e-mailed to its owner, run with the owner's own access. */
+    private String schedule;
+    private java.time.Instant lastSentAt;
 }

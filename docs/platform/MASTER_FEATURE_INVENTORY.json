@@ -318,11 +318,11 @@
       "name": "Scheduled delivery, PDF export, dashboard builder",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
+      "evidence": "backend CrmScheduledReportsTest (4) passed 2026-12-23 with e-mail mocked",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): report tables, saved reports and CSV export exist. Not found: scheduled delivery, PDF export, dashboard builder."
+      "limitations": "Report tables, saved reports and CSV export existed. Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or monthly to its owner only, run with the owner's own access, as an HTML table of up to 100 rows (no attachment); an access profile that hides the CRM is not checked by the job. Not done: PDF export, sending to other people, dashboard builder."
     },
     {
       "id": "CRM-021",

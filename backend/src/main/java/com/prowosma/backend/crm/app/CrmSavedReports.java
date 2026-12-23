@@ -12,7 +12,7 @@ import java.util.*;
 /** Saved report definitions and CSV export of any report. A report is private to its creator unless shared; running it always applies the runner's own access. */
 @Service
 public class CrmSavedReports {
-    static final Set<String> FIELDS = Set.of("name", "section", "filters", "shared");
+    static final Set<String> FIELDS = Set.of("name", "section", "filters", "shared", "schedule");
     static final int MAX_PER_PERSON = 50;
     private final CrmStore store;
     private final CrmAudit audit;
@@ -43,6 +43,61 @@ public class CrmSavedReports {
         String p = CrmReportTables.filterProblem(r.getFilters());
         if (p != null) throw CrmException.invalid(p);
         r.getFilters().values().removeIf(v -> v == null || v.isBlank());
+        if (r.getSchedule() != null && r.getSchedule().isBlank()) r.setSchedule(null);
+        if (r.getSchedule() != null && !Set.of("DAILY", "WEEKLY", "MONTHLY").contains(r.getSchedule())) throw CrmException.invalid("Schedule is DAILY, WEEKLY or MONTHLY, or leave it empty.");
+    }
+
+    // ── scheduled delivery ───────────────────────────────────────────────────
+    private com.prowosma.backend.service.EmailService email;
+    private CrmContext context;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDelivery(com.prowosma.backend.service.EmailService email, CrmContext context) { this.email = email; this.context = context; }
+
+    /** Every morning: scheduled reports that are due are run with their owner's own access and e-mailed to that owner only. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 30 6 * * *")
+    public void deliverDueReports() { try { deliverDue(java.time.Instant.now()); } catch (RuntimeException e) { /* next morning retries */ } }
+
+    /** Returns how many reports were sent. */
+    public int deliverDue(java.time.Instant now) {
+        if (email == null || context == null) return 0;
+        int sent = 0;
+        for (CrmSavedReport r : store.mongo().find(Query.query(Criteria.where("schedule").ne(null).and("archived").is(false)).limit(500), CrmSavedReport.class)) {
+            if (!due(r, now)) continue;
+            try {
+                CrmContext.Ctx owner = context.forOrg(r.getOrganizationId(), r.getOwnerEmail());
+                CrmObject src = CrmReportTables.SOURCE.get(r.getSection());
+                if (src == null || !owner.can(src, CrmAction.READ)) continue;           // the owner lost access since scheduling: send nothing
+                CrmReportTables.Table t = tables.table(owner, r.getSection(), r.getFilters());
+                boolean ok = email.sendHtmlEmailForWorkspace(r.getOrganizationId(), r.getOwnerEmail(), null, "Report: " + r.getName(), html(r, t));
+                if (ok) {
+                    store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("lastSentAt", now), CrmSavedReport.class);
+                    sent++;
+                }
+            } catch (RuntimeException e) { /* one failing report must not stop the rest */ }
+        }
+        return sent;
+    }
+
+    static boolean due(CrmSavedReport r, java.time.Instant now) {
+        if (r.getSchedule() == null) return false;
+        if (r.getLastSentAt() == null) return true;
+        long hours = java.time.Duration.between(r.getLastSentAt(), now).toHours();
+        return switch (r.getSchedule()) { case "DAILY" -> hours >= 20; case "WEEKLY" -> hours >= 6 * 24 + 12; case "MONTHLY" -> hours >= 27 * 24; default -> false; };
+    }
+
+    private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;"); }
+
+    private static String html(CrmSavedReport r, CrmReportTables.Table t) {
+        StringBuilder b = new StringBuilder("<p>Your scheduled report <b>").append(esc(r.getName())).append("</b> (").append(esc(r.getSchedule().toLowerCase(Locale.ROOT))).append(").</p><table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr>");
+        for (String c : t.columns()) b.append("<th>").append(esc(c)).append("</th>");
+        b.append("</tr>");
+        int n = 0;
+        for (List<String> row : t.rows()) { if (n++ >= 100) break; b.append("<tr>"); for (String c : row) b.append("<td>").append(esc(c)).append("</td>"); b.append("</tr>"); }
+        b.append("</table>");
+        if (t.rows().size() > 100) b.append("<p>Showing the first 100 of ").append(t.rows().size()).append(" rows. Open the report in the CRM for the rest.</p>");
+        if (t.partial()) b.append("<p>This report is partial: some records were not included.</p>");
+        return b.toString();
     }
 
     public CrmSavedReport create(CrmContext.Ctx ctx, Map<String, Object> body) {
