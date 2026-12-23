@@ -119,3 +119,19 @@ export const addAllToGoogle = (timezone) => client.post("/crm/calendar/google/ad
 export const addActivityToGoogle = (id, timezone) => client.post(`/crm/activities/${id}/google-event`, { timezone }).then(unwrap);
 export const getSupportHours = () => client.get("/crm/support-hours").then(unwrap);
 export const saveSupportHours = (body) => client.put("/crm/support-hours", body).then(unwrap);
+
+// Service desk extras
+export const getDeskConfig = () => client.get("/crm/desk/config").then(unwrap);
+export const saveDeskConfig = (b) => client.put("/crm/desk/config", b).then(unwrap);
+export const listCanned = () => client.get("/crm/desk/canned").then(unwrap);
+export const createCanned = (b) => client.post("/crm/desk/canned", b).then(unwrap);
+export const deleteCanned = (id) => client.delete(`/crm/desk/canned/${id}`);
+export const renderCanned = (id, ticketId) => client.get(`/crm/desk/canned/${id}/render`, { params: { ticketId } }).then(unwrap);
+export const mergeTicket = (id, targetId) => client.post(`/crm/desk/tickets/${id}/merge`, { targetId }).then(unwrap);
+export const splitTicket = (id, b) => client.post(`/crm/desk/tickets/${id}/split`, b).then(unwrap);
+export const ticketChildren = (id) => client.get(`/crm/desk/tickets/${id}/children`).then(unwrap);
+export const ticketCsatLink = (id) => client.post(`/crm/desk/tickets/${id}/csat-link`).then(unwrap);
+export const deskAnalytics = (days) => client.get("/crm/desk/analytics", { params: { days } }).then(unwrap);
+export const getCsat = (token) => client.get(`/public/crm/desk/csat/${encodeURIComponent(token)}`).then(unwrap);
+export const answerCsat = (token, b) => client.post(`/public/crm/desk/csat/${encodeURIComponent(token)}`, b).then(unwrap);
+export const submitWebTicket = (key, b) => client.post(`/public/crm/desk/web/${encodeURIComponent(key)}`, b).then(unwrap);

@@ -26,6 +26,9 @@ public class CrmIndexes {
                 ensure(c, on("organizationId", "archived", "ownerEmail"));
                 ensure(c, new Index().on("organizationId", Sort.Direction.ASC).on("createdAt", Sort.Direction.DESC));
             }
+            ensure("crm_tickets", on("organizationId", "parentId"));
+            ensure("crm_tickets", on("csatTokenHash"));
+            ensure("crm_desk_config", on("webFormKey"));
             ensure("crm_companies", on("organizationId", "nameKey"));
             ensure("crm_companies", on("organizationId", "domains"));
             ensure("crm_contacts", on("organizationId", "emails"));

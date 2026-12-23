@@ -21,6 +21,10 @@ public class CrmServiceDesk {
     private final CrmAudit audit;
     private final CrmAutomation automation;
 
+    /** Set by Spring after construction (lazy, because the extras call back into this service). Absent in hand-built tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false) @org.springframework.context.annotation.Lazy
+    private CrmDeskPlus plus;
+
     public CrmServiceDesk(CrmStore store, CrmAudit audit, CrmAutomation automation) { this.store = store; this.audit = audit; this.automation = automation; }
 
     // ── support hours ────────────────────────────────────────────────────────
@@ -84,6 +88,7 @@ public class CrmServiceDesk {
         t.setResponseDueAt(slaDue(ctx.org(), now, tg.response(), 0)); t.setResolutionDueAt(slaDue(ctx.org(), now, tg.resolution(), 0));
         t.setNumber(String.format("T-%05d", store.nextNumber(ctx.org(), "ticket")));
         t.setStatus("OPEN");
+        if (plus != null) plus.route(ctx, t, body.get("ownerEmail") != null && !String.valueOf(body.get("ownerEmail")).isBlank());
         CrmTicket saved = store.insert(t, ctx, CrmObject.TICKET);
         audit.record(ctx, "CREATE", "TICKET", saved.getId(), Map.of("number", Arrays.asList(null, saved.getNumber()), "priority", Arrays.asList(null, saved.getPriority())), null);
         automation.fire(ctx, "TICKET_CREATED", "TICKET", saved.getId(), saved);
@@ -120,6 +125,7 @@ public class CrmServiceDesk {
         if ("CLOSED".equals(before) && !"OPEN".equals(status)) throw CrmException.conflict("CLOSED", "A closed ticket can only be reopened.");
         if ("RESOLVED".equals(status) && (resolution == null || resolution.isBlank())) throw CrmException.invalid("Describe how this was resolved.");
         if ("CLOSED".equals(status) && !"RESOLVED".equals(before)) throw CrmException.conflict("NOT_RESOLVED", "Resolve the ticket before closing it.");
+        if (plus != null) plus.guardParent(ctx, t, status);
         Instant now = Instant.now();
         if ("WAITING_CUSTOMER".equals(before) && t.getWaitingSince() != null) {
             long paused = java.time.Duration.between(t.getWaitingSince(), now).getSeconds();

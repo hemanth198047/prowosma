@@ -69,6 +69,9 @@ const CrmList = lazy(() => import("./pages/crm/CrmList"));
 const CrmRecord = lazy(() => import("./pages/crm/RecordRouter"));
 const DealsBoard = lazy(() => import("./pages/crm/DealsBoard"));
 const CrmSupportHours = lazy(() => import("./pages/crm/SupportHoursView"));
+const CrmDesk = lazy(() => import("./pages/crm/DeskView"));
+const CsatPage = lazy(() => import("./pages/crm/CsatPage"));
+const WebTicketPage = lazy(() => import("./pages/crm/WebTicketPage"));
 const CrmSuccess = lazy(() => import("./pages/crm/SuccessView"));
 const CrmReports = lazy(() => import("./pages/crm/ReportsView"));
 const CrmAutomations = lazy(() => import("./pages/crm/AutomationView"));
@@ -372,7 +375,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/support/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -511,6 +514,8 @@ function AppShell() {
         <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
         <Route path="/book/:publicId" element={<Suspense fallback={null}><BookingPage /></Suspense>} />
         <Route path="/booking/cancel/:token" element={<Suspense fallback={null}><CancelBookingPage /></Suspense>} />
+        <Route path="/csat/:token" element={<Suspense fallback={null}><CsatPage /></Suspense>} />
+        <Route path="/support/:key" element={<Suspense fallback={null}><WebTicketPage /></Suspense>} />
         <Route path="/shared-file/:token" element={<Suspense fallback={null}><SharedFilePage /></Suspense>} />
       </Routes>
     );
@@ -672,6 +677,7 @@ function AppShell() {
                     {["quotes", "contracts", "products", "partners", "campaigns", "tickets", "articles"].map((k) => <Route key={k} path={k} element={<CrmList kind={k} />} />)}
                     <Route path="success" element={<CrmSuccess />} />
                     <Route path="support-hours" element={<CrmSupportHours />} />
+                    <Route path="desk" element={<CrmDesk />} />
                     <Route path="reports" element={<CrmReports />} />
                     <Route path="automations" element={<CrmAutomations />} />
                     <Route path="data" element={<CrmData />} />

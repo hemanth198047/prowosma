@@ -42,6 +42,7 @@ public class RoleGuardFilter extends OncePerRequestFilter {
             "/api/webhooks/email/",
             "/api/inbound-events/",
             "/api/public/crm/sign/",
+            "/api/public/crm/desk/",
             "/api/public/files/",
             "/api/public/booking/",
             "/swagger-ui",

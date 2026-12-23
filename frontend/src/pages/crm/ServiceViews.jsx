@@ -3,6 +3,7 @@ import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom
 import { addTicketComment, emailTicketReply, campaignPerformance, getRecord, publishArticle, setTicketStatus, startRenewal, terminateContract, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
+import { listCanned, renderCanned, mergeTicket, splitTicket, ticketChildren, ticketCsatLink } from "../../api/crm";
 import { money } from "./crmConfig";
 
 function useRecord(kind, id, fallback) {
@@ -28,6 +29,13 @@ export function TicketRecord() {
   const [resolution, setResolution] = useState("");
   const [mailing, setMailing] = useState(false);
   const [mailError, setMailError] = useState("");
+  const [canned, setCanned] = useState([]);
+  const [children, setChildren] = useState([]);
+  const [link, setLink] = useState("");
+  const [mergeTo, setMergeTo] = useState("");
+  const [splitSubject, setSplitSubject] = useState("");
+  useEffect(() => { listCanned().then(setCanned).catch(() => setCanned([])); }, []);
+  useEffect(() => { ticketChildren(id).then(setChildren).catch(() => setChildren([])); }, [id, t?.version]);
   if (error) return <Gone kind="tickets" text="Can't open this ticket" error={error} />;
   if (!t) return <p role="status">Loading…</p>;
   const act = async (fn, ok) => { try { setRec(await fn()); show(ok, "success"); } catch (e) { show(apiErrorMessage(e, "That didn't work."), "error"); } };
@@ -49,6 +57,10 @@ export function TicketRecord() {
         <div><dt>Resolution</dt><dd>{SLA_LABEL[t.resolutionState] || "—"}{t.resolutionDueAt ? ` · due ${new Date(t.resolutionDueAt).toLocaleString()}` : ""}</dd></div>
         <div><dt>Assigned to</dt><dd>{t.ownerEmail || "—"}</dd></div>
       </dl>
+      {t.escalationLevel > 0 && <p role="status"><strong>Escalated</strong> (level {t.escalationLevel}) {t.escalatedAt ? `on ${new Date(t.escalatedAt).toLocaleString()}` : ""}</p>}
+      {t.parentId && <p>Child of <Link to={`/crm/tickets/${t.parentId}`}>another ticket</Link></p>}
+      {children.length > 0 && <p>Child tickets: {children.map((c) => <Link key={c.id} to={`/crm/tickets/${c.id}`} style={{ marginRight: 8 }}>{c.number} ({c.status.replace("_", " ")})</Link>)}</p>}
+      {t.csatScore != null && <p>Customer rating: <strong>{t.csatScore}/5</strong>{t.npsScore != null ? ` · would recommend ${t.npsScore}/10` : ""}{t.csatComment ? ` · "${t.csatComment}"` : ""}</p>}
       {t.description && <p>{t.description}</p>}
       {t.resolution && <p><strong>Resolution:</strong> {t.resolution}</p>}
       <div className="crm-actions">
@@ -66,6 +78,21 @@ export function TicketRecord() {
           <button type="button" className="btn-secondary" onClick={() => setResolving(false)}>Cancel</button>
         </span>
       )}
+      {canEdit && (
+        <details className="crm-panel">
+          <summary>More: merge, split, customer feedback</summary>
+          <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+            <label>Merge this ticket into (ticket id from its address)<input value={mergeTo} onChange={(e) => setMergeTo(e.target.value.trim())} placeholder="Paste the other ticket's id" /></label>
+            <button type="button" className="btn-secondary" disabled={!mergeTo} onClick={async () => { try { await mergeTicket(id, mergeTo); show("Merged. This ticket is now closed and points to the other one.", "success"); window.location.assign(`/crm/tickets/${mergeTo}`); } catch (e) { show(apiErrorMessage(e, "Couldn't merge."), "error"); } }}>Merge</button>
+            <label>Open a child ticket<input value={splitSubject} onChange={(e) => setSplitSubject(e.target.value)} placeholder="Subject of the child ticket" /></label>
+            <button type="button" className="btn-secondary" disabled={!splitSubject.trim()} onClick={async () => { try { const c = await splitTicket(id, { subject: splitSubject.trim() }); setSplitSubject(""); show(`Opened ${c.number}`, "success"); setChildren(await ticketChildren(id)); } catch (e) { show(apiErrorMessage(e, "Couldn't open the child ticket."), "error"); } }}>Open child ticket</button>
+            {["RESOLVED", "CLOSED"].includes(t.status) && t.csatScore == null && (
+              <><button type="button" className="btn-secondary" onClick={async () => { try { const r = await ticketCsatLink(id); setLink(`${window.location.origin}${r.path}`); } catch (e) { show(apiErrorMessage(e, "Couldn't make a link."), "error"); } }}>Get a customer feedback link</button>
+                {link && <p>Send this to the customer (it is shown only now, and works for 30 days): <code>{link}</code></p>}</>
+            )}
+          </div>
+        </details>
+      )}
       <h3>Conversation</h3>
       <ul className="crm-timeline">
         {t.comments.length === 0 && <li className="crm-muted">No replies yet.</li>}
@@ -73,6 +100,7 @@ export function TicketRecord() {
       </ul>
       {canEdit && (
         <form className="crm-activity-form" aria-label="Reply" onSubmit={(e) => { e.preventDefault(); act(() => addTicketComment(id, body, internal), internal ? "Note added" : "Reply added").then(() => setBody("")); }}>
+          {canned.length > 0 && <select aria-label="Insert a canned reply" value="" onChange={async (e) => { if (!e.target.value) return; try { const r = await renderCanned(e.target.value, id); setBody((b) => (b ? b + "\n" : "") + r.text); } catch (x) { show(apiErrorMessage(x, "Couldn't insert that reply."), "error"); } }}><option value="">Insert a canned reply…</option>{canned.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
           <textarea aria-label="Reply text" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply or an internal note" />
           <label><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal note (not for the customer)</label>
           <button type="submit" className="btn-primary" disabled={!body.trim()}>{internal ? "Add note" : "Send reply"}</button>
