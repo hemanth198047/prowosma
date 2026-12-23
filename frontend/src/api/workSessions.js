@@ -9,3 +9,4 @@ export const stopWork       = (note)              => client.post(`${BASE}/stop`,
 export const getProjectTime = (projectId, params) => client.get(`${BASE}/project/${projectId}`, { ...fresh, params });
 export const exportTime     = (params)            => client.get(`${BASE}/export.csv`, { ...fresh, params, responseType: "blob" });
 export const deleteSession  = (id)                => client.delete(`${BASE}/${id}`);
+export const getEditorTimer = ()                  => client.get(`${BASE}/editor-timer`, fresh);
