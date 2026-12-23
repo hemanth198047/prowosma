@@ -135,3 +135,23 @@ export const deskAnalytics = (days) => client.get("/crm/desk/analytics", { param
 export const getCsat = (token) => client.get(`/public/crm/desk/csat/${encodeURIComponent(token)}`).then(unwrap);
 export const answerCsat = (token, b) => client.post(`/public/crm/desk/csat/${encodeURIComponent(token)}`, b).then(unwrap);
 export const submitWebTicket = (key, b) => client.post(`/public/crm/desk/web/${encodeURIComponent(key)}`, b).then(unwrap);
+
+// Marketing extras
+export const mktLists = () => client.get("/crm/mkt/lists").then(unwrap);
+export const mktSaveList = (id, b) => (id ? client.put(`/crm/mkt/lists/${id}`, b) : client.post("/crm/mkt/lists", b)).then(unwrap);
+export const mktDeleteList = (id) => client.delete(`/crm/mkt/lists/${id}`);
+export const mktPreview = (id) => client.get(`/crm/mkt/lists/${id}/preview`).then(unwrap);
+export const mktExport = (id) => client.get(`/crm/mkt/lists/${id}/export.csv`, { responseType: "blob" }).then(unwrap);
+export const mktSuppressions = () => client.get("/crm/mkt/suppressions").then(unwrap);
+export const mktSuppress = (b) => client.post("/crm/mkt/suppressions", b).then(unwrap);
+export const mktUnsuppress = (email) => client.delete("/crm/mkt/suppressions", { params: { email } });
+export const mktForms = () => client.get("/crm/mkt/forms").then(unwrap);
+export const mktSaveForm = (id, b) => (id ? client.put(`/crm/mkt/forms/${id}`, b) : client.post("/crm/mkt/forms", b)).then(unwrap);
+export const mktDeleteForm = (id) => client.delete(`/crm/mkt/forms/${id}`);
+export const mktUtm = (b) => client.post("/crm/mkt/utm", b).then(unwrap);
+export const mktCalendar = (params) => client.get("/crm/mkt/calendar", { params }).then(unwrap);
+export const mktRoi = () => client.get("/crm/mkt/roi").then(unwrap);
+export const getLeadForm = (key) => client.get(`/public/crm/mkt/form/${encodeURIComponent(key)}`).then(unwrap);
+export const submitLeadForm = (key, b) => client.post(`/public/crm/mkt/form/${encodeURIComponent(key)}`, b).then(unwrap);
+export const getUnsub = (token) => client.get(`/public/crm/mkt/unsubscribe/${encodeURIComponent(token)}`).then(unwrap);
+export const doUnsub = (token) => client.post(`/public/crm/mkt/unsubscribe/${encodeURIComponent(token)}`).then(unwrap);

@@ -138,8 +138,10 @@ public class CrmLeads {
             kb.put("jobTitle", l.getJobTitle()); kb.put("country", l.getCountry());
             if (company != null) kb.put("primaryCompanyId", company.getId());
             kb.put("ownerEmail", l.getOwnerEmail());
+            if (l.isMarketingConsent()) { kb.put("marketingConsent", true); kb.put("consentSource", l.getConsentSource()); }
             contact = parties.createContact(ctx, kb, Boolean.TRUE.equals(body.get("allowDuplicateContact")));
             contact.setLeadId(l.getId()); contact.setLifecycleStage("OPPORTUNITY");
+            if (l.isMarketingConsent() && l.getConsentAt() != null) contact.setConsentAt(l.getConsentAt());
             contact = store.save(contact, ctx, null);
         }
         CrmDeal deal = null;

@@ -52,4 +52,9 @@ public class CrmLead extends CrmBase {
     private String convertedContactId;
     private String convertedDealId;
     private Map<String, String> utm = new LinkedHashMap<>();
+    /** Set only by a lead form where the person ticked the consent box; the wording they agreed to is kept as evidence. */
+    private boolean marketingConsent;
+    private Instant consentAt;
+    private String consentSource;
+    private String consentText;
 }

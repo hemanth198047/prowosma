@@ -77,6 +77,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
             // customers open a quote-acceptance link with no account; the link's own secret token is the authentication
             "/api/public/crm/sign/",
             "/api/public/crm/desk/",
+            "/api/public/crm/mkt/",
             "/api/public/files/",
             "/api/public/booking/"
     );
