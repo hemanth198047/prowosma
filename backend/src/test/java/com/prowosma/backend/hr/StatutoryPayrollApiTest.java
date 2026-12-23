@@ -139,17 +139,121 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
 
-    @Test void aSupersededCeilingCannotApplyToLaterMonths() throws Exception {
+    // ───── helpers for hand-made (MANUAL) rules; the numbers are test inputs, not claims about the law ─────
+    JsonNode rule(String kind, String jur, String from, String to, String params) throws Exception {
+        return owner(post(BASE + "/payroll/statutory-rules"), "{\"kind\":\"" + kind + "\",\"jurisdiction\":\"" + jur + "\",\"effectiveFrom\":\"" + from + "\"" + (to == null ? "" : ",\"effectiveTo\":\"" + to + "\"")
+            + ",\"sourceTitle\":\"test input\",\"sourceUrl\":\"https://example.gov.in/test\",\"verifiedOn\":\"2025-01-01\",\"parameters\":" + params + "}", 201);
+    }
+    void clearRules() { mongoTemplate.remove(new Query(), "pay_statutory_rules"); }
+    void profile(String employee, boolean epf, boolean esi, String pt, String regime) throws Exception {
+        owner(put(BASE + "/payroll/statutory/profiles/" + employee), "{\"epfMember\":" + epf + ",\"esiMember\":" + esi + ",\"ptJurisdiction\":\"" + pt + "\",\"taxRegime\":\"" + regime + "\"}", 200);
+    }
+    void flags(String json) throws Exception { owner(put(BASE + "/payroll/settings"), json, 200); }
+    void wageRule() throws Exception { adopt("wage-definition-2025-12"); }
+    static final String TDS = "{\"standardDeduction\":\"75000\",\"slab1_upto\":\"400000\",\"slab1_rate\":\"0\",\"slab2_upto\":\"800000\",\"slab2_rate\":\"5\",\"slab3_rate\":\"10\",\"rebateLimit\":\"700000\",\"rebateMax\":\"25000\",\"cessPct\":\"4\",\"surchargeFloor\":\"5000000\"}";
+
+    @Test void aRuleThatEndedBeforeTheMonthIsNotUsedButOneEndingInTheMonthIs() throws Exception {
         accounts();
-        owner(put(BASE + "/payroll/settings"), "{\"epfOn\":true}", 200);
-        owner(put(BASE + "/payroll/statutory/profiles/" + emp), "{\"epfMember\":true,\"esiMember\":false,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\"}", 200);
+        flags("{\"epfOn\":true}");
+        profile(emp, true, false, "", "NONE");
         owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
-        adopt("wage-definition-2025-12"); adopt("epf-rate-2023-07"); adopt("epf-ceiling-2014-09");
-        // The adopted ceiling ends with 2026-08, and the 2026-09 month has no rule at all.
-        assign(emp, "2026-09", "20000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"40000.00\"}]");
-        MvcResult r = call(post(BASE + "/payroll/runs/2026-09/calculate"), ownerToken(), workspaceId, null);
-        if (status(r) == 400) return;   // sandbox clock earlier than September 2026: the month is in the future, which is also a refusal
-        assertThat(status(r)).isEqualTo(409); assertThat(json(r).path("code").asText()).isEqualTo("RULE_MISSING");
+        wageRule(); adopt("epf-rate-2023-07");
+        rule("EPF_CEILING", "IN", "2025-01", "2025-11", "{\"wageCeiling\":\"15000\"}");     // ended the month before
+        refuses(M, 409, "RULE_MISSING");
+        clearRules(); wageRule(); adopt("epf-rate-2023-07");
+        rule("EPF_CEILING", "IN", "2025-01", "2025-12", "{\"wageCeiling\":\"15000\"}");     // last month it applies is December: used
+        calc(M);
+        eq(line(slips(M).get(emp), "Provident fund (employee)"), "amount", "1800.00");
+    }
+
+    @Test void esiAppliesAtTheCeilingAndNotAboveIt() throws Exception {
+        accounts();
+        flags("{\"esiOn\":true}");
+        profile(emp, false, true, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule();   // statutory wage is 30,000 (20,000 basic + 10,000 added back from the 40,000 excluded)
+        rule("ESI_RATE", "IN", "2025-01", null, "{\"employeeRate\":\"0.75\",\"employerRate\":\"3.25\"}");
+        rule("ESI_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"30000\"}");        // wage equals the ceiling: ESI applies
+        calc(M);
+        JsonNode s = slips(M).get(emp);
+        eq(line(s, "ESI (employee)"), "amount", "225.00");           // 30,000 x 0.75%
+        eq(s, "employerTotal", "975.00");                            // 30,000 x 3.25%
+        eq(s, "net", "59775.00");
+        clearRules(); wageRule();
+        rule("ESI_RATE", "IN", "2025-01", null, "{\"employeeRate\":\"0.75\",\"employerRate\":\"3.25\"}");
+        rule("ESI_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"29999\"}");        // one rupee over: nothing is taken
+        calc(M);
+        s = slips(M).get(emp);
+        eq(s, "totalDeductions", "0.00"); eq(s, "employerTotal", "0.00"); eq(s, "net", "60000.00");
+    }
+
+    @Test void professionalTaxTakesTheHighestSlabAtOrBelowTheEarnings() throws Exception {
+        accounts();
+        flags("{\"ptOn\":true}");
+        profile(emp, false, false, "IN-XX", "NONE");
+        rule("PT", "IN-XX", "2025-01", null, "{\"slab1_from\":\"10000\",\"slab1_amount\":\"100\",\"slab2_from\":\"25000\",\"slab2_amount\":\"200\",\"slab3_from\":\"50000\",\"slab3_amount\":\"300\"}");
+        calc(M);
+        JsonNode s = slips(M).get(emp);                              // earnings 60,000 reach the 50,000 slab
+        eq(line(s, "Professional tax"), "amount", "300.00"); eq(s, "net", "59700.00");
+        clearRules();
+        rule("PT", "IN-XX", "2025-01", null, "{\"slab1_from\":\"10000\",\"slab1_amount\":\"100\",\"slab2_from\":\"60000\",\"slab2_amount\":\"250\"}");
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "250.00");   // exactly on a slab start counts
+        clearRules();
+        refuses(M, 409, "RULE_MISSING");
+    }
+
+    @Test void incomeTaxRefusesWithoutEarlierMonthsAndWithAnOutOfYearRule() throws Exception {
+        accounts();
+        flags("{\"tdsOn\":true}");
+        profile(emp, false, false, "", "NEW");                       // joined 2020, so April to November 2025 are needed
+        rule("TDS_SLABS", "IN", "2024-04", null, TDS);               // starts before the tax year that began 2025-04
+        refuses(M, 409, "TDS_RULE_STALE");
+        clearRules();
+        rule("TDS_SLABS", "IN", "2025-04", null, TDS);
+        JsonNode r = refuses(M, 409, "TDS_HISTORY_INCOMPLETE");
+        assertThat(r.toString()).contains("2025-04").contains("2025-11");
+    }
+
+    @Test void incomeTaxIsWorkedOutFromTheProjectedYearForSomeoneWhoJoinedThisMonth() throws Exception {
+        accounts();
+        flags("{\"tdsOn\":true}");
+        profile(emp, false, false, "", "NONE");
+        String ben = hire("Ben", "ben@corp.test", "2025-12-01");
+        assign(ben, M, "100000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"100000.00\"}]");
+        profile(ben, false, false, "", "NEW");
+        rule("TDS_SLABS", "IN", "2025-04", null, TDS);
+        calc(M);
+        // 4 months left (Dec to Mar): 200,000 x 4 = 800,000; less 75,000 = 725,000.
+        // Tax: 400,000 at 0 + 325,000 at 5% = 16,250. Taxable is above the 700,000 rebate limit by 25,000, which is more than the tax, so no relief. Cess 4% = 650. Annual 16,900 / 4 = 4,225.
+        JsonNode s = slips(M).get(ben);
+        eq(s, "gross", "200000.00"); eq(line(s, "Income tax (TDS)"), "amount", "4225.00"); eq(s, "net", "195775.00");
+        for (JsonNode l : slips(M).get(emp).get("lines")) assertThat(l.get("name").asText()).isNotEqualTo("Income tax (TDS)");
+    }
+
+    @Test void approvalIsRefusedWhenAProfileOrRuleChangedAfterTheRunWasCalculated() throws Exception {
+        accounts();
+        flags("{\"epfOn\":true}");
+        profile(emp, true, false, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule(); adopt("epf-rate-2023-07"); adopt("epf-ceiling-2014-09");
+        calc(M);
+        Thread.sleep(25);
+        profile(emp, false, false, "", "NONE");                                        // profile edited after the run
+        assertThat(owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 409).path("code").asText()).isEqualTo("STALE_RUN");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);    // recalculated, it goes through
+    }
+
+    @Test void aRuleAddedAfterTheRunWasCalculatedAlsoBlocksApproval() throws Exception {
+        accounts();
+        flags("{\"epfOn\":true}");
+        profile(emp, true, false, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule(); adopt("epf-rate-2023-07"); adopt("epf-ceiling-2014-09");
+        calc(M);
+        Thread.sleep(25);
+        rule("ESI_RATE", "IN", "2025-01", null, "{\"employeeRate\":\"0.75\",\"employerRate\":\"3.25\"}");   // rule added after the run
+        assertThat(owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 409).path("code").asText()).isEqualTo("STALE_RUN");
     }
 
     @Test void ruleKindsAreValidatedAndOverlapsRefused() throws Exception {
