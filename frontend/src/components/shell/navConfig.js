@@ -24,6 +24,7 @@ export const NAV_TOP = [
   // HR checks its own switch (Feature flags: hr) and says so plainly when it is off.
   { to: "/hr", label: "HR", icon: Contact },
   // Inventory and Procurement check their own switches (Feature flags: inventory, procurement) and say so plainly when off.
+  { to: "/business-overview", label: "Business overview", icon: Gauge },
   { to: "/schedule", label: "Time and scheduling", icon: CalendarClock },
   { to: "/chat-tools", label: "Chat tools", icon: MessagesSquare },
   { to: "/files", label: "Files", icon: FolderOpen },

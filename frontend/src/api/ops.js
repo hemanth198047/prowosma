@@ -105,3 +105,10 @@ export const createRuleFromTemplate = (key) => client.post(`/automation-hub/temp
 export const duplicateRule = (id) => client.post(`/automation-hub/${id}/duplicate`).then(unwrap);
 export const setRuleLimit = (id, maxRunsPerHour) => client.put(`/automation-hub/${id}/limit`, { maxRunsPerHour }).then(unwrap);
 export const getRuleAnalytics = () => client.get("/automation-hub/analytics").then(unwrap);
+
+// Business overview
+export const getOverview = () => client.get("/bi/overview").then(unwrap);
+export const getMetricHistory = (metric) => client.get("/bi/history", { params: { metric } }).then(unwrap);
+export const setThreshold = (metric, op, value) => client.put("/bi/thresholds", { metric, op, value }).then(unwrap);
+export const clearThreshold = (metric) => client.delete("/bi/thresholds", { params: { metric } });
+export const downloadOverviewCsv = () => client.get("/bi/overview.csv", { responseType: "blob" }).then(unwrap);
