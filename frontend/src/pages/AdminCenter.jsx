@@ -653,6 +653,8 @@ const DEFAULT_FLAGS = [
   { key:"forms", label:"Forms", desc:"Forms and surveys with logic, quizzes, approvals and conversion to tasks, leads and tickets", group:"Business" },
   { key:"board", label:"Whiteboards", desc:"Whiteboards with notes, shapes, connectors, voting, versions and task conversion", group:"Business" },
   { key:"commerce", label:"Shop", desc:"Online stores, products, pages, coupons, orders and returns, plus the point of sale", group:"Business" },
+  { key:"manufacturing", label:"Manufacturing", desc:"Bills of materials, production orders, work centres and capacity", group:"Business" },
+  { key:"fieldservice", label:"Field service", desc:"Jobs, dispatch, technicians, contracts and deliveries", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

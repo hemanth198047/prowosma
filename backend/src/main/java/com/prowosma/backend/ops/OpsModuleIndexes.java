@@ -29,6 +29,9 @@ public class OpsModuleIndexes {
         ix("exp_card_lines", true, "organizationId", "_h_key");
         ix("ast_assets", true, "organizationId", "tag"); ix("ast_assets", false, "organizationId", "status"); ix("ast_assignments", false, "organizationId", "assetId", "at"); ix("ast_maintenance", false, "organizationId", "assetId");
         ix("frm_forms", false, "key"); ix("frm_forms", false, "organizationId", "status"); ix("frm_responses", false, "organizationId", "formId", "createdAt"); ix("frm_drafts", false, "formId", "_h_code");
+        ix("mf_workcenters", true, "organizationId", "code"); ix("mf_boms", false, "organizationId", "productItemId", "status"); ix("mf_orders", true, "organizationId", "number"); ix("mf_orders", false, "organizationId", "status"); ix("mf_inspections", false, "orderId");
+        ix("fs_techs", true, "organizationId", "email"); ix("fs_jobs", true, "organizationId", "number"); ix("fs_jobs", false, "organizationId", "technicianEmail", "status"); ix("fs_deliveries", true, "organizationId", "number"); ix("fs_territories", false, "organizationId", "name");
+        try { mongo.indexOps("fs_pings").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expireAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("location expiry index could not be created"); }
         try { mongo.indexOps("frm_drafts").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expiresAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("draft expiry index could not be created"); }
         ix("brd_boards", false, "organizationId", "archived"); ix("brd_elements", false, "organizationId", "boardId", "rev"); ix("brd_comments", false, "organizationId", "boardId"); ix("brd_snapshots", false, "organizationId", "boardId");
         ix("brd_votes", false, "boardId", "round");

@@ -249,3 +249,47 @@ export const shopQuote = (slug, b) => client.post(`${sh(slug)}/quote`, b).then(u
 export const shopCheckout = (slug, b) => client.post(`${sh(slug)}/checkout`, b).then(unwrap);
 export const shopSaveCart = (slug, b) => client.post(`${sh(slug)}/cart`, b).then(unwrap);
 export const shopTrack = (slug, b) => client.post(`${sh(slug)}/track`, b).then(unwrap);
+
+// ───────────── Manufacturing ─────────────
+const mf = (m, u, b) => client[m](`/manufacturing${u}`, b).then(unwrap);
+export const mfMe = () => mf("get", "/me");
+export const mfWcs = () => mf("get", "/work-centers");
+export const mfSaveWc = (id, b) => (id ? mf("put", `/work-centers/${id}`, b) : mf("post", "/work-centers", b));
+export const mfPm = (id, b) => mf("post", `/work-centers/${id}/maintenance`, b || {});
+export const mfPmDue = () => mf("get", "/maintenance-due");
+export const mfBoms = () => mf("get", "/boms");
+export const mfAddBom = (b) => mf("post", "/boms", b);
+export const mfActivate = (id) => mf("post", `/boms/${id}/activate`, {});
+export const mfMrp = (p) => client.get("/manufacturing/mrp", { params: p }).then(unwrap);
+export const mfOrders = (status) => client.get("/manufacturing/orders", { params: status ? { status } : {} }).then(unwrap);
+export const mfOrder = (id) => mf("get", `/orders/${id}`);
+export const mfCreate = (b) => mf("post", "/orders", b);
+export const mfOrderAct = (id, act, b) => mf("post", `/orders/${id}/${act}`, b || {});
+export const mfOp = (id, seq, act, b) => mf("post", `/orders/${id}/operations/${seq}/${act}`, b || {});
+export const mfCapacity = (from, to) => client.get("/manufacturing/capacity", { params: { from, to } }).then(unwrap);
+export const mfAnalytics = () => mf("get", "/analytics");
+
+// ───────────── Field service and logistics ─────────────
+const fs = (m, u, b) => client[m](`/fieldservice${u}`, b).then(unwrap);
+export const fsMe = () => fs("get", "/me");
+export const fsTerritories = () => fs("get", "/territories");
+export const fsAddTerritory = (b) => fs("post", "/territories", b);
+export const fsTechs = () => fs("get", "/technicians");
+export const fsSaveTech = (id, b) => (id ? fs("put", `/technicians/${id}`, b) : fs("post", "/technicians", b));
+export const fsTimeOff = (id, b) => fs("post", `/technicians/${id}/time-off`, b);
+export const fsSharing = (on) => fs("post", "/me/sharing", { on });
+export const fsPing = (lat, lng) => fs("post", "/me/location", { lat, lng });
+export const fsLocations = () => fs("get", "/locations");
+export const fsRoute = (day, email) => client.get("/fieldservice/route", { params: { day, email } }).then(unwrap);
+export const fsJobs = (status, mine) => client.get("/fieldservice/jobs", { params: { status, mine } }).then(unwrap);
+export const fsJob = (id) => fs("get", `/jobs/${id}`);
+export const fsCreateJob = (b) => fs("post", "/jobs", b);
+export const fsSuggest = (id, start) => client.get(`/fieldservice/jobs/${id}/suggest`, { params: { start } }).then(unwrap);
+export const fsJobAct = (id, act, b) => fs("post", `/jobs/${id}/${act}`, b || {});
+export const fsContracts = () => fs("get", "/contracts");
+export const fsSaveContract = (id, b) => (id ? fs("put", `/contracts/${id}`, b) : fs("post", "/contracts", b));
+export const fsGenerate = (days) => client.post("/fieldservice/contracts/generate", null, { params: { days } }).then(unwrap);
+export const fsDeliveries = () => fs("get", "/deliveries");
+export const fsAddDelivery = (b) => fs("post", "/deliveries", b);
+export const fsDeliveryAct = (id, act, b) => fs("post", `/deliveries/${id}/${act}`, b || {});
+export const fsAnalytics = () => fs("get", "/analytics");

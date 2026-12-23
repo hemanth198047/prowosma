@@ -1,0 +1,107 @@
+import { useState } from "react";
+import PageHeader from "../components/PageHeader";
+import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
+import * as api from "../api/ops";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Manufacturing: bills of materials, production orders, work centres, material needs and capacity. Nothing is posted to accounting. */
+export default function ManufacturingPage() {
+  const [tab, setTab] = useState("orders");
+  const [open, setOpen] = useState(null);
+  const [state, reload] = usePage(async () => {
+    const me = await api.mfMe();
+    const [orders, boms, wcs, due] = await Promise.all([api.mfOrders(), api.mfBoms(), api.mfWcs(), api.mfPmDue()]);
+    return { me, orders, boms, wcs, due };
+  });
+  const [run, busy] = useRun(reload);
+  return (
+    <Gate state={state} name="Manufacturing" flag="manufacturing" onRetry={reload}>{({ me, orders, boms, wcs, due }) => (
+      <div className="acc-page">
+        <PageHeader title="Manufacturing" description="Make products from components held in Inventory. Rates for labour, machines and overhead are the ones you type on each work centre; nothing is assumed and nothing is posted to accounting." />
+        {!me.manager && <p role="note">You can look but not change. Ask an admin to make you a manager of this module.</p>}
+        {due.length > 0 && <p role="alert">Maintenance due: {due.map((d) => `${d.name} (${d.dueOn}${d.overdue ? ", overdue" : ""})`).join("; ")}</p>}
+        <Tabs tabs={[["orders", "Production orders"], ["boms", "Bills of materials"], ["mrp", "Material needs"], ["wcs", "Work centres"], ["capacity", "Capacity"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
+        {tab === "orders" && <>
+          {me.manager && <Form title="New production order" fields={[{ k: "bomId", label: "Active bill", type: "select", req: true, options: boms.filter((b) => b.status === "ACTIVE").map((b) => [b.id, `${b.productItemId} v${b.version}`]) }, { k: "quantity", label: "Quantity", type: "number", req: true }, { k: "warehouseId", label: "Warehouse id", req: true }, { k: "plannedStart", label: "Start", type: "date", req: true }, { k: "plannedEnd", label: "End", type: "date", req: true }, { k: "batchNo", label: "Batch number" }, { k: "trackSerials", label: "Track serial numbers", type: "checkbox" }]} submit="Create" busy={busy} onSubmit={(b) => run(() => api.mfCreate(b), "Order created as a draft.")} />}
+          <Table rows={orders} cols={[["number", "Order"], ["productItemId", "Product"], ["quantity", "Qty"], ["status", "Status"], ["plannedStart", "Start"], ["plannedEnd", "End"], ["batchNo", "Batch"]]} actions={(o) => <button className="btn btn-secondary" type="button" onClick={() => setOpen(o.id)}>Open</button>} />
+          {open && <OrderDetail id={open} manager={me.manager} close={() => { setOpen(null); reload(); }} />}
+        </>}
+        {tab === "boms" && <>
+          {me.manager && <Form title="New bill of materials (draft)" fields={[{ k: "productItemId", label: "Product (inventory goods item id)", req: true }, { k: "outputQty", label: "Makes this many", type: "number", req: true, initial: "1" }, { k: "lines", label: "Components, one per line: itemId, quantity, scrap %", type: "textarea", req: true }, { k: "operations", label: "Operations, one per line: workCenterId, name, set-up min, run min per unit, [vendor if subcontracted]", type: "textarea" }, { k: "note", label: "Note" }]} submit="Save draft" busy={busy}
+            onSubmit={(b) => run(() => api.mfAddBom({ productItemId: b.productItemId, outputQty: b.outputQty, note: b.note, lines: (b.lines || "").split("\n").filter(Boolean).map((l) => { const [itemId, quantity, scrapPercent] = l.split(",").map((x) => x.trim()); return { itemId, quantity, scrapPercent: scrapPercent || "0" }; }), operations: (b.operations || "").split("\n").filter(Boolean).map((l) => { const [workCenterId, name, setupMinutes, runMinutesPerUnit, vendor] = l.split(",").map((x) => x.trim()); return { workCenterId, name, setupMinutes: setupMinutes || "0", runMinutesPerUnit, ...(vendor ? { subcontract: true, vendor } : {}) }; }) }), "Draft saved.")} />}
+          <Table rows={boms} cols={[["productItemId", "Product"], ["version", "Version"], ["status", "Status"], ["lines", "Components", (b) => (b.lines || []).map((l) => `${l.itemId}×${l.quantity}`).join(", ")], ["operations", "Operations", (b) => (b.operations || []).map((o) => o.name).join(" → ")]]} actions={(b) => me.manager && b.status === "DRAFT" && <button className="btn" type="button" onClick={() => run(() => api.mfActivate(b.id), "Active. Older versions are archived.")}>Activate</button>} />
+        </>}
+        {tab === "mrp" && <Mrp />}
+        {tab === "wcs" && <>
+          {me.manager && <Form title="New work centre" fields={[{ k: "code", label: "Code", req: true }, { k: "name", label: "Name", req: true }, { k: "machines", label: "Machines", type: "number" }, { k: "hoursPerDay", label: "Hours per day", type: "number" }, { k: "laborCostPerHour", label: "Labour cost per hour", type: "number" }, { k: "machineCostPerHour", label: "Machine cost per hour", type: "number" }, { k: "overheadPercent", label: "Overhead % of labour and machine cost", type: "number" }, { k: "pmEveryDays", label: "Maintenance every (days)", type: "number" }]} submit="Add" busy={busy} onSubmit={(b) => run(() => api.mfSaveWc(null, b), "Added.")} />}
+          <Table rows={wcs} cols={[["code", "Code"], ["name", "Name"], ["machines", "Machines"], ["hoursPerDay", "Hours/day"], ["laborCostPerHour", "Labour/h"], ["machineCostPerHour", "Machine/h"], ["overheadPercent", "Overhead %"], ["lastPmOn", "Last maintained"]]} actions={(w) => me.manager && <button className="btn btn-secondary" type="button" onClick={() => { const cost = window.prompt("Maintenance cost (0 if none)", "0"); if (cost !== null) run(() => api.mfPm(w.id, { cost, note: window.prompt("Note (optional)") || undefined }), "Maintenance recorded."); }}>Maintenance done</button>} />
+        </>}
+        {tab === "capacity" && <Capacity />}
+        {tab === "reports" && <MfReports />}
+      </div>
+    )}</Gate>
+  );
+}
+
+function OrderDetail({ id, manager, close }) {
+  const [state, reload] = usePage(() => api.mfOrder(id), [id]);
+  const [run, busy] = useRun(reload);
+  const o = state.data;
+  if (!o) return <p role="status">Loading…</p>;
+  const c = o.costing || {};
+  return (
+    <div className="crm-panel">
+      <h3>{o.number}: {o.quantity} × {o.productItemId} ({o.status})</h3>
+      <button className="btn btn-secondary" type="button" onClick={close}>Close</button>
+      {manager && <p>
+        {o.status === "DRAFT" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "release"), "Released. Components are held.")}>Release (hold components)</button>}
+        {["DRAFT", "RELEASED"].includes(o.status) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "cancel"), "Cancelled.")}>Cancel</button>}
+        {o.status === "IN_PROGRESS" && <button className="btn" type="button" disabled={busy} onClick={() => { let body = {}; if (o.trackSerials) { const s = window.prompt("Serial numbers, separated by commas"); if (!s) return; body = { serials: s.split(",").map((x) => x.trim()).filter(Boolean) }; } run(() => api.mfOrderAct(id, "complete", body), "Completed. Finished goods are in stock."); }}>Complete</button>}
+      </p>}
+      <Table title="Components" rows={(o.components || []).map((x) => ({ ...x, id: x.itemId }))} cols={[["itemId", "Item"], ["standardQty", "Planned"], ["consumed", "Used"], ["reserved", "Held"], ["consumedCost", "Cost used"]]}
+        actions={(x) => manager && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const q = window.prompt(`Quantity of ${x.itemId} used`); if (q) run(() => api.mfOrderAct(id, "consume", { itemId: x.itemId, quantity: q }), "Recorded."); }}>Use material</button>} />
+      <Table title="Operations" rows={(o.workOrders || []).map((w) => ({ ...w, id: w.seq }))} cols={[["seq", "#"], ["name", "Operation"], ["workCenterId", "Work centre"], ["stdMinutes", "Planned min"], ["actualMinutes", "Actual min"], ["scheduledStart", "Scheduled"], ["status", "Status"]]}
+        actions={(w) => manager && <>
+          {w.status === "PENDING" && ["RELEASED", "IN_PROGRESS", "DRAFT"].includes(o.status) && <button className="btn btn-secondary" type="button" onClick={() => { const start = window.prompt("Start (YYYY-MM-DDTHH:MM)", `${today()}T09:00`), end = start && window.prompt("End (YYYY-MM-DDTHH:MM)", `${today()}T17:00`); if (end) run(() => api.mfOp(id, w.seq, "schedule", { start, end }), "Scheduled."); }}>Schedule</button>}
+          {w.status === "PENDING" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOp(id, w.seq, "start"), "Started.")}>Start</button>}
+          {w.status === "RUNNING" && <button className="btn" type="button" disabled={busy} onClick={() => { const actualMinutes = window.prompt("Minutes it took"); if (!actualMinutes) return; const body = { actualMinutes, laborMinutes: window.prompt("Labour minutes (blank = same)") || undefined, operator: window.prompt("Operator (optional)") || undefined }; if (w.subcontract) body.subcontractCost = window.prompt(`Cost charged by ${w.vendor}`) || "0"; run(() => api.mfOp(id, w.seq, "finish", body), "Finished."); }}>Finish</button>}
+        </>} />
+      {manager && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <>
+        <Form title="Quality check" fields={[{ k: "checkpoint", label: "Checkpoint", req: true }, { k: "result", label: "Result", type: "select", req: true, options: [["PASS", "Pass"], ["FAIL", "Fail"]] }, { k: "measured", label: "Measured" }, { k: "disposition", label: "If failed", type: "select", options: [["REWORK", "Rework"], ["SCRAP", "Scrap"], ["ACCEPT_AS_IS", "Accept as it is (give a reason)"]] }, { k: "scrapQty", label: "Scrap quantity", type: "number" }, { k: "reworkMinutes", label: "Rework minutes", type: "number" }, { k: "notes", label: "Notes", type: "textarea" }]} submit="Record check" busy={busy} onSubmit={(b) => run(() => api.mfOrderAct(id, "inspections", b), "Recorded.")} />
+        <Form title="Other cost" fields={[{ k: "label", label: "What", req: true }, { k: "amount", label: "Amount", type: "number", req: true }]} submit="Add" busy={busy} onSubmit={(b) => run(() => api.mfOrderAct(id, "costs", b), "Added.")} />
+      </>}
+      <Table title="Quality checks" rows={o.inspections || []} cols={[["checkpoint", "Checkpoint"], ["result", "Result"], ["disposition", "Action"], ["scrapQty", "Scrap"], ["notes", "Notes"]]} />
+      <Kv data={c} labels={{ material: "Material", labor: "Labour", machine: "Machine", overhead: "Overhead", subcontract: "Subcontract", other: "Other", total: "Total cost", goodQuantity: "Good units", unitCost: "Cost per good unit", materialVariance: "Material variance (actual minus planned)", timeVariance: "Time and rate variance (actual minus planned)" }} />
+    </div>
+  );
+}
+
+function Mrp() {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  return (
+    <div>
+      <Form title="What do I need to make this?" fields={[{ k: "productItemId", label: "Product item id", req: true }, { k: "quantity", label: "Quantity", type: "number", req: true }, { k: "warehouseId", label: "Warehouse id (blank = all)" }, { k: "expand", label: "Break sub-assemblies down to raw materials", type: "checkbox", initial: true }]} submit="Calculate" resetOnOk={false}
+        onSubmit={async (b) => { try { setRows(await api.mfMrp({ productItemId: b.productItemId, quantity: b.quantity, warehouseId: b.warehouseId || undefined, expand: b.expand !== false })); setErr(""); return true; } catch (e) { setErr(e?.response?.data?.message || "Couldn't calculate."); return false; } }} />
+      {err && <p role="alert">{err}</p>}
+      {rows && <Table rows={rows.map((r) => ({ ...r, id: r.itemId }))} cols={[["itemId", "Item"], ["name", "Name"], ["required", "Needed"], ["available", "Available"], ["shortage", "Short by"]]} />}
+    </div>
+  );
+}
+
+function Capacity() {
+  const [rows, setRows] = useState(null);
+  return (
+    <div>
+      <Form title="Work centre load" fields={[{ k: "from", label: "From", type: "date", req: true }, { k: "to", label: "To", type: "date", req: true }]} submit="Show" resetOnOk={false} onSubmit={async (b) => { try { setRows(await api.mfCapacity(b.from, b.to)); return true; } catch { return false; } }} />
+      {rows && <Table rows={rows} cols={[["code", "Code"], ["name", "Name"], ["capacityMinutes", "Capacity (min, weekdays)"], ["loadMinutes", "Booked (min)"], ["loadPercent", "Load %"], ["overloaded", "Over capacity", (r) => (r.overloaded ? "Yes" : "")]]} />}
+    </div>
+  );
+}
+
+function MfReports() {
+  const [s] = usePage(() => api.mfAnalytics());
+  if (!s.data) return <p>Loading…</p>;
+  return <div><Kv data={s.data} labels={{ completedOrders: "Orders completed", onTimePercent: "Finished on time %", scrapPercent: "Scrap %" }} /><Bars title="Good units by product" data={s.data.goodByProduct} /><Bars title="Cost by product" data={s.data.costByProduct} /></div>;
+}

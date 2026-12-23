@@ -95,6 +95,8 @@ const BoardPage = lazy(() => import("./pages/BoardPage.jsx"));
 const CommercePage = lazy(() => import("./pages/CommercePage.jsx"));
 const PosPage = lazy(() => import("./pages/PosPage"));
 const ShopPage = lazy(() => import("./pages/ShopPage"));
+const ManufacturingPage = lazy(() => import("./pages/ManufacturingPage.jsx"));
+const FieldServicePage = lazy(() => import("./pages/FieldServicePage.jsx"));
 const BusinessOverviewPage = lazy(() => import("./pages/BusinessOverviewPage"));
 const AiGovernancePage = lazy(() => import("./pages/AiGovernancePage"));
 const AutomationHubPage = lazy(() => import("./pages/AutomationHubPage"));
@@ -470,6 +472,8 @@ function AppShell() {
       "/accounting":        "Accounting",
       "/hr":                "HR",
       "/business-overview": "Business overview",
+      "/fieldservice": "Field service",
+      "/manufacturing": "Manufacturing",
       "/pos": "Point of sale",
       "/commerce": "Shop",
       "/board": "Whiteboards",
@@ -651,6 +655,8 @@ function AppShell() {
                   <Route path="/board" element={<ProtectedRoute><BoardPage /></ProtectedRoute>} />
                   <Route path="/commerce" element={<ProtectedRoute><CommercePage /></ProtectedRoute>} />
                   <Route path="/pos" element={<ProtectedRoute><PosPage /></ProtectedRoute>} />
+                  <Route path="/manufacturing" element={<ProtectedRoute><ManufacturingPage /></ProtectedRoute>} />
+                  <Route path="/fieldservice" element={<ProtectedRoute><FieldServicePage /></ProtectedRoute>} />
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
                   <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />
