@@ -1,21 +1,20 @@
-# PENDING FEATURES (rebuilt 2026-12-23 from MASTER_FEATURE_INVENTORY.json; 13 stale NOT_STARTED rows were reconciled against the code the same day)
-Source of truth is the inventory. Counts: BLOCKED 2, EXTERNAL_CREDENTIALS_REQUIRED 1, IMPLEMENTED_UNVERIFIED 55, NOT_STARTED 1, PARTIALLY_IMPLEMENTED 81.
+# PENDING FEATURES (regenerated 2026-12-23 from MASTER_FEATURE_INVENTORY.json)
+Counts: BLOCKED 2, EXTERNAL_CREDENTIALS_REQUIRED 1, IMPLEMENTED_UNVERIFIED 55, PARTIALLY_IMPLEMENTED 82.
 
 ## NOT_STARTED
-- HR-024 Policies by country, organization, department, branch, category - NOT FOUND 2026-12-23: no policies scoped by country, organization, department, branch or category beyond workspace-wide policies and acknowledgment (HR-015).
 
-## BLOCKED / EXTERNAL_CREDENTIALS_REQUIRED (see BLOCKED_FEATURES.md)
+## BLOCKED / EXTERNAL_CREDENTIALS_REQUIRED
 - CRM-032 Outlook calendar, accounting systems, telephony, e-signature providers - 
 - HR-025 Encryption at rest for sensitive fields - Needs a real key source (KMS or secret); no key was invented. Fields are access-controlled, not encrypted
 - PAY-026 Form 16 preparation - Form 16 itself needs the current official format, which was not read; no certificate, signature or TRACES integration
 
-## PARTIALLY_IMPLEMENTED (code exists; the limitation says what is missing)
+## PARTIALLY_IMPLEMENTED
 - CRM-009 Price books, multi-level approvals, e-signature, PDF quotes - RECONCILED 2026-12-23 (row was stale): price books (CRM-033), single-level discount approval and in-app quote acceptance (CRM-007/030) and contract e-signature BASIC_ELECTRONIC (CrmContractDocs) exist. PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, 
 - CRM-011 Segments, forms, landing pages, journeys, sending e-mail - RECONCILED 2026-12-23 (row was stale): lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI exist (CrmMarketingPlus). Not found: landing pages, journeys; campaign mail is deliberately not sent (lists are exporte
 - CRM-013 Business-hours SLA, escalations, customer portal, e-mail-to-case - RECONCILED 2026-12-23 (row was stale): ticket SLA targets, support hours (SupportHoursView), assignment groups, escalation, public web ticket form, CSAT/NPS exist (CrmServiceDesk, CrmDeskPlus). Not found: customer portal with sign-in; e-mail-to-case (needs an 
-- CRM-015 Success plans, surveys, playbooks - RECONCILED 2026-12-23 (row was stale): CSAT/NPS surveys exist; account health exists (CrmSuccess). Not found: success plans and playbooks.
-- CRM-017 Scheduled triggers, e-mail actions, approval engine - RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Not found: scheduled triggers, e-mail actions, multi-step approval engine.
-- CRM-020 Scheduled delivery, PDF export, dashboard builder - RECONCILED 2026-12-23 (row was stale): report tables, saved reports and CSV export exist. Not found: scheduled delivery, PDF export, dashboard builder.
+- CRM-015 Success plans, surveys, playbooks - CSAT/NPS surveys and account health existed. Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-23: per company, dated checklist steps, who ticked each, status, same access as the company; playbooks are fixed checklists an
+- CRM-017 Scheduled triggers, e-mail actions, approval engine - RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Scheduled triggers added 2026-12-23 (LEAD_INACTIVE and DEAL_INACTIVE, nightly, once per record per 30 days; backend CrmScheduledRulesTest 3 passed). Not found: e-mail action
+- CRM-020 Scheduled delivery, PDF export, dashboard builder - Report tables, saved reports and CSV export existed. Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or monthly to its owner only, run with the owner's own access, as an HTML table of up to 100 rows (no attachment); an access 
 - CRM-026 Any AI action that changes or sends something - RECONCILED 2026-12-23: AI drafts exist (CrmAssistant, drafts only, nothing applied or sent). AI actions that change data or send are deliberately not built; needs an explicit approval design first.
 - ACC-011 Multi-currency entries with exchange rates and revaluation - PARTIAL: dated sourced rates (refused when missing or over 31 days old), foreign-currency manual journals converted line by line with recorded rounding, revaluation of asset/liability accounts with scheduled reversal, realised difference on balances settled to
 - ACC-012 Profit & loss, balance sheet, cash flow and CSV export (done); stored period bal - Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entri
@@ -36,6 +35,7 @@ Source of truth is the inventory. Counts: BLOCKED 2, EXTERNAL_CREDENTIALS_REQUIR
 - HR-021 Grievances and disciplinary records - Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no SLA or escalation. CODE ONLY, NOT TESTED.
 - HR-022 Succession and workforce planning, headcount budgets - RECONCILED 2026-12-23 (row was stale): headcount plans exist (HrHeadcountPlan). Not found: succession planning.
 - HR-023 Attrition and workforce analytics - Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts. CODE ONLY, NOT TESTED.
+- HR-024 Policies by country, organization, department, branch, category - Policies and announcements can be aimed at everyone, a department, a location (used as branch), an employment type or a designation (added 2026-12-23; backend HrApiTest passed). Not done: country (employees have no country field), organization-level or categor
 - PAY-001 Salary structures and compensation components - Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction) exist; no salary grades or reusable structure templates.
 - PAY-002 Employee pay assignments and revisions - Append-only, effective from the first of a month; a raise is a new version; locked once a run for that month is approved Append-only monthly versions with lock after approval; no bulk import, no approval workflow for pay changes.
 - PAY-003 Payroll calendars - Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks. CODE ONLY, NOT TESTED.
@@ -93,11 +93,9 @@ Source of truth is the inventory. Counts: BLOCKED 2, EXTERNAL_CREDENTIALS_REQUIR
 - PERF-010 Instance health, request timing from existing metrics, stated targets, a rate-li - No load or scale test was run, so no capacity claim is made. Not built: caching layer, background job review, streaming exports, search indexing review, partitioning, tracing review.
 
 ## Other open items
-- Part 15 meetings audit (KI-054) not done beyond invitation paths (KI-098).
-- Part 48 review not done.
-- ACC-011 has no frontend yet (rates, foreign journals, revaluation are API only).
-- Platform owners: set app.platform.owners to the owner's email (not set; no email invented).
-- TDS, professional tax and Form 16 unusable out of the box (rules not seeded without an official source).
-- Test coverage gaps: TEST_STATUS.md 'NOT covered by logic tests'. No browser end-to-end run, real MongoDB run, load test or security review.
-- Editor timer roles: app.timer.roles (default EDITOR); not visually checked in a browser.
-- KI-099 flaky RecordMeetingPanel test; KI-100 pre-existing UmaApiTest failure on origin/main.
+- Part 15 meetings audit (KI-054) and Part 48 review not done.
+- app.platform.owners not set (needs the owner's email from the user).
+- TDS, professional tax, Form 16 need official rules.
+- Still missing from CRM: landing pages, journeys, customer portal, e-mail-to-case (needs inbound mailbox), e-mail actions and approval engine, dashboard builder, PDF report export, multi-level quote approval, AI actions that change data.
+- Test gaps: TEST_STATUS.md. No browser end-to-end, real MongoDB, load or security run.
+- KI-099 flaky frontend test; KI-100 pre-existing UmaApiTest failure on origin/main.

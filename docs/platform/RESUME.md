@@ -24,3 +24,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Added: editor timer fixes (roles endpoint, breaks freeze the clock, moved to top-right), FX revaluation re-runnable and guarded, 13 stale inventory rows reconciled against code, CRM PDF quotes (CRM-009 part). Tests run: EditorTimerApiTest 5, AccessScopeTest 37, AccountingForeignCurrencyApiTest 9, CrmQuotePdfTest 3, EditorWorkTimer.test 6, CRM frontend 101. Last full suites (before these fixes): backend 1,509 tests 0 failures; frontend 1 intermittent failure then clean.
 - Cherry-pick of 12bd8d8a onto origin/main verified in a throwaway worktree (not pushed).
 - Next: ACC-011 UI; CRM gaps (scheduled triggers/e-mail actions, success plans/playbooks, dashboard builder/scheduled delivery, landing pages/journeys); HR-024 scoped policies; Part 15 audit; Part 48 review; full test run.
+
+## Checkpoint 2026-12-23 (batch 2)
+- Done and pushed: ACC-011 foreign currency screen; CRM-017 nightly scheduled rules (LEAD_INACTIVE, DEAL_INACTIVE); HR-024 designation-scoped policies; CRM-015 success plans and playbooks; CRM-020 scheduled report e-mail to owner.
+- Tests run: CrmScheduledRulesTest 3, HrApiTest 15, CrmSuccessPlansTest 4, CrmScheduledReportsTest 4, ForeignCurrency.test 5, SuccessPlans.test 4, CRM frontend 105. Full suites not rerun since the previous full run.
+- Next: CRM-011 landing pages/journeys, CRM-009 multi-level approval, CRM-017 e-mail actions, Part 15 audit, Part 48 review, then the full test run.
