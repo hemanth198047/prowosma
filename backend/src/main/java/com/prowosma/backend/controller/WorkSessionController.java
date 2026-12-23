@@ -38,6 +38,43 @@ public class WorkSessionController {
         return service.me(org(), auth.getName(), attendance.zone(org()), Instant.now());
     }
 
+    /** Workspace roles that get the large on-screen timer. Editors by default; set app.timer.roles (comma separated) to change it. */
+    @org.springframework.beans.factory.annotation.Value("${app.timer.roles:EDITOR}")
+    private String timerRoles = "EDITOR";
+
+    /**
+     * What the large timer shows, for people in an eligible role only (everyone else gets 403). The start time comes from the server and so does
+     * the clock reading ({@code serverNow}), so the display is right after a refresh, a sleeping laptop, another tab or a wrong PC clock. Reading
+     * this never starts, stops or clocks anyone out.
+     * Mode PROJECT: the project they are working on now. CLOCK_IN: no project timer, so the time since they last clocked in. NONE: neither.
+     */
+    @GetMapping("/editor-timer")
+    public Map<String, Object> editorTimer(Authentication auth) {
+        var caller = attendance.caller(org(), auth.getName());
+        boolean eligible = Arrays.stream(timerRoles.split(",")).map(String::trim).anyMatch(r -> r.equalsIgnoreCase(caller.role()));
+        if (!eligible) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The work timer is shown to editors only.");
+        Instant now = Instant.now();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("eligible", true); out.put("serverNow", now.toString());
+        Object running = service.me(org(), auth.getName(), attendance.zone(org()), now).get("running");
+        if (running instanceof WorkSession w && w.getStartedAt() != null) {
+            out.put("mode", "PROJECT"); out.put("startedAt", w.getStartedAt().toString()); out.put("projectId", w.getProjectId()); out.put("label", w.getProjectName());
+            return out;
+        }
+        Map<String, Object> day = attendance.me(caller);
+        Object logObj = day.get("log");
+        if (logObj instanceof com.prowosma.backend.attendance.model.AttendanceLog log && ("WORKING".equals(log.getState()) || "ON_BREAK".equals(log.getState()))) {
+            Instant since = null;
+            for (var sess : log.getSessions()) if (sess.getOut() == null && sess.getIn() != null) since = sess.getIn();
+            if (since != null) {
+                out.put("mode", "CLOCK_IN"); out.put("startedAt", since.toString()); out.put("state", log.getState());
+                out.put("label", log.getProjectName() != null ? log.getProjectName() : "Clocked in"); return out;
+            }
+        }
+        out.put("mode", "NONE");
+        return out;
+    }
+
     @PostMapping("/start")
     public WorkSession start(@RequestBody Map<String, String> body, Authentication auth) {
         return service.start(org(), auth.getName(), body.get("projectId"), body.get("note"), Instant.now());

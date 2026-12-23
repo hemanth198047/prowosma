@@ -52,6 +52,7 @@ import ClockWidget from "./components/ClockWidget";
 import LiveActivityFeed from "./components/LiveActivityFeed";
 import NotificationPrompt from "./components/NotificationPrompt";
 import { TimerOrClock, WorkTimerStrip } from "./components/WorkTimer";
+import EditorWorkTimer from "./components/EditorWorkTimer";
 import MobileTabBar from "./components/shell/MobileTabBar";
 import ConnectionStatus from "./components/ConnectionStatus";
 import AIStatus from "./components/AIStatus";
@@ -609,6 +610,7 @@ function AppShell() {
                 <div className="mobile-clock"><ClockWidget mobile /></div>
               </div>}
               {!isLoginPage && <WorkTimerStrip />}
+              {!isLoginPage && <EditorWorkTimer />}
               {!isLoginPage && <div className="topbar">
                 {/* Left: menu button (narrow screens) + where you are */}
                 <button className="topbar-sidebar-toggle" onClick={() => setMenuOpen(o => !o)} aria-label="Toggle sidebar">
