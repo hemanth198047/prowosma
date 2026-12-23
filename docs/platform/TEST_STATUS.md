@@ -98,3 +98,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - NOT covered by logic tests: commerce storefront (public shop, checkout, orders, fulfilment, returns, coupons, gift cards, store credit, loyalty), manufacturing beyond one order (work centres, operations, inspections, serials, MRP, capacity), forms, board, flow, hub, field service, planning, devqa, command centre, BI, AI governance, scheduling, chat, files, low-code beyond the expression language, secgov reviews/policies/privacy/incidents/frameworks/audit seal, platform plans/deletions, subscription plan changes/dunning/usage, expense advances/trips/card lines, asset maintenance/audits. One-off pay not being annualised for TDS is covered only by the unit test.
 - T3 is still partial: no browser end-to-end run, no real MongoDB (transactions and indexes untested), no load test, no security review.
 - TDS, professional tax and the annual statement are not usable out of the box: no sourced rules are shipped for them, and payroll refuses (RULE_MISSING) until the employer adds checked rules. The annual statement has no test and is not a Form 16.
+
+## Full run 2026-12-23 (after invitation fix, editor timer, ACC-011)
+- Backend: 161 classes, 1,509 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer.serveUntilToldToStop), in-memory Mongo only.
+- Frontend: 139 files. First run 1 failed / 1,525 passed (an intermittent RecordMeetingPanel test, KI-099); an immediate second run showed no failure lines.
+- Not run: browser end-to-end, real MongoDB, load, security review.
