@@ -1,39 +1,20 @@
 package com.prowosma.backend.ops;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prowosma.backend.model.WorkspaceConfig;
 import com.prowosma.backend.repository.WorkspaceConfigRepository;
-import com.prowosma.backend.tenant.TwoWorkspaceTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
 /** Purchase orders end to end (hand-computed), refused repeats and invalid transitions, manager-only actions, access by id across workspaces, and a module switched off. */
-class ProcurementAndIsolationApiTest extends TwoWorkspaceTestBase {
-    @Autowired ObjectMapper om;
+class ProcurementAndIsolationApiTest extends OpsApiTestBase {
     @Autowired WorkspaceConfigRepository configs;
     String item, wh, supplier;
-
-    MvcResult call(MockHttpServletRequestBuilder b, String token, String ws, String body) throws Exception {
-        b.header("Authorization", authHeader(token)).header("X-Workspace-Id", ws);
-        if (body != null) b.contentType(MediaType.APPLICATION_JSON).content(body);
-        return mvc.perform(b).andReturn();
-    }
-    JsonNode as(String token, String ws, MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
-        MvcResult r = call(b, token, ws, body);
-        String s = r.getResponse().getContentAsString();
-        assertThat(r.getResponse().getStatus()).as(s).isEqualTo(expect);
-        return s.isBlank() ? null : om.readTree(s);
-    }
-    JsonNode owner(MockHttpServletRequestBuilder b, String body, int expect) throws Exception { return as(ownerToken(), workspaceId, b, body, expect); }
 
     @BeforeEach
     void seed() throws Exception {
@@ -86,7 +67,7 @@ class ProcurementAndIsolationApiTest extends TwoWorkspaceTestBase {
         // The other workspace's owner, using their OWN workspace, asks for and changes workspace A's records by id.
         // the other workspace can't see it in its list, and acting on it by id is refused without touching it
         assertThat(as(otherOwnerToken(), otherWorkspaceId, get("/api/procurement/orders"), null, 200).size()).isZero();
-        as(otherOwnerToken(), otherWorkspaceId, post("/api/procurement/orders/" + id + "/submit"), null, 409);
+        as(otherOwnerToken(), otherWorkspaceId, post("/api/procurement/orders/" + id + "/submit"), null, 404);
         as(otherOwnerToken(), otherWorkspaceId, post("/api/procurement/orders/" + id + "/cancel"), null, 404);
         as(otherOwnerToken(), otherWorkspaceId, put("/api/procurement/suppliers/" + supplier), "{\"name\":\"Hijacked\"}", 404);
         as(otherOwnerToken(), otherWorkspaceId, put("/api/inventory/items/" + item), "{\"name\":\"Hijacked\"}", 404);

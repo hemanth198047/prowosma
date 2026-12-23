@@ -130,7 +130,10 @@ public class ProcurementService {
 
     private PrcOrder step(OpsContext.Ctx c, String id, Set<String> from, String to, Update extra) {
         PrcOrder o = mongo.findAndModify(Query.query(org(c).and("_id").is(id).and("status").in(from)), extra.set("status", to), FindAndModifyOptions.options().returnNew(true), PrcOrder.class);
-        if (o == null) throw OpsException.conflict("WRONG_STATE", "This order can't be moved to " + to.toLowerCase().replace('_', ' ') + " from where it is.");
+        if (o == null) {
+            if (!mongo.exists(Query.query(org(c).and("_id").is(id)), PrcOrder.class)) throw OpsException.notFound("order");
+            throw OpsException.conflict("WRONG_STATE", "This order can't be moved to " + to.toLowerCase().replace('_', ' ') + " from where it is.");
+        }
         return o;
     }
 

@@ -93,7 +93,7 @@ public class OpsStore {
     }
 
     public Document find(OpsContext.Ctx c, String coll, String id) {
-        if (id == null || id.length() > 80) return null;
+        if (id == null || id.length() > 200) return null;
         return mongo.findOne(Query.query(org(c).and("_id").is(id)), Document.class, coll);
     }
 

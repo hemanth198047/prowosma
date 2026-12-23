@@ -38,10 +38,17 @@ public class SecGovService {
     private static String sha(String s) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
     private List<Map<String, Object>> all(OpsContext.Ctx c, String coll, Criteria cr) { return OpsStore.views(store.list(c, coll, cr, Sort.by(Sort.Direction.DESC, "createdAt"), 1000)); }
     private static final Set<String> GRANTABLE = Set.of("inventory", "procurement", "expense", "assets", "forms", "board", "commerce", "manufacturing", "fieldservice", "planning", "devqa", "subscriptions", "lowcode");
+    /** Module keys are stored in lower case, but OpsStore.oneOf upper-cases what it is given, so every module name was refused. Compare in lower case here. */
+    private static String grantable(Map<String, Object> b, String key) {
+        String v = OpsStore.str(b.get(key)).toLowerCase(Locale.ROOT);
+        if (v.isEmpty()) throw OpsException.invalid("MISSING_" + key.toUpperCase(Locale.ROOT), "Choose " + key + ".");
+        if (!GRANTABLE.contains(v)) throw OpsException.invalid("INVALID_" + key.toUpperCase(Locale.ROOT), key + " must be one of " + new java.util.TreeSet<>(GRANTABLE) + ".");
+        return v;
+    }
 
     // ───────────── time-limited access with separation of duties ─────────────
     public Map<String, Object> saveSodRule(OpsContext.Ctx c, Map<String, Object> b) {
-        c.requireManager(); String a = oneOf(b, "moduleA", GRANTABLE, null), bb = oneOf(b, "moduleB", GRANTABLE, null); if (a.equals(bb)) throw OpsException.invalid("SAME_MODULE", "Choose two different modules.");
+        c.requireManager(); String a = grantable(b, "moduleA"), bb = grantable(b, "moduleB"); if (a.equals(bb)) throw OpsException.invalid("SAME_MODULE", "Choose two different modules.");
         Document d = new Document("moduleA", a).append("moduleB", bb).append("reason", text(b, "reason", 200, true)); store.insert(c, "sg_sod", d); return OpsStore.view(d);
     }
     public List<Map<String, Object>> sodRules(OpsContext.Ctx c) { return all(c, "sg_sod", null); }
@@ -52,7 +59,7 @@ public class SecGovService {
                 || mongo.exists(Query.query(Criteria.where("organizationId").is(c.org()).and("module").is(module).and("email").is(email).and("status").is("ACTIVE").and("expiresOn").gte(LocalDate.now().toString())), "sg_grants");
     }
     public Map<String, Object> requestGrant(OpsContext.Ctx c, Map<String, Object> b) {
-        c.requireManager(); String who = text(b, "email", 160, true).toLowerCase(Locale.ROOT), module = oneOf(b, "module", GRANTABLE, null);
+        c.requireManager(); String who = text(b, "email", 160, true).toLowerCase(Locale.ROOT), module = grantable(b, "module");
         if (mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("email").is(who)), TeamMember.class).isEmpty()) throw OpsException.invalid("NOT_A_MEMBER", "That person isn't a member of this workspace.");
         LocalDate until = date(b.get("expiresOn"), "Expires on", true); if (until.isBefore(LocalDate.now()) || until.isAfter(LocalDate.now().plusDays(90))) throw OpsException.invalid("INVALID_EXPIRY", "Temporary access lasts at most 90 days from today.");
         Document d = new Document("email", who).append("module", module).append("expiresOn", until.toString()).append("reason", text(b, "reason", 300, true)).append("status", "REQUESTED").append("requestedBy", c.email());
@@ -67,7 +74,7 @@ public class SecGovService {
         if (!store.claim(c, "sg_grants", id, List.of("REQUESTED"), new Update().set("status", "ACTIVE").set("decidedBy", c.email()).set("sodException", conflict == null ? null : note.trim()))) throw OpsException.conflict("NOT_PENDING", "Already decided.");
         store.audit(c, "secgov", "grant", id, "GRANTED", g.getString("email") + " " + g.getString("module") + " until " + g.getString("expiresOn")); return OpsStore.view(store.get(c, "sg_grants", id, "grant"));
     }
-    public Map<String, Object> revokeGrant(OpsContext.Ctx c, String id) { c.requireManager(); if (!store.claim(c, "sg_grants", id, List.of("ACTIVE", "REQUESTED"), new Update().set("status", "REVOKED").set("revokedBy", c.email()))) throw OpsException.conflict("NOT_ACTIVE", "Not active."); store.audit(c, "secgov", "grant", id, "REVOKED", null); return OpsStore.view(store.get(c, "sg_grants", id, "grant")); }
+    public Map<String, Object> revokeGrant(OpsContext.Ctx c, String id) { c.requireManager(); store.get(c, "sg_grants", id, "grant"); if (!store.claim(c, "sg_grants", id, List.of("ACTIVE", "REQUESTED"), new Update().set("status", "REVOKED").set("revokedBy", c.email()))) throw OpsException.conflict("NOT_ACTIVE", "Not active."); store.audit(c, "secgov", "grant", id, "REVOKED", null); return OpsStore.view(store.get(c, "sg_grants", id, "grant")); }
     public List<Map<String, Object>> grants(OpsContext.Ctx c) { c.requireManager(); return all(c, "sg_grants", null); }
 
     // ───────────── access reviews ─────────────
