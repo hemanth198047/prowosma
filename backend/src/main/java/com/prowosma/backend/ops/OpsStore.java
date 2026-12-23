@@ -84,7 +84,7 @@ public class OpsStore {
 
     // ───────────── documents ─────────────
     public Document insert(OpsContext.Ctx c, String coll, Document d) {
-        d.put("_id", UUID.randomUUID().toString());
+        if (d.get("_id") == null) d.put("_id", UUID.randomUUID().toString());
         d.put("organizationId", c.org());
         d.put("createdAt", new Date());
         d.put("createdBy", c.email());

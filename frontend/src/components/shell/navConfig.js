@@ -16,6 +16,7 @@ import {
   Store,
   Factory,
   Bug,
+  Repeat,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -38,6 +39,7 @@ export const NAV_TOP = [
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { to: "/subscriptions", label: "Subscriptions", icon: Repeat },
   { to: "/devqa", label: "Development and QA", icon: Bug },
   { to: "/planning", label: "Planning", icon: Target },
   { to: "/fieldservice", label: "Field service", icon: Wrench },

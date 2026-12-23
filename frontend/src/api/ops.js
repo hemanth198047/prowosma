@@ -350,3 +350,21 @@ export const dqIncidents = () => dq("get", "/incidents");
 export const dqAddIncident = (b) => dq("post", "/incidents", b);
 export const dqIncidentAct = (id, act, b) => dq("post", `/incidents/${id}/${act}`, b || {});
 export const dqMetrics = (projectId) => dqGet("/metrics", { projectId });
+
+// ───────────── Customer subscriptions ─────────────
+const sb = (m, u, b) => client[m](`/subscriptions${u}`, b).then(unwrap);
+export const sbMe = () => sb("get", "/me");
+export const sbPlans = () => sb("get", "/plans");
+export const sbSavePlan = (id, b) => (id ? sb("put", `/plans/${id}`, b) : sb("post", "/plans", b));
+export const sbCoupons = () => sb("get", "/coupons");
+export const sbAddCoupon = (b) => sb("post", "/coupons", b);
+export const sbDunningConfig = (retryDays) => sb("put", "/dunning-config", { retryDays });
+export const sbSubs = (status) => client.get("/subscriptions/subscriptions", { params: status ? { status } : {} }).then(unwrap);
+export const sbCreate = (b) => sb("post", "/subscriptions", b);
+export const sbAct = (id, act, b) => sb("post", `/subscriptions/${id}/${act}`, b || {});
+export const sbRunBilling = (asOf) => client.post("/subscriptions/run-billing", null, { params: asOf ? { asOf } : {} }).then(unwrap);
+export const sbInvoices = (status) => client.get("/subscriptions/invoices", { params: status ? { status } : {} }).then(unwrap);
+export const sbInvoiceAct = (id, act, b) => sb("post", `/invoices/${id}/${act}`, b || {});
+export const sbDunning = (apply) => (apply ? client.post("/subscriptions/dunning/apply").then(unwrap) : sb("get", "/dunning"));
+export const sbRevenue = () => sb("get", "/revenue");
+export const sbReport = () => sb("get", "/report");
