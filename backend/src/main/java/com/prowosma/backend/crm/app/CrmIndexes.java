@@ -27,6 +27,12 @@ public class CrmIndexes {
                 ensure(c, new Index().on("organizationId", Sort.Direction.ASC).on("createdAt", Sort.Direction.DESC));
             }
             ensure("crm_tickets", on("organizationId", "parentId"));
+            ensure("crm_contract_docs", on("organizationId", "status"));
+            ensure("crm_contract_docs", on("signers.tokenHash"));
+            ensure("crm_clauses", on("organizationId", "title").unique());
+            ensure("crm_contract_templates", on("organizationId", "name").unique());
+            ensure("crm_canned", on("organizationId", "name").unique());
+            ensure("crm_mkt_lists", on("organizationId", "name").unique());
             ensure("crm_tickets", on("csatTokenHash"));
             ensure("crm_desk_config", on("webFormKey"));
             ensure("crm_companies", on("organizationId", "nameKey"));

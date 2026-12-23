@@ -80,6 +80,7 @@ public class SecurityConfig {
         "/api/public/crm/sign/**",
         "/api/public/crm/desk/**",
         "/api/public/crm/mkt/**",
+        "/api/public/crm/contract-sign/**",
         // A person opening a shared file link. The unguessable token (and the optional password) is the only credential: see FilesService.
         "/api/public/files/**",
         // The public booking pages. The booking page id (or a booking's private cancel token) is the only credential.

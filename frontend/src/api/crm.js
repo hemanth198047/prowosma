@@ -155,3 +155,30 @@ export const getLeadForm = (key) => client.get(`/public/crm/mkt/form/${encodeURI
 export const submitLeadForm = (key, b) => client.post(`/public/crm/mkt/form/${encodeURIComponent(key)}`, b).then(unwrap);
 export const getUnsub = (token) => client.get(`/public/crm/mkt/unsubscribe/${encodeURIComponent(token)}`).then(unwrap);
 export const doUnsub = (token) => client.post(`/public/crm/mkt/unsubscribe/${encodeURIComponent(token)}`).then(unwrap);
+
+// Contract documents and signing
+export const cdClauses = () => client.get("/crm/clauses").then(unwrap);
+export const cdSaveClause = (id, b) => (id ? client.put(`/crm/clauses/${id}`, b) : client.post("/crm/clauses", b)).then(unwrap);
+export const cdTemplates = () => client.get("/crm/contract-templates").then(unwrap);
+export const cdSaveTemplate = (id, b) => (id ? client.put(`/crm/contract-templates/${id}`, b) : client.post("/crm/contract-templates", b)).then(unwrap);
+export const cdList = (status) => client.get("/crm/contract-docs", { params: status ? { status } : {} }).then(unwrap);
+export const cdCreate = (b) => client.post("/crm/contract-docs", b).then(unwrap);
+export const cdGet = (id) => client.get(`/crm/contract-docs/${id}`).then(unwrap);
+export const cdRevise = (id, body, note) => client.post(`/crm/contract-docs/${id}/revise`, { body, note }).then(unwrap);
+export const cdRedline = (id, from, to) => client.get(`/crm/contract-docs/${id}/redline`, { params: { from, to } }).then(unwrap);
+export const cdRemark = (id, text, quote) => client.post(`/crm/contract-docs/${id}/remarks`, { text, quote }).then(unwrap);
+export const cdResolve = (id, rid, resolved) => client.post(`/crm/contract-docs/${id}/remarks/${rid}/resolve`, { resolved }).then(unwrap);
+export const cdRequestApproval = (id, approvers) => client.post(`/crm/contract-docs/${id}/request-approval`, { approvers }).then(unwrap);
+export const cdDecide = (id, approve, comment) => client.post(`/crm/contract-docs/${id}/decision`, { approve, comment }).then(unwrap);
+export const cdRisk = (id) => client.get(`/crm/contract-docs/${id}/risk`).then(unwrap);
+export const cdSend = (id, b) => client.post(`/crm/contract-docs/${id}/send`, b).then(unwrap);
+export const cdRemind = (id, sid) => client.post(`/crm/contract-docs/${id}/signers/${sid}/remind`).then(unwrap);
+export const cdVoid = (id, reason) => client.post(`/crm/contract-docs/${id}/void`, { reason }).then(unwrap);
+export const cdVerify = (id) => client.get(`/crm/contract-docs/${id}/verify`).then(unwrap);
+export const cdAddObligation = (id, b) => client.post(`/crm/contract-docs/${id}/obligations`, b).then(unwrap);
+export const cdObligation = (id, oid, done) => client.post(`/crm/contract-docs/${id}/obligations/${oid}`, { done }).then(unwrap);
+export const cdUpcoming = (days) => client.get("/crm/contract-docs/upcoming", { params: { days } }).then(unwrap);
+export const cdAnalytics = () => client.get("/crm/contract-docs/analytics").then(unwrap);
+export const cdSignView = (token) => client.get(`/public/crm/contract-sign/${encodeURIComponent(token)}`).then(unwrap);
+export const cdSign = (token, b) => client.post(`/public/crm/contract-sign/${encodeURIComponent(token)}/sign`, b).then(unwrap);
+export const cdDeclineSign = (token, reason) => client.post(`/public/crm/contract-sign/${encodeURIComponent(token)}/decline`, { reason }).then(unwrap);
