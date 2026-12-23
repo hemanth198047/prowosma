@@ -42,6 +42,7 @@ public class PlanGuardFilter extends OncePerRequestFilter {
             "/api/billing",
             "/api/webhooks/",
             "/api/public/crm/sign/",
+            "/api/public/files/",
             "/swagger-ui",
             "/v3/api-docs",
             "/favicon.ico"

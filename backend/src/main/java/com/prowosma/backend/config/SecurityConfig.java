@@ -78,6 +78,8 @@ public class SecurityConfig {
         "/api/inbound-events/**",
         // A customer opening a quote link from an e-mail. The unguessable token in the path is the only credential (see CrmSignatures).
         "/api/public/crm/sign/**",
+        // A person opening a shared file link. The unguessable token (and the optional password) is the only credential: see FilesService.
+        "/api/public/files/**",
         // Same shape as /api/auth/**: /providers and /metadata/{id} are
         // pre-login informational endpoints (which SSO buttons to show,
         // what URL to give an IdP admin) with nothing sensitive in them,

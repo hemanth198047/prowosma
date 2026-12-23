@@ -77,6 +77,8 @@ const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const FilesPage = lazy(() => import("./pages/FilesPage"));
+const SharedFilePage = lazy(() => import("./pages/SharedFilePage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
 const ProcurementPage = lazy(() => import("./pages/ProcurementPage"));
 const HrLayout = lazy(() => import("./pages/hr/HrLayout"));
@@ -363,7 +365,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -442,6 +444,7 @@ function AppShell() {
       "/crm":               "CRM",
       "/accounting":        "Accounting",
       "/hr":                "HR",
+      "/files":             "Files",
       "/inventory":         "Inventory",
       "/procurement":       "Procurement",
       "/meetings/earlier":  "Earlier meetings",
@@ -494,6 +497,7 @@ function AppShell() {
         <Route path="/invite/accept" element={<AcceptInvite />} />
         <Route path="/auth/magic" element={<MagicLogin />} />
         <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
+        <Route path="/shared-file/:token" element={<Suspense fallback={null}><SharedFilePage /></Suspense>} />
       </Routes>
     );
   }
@@ -595,6 +599,7 @@ function AppShell() {
               <Routes>
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
+                  <Route path="/files" element={<ProtectedRoute><FilesPage /></ProtectedRoute>} />
                   <Route path="/inventory" element={<ProtectedRoute><InventoryPage /></ProtectedRoute>} />
                   <Route path="/procurement" element={<ProtectedRoute><ProcurementPage /></ProtectedRoute>} />
                   <Route path="/hr" element={<ProtectedRoute><HrLayout /></ProtectedRoute>}>

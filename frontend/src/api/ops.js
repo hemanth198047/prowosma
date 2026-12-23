@@ -21,3 +21,34 @@ export const getPurchaseOrders = (status) => client.get("/procurement/orders", {
 export const createPurchaseOrder = (body) => client.post("/procurement/orders", body).then(unwrap);
 export const poAction = (id, action, body) => client.post(`/procurement/orders/${id}/${action}`, body || {}).then(unwrap);
 export const getSupplierPerformance = () => client.get("/procurement/supplier-performance").then(unwrap);
+
+// Files
+const form = (file, fields) => { const f = new FormData(); f.append("file", file); Object.entries(fields || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") (Array.isArray(v) ? v : [v]).forEach((x) => f.append(k, x)); }); return f; };
+export const filesMe = () => client.get("/files/me").then(unwrap);
+export const getFolders = (parentId) => client.get("/files/folders", { params: parentId ? { parentId } : {} }).then(unwrap);
+export const createFolder = (body) => client.post("/files/folders", body).then(unwrap);
+export const renameFolder = (id, name) => client.put(`/files/folders/${id}`, { name }).then(unwrap);
+export const shareFolder = (id, body) => client.put(`/files/folders/${id}/sharing`, body).then(unwrap);
+export const trashFolder = (id) => client.delete(`/files/folders/${id}`);
+export const getFiles = (folderId) => client.get("/files/items", { params: folderId ? { folderId } : {} }).then(unwrap);
+export const getFile = (id) => client.get(`/files/items/${id}`).then(unwrap);
+export const uploadFile = (file, fields) => client.post("/files/items", form(file, fields)).then(unwrap);
+export const uploadVersion = (id, file, note) => client.post(`/files/items/${id}/versions`, form(file, { note })).then(unwrap);
+export const restoreFileVersion = (id, n) => client.post(`/files/items/${id}/versions/${n}/restore`).then(unwrap);
+export const editFile = (id, body) => client.put(`/files/items/${id}`, body).then(unwrap);
+export const downloadFile = (id, version) => client.get(`/files/items/${id}/download`, { params: version ? { version } : {}, responseType: "blob" }).then(unwrap);
+export const checkOutFile = (id) => client.post(`/files/items/${id}/checkout`).then(unwrap);
+export const checkInFile = (id, file, note) => client.post(`/files/items/${id}/checkin`, file ? form(file, { note }) : new FormData()).then(unwrap);
+export const trashFile = (id) => client.delete(`/files/items/${id}`);
+export const searchFiles = (params) => client.get("/files/search", { params }).then(unwrap);
+export const getFileBin = () => client.get("/files/bin").then(unwrap);
+export const restoreFromBin = (id) => client.post(`/files/bin/${id}/restore`).then(unwrap);
+export const purgeFromBin = (id) => client.delete(`/files/bin/${id}`);
+export const setFileHold = (id, hold, reason) => client.put(`/files/items/${id}/hold`, { hold, reason }).then(unwrap);
+export const setFileRetention = (id, until) => client.put(`/files/items/${id}/retention`, { until }).then(unwrap);
+export const getFileAnalytics = () => client.get("/files/analytics").then(unwrap);
+export const createFileShare = (id, body) => client.post(`/files/items/${id}/shares`, body).then(unwrap);
+export const getFileShares = (id) => client.get(`/files/items/${id}/shares`).then(unwrap);
+export const revokeFileShare = (id) => client.delete(`/files/shares/${id}`);
+export const getSharedFile = (token) => client.get(`/public/files/${encodeURIComponent(token)}`).then(unwrap);
+export const downloadSharedFile = (token, password) => client.post(`/public/files/${encodeURIComponent(token)}/download`, { password }, { responseType: "blob" }).then(unwrap);
