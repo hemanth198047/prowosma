@@ -35,7 +35,20 @@ public class MeetingNotifier {
     @Value("${app.meetings.reminder-emails:true}")
     private boolean reminderEmails = true;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.data.mongodb.core.MongoTemplate mongo;
+
     public MeetingNotifier(EmailService email, PersonalAlertService alerts) { this.email = email; this.alerts = alerts; }
+
+    /** Remembers, on the meeting, whether each invitation was accepted by the mail server, so a failed one can be seen and re-sent. Best effort. */
+    private void record(Meeting m, String address, boolean ok) {
+        if (mongo == null || m == null || m.getId() == null) return;
+        try {
+            var q = org.springframework.data.mongodb.core.query.Query.query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(m.getId()));
+            mongo.updateFirst(q, new org.springframework.data.mongodb.core.query.Update().pull("inviteResults", new org.bson.Document("address", address)), Meeting.class);
+            mongo.updateFirst(q, new org.springframework.data.mongodb.core.query.Update().push("inviteResults", new org.bson.Document("address", address).append("ok", ok).append("at", new java.util.Date())), Meeting.class);
+        } catch (RuntimeException e) { log.warn("[Meeting] could not record an invitation result: {}", e.getClass().getSimpleName()); }
+    }
 
     /** Everyone who should hear about a meeting: its attendees and its organizer, lower-cased, de-duplicated, e-mail addresses only. */
     public static Set<String> recipients(Meeting m) {
@@ -43,6 +56,30 @@ public class MeetingNotifier {
         if (m.getAttendees() != null) for (String a : m.getAttendees()) add(out, a);
         add(out, m.getCreatedBy());
         return out;
+    }
+
+    private static final java.util.regex.Pattern ADDRESS = java.util.regex.Pattern.compile("[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}");
+
+    /** What came out of a typed or pasted list of attendees: the addresses found, and the entries that held no address at all. */
+    public record Parsed(List<String> addresses, List<String> rejected) {}
+
+    /**
+     * Reads attendees however they were typed: separated by commas, semicolons, new lines or spaces, or pasted from a mail program as
+     * {@code Alice <a@x.com>; Bob <b@y.com>}. Before this, anything that was not one bare address was saved on the meeting and then silently never
+     * e-mailed. An entry with no address in it (a plain name) is returned in {@code rejected} so the caller can say so.
+     */
+    public static Parsed parseAddresses(Collection<String> raw) {
+        Set<String> found = new LinkedHashSet<>(); List<String> rejected = new ArrayList<>();
+        if (raw != null) for (String entry : raw) {
+            if (entry == null || entry.isBlank()) continue;
+            for (String piece : entry.split("[,;\\r\\n]+")) {
+                String t = piece.trim(); if (t.isEmpty()) continue;
+                java.util.regex.Matcher mt = ADDRESS.matcher(t); boolean any = false;
+                while (mt.find()) { String a = mt.group().toLowerCase(Locale.ROOT); if (a.length() <= 254) { found.add(a); any = true; } }
+                if (!any) rejected.add(t.length() > 80 ? t.substring(0, 80) : t);
+            }
+        }
+        return new Parsed(new ArrayList<>(found), rejected);
     }
 
     private static void add(Set<String> to, String address) {
@@ -69,11 +106,14 @@ public class MeetingNotifier {
         if (targets.isEmpty()) return 0;
         String subject = "Invitation: " + safeSubject(m.getTitle());
         String html = body(m, "You have been invited to a meeting", organizer == null ? "" : "Organizer: " + HtmlUtils.htmlEscape(organizer));
+        final String ws = m.getWorkspaceId();
         for (String addr : targets) {
             CompletableFuture.runAsync(() -> {
                 try {
-                    if (!email.sendHtmlEmail(addr, null, subject, html)) log.warn("[Meeting] invitation to a guest was not delivered (see the e-mail log)");
-                } catch (RuntimeException e) { log.warn("[Meeting] invitation failed: {}", e.getClass().getSimpleName()); }
+                    boolean ok = email.sendHtmlEmailForWorkspace(ws, addr, null, subject, html);
+                    if (!ok) log.warn("[Meeting] invitation to a guest was not delivered (see the e-mail log)");
+                    record(m, addr, ok);
+                } catch (RuntimeException e) { log.warn("[Meeting] invitation failed: {}", e.getClass().getSimpleName()); record(m, addr, false); }
             });
         }
         return targets.size();
@@ -96,9 +136,9 @@ public class MeetingNotifier {
         for (String addr : to) {
             if (n++ >= RESEND_LIMIT) break;
             boolean ok;
-            try { ok = email.sendHtmlEmail(addr, null, subject, html); }
+            try { ok = email.sendHtmlEmailForWorkspace(m.getWorkspaceId(), addr, null, subject, html); }
             catch (RuntimeException e) { ok = false; log.warn("[Meeting] resend failed: {}", e.getClass().getSimpleName()); }
-            result.put(addr, ok);
+            result.put(addr, ok); record(m, addr, ok);
         }
         return result;
     }
@@ -108,8 +148,11 @@ public class MeetingNotifier {
      * Calendar or Outlook): an e-mail with the time and the join link. Returns address -> accepted, like {@link #resend}.
      */
     public Map<String, Boolean> resendInvite(String title, java.time.Instant start, java.time.Instant end, String joinLink, String openPath,
+                                            Collection<String> to, String organizer) { return resendInvite(null, title, start, end, joinLink, openPath, to, organizer); }
+
+    public Map<String, Boolean> resendInvite(String workspaceId, String title, java.time.Instant start, java.time.Instant end, String joinLink, String openPath,
                                             Collection<String> to, String organizer) {
-        return sendInvite("Invitation (sent again): ", title, start, end, null, joinLink, openPath, to, organizer);
+        return sendInvite(workspaceId, "Invitation (sent again): ", title, start, end, null, joinLink, openPath, to, organizer);
     }
 
     /** True for addresses Google itself hosts (gmail.com / googlemail.com): Google Calendar's own invitation reliably reaches them. */
@@ -126,6 +169,10 @@ public class MeetingNotifier {
      * Returns how many e-mails were queued.
      */
     public int inviteScheduled(String title, java.time.Instant start, java.time.Instant end, String timezone, String joinLink, String openPath,
+                               Collection<String> to, String organizer) { return inviteScheduled(null, title, start, end, timezone, joinLink, openPath, to, organizer); }
+
+    /** As above, sent through the named workspace's own mail settings (a background thread has no request to find the workspace from). */
+    public int inviteScheduled(String workspaceId, String title, java.time.Instant start, java.time.Instant end, String timezone, String joinLink, String openPath,
                                Collection<String> to, String organizer) {
         if (!inviteEmails || to == null || to.isEmpty()) return 0;
         String from = organizer == null ? "" : organizer.trim().toLowerCase(Locale.ROOT);
@@ -136,14 +183,14 @@ public class MeetingNotifier {
         for (String addr : targets) {
             CompletableFuture.runAsync(() -> {
                 try {
-                    if (!email.sendHtmlEmail(addr, null, subject, html)) log.warn("[Meeting] invitation to a guest was not delivered (see the e-mail log)");
+                    if (!email.sendHtmlEmailForWorkspace(workspaceId, addr, null, subject, html)) log.warn("[Meeting] invitation to a guest was not delivered (see the e-mail log)");
                 } catch (RuntimeException e) { log.warn("[Meeting] invitation failed: {}", e.getClass().getSimpleName()); }
             });
         }
         return targets.size();
     }
 
-    private Map<String, Boolean> sendInvite(String subjectPrefix, String title, java.time.Instant start, java.time.Instant end, String timezone,
+    private Map<String, Boolean> sendInvite(String workspaceId, String subjectPrefix, String title, java.time.Instant start, java.time.Instant end, String timezone,
                                             String joinLink, String openPath, Collection<String> to, String organizer) {
         Map<String, Boolean> result = new LinkedHashMap<>();
         if (to == null) return result;
@@ -153,7 +200,7 @@ public class MeetingNotifier {
         for (String addr : to) {
             if (n++ >= RESEND_LIMIT) break;
             boolean ok;
-            try { ok = email.sendHtmlEmail(addr, null, subject, html); }
+            try { ok = email.sendHtmlEmailForWorkspace(workspaceId, addr, null, subject, html); }
             catch (RuntimeException e) { ok = false; log.warn("[Meeting] resend failed: {}", e.getClass().getSimpleName()); }
             result.put(addr, ok);
         }
@@ -182,7 +229,7 @@ public class MeetingNotifier {
         String subject = "Starting " + when + ": " + safeSubject(m.getTitle());
         String html = body(m, "Your meeting starts " + when, "");
         CompletableFuture.runAsync(() -> {
-            try { email.sendHtmlEmail(address, null, subject, html); }
+            try { email.sendHtmlEmailForWorkspace(m.getWorkspaceId(), address, null, subject, html); }
             catch (RuntimeException e) { log.warn("[Meeting] reminder e-mail failed: {}", e.getClass().getSimpleName()); }
         });
     }

@@ -41,13 +41,13 @@ class MeetingNotifierTest {
 
     @Test
     void inviteEmailsEachGuestExceptTheOrganizer() throws Exception {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         int queued = notifier.invite(meeting(), List.of("ann@x.com", "boss@x.com"), "boss@x.com");
         assertThat(queued).isEqualTo(1);
         Thread.sleep(300);
-        verify(mail, times(1)).sendHtmlEmail(eq("ann@x.com"), any(), eq("Invitation: Sprint review"), contains("/meetings/earlier?open=m1"));
-        verify(mail, times(1)).sendHtmlEmail(eq("ann@x.com"), any(), any(), contains("Open in Prowosma"));
-        verify(mail, never()).sendHtmlEmail(eq("boss@x.com"), any(), any(), any());
+        verify(mail, times(1)).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), eq("Invitation: Sprint review"), contains("/meetings/earlier?open=m1"));
+        verify(mail, times(1)).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), any(), contains("Open in Prowosma"));
+        verify(mail, never()).sendHtmlEmailForWorkspace(any(), eq("boss@x.com"), any(), any(), any());
     }
 
     @Test
@@ -59,7 +59,7 @@ class MeetingNotifierTest {
 
     @Test
     void aFailingMailServerNeverBreaksTheCaller() throws Exception {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenThrow(new RuntimeException("smtp down"));
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenThrow(new RuntimeException("smtp down"));
         assertThat(notifier.invite(meeting(), List.of("ann@x.com"), "boss@x.com")).isEqualTo(1);
         Thread.sleep(200);
     }
@@ -69,12 +69,12 @@ class MeetingNotifierTest {
         Meeting m = meeting();
         m.setTitle("Hi\r\nBcc: evil@x.com <script>alert(1)</script>");
         m.setLocation("<img src=x onerror=alert(1)> https://ok.example/a");
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         notifier.invite(m, List.of("ann@x.com"), "boss@x.com");
         Thread.sleep(300);
         var subject = org.mockito.ArgumentCaptor.forClass(String.class);
         var html = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(mail).sendHtmlEmail(eq("ann@x.com"), any(), subject.capture(), html.capture());
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), subject.capture(), html.capture());
         assertThat(subject.getValue()).doesNotContain("\r").doesNotContain("\n");
         assertThat(html.getValue()).doesNotContain("<script>").doesNotContain("<img").contains("<a href=\"https://ok.example/a\">");
     }
@@ -85,7 +85,7 @@ class MeetingNotifierTest {
         // the notification must open the page that understands ?open= (the assistant dashboard at /meetings ignores it)
         verify(alerts).tell(eq("ann@x.com"), eq("Meeting starting in 10 min"), eq("Sprint review"), eq("/meetings/earlier?open=m1"));
         Thread.sleep(300);
-        verify(mail).sendHtmlEmail(eq("ann@x.com"), any(), contains("Starting in 10 min"), any());
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), contains("Starting in 10 min"), any());
 
         reset(mail, alerts);
         ReflectionTestUtils.setField(notifier, "reminderEmails", false);
@@ -97,48 +97,48 @@ class MeetingNotifierTest {
 
     @Test
     void resendWaitsForEachMailAndReportsWhoWasReached() {
-        when(mail.sendHtmlEmail(eq("ann@x.com"), any(), contains("sent again"), any())).thenReturn(true);
-        when(mail.sendHtmlEmail(eq("bob@x.com"), any(), any(), any())).thenReturn(false);          // e.g. on the bounce list
-        when(mail.sendHtmlEmail(eq("cy@x.com"), any(), any(), any())).thenThrow(new RuntimeException("smtp down"));
+        when(mail.sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), contains("sent again"), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), eq("bob@x.com"), any(), any(), any())).thenReturn(false);          // e.g. on the bounce list
+        when(mail.sendHtmlEmailForWorkspace(any(), eq("cy@x.com"), any(), any(), any())).thenThrow(new RuntimeException("smtp down"));
         var result = notifier.resend(meeting(), List.of("ann@x.com", "bob@x.com", "cy@x.com"), "boss@x.com");
         assertThat(result).containsEntry("ann@x.com", true).containsEntry("bob@x.com", false).containsEntry("cy@x.com", false);
     }
 
     @Test
     void resendNeverMailsMoreThanTheLimitInOneGo() {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         var many = java.util.stream.IntStream.range(0, 80).mapToObj(i -> "p" + i + "@x.com").toList();
         assertThat(notifier.resend(meeting(), many, "boss@x.com")).hasSize(MeetingNotifier.RESEND_LIMIT);
     }
 
     @Test
     void resendInviteForAssistantMeetingsCarriesTheJoinLinkAndEscapesTheTitle() {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         var result = notifier.resendInvite("Test <b>Again</b>", java.time.Instant.parse("2026-11-26T13:30:00Z"), java.time.Instant.parse("2026-11-26T14:00:00Z"),
                 "https://meet.google.com/abc-defg-hij", "/meetings/u1", List.of("ann@x.com"), "boss@x.com");
         assertThat(result).containsEntry("ann@x.com", true);
         var html = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(mail).sendHtmlEmail(eq("ann@x.com"), any(), contains("sent again"), html.capture());
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), contains("sent again"), html.capture());
         assertThat(html.getValue()).contains("href=\"https://meet.google.com/abc-defg-hij\"").contains("30 min").contains("/meetings/u1").doesNotContain("<b>Again");
     }
 
     @Test
     void scheduledMeetingGuestsGetOurOwnInvitation_inTheOrganizersTimeZone_butNotTheOrganizer() throws Exception {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         int queued = notifier.inviteScheduled("Kick-off", java.time.Instant.parse("2026-11-26T13:30:00Z"), java.time.Instant.parse("2026-11-26T14:00:00Z"),
                 "Asia/Kolkata", "https://meet.google.com/abc-defg-hij", "/meetings/u1", List.of("Ann@Company.in", "ann@company.in", "boss@x.com", "bob@titan.example"), "Boss@x.com");
         assertThat(queued).isEqualTo(2);
         Thread.sleep(400);
         var html = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(mail).sendHtmlEmail(eq("ann@company.in"), any(), eq("Invitation: Kick-off"), html.capture());
-        verify(mail).sendHtmlEmail(eq("bob@titan.example"), any(), eq("Invitation: Kick-off"), anyString());
-        verify(mail, never()).sendHtmlEmail(eq("boss@x.com"), any(), any(), any());
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@company.in"), any(), eq("Invitation: Kick-off"), html.capture());
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("bob@titan.example"), any(), eq("Invitation: Kick-off"), anyString());
+        verify(mail, never()).sendHtmlEmailForWorkspace(any(), eq("boss@x.com"), any(), any(), any());
         assertThat(html.getValue()).contains("19:00 IST").contains("https://meet.google.com/abc-defg-hij").contains("30 min");
     }
 
     @Test
     void scheduledInvitationFallsBackToUtcForAnUnknownZone_andCanBeSwitchedOff() {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         var res = notifier.resendInvite("T", java.time.Instant.parse("2026-11-26T13:30:00Z"), null, null, null, List.of("ann@x.com"), null);
         assertThat(res).containsEntry("ann@x.com", true);
         ReflectionTestUtils.setField(notifier, "inviteEmails", false);
@@ -170,16 +170,16 @@ class MeetingNotifierTest {
 
     @Test
     void invitationAndReminderEmailsCarryTheOrganizersTime() throws Exception {
-        when(mail.sendHtmlEmail(any(), any(), any(), any())).thenReturn(true);
+        when(mail.sendHtmlEmailForWorkspace(any(), any(), any(), any(), any())).thenReturn(true);
         Meeting m = meeting();
         m.setMeetingDate(java.time.LocalDateTime.of(2026, 11, 30, 9, 30));
         m.setTimezone("Asia/Kolkata");
         notifier.invite(m, List.of("ann@x.com"), "boss@x.com");
         Thread.sleep(300);
-        verify(mail).sendHtmlEmail(eq("ann@x.com"), any(), any(), contains("15:00 IST (09:30 UTC)"));
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), any(), contains("15:00 IST (09:30 UTC)"));
         reset(mail);
         notifier.remind(m, "ann@x.com", 10);
         Thread.sleep(300);
-        verify(mail).sendHtmlEmail(eq("ann@x.com"), any(), any(), contains("15:00 IST (09:30 UTC)"));
+        verify(mail).sendHtmlEmailForWorkspace(any(), eq("ann@x.com"), any(), any(), contains("15:00 IST (09:30 UTC)"));
     }
 }

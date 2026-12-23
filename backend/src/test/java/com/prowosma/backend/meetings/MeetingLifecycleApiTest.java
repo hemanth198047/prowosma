@@ -48,7 +48,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
     @BeforeEach
     void clean() {
         meetings.deleteAll();
-        when(email.sendHtmlEmail(anyString(), any(), anyString(), anyString())).thenReturn(true);
+        when(email.sendHtmlEmailForWorkspace(any(), anyString(), any(), anyString(), anyString())).thenReturn(true);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
 
     Set<String> invitedAddresses(int expectedCalls) {
         ArgumentCaptor<String> to = ArgumentCaptor.forClass(String.class);
-        verify(email, timeout(5000).times(expectedCalls)).sendHtmlEmail(to.capture(), any(), anyString(), anyString());
+        verify(email, timeout(5000).times(expectedCalls)).sendHtmlEmailForWorkspace(any(), to.capture(), any(), anyString(), anyString());
         return to.getAllValues().stream().map(String::toLowerCase).collect(Collectors.toSet());
     }
 
@@ -116,7 +116,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void create_invitesEveryAttendeeExceptTheOrganizer_eachExactlyOnce_caseInsensitive() throws Exception {
-        create(ownerToken(), workspaceId, body("Kickoff", 24, "Ann@Company.com", "ann@company.com", " bob@company.com ", ownerEmail, "not-an-email", ""));
+        create(ownerToken(), workspaceId, body("Kickoff", 24, "Ann@Company.com", "ann@company.com", " bob@company.com ", ownerEmail, ""));
         assertThat(invitedAddresses(2)).containsExactlyInAnyOrder("ann@company.com", "bob@company.com");
     }
 
@@ -129,7 +129,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void create_whenTheMailServerRefusesOne_theMeetingIsStillSaved_andTheOtherInvitesGoOut() throws Exception {
-        when(email.sendHtmlEmail(eq("bad@x.com"), any(), anyString(), anyString())).thenReturn(false);
+        when(email.sendHtmlEmailForWorkspace(any(), eq("bad@x.com"), any(), anyString(), anyString())).thenReturn(false);
         JsonNode m = create(ownerToken(), workspaceId, body("Resilient", 3, "bad@x.com", "good@x.com"));
         assertThat(meetings.findById(m.get("id").asText())).isPresent();
         assertThat(invitedAddresses(2)).contains("good@x.com");
@@ -137,7 +137,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void create_whenTheMailServerThrows_theMeetingIsStillSaved() throws Exception {
-        when(email.sendHtmlEmail(anyString(), any(), anyString(), anyString())).thenThrow(new RuntimeException("smtp down"));
+        when(email.sendHtmlEmailForWorkspace(any(), anyString(), any(), anyString(), anyString())).thenThrow(new RuntimeException("smtp down"));
         JsonNode m = create(ownerToken(), workspaceId, body("Smtp down", 3, "a@x.com"));
         assertThat(meetings.findById(m.get("id").asText())).isPresent();
     }
@@ -158,7 +158,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
         JsonNode m = create(ownerToken(), workspaceId, om.writeValueAsString(ok));
         assertThat(m.get("timezone").asText()).isEqualTo("Asia/Kolkata");
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
-        verify(email, timeout(5000)).sendHtmlEmail(eq("a@x.com"), any(), anyString(), html.capture());
+        verify(email, timeout(5000)).sendHtmlEmailForWorkspace(any(), eq("a@x.com"), any(), anyString(), html.capture());
         assertThat(html.getValue()).contains("Sat 30 Nov 2030, 15:00 IST (09:30 UTC)".replace("Sat", java.time.LocalDate.of(2030, 11, 30).getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)));
         JsonNode bad = create(ownerToken(), workspaceId, om.writeValueAsString(om.createObjectNode().put("title", "Bad zone").put("meetingDate", "2030-11-30T09:30:00Z").put("timezone", "Mars/Olympus")));
         assertThat(bad.path("timezone").isNull() || bad.path("timezone").isMissingNode()).isTrue();
@@ -284,7 +284,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
         org.mockito.Mockito.clearInvocations(email);
         call(put(BASE + "/" + id), ownerToken(), workspaceId, "{\"title\":\"Just a title change\"}", 200);
         Thread.sleep(400);
-        verify(email, never()).sendHtmlEmail(anyString(), any(), anyString(), anyString());
+        verify(email, never()).sendHtmlEmailForWorkspace(any(), anyString(), any(), anyString(), anyString());
     }
 
     @Test
@@ -427,7 +427,7 @@ class MeetingLifecycleApiTest extends TwoWorkspaceTestBase {
     void resend_reportsWhoTheMailServerRefused() throws Exception {
         String id = create(ownerToken(), workspaceId, body("Partial", 6, "good@x.com", "bad@x.com")).get("id").asText();
         invitedAddresses(2);
-        when(email.sendHtmlEmail(eq("bad@x.com"), any(), anyString(), anyString())).thenReturn(false);
+        when(email.sendHtmlEmailForWorkspace(any(), eq("bad@x.com"), any(), anyString(), anyString())).thenReturn(false);
         JsonNode r = json(call(post(BASE + "/" + id + "/resend-invites"), ownerToken(), workspaceId, null, 200));
         assertThat(r.get("sent").get(0).asText()).isEqualTo("good@x.com");
         assertThat(r.get("failed").get(0).asText()).isEqualTo("bad@x.com");

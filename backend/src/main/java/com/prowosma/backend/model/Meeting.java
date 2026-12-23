@@ -31,6 +31,8 @@ public class Meeting {
     private LocalDateTime invitesResentAt;        // when the invitations were last sent again by hand (limits repeats)
     private String docId;
     private List<String> attendees = new ArrayList<>();
+    /** Per invitation e-mail: address, whether the mail server accepted it, and when. Written by MeetingNotifier. */
+    private List<org.bson.Document> inviteResults = new ArrayList<>();
 
     /* actionItems as typed list — MeetingService calls .getId(), .setConverted(), .setTaskId() */
     private List<ActionItem> actionItems = new ArrayList<>();

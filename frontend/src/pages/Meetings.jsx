@@ -124,7 +124,7 @@ function MeetingFormModal({ initial, prefill, projects, wsId, onSave, onCancel }
       const payload = {
         ...form,
         workspaceId: wsId,
-        attendees: form.attendees ? form.attendees.split(",").map(a => a.trim()).filter(Boolean) : [],
+        attendees: form.attendees ? form.attendees.split(/[,;\n]+/).map(a => a.trim()).filter(Boolean) : [],
         meetingDate: form.meetingDate ? new Date(form.meetingDate).toISOString() : null,
         meetingType: form.meetingType || "OTHER",
         projectDiscussions: projectBlocks.filter(b => b.projectId),
@@ -182,7 +182,7 @@ function MeetingFormModal({ initial, prefill, projects, wsId, onSave, onCancel }
             </div>
 
             <div className="form-group">
-              <label htmlFor={"meetings-attendees-comma-separated"}>Attendees (comma separated)</label>
+              <label htmlFor={"meetings-attendees-comma-separated"}>Attendees (email addresses, separated by commas or semicolons)</label>
               <input value={form.attendees}
                 onChange={e => set("attendees", e.target.value)}
                 placeholder="alice@co.com, bob@co.com" id={"meetings-attendees-comma-separated"} />
@@ -441,6 +441,11 @@ function MeetingCard({ m, projects, onEdit, onDelete, onTaskCreated, onRefresh }
             <div className="meet-card-title">{m.title}{meetingTypeLabel && <span className="meet-type-tag">{meetingTypeLabel}</span>}</div>
             <div className="meet-card-meta">
               {m.meetingDate && <span>{fmtDate(m.meetingDate)} {fmtTime(m.meetingDate)}</span>}
+              {Array.isArray(m.inviteResults) && m.inviteResults.some((r) => r && r.ok === false) && (
+                <span role="alert" style={{ color: "#b45309" }}>
+                  Invitation not delivered to: {m.inviteResults.filter((r) => r && r.ok === false).map((r) => r.address).join(", ")}
+                </span>
+              )}
               {m.attendees?.length > 0 && (
                 <span>{m.attendees.slice(0,3).join(", ")}{m.attendees.length > 3 ? ` +${m.attendees.length-3}` : ""}</span>
               )}

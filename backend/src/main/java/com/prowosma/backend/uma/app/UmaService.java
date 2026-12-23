@@ -661,12 +661,9 @@ public class UmaService {
         int minutes = durationMinutes == null ? 30 : durationMinutes;
         if (minutes < 5 || minutes > 720) throw new UmaException(HttpStatus.BAD_REQUEST, "BAD_DURATION", "A meeting can be 5 minutes to 12 hours long.");
         List<String> people = new ArrayList<>();
-        for (String a : attendees == null ? List.<String>of() : attendees) {
-            String e = a == null ? "" : a.trim().toLowerCase(Locale.ROOT);
-            if (e.isEmpty()) continue;
-            if (!e.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new UmaException(HttpStatus.BAD_REQUEST, "BAD_EMAIL", "“" + a.trim() + "” isn't an email address.");
-            if (!people.contains(e)) people.add(e);
-        }
+        com.prowosma.backend.service.MeetingNotifier.Parsed parsed = com.prowosma.backend.service.MeetingNotifier.parseAddresses(attendees);
+        if (!parsed.rejected().isEmpty()) throw new UmaException(HttpStatus.BAD_REQUEST, "BAD_EMAIL", "“" + parsed.rejected().get(0) + "” isn't an email address.");
+        for (String e : parsed.addresses()) if (!people.contains(e)) people.add(e);
         if (people.size() > 100) throw new UmaException(HttpStatus.BAD_REQUEST, "TOO_MANY", "Invite at most 100 people.");
         if (autoFireflies && fireflies.key(c.org()).isEmpty())
             throw new UmaException(HttpStatus.CONFLICT, "NO_FIREFLIES", "Fireflies isn't connected for this workspace.", "An admin connects it under Connections, or untick Fireflies.");
@@ -700,10 +697,8 @@ public class UmaService {
         m = store.save(m);
         store.audit(c.org(), m.getId(), c.caller().email(), "MEETING_SCHEDULED", people.size() + " invited" + (rep == null ? "" : ", repeats " + rep.frequency() + " x" + rep.occurrences()));
         // The calendar sends its own invitation, but company mail servers (Titan / GoDaddy...) can drop it: also e-mail the guests ourselves.
-        // Guests on gmail.com are skipped for Google meetings: Google's own invitation always reaches them, and they would get it twice.
-        boolean google = !"MS_TEAMS".equals(provider);
-        List<String> guests = people.stream().filter(a -> !(google && com.prowosma.backend.service.MeetingNotifier.isGoogleMailbox(a))).toList();
-        try { notifier.inviteScheduled(t, start, end, timezone, m.getMeetingUrl(), "/meetings/" + m.getId(), guests, c.caller().email()); }
+        // Everyone gets our e-mail, gmail.com guests included: a second copy of an invitation is better than a missed one.
+        try { notifier.inviteScheduled(c.org(), t, start, end, timezone, m.getMeetingUrl(), "/meetings/" + m.getId(), people, c.caller().email()); }
         catch (RuntimeException ignored) { /* best effort: the calendar's own invitation still goes out */ }
         automation.plan(m);
         if (rep != null) createLaterOccurrences(c, m, rep, seriesEventId, minutes);
@@ -840,7 +835,7 @@ public class UmaService {
         // Everyone also gets our own e-mail: Google's invitation to someone just added to the event may be dropped by a company mail server.
         // Only gmail.com guests who were just added are skipped, since Google's invitation reliably reaches them.
         List<String> mail = chosen.stream().filter(a -> !(addedToCalendar.contains(a) && com.prowosma.backend.service.MeetingNotifier.isGoogleMailbox(a))).toList();
-        Map<String, Boolean> sent = notifier.resendInvite(m.getTitle(), m.getMeetingAt(), m.getMeetingEndAt(), m.getMeetingUrl(), "/meetings/" + m.getId(), mail, c.caller().email());
+        Map<String, Boolean> sent = notifier.resendInvite(c.org(), m.getTitle(), m.getMeetingAt(), m.getMeetingEndAt(), m.getMeetingUrl(), "/meetings/" + m.getId(), mail, c.caller().email());
         List<String> emailed = new ArrayList<>(), failed = new ArrayList<>();
         sent.forEach((a, ok) -> (ok ? emailed : failed).add(a));
         m.setInvitesResentAt(now);

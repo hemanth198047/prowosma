@@ -100,10 +100,18 @@ public class MeetingController {
         meeting.setStatus("SCHEDULED");
         meeting.setTimezone(cleanZone(meeting.getTimezone()));
         if (meeting.getActionItems() == null) meeting.setActionItems(new ArrayList<>());
-        if (meeting.getAttendees()   == null) meeting.setAttendees(new ArrayList<>());
+        meeting.setAttendees(cleanAttendees(meeting.getAttendees()));
         Meeting saved = meetingService.create(meeting, auth.getName());
         meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(List.of(), saved.getAttendees()), auth.getName());
         return saved;
+    }
+
+    /** Reads the attendee list however it was typed (commas, semicolons, new lines, "Name <a@b.com>"); an entry with no address in it is refused, not silently kept. */
+    static List<String> cleanAttendees(List<String> raw) {
+        var parsed = com.prowosma.backend.service.MeetingNotifier.parseAddresses(raw);
+        if (!parsed.rejected().isEmpty())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "These attendees have no email address, so they could not be invited: " + String.join(", ", parsed.rejected()));
+        return new ArrayList<>(parsed.addresses());
     }
 
     @PutMapping("/{id}")
@@ -130,7 +138,7 @@ public class MeetingController {
             }
             @SuppressWarnings("unchecked")
             List<String> attendees = (List<String>) patch.get("attendees");
-            if (attendees != null) m.setAttendees(attendees);
+            if (attendees != null) m.setAttendees(cleanAttendees(attendees));
             if (patch.containsKey("meetingType")) m.setMeetingType((String) patch.get("meetingType"));
             // Merge by projectId rather than replace wholesale — the modal only
             // edits structural fields (statusSnapshot/quickUpdate/discussionNotes);
