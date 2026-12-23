@@ -21,7 +21,7 @@ import java.util.*;
  */
 @Service
 public class HrAnnouncements {
-    private static final Set<String> SCOPES = Set.of("ALL", "DEPARTMENT", "LOCATION", "EMPLOYMENT_TYPE");
+    private static final Set<String> SCOPES = Set.of("ALL", "DEPARTMENT", "LOCATION", "EMPLOYMENT_TYPE", "DESIGNATION");
     private final MongoTemplate mongo;
 
     public HrAnnouncements(MongoTemplate mongo) { this.mongo = mongo; }
@@ -33,6 +33,7 @@ public class HrAnnouncements {
             case "DEPARTMENT" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getDepartmentId());
             case "LOCATION" -> a.getScopeValue() != null && a.getScopeValue().equalsIgnoreCase(e.getLocation() == null ? "" : e.getLocation());
             case "EMPLOYMENT_TYPE" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getEmploymentType());
+            case "DESIGNATION" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getDesignationId());
             default -> true;
         };
     }

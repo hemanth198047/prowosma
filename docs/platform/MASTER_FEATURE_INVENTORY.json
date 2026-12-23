@@ -1287,10 +1287,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "NOT FOUND 2026-12-23: no policies scoped by country, organization, department, branch or category beyond workspace-wide policies and acknowledgment (HR-015)."
+      "evidence": "backend HrApiTest (15) passed 2026-12-23",
+      "limitations": "Policies and announcements can be aimed at everyone, a department, a location (used as branch), an employment type or a designation (added 2026-12-23; backend HrApiTest passed). Not done: country (employees have no country field), organization-level or category beyond these, and combining several scopes on one policy."
     },
     {
       "id": "HR-025",

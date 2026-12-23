@@ -267,4 +267,14 @@ class HrApiTest extends TwoWorkspaceTestBase {
         MvcResult r = call(get(BASE + "/employees"), ownerToken(), workspaceId, null);
         assertThat(status(r)).isEqualTo(404); assertThat(raw(r)).contains("FEATURE_DISABLED");
     }
+
+    @Test void aPolicyCanBeAimedAtOneDesignation_andOnlyTheirAcknowledgmentsAreAsked() throws Exception {
+        JsonNode des = owner(post(BASE + "/designations"), "{\"title\":\"Editor\"}", 201);
+        hire("Ed", "ed@corp.test", "\"designationId\":\"" + des.get("id").asText() + "\"");
+        person(); person();
+        JsonNode p = owner(post(BASE + "/announcements"), "{\"kind\":\"POLICY\",\"title\":\"Footage handling\",\"body\":\"Back up every shoot.\",\"scope\":\"DESIGNATION\",\"scopeValue\":\"" + des.get("id").asText() + "\"}", 201);
+        JsonNode st = owner(get(BASE + "/announcements/" + p.get("id").asText() + "/acknowledgments"), null, 200);
+        assertThat(st.get("audience").asLong()).isEqualTo(1);
+        owner(post(BASE + "/announcements"), "{\"kind\":\"POLICY\",\"title\":\"x\",\"body\":\"y\",\"scope\":\"DESIGNATION\"}", 400);   // needs a value
+    }
 }

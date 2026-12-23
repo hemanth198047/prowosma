@@ -23,7 +23,7 @@ export default function NewsView() {
       {admin && <form className="crm-panel acc-form-grid" aria-label="New announcement" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveAnnouncement(null, f), "Published.")) setF({ ...f, title: "", body: "" }); }}>
         <label>Kind<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="ANNOUNCEMENT">Announcement</option><option value="POLICY">Policy (needs acknowledgment)</option></select></label>
         <label>Title<input required maxLength={120} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
-        <label>Who sees it<select value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value })}><option value="ALL">Everyone</option><option value="DEPARTMENT">A department (id)</option><option value="LOCATION">A location</option><option value="EMPLOYMENT_TYPE">An employment type</option></select></label>
+        <label>Who sees it<select value={f.scope} onChange={(e) => setF({ ...f, scope: e.target.value })}><option value="ALL">Everyone</option><option value="DEPARTMENT">A department (id)</option><option value="LOCATION">A location</option><option value="EMPLOYMENT_TYPE">An employment type</option><option value="DESIGNATION">A designation (id)</option></select></label>
         {f.scope !== "ALL" && <label>Value<input required value={f.scopeValue} onChange={(e) => setF({ ...f, scopeValue: e.target.value })} /></label>}
         <label>Text<textarea required rows={5} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></label>
         <button className="btn" type="submit">Publish</button>
