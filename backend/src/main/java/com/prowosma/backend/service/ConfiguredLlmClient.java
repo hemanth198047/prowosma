@@ -151,7 +151,24 @@ public class ConfiguredLlmClient implements LlmClient {
         return org + "#" + t.idx() + "#" + Objects.hash(t.provider(), t.baseUrl(), t.encKey(), t.model());      // changes when the admin changes the entry
     }
 
+    /** Set by Spring. Left empty in unit tests that build the client by hand, in which case no limits or usage records apply. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.prowosma.backend.aigov.AiGovernance governance;
+
     public Result complete(String org, String system, String user, int maxOutputTokens, String featureKey) {
+        if (governance == null) return completeUngoverned(org, system, user, maxOutputTokens, featureKey);
+        String sent = governance.prepare(org, user);
+        try {
+            Result r = completeUngoverned(org, system, sent, maxOutputTokens, featureKey);
+            governance.record(org, featureKey, r);
+            return r;
+        } catch (LlmException e) {
+            governance.recordFailure(org, featureKey, e.getKind().name());
+            throw e;
+        }
+    }
+
+    private Result completeUngoverned(String org, String system, String user, int maxOutputTokens, String featureKey) {
         String reason = notReadyReason(org, featureKey);
         if (reason != null) throw new LlmException(Kind.NOT_CONFIGURED, reason);
         AISettings s = settings(org);

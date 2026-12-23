@@ -644,6 +644,7 @@ const DEFAULT_FLAGS = [
   { key:"bi",                 label:"Business overview",   desc:"Headline numbers from the modules each person can see, with alert limits and history", group:"Business" },
   { key:"schedule",           label:"Time and scheduling", desc:"Timesheets with approval, working hours, booking pages and room bookings", group:"Business" },
   { key:"chat",               label:"Chat tools",          desc:"Pinned and saved messages, scheduled messages, polls, search and status", group:"Business" },
+  { key:"aigov",              label:"AI governance",       desc:"Monthly AI budget, privacy masking, usage report and answer ratings", group:"Business" },
   { key:"files",              label:"Files",               desc:"File library with folders, versions, share links and a recycle bin", group:"Business" },
   { key:"inventory",         label:"Inventory",           desc:"Items, warehouses, stock movements and counts", group:"Business" },
   { key:"procurement",       label:"Procurement",         desc:"Suppliers, purchase orders and goods receipts", group:"Business" },

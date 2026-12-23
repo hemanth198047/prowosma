@@ -78,6 +78,7 @@ const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
 const BusinessOverviewPage = lazy(() => import("./pages/BusinessOverviewPage"));
+const AiGovernancePage = lazy(() => import("./pages/AiGovernancePage"));
 const AutomationHubPage = lazy(() => import("./pages/AutomationHubPage"));
 const SchedulePage = lazy(() => import("./pages/SchedulePage"));
 const BookingPage = lazy(() => import("./pages/BookingPage").then((m) => ({ default: m.BookingPage })));
@@ -451,6 +452,7 @@ function AppShell() {
       "/accounting":        "Accounting",
       "/hr":                "HR",
       "/business-overview": "Business overview",
+      "/ai-governance": "AI governance",
       "/automation-hub":    "Automation hub",
       "/schedule":          "Time and scheduling",
       "/chat-tools":        "Chat tools",
@@ -612,6 +614,7 @@ function AppShell() {
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
+                  <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />
                   <Route path="/schedule" element={<ProtectedRoute><SchedulePage /></ProtectedRoute>} />
                   <Route path="/chat-tools" element={<ProtectedRoute><ChatToolsPage /></ProtectedRoute>} />

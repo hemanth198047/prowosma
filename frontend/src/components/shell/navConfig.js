@@ -9,6 +9,7 @@ import {
   MessageSquare, History, Workflow, Zap, ArrowLeftRight, Plug, Download,
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
   KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake, Calculator, Contact, Boxes, ShoppingCart, FolderOpen, MessagesSquare, CalendarClock,
+  Sparkles as AiGovIcon,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -28,6 +29,7 @@ export const NAV_TOP = [
   { to: "/schedule", label: "Time and scheduling", icon: CalendarClock },
   { to: "/chat-tools", label: "Chat tools", icon: MessagesSquare },
   { to: "/files", label: "Files", icon: FolderOpen },
+  { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
 ];

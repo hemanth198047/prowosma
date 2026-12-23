@@ -22,7 +22,7 @@ const full = [...NAV_TOP, ...NAV_GROUPS.flatMap(g => g.items), ...NAV_BOTTOM];
 describe("navigation config", () => {
   it("keeps every link of the old full menu, once each", () => {
     // The CRM ("/crm"), Inventory, Procurement, Files, Chat tools and Time and scheduling are also additions. Meetings replaced "/meetings" and "/meeting-assistant" (one link); Attendance and Reports & Analytics (/insights) are the only additions.
-    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights" && r !== "/spotlight" && r !== "/crm" && r !== "/accounting" && r !== "/hr" && !["/inventory", "/procurement", "/files", "/chat-tools", "/schedule", "/automation-hub", "/business-overview"].includes(r));
+    const routes = full.map(i => i.to).filter(r => r !== "/attendance" && r !== "/insights" && r !== "/spotlight" && r !== "/crm" && r !== "/accounting" && r !== "/hr" && !["/inventory", "/procurement", "/files", "/chat-tools", "/schedule", "/automation-hub", "/business-overview", "/ai-governance"].includes(r));
     expect([...routes].sort()).toEqual([...OLD_FULL_MENU].sort());
   });
 

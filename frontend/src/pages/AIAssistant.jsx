@@ -31,6 +31,7 @@ import { useAuth } from "../hooks/useAuth";
 
 import "../styles/pages/ai.css";
 import { apiErrorMessage } from "../utils/apiError";
+import AiFeedback from "../components/AiFeedback";
 import { Bot as IcBot, ClipboardList as IcClipboardList, Settings as IcSettings, AlertTriangle } from "lucide-react";
 const PANELS = [
   {
@@ -293,6 +294,7 @@ function ChatPanel({ settings, onToggleAI, onToggleFeature, navigate, user }) {
               >
                 <IcClipboardList size={16} strokeWidth={1.5} aria-hidden="true" />
               </button>
+              {m.role === "assistant" && <AiFeedback feature="assistant-chat" />}
             </div>
           </div>
         ))}

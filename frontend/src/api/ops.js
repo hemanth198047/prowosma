@@ -112,3 +112,10 @@ export const getMetricHistory = (metric) => client.get("/bi/history", { params: 
 export const setThreshold = (metric, op, value) => client.put("/bi/thresholds", { metric, op, value }).then(unwrap);
 export const clearThreshold = (metric) => client.delete("/bi/thresholds", { params: { metric } });
 export const downloadOverviewCsv = () => client.get("/bi/overview.csv", { responseType: "blob" }).then(unwrap);
+
+// AI governance
+export const getAiLimits = () => client.get("/ai-governance/limits").then(unwrap);
+export const saveAiLimits = (body) => client.put("/ai-governance/limits", body).then(unwrap);
+export const getAiUsage = (params) => client.get("/ai-governance/usage", { params }).then(unwrap);
+export const getAiFeedbackSummary = () => client.get("/ai-governance/feedback").then(unwrap);
+export const sendAiFeedback = (body) => client.post("/ai-governance/feedback", body);
