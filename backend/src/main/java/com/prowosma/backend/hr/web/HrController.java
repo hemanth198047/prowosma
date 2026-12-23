@@ -27,12 +27,13 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrSkills skills;
     private final com.prowosma.backend.hr.app.HrGrievances cases;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
+    private final com.prowosma.backend.hr.app.HrPeopleGroups groups;
     private final com.prowosma.backend.hr.app.HrChecklists lists;
     private final com.prowosma.backend.hr.app.HrDocuments docs;
     private final com.prowosma.backend.hr.payroll.HrPayroll pay;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrWorkforce workforce) { this.skills = skills; this.cases = cases; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups) { this.groups = groups; this.skills = skills; this.cases = cases; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -134,6 +135,15 @@ public class HrController {
     @PostMapping("/grievances/{id}/notes") public Map<String, Object> grievanceNote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return cases.addNote(ctx(a), id, b.get("text") == null ? null : String.valueOf(b.get("text"))); }
     @PostMapping("/grievances/{id}/status") public Map<String, Object> grievanceStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return cases.setStatus(ctx(a), id, b); }
     @GetMapping("/workforce") public Map<String, Object> workforceAnalytics(Authentication a, @RequestParam(defaultValue = "12") int months) { return workforce.analytics(ctx(a), months); }
+    @GetMapping("/teams") public List<Map<String, Object>> teams(Authentication a) { return groups.teams(ctx(a)); }
+    @PostMapping("/teams") public ResponseEntity<Map<String, Object>> addTeam(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(groups.saveTeam(ctx(a), null, b)); }
+    @PutMapping("/teams/{id}") public Map<String, Object> editTeam(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return groups.saveTeam(ctx(a), id, b); }
+    @PutMapping("/teams/{id}/members/{employeeId}") public Map<String, Object> addTeamMember(Authentication a, @PathVariable String id, @PathVariable String employeeId) { return groups.setMember(ctx(a), id, employeeId, true); }
+    @DeleteMapping("/teams/{id}/members/{employeeId}") public Map<String, Object> removeTeamMember(Authentication a, @PathVariable String id, @PathVariable String employeeId) { return groups.setMember(ctx(a), id, employeeId, false); }
+    @GetMapping("/recognitions") public List<Map<String, Object>> recognitions(Authentication a) { return groups.feed(ctx(a)); }
+    @PostMapping("/recognitions") public ResponseEntity<Map<String, Object>> recognise(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(groups.recognise(ctx(a), b)); }
+    @GetMapping("/headcount-plans") public List<Map<String, Object>> headcountPlans(Authentication a, @RequestParam(required = false) Integer year) { return groups.plans(ctx(a), year == null ? java.time.LocalDate.now().getYear() : year); }
+    @PutMapping("/headcount-plans") public Map<String, Object> setHeadcountPlan(Authentication a, @RequestBody Map<String, Object> b) { return groups.setPlan(ctx(a), b); }
     @GetMapping("/checklist-templates") public List<Map<String, Object>> templates(Authentication a) { return lists.templates(ctx(a)); }
     @PostMapping("/checklist-templates") public ResponseEntity<Map<String, Object>> addTemplate(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(lists.saveTemplate(ctx(a), null, b)); }
     @PutMapping("/checklist-templates/{id}") public Map<String, Object> editTemplate(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return lists.saveTemplate(ctx(a), id, b); }

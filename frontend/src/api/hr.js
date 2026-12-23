@@ -126,3 +126,10 @@ export const getGrievances = (scope, status) => client.get("/hr/grievances", { p
 export const addGrievanceNote = (id, text) => client.post(`/hr/grievances/${id}/notes`, { text }).then(unwrap);
 export const setGrievanceStatus = (id, body) => client.post(`/hr/grievances/${id}/status`, body).then(unwrap);
 export const getWorkforce = (months) => client.get("/hr/workforce", { params: { months } }).then(unwrap);
+export const getTeams = () => client.get("/hr/teams").then(unwrap);
+export const saveTeam = (id, body) => (id ? client.put(`/hr/teams/${id}`, body) : client.post("/hr/teams", body)).then(unwrap);
+export const setTeamMember = (id, employeeId, add) => (add ? client.put(`/hr/teams/${id}/members/${employeeId}`) : client.delete(`/hr/teams/${id}/members/${employeeId}`)).then(unwrap);
+export const getRecognitions = () => client.get("/hr/recognitions").then(unwrap);
+export const giveRecognition = (body) => client.post("/hr/recognitions", body).then(unwrap);
+export const getHeadcountPlans = (year) => client.get("/hr/headcount-plans", { params: { year } }).then(unwrap);
+export const setHeadcountPlan = (body) => client.put("/hr/headcount-plans", body).then(unwrap);
