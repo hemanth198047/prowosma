@@ -20,6 +20,10 @@ public class PayStatutoryRule {
     private String kind;
     private String jurisdiction;
     private String effectiveFrom;
+    /** Last month the rule applies (YYYY-MM-01), or null while it is still in force. Set when the rule is added, never edited, so a superseded number can not apply to later months. */
+    private String effectiveTo;
+    /** MANUAL, or CATALOGUE:key when adopted from the packaged catalogue. */
+    private String origin;
     private Map<String, String> parameters = new LinkedHashMap<>();
     private String sourceTitle;
     private String sourceUrl;

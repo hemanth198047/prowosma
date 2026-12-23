@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useState } from "react";
+import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatProfiles, getStatReport, previewBonus, previewGratuity, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
+import { getAccounts } from "../../api/accounting";
+import { useToast } from "../../components/ToastContext";
+
+const errText = (e, fallback) => e?.response?.data?.message || fallback;
+const monthNow = () => new Date().toISOString().slice(0, 7);
+const SWITCHES = [["epfOn", "Provident fund (EPF)"], ["esiOn", "ESI"], ["ptOn", "Professional tax"], ["tdsOn", "Income tax (TDS, new regime only)"]];
+
+/** Statutory payroll: switches, sourced catalogue, wage classes, employee profiles, previews and the monthly working paper. Nothing here files or pays anything. */
+export default function StatutorySection({ people }) {
+  const { show } = useToast();
+  const [settings, setSettings] = useState(null);
+  const [cat, setCat] = useState([]);
+  const [comps, setComps] = useState([]);
+  const [profiles, setProfiles] = useState({});
+  const [accts, setAccts] = useState([]);
+  const [report, setReport] = useState(null);
+  const [month, setMonth] = useState(monthNow());
+  const [bonus, setBonus] = useState({ month: monthNow(), monthlyWage: "", wageEarned: "", daysWorked: "", workingDays: "", percent: "8.333333333" });
+  const [grat, setGrat] = useState({ month: monthNow(), lastMonthlyWage: "", completedYears: "", extraMonths: "0", reason: "RESIGNATION" });
+  const [out, setOut] = useState(null);
+  const [stmt, setStmt] = useState({ employeeId: "", year: String(new Date().getFullYear()) });
+  const [statement, setStatement] = useState(null);
+
+  const load = useCallback(async () => {
+    try { setSettings(await getPaySettings()); } catch { setSettings(null); }
+    try { setCat(await getStatCatalogue()); } catch { setCat([]); }
+    try { setComps((await getPayComponents()).filter((c) => c.kind === "EARNING")); } catch { setComps([]); }
+    try { const m = {}; for (const p of await getStatProfiles()) m[p.employeeId] = p; setProfiles(m); } catch { setProfiles({}); }
+    try { setAccts(await getAccounts()); } catch { setAccts([]); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const act = async (fn, ok) => { try { await fn(); if (ok) show(ok, "success"); await load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } };
+  const preview = async (fn, body) => { try { setOut(await fn(body)); } catch (x) { setOut(null); show(errText(x, "Couldn't work that out."), "error"); } };
+
+  return (
+    <section aria-label="Statutory payroll">
+      <h3>Statutory payroll</h3>
+      <p className="muted">Everything is off until you switch it on. When on, a payroll run refuses (it does not guess) if a rule, a wage class or an employee's statutory profile is missing. Nothing here files a return, pays a challan or sends anything to an authority or bank. The catalogue lists only figures read from an official page, and each still has to be checked and adopted by a payroll administrator.</p>
+      {settings && <div className="crm-panel">
+        <h4>Switches</h4>
+        {SWITCHES.map(([k, label]) => <label key={k} style={{ display: "block" }}><input type="checkbox" checked={!!settings[k]} onChange={(e) => act(() => savePaySettings({ [k]: e.target.checked }), "Saved.")} /> {label}</label>)}
+        <label>Employer contributions expensed to<select aria-label="Employer contribution expense account" value={settings.employerContribExpenseAccountId || ""} onChange={(e) => act(() => savePaySettings({ employerContribExpenseAccountId: e.target.value }), "Saved.")}>
+          <option value="">Same as salary expense</option>{accts.filter((a) => a.rootType === "EXPENSE" && !a.group && a.active !== false).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
+        <p className="muted">Employer contributions are credited to the deductions payable account when payroll is posted.</p>
+      </div>}
+      <h4>Catalogue of sourced figures</h4>
+      <table className="crm-table"><thead><tr><th>Rule</th><th>From</th><th>To</th><th>Figures</th><th>Source (read {cat[0]?.readOn})</th><th></th></tr></thead>
+        <tbody>{cat.map((e) => <tr key={e.key}><td>{e.kind}<div className="muted">{e.note}</div></td><td>{e.effectiveFrom?.slice(0, 7)}</td><td>{e.effectiveTo?.slice(0, 7) || "open"}</td><td>{Object.entries(e.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td>
+          <td><a href={e.sourceUrl} target="_blank" rel="noreferrer">{e.sourceTitle}</a></td>
+          <td>{e.adopted ? "Adopted" : <button className="btn" type="button" onClick={() => { if (window.confirm("Have you opened the source and checked these figures against it? Adopting records you as the person who verified the rule.")) act(() => adoptStatCatalogue(e.key, { confirmChecked: true }), "Rule adopted."); }}>Check and adopt</button>}</td></tr>)}</tbody></table>
+      <p className="muted">Not in the catalogue because no official page was read: professional-tax slabs for any state, income-tax slabs, rebate and standard deduction for the current tax year, the gratuity wage divisor, and the pension/insurance split of the employer provident fund share. Add those as rules above once you have checked them; until then the matching calculation refuses.</p>
+      <h4>Wage class of each earning</h4>
+      <p className="muted">Basic itself is always basic and dearness allowance. Classify every other earning: BASIC_DA, EXCLUDED (allowances and other excluded payments, which are added back to wages if they exceed half of total pay) or NOT_PART. One-off earnings count as EXCLUDED and reimbursements are ignored.</p>
+      {comps.length === 0 ? <p className="muted">No earning components.</p> : <table className="crm-table"><thead><tr><th>Component</th><th>Wage class</th></tr></thead>
+        <tbody>{comps.map((c) => <tr key={c.id}><td>{c.name}</td><td><select aria-label={`Wage class for ${c.name}`} value={c.wageClass || ""} onChange={(e) => act(() => savePayComponent(c.id, { wageClass: e.target.value }), "Saved.")}><option value="">Not classified</option><option value="BASIC_DA">BASIC_DA</option><option value="EXCLUDED">EXCLUDED</option><option value="NOT_PART">NOT_PART</option></select></td></tr>)}</tbody></table>}
+      <h4>Employee statutory profiles</h4>
+      <table className="crm-table"><thead><tr><th>Employee</th><th>EPF</th><th>ESI</th><th>Professional tax state</th><th>Tax regime</th></tr></thead>
+        <tbody>{people.map((p) => { const pr = profiles[p.id]; const save = (patch) => act(() => saveStatProfile(p.id, patch), "Saved."); return <tr key={p.id}><td>{p.firstName} {p.lastName}{pr ? "" : " (no profile)"}</td>
+          <td><input type="checkbox" aria-label={`EPF member ${p.firstName}`} checked={!!pr?.epfMember} onChange={(e) => save({ epfMember: e.target.checked })} /></td>
+          <td><input type="checkbox" aria-label={`ESI member ${p.firstName}`} checked={!!pr?.esiMember} onChange={(e) => save({ esiMember: e.target.checked })} /></td>
+          <td><input aria-label={`PT state ${p.firstName}`} placeholder="IN-MH or empty" defaultValue={pr?.ptJurisdiction || ""} onBlur={(e) => { if ((pr?.ptJurisdiction || "") !== e.target.value.trim()) save({ ptJurisdiction: e.target.value }); }} /></td>
+          <td><select aria-label={`Tax regime ${p.firstName}`} value={pr?.taxRegime || "NONE"} onChange={(e) => save({ taxRegime: e.target.value })}><option value="NONE">None</option><option value="NEW">New regime</option><option value="OLD">Old regime (not computed)</option></select></td></tr>; })}</tbody></table>
+      <h4>Estimates (nothing is paid or posted)</h4>
+      <form className="crm-panel acc-form-grid" aria-label="Bonus estimate" onSubmit={(e) => { e.preventDefault(); preview(previewBonus, bonus); }}>
+        <strong>Bonus</strong>
+        {[["month", "Month", "month"], ["monthlyWage", "Monthly wage", "number"], ["wageEarned", "Wages earned in the year", "number"], ["daysWorked", "Days worked", "number"], ["workingDays", "Working days in the year", "number"], ["percent", "Percent", "number"]].map(([k, l, t]) => <label key={k}>{l}<input type={t} step="any" required value={bonus[k]} onChange={(e) => setBonus({ ...bonus, [k]: e.target.value })} /></label>)}
+        <button className="btn" type="submit">Estimate bonus</button>
+      </form>
+      <form className="crm-panel acc-form-grid" aria-label="Gratuity estimate" onSubmit={(e) => { e.preventDefault(); preview(previewGratuity, grat); }}>
+        <strong>Gratuity</strong>
+        {[["month", "Month", "month"], ["lastMonthlyWage", "Last monthly wage", "number"], ["completedYears", "Completed years", "number"], ["extraMonths", "Months beyond", "number"]].map(([k, l, t]) => <label key={k}>{l}<input type={t} step="any" required value={grat[k]} onChange={(e) => setGrat({ ...grat, [k]: e.target.value })} /></label>)}
+        <label>Reason<select value={grat.reason} onChange={(e) => setGrat({ ...grat, reason: e.target.value })}>{["RESIGNATION", "RETIREMENT", "SUPERANNUATION", "FIXED_TERM", "DEATH", "DISABLEMENT"].map((r) => <option key={r}>{r}</option>)}</select></label>
+        <button className="btn" type="submit">Estimate gratuity</button>
+      </form>
+      {out && <div className="crm-panel" role="status"><p><strong>{out.eligible ? `${out.amount} ${out.currency}` : "Not eligible"}</strong> — {out.reason}</p><p className="muted">{out.limits}</p><p className="muted">Rules used: {out.rules.map((r) => `${r.kind} from ${r.effectiveFrom}`).join("; ")}</p></div>}
+      <h4>Monthly statutory working paper</h4>
+      <div className="crm-panel"><label>Month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label> <button className="btn" type="button" onClick={async () => { try { setReport(await getStatReport(month)); } catch (x) { setReport(null); show(errText(x, "Couldn't load the report."), "error"); } }}>Show</button>
+        {report && <div><p className="muted">{report.limits}</p><p>Employee totals: {Object.entries(report.employeeTotals).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}. Employer totals: {Object.entries(report.employerTotals).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.</p>
+          <table className="crm-table"><thead><tr><th>Employee</th><th>Statutory wage</th><th>Rules used</th></tr></thead><tbody>{report.rows.map((r) => <tr key={r.employeeNumber}><td>{r.employeeNumber} {r.employee}</td><td>{r.statutoryWage ?? "n/a"}</td><td className="muted">{(r.rulesUsed || []).map((u) => `${u.kind} from ${u.effectiveFrom?.slice(0, 7)}`).join("; ")}</td></tr>)}</tbody></table></div>}
+      </div>
+      <h4>Annual salary and deduction statement</h4>
+      <p className="muted">This is not Form 16 or any statutory certificate. Use the Income Tax Department's own forms for filing.</p>
+      <div className="crm-panel"><label>Employee<select value={stmt.employeeId} onChange={(e) => setStmt({ ...stmt, employeeId: e.target.value })}><option value="">Choose</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
+        <label>Tax year starting in<input type="number" value={stmt.year} onChange={(e) => setStmt({ ...stmt, year: e.target.value })} /></label>
+        <button className="btn" type="button" disabled={!stmt.employeeId} onClick={async () => { try { setStatement(await getAnnualStatement(stmt.employeeId, stmt.year)); } catch (x) { setStatement(null); show(errText(x, "Couldn't build the statement."), "error"); } }}>Build</button>
+        {statement && <div><h5>{statement.title}</h5><p>{statement.employee} · {statement.from} to {statement.to}: gross {statement.gross}, taxable gross {statement.taxableGross}, net {statement.net}. Statutory deductions: {Object.entries(statement.statutoryDeductions).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.</p><p className="muted">{statement.limits}</p></div>}
+      </div>
+    </section>
+  );
+}

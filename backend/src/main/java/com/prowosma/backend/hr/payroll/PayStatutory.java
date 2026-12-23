@@ -1,0 +1,131 @@
+package com.prowosma.backend.hr.payroll;
+
+import com.prowosma.backend.hr.core.HrException;
+import com.prowosma.backend.hr.model.HrEmployee;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.*;
+
+/**
+ * Applies statutory rules (held as data) to a payslip. Switched off by default per workspace; when on, anything the calculation needs that is not on file
+ * (a rule, a component class, an employee's statutory profile) makes the run refuse rather than guess.
+ */
+class PayStatutory {
+    static final String IN = "IN";
+    static final String DATE = "2026-12-23";
+    private final MongoTemplate mongo;
+    PayStatutory(MongoTemplate mongo) { this.mongo = mongo; }
+
+    private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
+
+    /** The rule in force for a kind, place and month: effective on or before the month, and not ended before it. */
+    PayStatutoryRule ruleFor(String org, String kind, String jurisdiction, YearMonth month) {
+        String m = month.atDay(1).toString();
+        Criteria open = new Criteria().orOperator(Criteria.where("effectiveTo").is(null), Criteria.where("effectiveTo").gte(m));
+        PayStatutoryRule r = mongo.findOne(Query.query(org(org).and("kind").is(kind).and("jurisdiction").is(jurisdiction).and("effectiveFrom").lte(m).andOperator(open)).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayStatutoryRule.class);
+        if (r == null) throw HrException.conflict("RULE_MISSING", "No verified " + kind + " rule for " + jurisdiction + " is on file for " + month + ". Add one, with its official source, before running this.");
+        return r;
+    }
+
+    private static HrException refuse(StatutoryCalc.Missing m) { return HrException.conflict(m.code(), m.getMessage()); }
+
+    PayStatProfile profile(String org, String employeeId) { return mongo.findOne(Query.query(Criteria.where("_id").is(org + ":" + employeeId)), PayStatProfile.class); }
+
+    private static Payslip.RuleUse use(PayStatutoryRule r, String note) {
+        Payslip.RuleUse u = new Payslip.RuleUse(); u.setRuleId(r.getId()); u.setKind(r.getKind()); u.setJurisdiction(r.getJurisdiction()); u.setEffectiveFrom(r.getEffectiveFrom());
+        u.setSourceUrl(r.getSourceUrl()); u.setVerifiedOn(r.getVerifiedOn()); u.setVerifiedBy(r.getVerifiedBy()); u.setParameters(new LinkedHashMap<>(r.getParameters())); u.setNote(note); return u;
+    }
+
+    private static Payslip.Line line(String name, String source, String basis, BigDecimal amount) {
+        Payslip.Line l = new Payslip.Line(); l.setName(name); l.setKind("DEDUCTION"); l.setSource(source); l.setBasis(basis); l.setAmount(amount); return l;
+    }
+
+    /** Adds statutory deductions and employer contributions to a calculated payslip. Does nothing when no statutory scheme is switched on. */
+    void apply(String org, YearMonth ym, String cur, PaySettings s, HrEmployee e, Payslip p, Map<String, PayComponent> comps) {
+        if (!(s.isEpfOn() || s.isEsiOn() || s.isPtOn() || s.isTdsOn())) return;
+        int digits = com.prowosma.backend.accounting.core.AccMoney.digits(cur);
+        String who = e.getEmployeeNumber() + " " + p.getEmployeeName();
+        PayStatProfile pr = profile(org, e.getId());
+        if (pr == null) throw HrException.conflict("STAT_PROFILE_MISSING", "Statutory payroll is on, but " + who + " has no statutory profile. Set their provident fund, ESI, professional tax state and tax regime first (it can say none apply).").with("employee", who);
+        BigDecimal basicDa = BigDecimal.ZERO, excluded = BigDecimal.ZERO, taxable = BigDecimal.ZERO;
+        for (Payslip.Line l : p.getLines()) {
+            if (!"EARNING".equals(l.getKind()) || "REIMBURSEMENT".equals(l.getSource())) continue;
+            String cls; boolean tax = true;
+            if ("BASIC".equals(l.getSource())) cls = "BASIC_DA";
+            else if ("ONEOFF".equals(l.getSource())) cls = "EXCLUDED";
+            else {
+                PayComponent pc = comps.get(l.getComponentId());
+                cls = pc == null ? null : pc.getWageClass(); tax = pc == null || pc.isTaxable();
+                if (cls == null && (pr.isEpfMember() && s.isEpfOn() || pr.isEsiMember() && s.isEsiOn()))
+                    throw HrException.conflict("COMPONENT_UNCLASSIFIED", "The earning \"" + l.getName() + "\" has no wage class (basic and dearness allowance, excluded payment, or not part), so the statutory wage can't be worked out.").with("component", l.getName());
+            }
+            if ("BASIC_DA".equals(cls)) basicDa = basicDa.add(l.getAmount()); else if ("EXCLUDED".equals(cls)) excluded = excluded.add(l.getAmount());
+            if (tax) taxable = taxable.add(l.getAmount());
+        }
+        List<Payslip.Line> add = new ArrayList<>(), employer = new ArrayList<>();
+        List<Payslip.RuleUse> used = new ArrayList<>();
+        try {
+            if ((s.isEpfOn() && pr.isEpfMember()) || (s.isEsiOn() && pr.isEsiMember())) {
+                PayStatutoryRule wd = ruleFor(org, "WAGE_DEFINITION", IN, ym);
+                StatutoryCalc.WageBase wb = StatutoryCalc.wageBase(basicDa, excluded, StatutoryCalc.p(wd.getParameters(), "addBackThresholdPct"), digits);
+                p.setStatutoryWage(wb.wage()); used.add(use(wd, "basic+DA " + wb.basicDa() + ", excluded payments " + wb.excluded() + ", added back " + wb.addBack() + ", statutory wage " + wb.wage()));
+                if (s.isEpfOn() && pr.isEpfMember()) {
+                    PayStatutoryRule rate = ruleFor(org, "EPF_RATE", IN, ym), ceil = ruleFor(org, "EPF_CEILING", IN, ym);
+                    StatutoryCalc.Contribution c = StatutoryCalc.epf(wb.wage(), StatutoryCalc.p(ceil.getParameters(), "wageCeiling"), StatutoryCalc.p(rate.getParameters(), "employeeRate"), StatutoryCalc.p(rate.getParameters(), "employerRate"), digits);
+                    add.add(line("Provident fund (employee)", "STAT_EPF", "employee rate on " + c.base() + ": " + c.note(), c.employee()));
+                    employer.add(line("Provident fund (employer)", "STAT_EPF", "employer rate on " + c.base() + ": " + c.note(), c.employer()));
+                    used.add(use(rate, null)); used.add(use(ceil, c.note()));
+                }
+                if (s.isEsiOn() && pr.isEsiMember()) {
+                    PayStatutoryRule rate = ruleFor(org, "ESI_RATE", IN, ym), ceil = ruleFor(org, "ESI_CEILING", IN, ym);
+                    StatutoryCalc.Contribution c = StatutoryCalc.esi(wb.wage(), StatutoryCalc.p(ceil.getParameters(), "wageCeiling"), StatutoryCalc.p(rate.getParameters(), "employeeRate"), StatutoryCalc.p(rate.getParameters(), "employerRate"), digits);
+                    if (c.employee().signum() > 0 || c.employer().signum() > 0) {
+                        add.add(line("ESI (employee)", "STAT_ESI", c.note(), c.employee()));
+                        employer.add(line("ESI (employer)", "STAT_ESI", c.note(), c.employer()));
+                    }
+                    used.add(use(rate, null)); used.add(use(ceil, c.note()));
+                }
+            }
+            if (s.isPtOn() && pr.getPtJurisdiction() != null) {
+                PayStatutoryRule pt = ruleFor(org, "PT", pr.getPtJurisdiction(), ym);
+                BigDecimal amt = StatutoryCalc.professionalTax(taxable, pt.getParameters(), digits);
+                if (amt.signum() > 0) add.add(line("Professional tax", "STAT_PT", pr.getPtJurisdiction() + " slab on earnings " + taxable.toPlainString(), amt));
+                used.add(use(pt, "earnings " + taxable.toPlainString() + " gives " + amt.toPlainString()));
+            }
+            BigDecimal tds = BigDecimal.ZERO;
+            if (s.isTdsOn() && pr.getTaxRegime() != null && !"NONE".equals(pr.getTaxRegime())) {
+                if (!"NEW".equals(pr.getTaxRegime())) throw HrException.conflict("TDS_REGIME_UNSUPPORTED", who + " is on the " + pr.getTaxRegime() + " regime. Only the new regime is computed; deduct their tax with a manual component.");
+                PayStatutoryRule tr = ruleFor(org, "TDS_SLABS", IN, ym);
+                int fyStartYear = ym.getMonthValue() >= 4 ? ym.getYear() : ym.getYear() - 1;
+                String fyFrom = YearMonth.of(fyStartYear, 4).toString();
+                int monthsLeft = (fyStartYear + 1 - ym.getYear()) * 12 + 3 - ym.getMonthValue() + 1;
+                BigDecimal priorGross = BigDecimal.ZERO, priorTds = BigDecimal.ZERO;
+                List<Payslip> prior = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(fyFrom).lt(ym.toString())), Payslip.class);
+                if (!prior.isEmpty()) {
+                    Set<String> runIds = new HashSet<>(); for (Payslip q : prior) runIds.add(q.getRunId());
+                    Set<String> final_ = new HashSet<>(); for (PayrollRun r : mongo.find(Query.query(Criteria.where("_id").in(runIds).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) final_.add(r.getId());
+                    for (Payslip q : prior) if (final_.contains(q.getRunId())) { priorGross = priorGross.add(q.getTaxableGross() == null ? BigDecimal.ZERO : q.getTaxableGross()); priorTds = priorTds.add(q.getTdsAmount() == null ? BigDecimal.ZERO : q.getTdsAmount()); }
+                }
+                BigDecimal projected = priorGross.add(taxable.multiply(BigDecimal.valueOf(monthsLeft)));
+                BigDecimal surchargeFloor = StatutoryCalc.p(tr.getParameters(), "surchargeFloor");
+                StatutoryCalc.TaxResult t = StatutoryCalc.annualTax(projected, tr.getParameters(), digits);
+                if (t.taxableIncome().compareTo(surchargeFloor) > 0) throw HrException.conflict("TDS_SURCHARGE_UNSUPPORTED", who + "'s projected taxable income is above " + surchargeFloor.toPlainString() + ", where surcharge applies. Surcharge isn't computed; deduct their tax manually.");
+                tds = StatutoryCalc.monthlyTds(t.total(), priorTds, monthsLeft, digits);
+                String basis = "projected annual earnings " + projected.toPlainString() + " (earlier months " + priorGross.toPlainString() + " + " + monthsLeft + " x " + taxable.toPlainString() + "), annual tax " + t.total().toPlainString() + ", less already deducted " + priorTds.toPlainString() + ", over " + monthsLeft + " month(s)";
+                if (tds.signum() > 0) add.add(line("Income tax (TDS)", "STAT_TDS", basis, tds));
+                used.add(use(tr, basis));
+            }
+            p.setTdsAmount(tds);
+        } catch (StatutoryCalc.Missing m) { throw refuse(m); }
+        p.setTaxableGross(taxable);
+        BigDecimal ded = BigDecimal.ZERO, emp = BigDecimal.ZERO;
+        for (Payslip.Line l : add) { p.getLines().add(l); ded = ded.add(l.getAmount()); }
+        for (Payslip.Line l : employer) { p.getEmployerLines().add(l); emp = emp.add(l.getAmount()); }
+        p.setTotalDeductions(p.getTotalDeductions().add(ded)); p.setNet(p.getNet().subtract(ded)); p.setEmployerTotal(emp); p.setRulesUsed(used);
+    }
+}

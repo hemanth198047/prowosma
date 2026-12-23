@@ -5,7 +5,7 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | Batch | Scope (Part of MASTER_REQUIREMENTS) | Status |
 |---|---|---|
 | B1 | Payroll rest: calendar PAY-003, overtime PAY-010, tax declarations PAY-017, statutory rules framework PAY-018 | DONE (code only) |
-| B2 | Payroll statutory: EPF, ESI, professional tax, gratuity, bonus, TDS, Form 16, statutory reports (PAY-020..027). Needs official sources fetched and cited, so it waits for the user's go-ahead to research | WAITING |
+| B2 | Payroll statutory: EPF, ESI, professional tax, gratuity, bonus, TDS, Form 16, statutory reports (PAY-020..027). Built from rules held as data; only figures read from official pages are in the catalogue | DONE (code only; state PT, TDS slabs, gratuity divisor, Form 16 not built for lack of official sources) |
 | B3 | HR part 1: shifts and attendance (HR-016), promotions (HR-012), announcements and policy acknowledgment (HR-015) | DONE (code only) |
 | B3b | HR part 2: skills HR-014, grievances HR-021, attrition analytics HR-023 | DONE (code only) |
 | B3c | HR part 3: teams HR-002, timesheets/remote work HR-018, benefits HR-019, surveys and recognition HR-020, workforce planning HR-022, policies by scope HR-024, contracts HR-009 and self-service HR-013 gaps | NEXT |
@@ -46,7 +46,7 @@ About 32 build batches plus 3 test batches. This is an estimate: a batch is a mo
 
 ## Status update (2026-12-23)
 B3c (teams, recognition, headcount plans), B4 (recruitment), B5 (CRM support-hours SLA, bank statement CSV import), B6 (inventory), B7 (procurement) are DONE as code only: backend compiles, frontend builds, no tests written or run.
-Still open from these: ACC-011 multi-currency, rest of ACC-012, CRM segments/forms/journeys/surveys/escalations, procurement budgets/invoices/3-way match. B2 (statutory payroll) still waits for the user's go-ahead. Next: B8 documents and knowledge.
+Still open from these: ACC-011 multi-currency, rest of ACC-012, CRM segments/forms/journeys/surveys/escalations, procurement budgets/invoices/3-way match. B2 (statutory payroll) was built on 2026-12-23 within the limits recorded in KNOWN_ISSUES KI-086 to KI-090. Next: B8 documents and knowledge.
 
 ## Status update (2026-12-23, second set)
 B8 file library, B9 chat extras (Part 16 only), B10 time and scheduling, B11 automation (task events wired, limits, templates, monitoring), B12 business overview are DONE as code only: backend compiles, frontend builds, no tests.

@@ -110,7 +110,7 @@ public class FlowService {
     public List<Map<String, String>> limits() {
         return List.of(
                 Map.of("item", "Automatic hand-over between most steps", "note", "Only shop order to delivery and incident to bug move data between modules. Other steps are ticked by a person."),
-                Map.of("item", "Recruitment, payroll, performance, tickets, contracts, timesheets", "note", "No module for these exists yet, so those steps are recorded here only."),
+                Map.of("item", "Recruitment, payroll, performance, tickets, contracts, timesheets", "note", "Recruitment, payroll, performance, the CRM service desk and contract signing exist as modules, but no workflow step reads or writes them: those steps are ticked by a person. Timesheets were not checked."),
                 Map.of("item", "Accounting entries", "note", "No step posts to the ledger automatically."),
                 Map.of("item", "Duplicate guard", "note", "Covers starting the same process twice and the two links above. It does not detect duplicate records created by hand in other modules."));
     }

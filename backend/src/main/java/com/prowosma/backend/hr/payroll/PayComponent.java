@@ -23,6 +23,8 @@ public class PayComponent {
     /** FIXED (amount set per employee), PERCENT_OF_BASIC, or PERCENT_OF_GROSS (deductions only). */
     private String calc;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal percent;
+    /** How the earning counts toward the statutory wage: BASIC_DA (wages), EXCLUDED (an excluded payment, subject to the add-back test) or NOT_PART (outside the test). Null until classified; a statutory run refuses unclassified earnings. */
+    private String wageClass;
     private boolean taxable = true;
     private boolean active = true;
     private int sortOrder;

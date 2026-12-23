@@ -1602,10 +1602,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "BLOCKED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Rates and wage ceilings must be fetched and cited from the official EPFO source; not fetched, so not seeded"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); EPF employee and employer contributions on the statutory wage (add-back test), capped at a ceiling held as sourced data with end dates; catalogue entries read from labour.gov.in this session",
+      "limitations": "Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file; September 2026 ceiling change has no rule so that month refuses; ceiling raise is a coverage ceiling used as contribution cap by the adopter; off by default"
     },
     {
       "id": "PAY-021",
@@ -1617,10 +1617,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "BLOCKED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Rates and thresholds must be fetched and cited from ESIC; not fetched, so not seeded"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); ESI employee and employer contribution within a sourced wage ceiling, none above it; catalogue entries from esic.gov.in and labour.gov.in FAQ",
+      "limitations": "Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file; off by default"
     },
     {
       "id": "PAY-022",
@@ -1632,10 +1632,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "BLOCKED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Varies by state; each state's notified slabs must be fetched and cited; not fetched"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Generic state slab engine (rule kind PT, jurisdiction IN-xx) applied to taxable earnings, with the employee profile holding the state",
+      "limitations": "No state slab data shipped: no official state page was read, so every state refuses with RULE_MISSING until an administrator adds a checked rule; no February or gender variants"
     },
     {
       "id": "PAY-023",
@@ -1647,10 +1647,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Needs regime choice, declarations, projections and the current slabs from the Income Tax Department"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Monthly TDS from a projected annual figure under a data-driven new-regime slab rule (standard deduction, rebate with marginal relief, cess), spreading remaining tax over remaining months",
+      "limitations": "No slab rule is shipped (tax-year 2026-27 rebate and cess were not confirmed from an official page), so it refuses with RULE_MISSING until one is added; old regime, declarations, surcharge, previous-employer income and mid-year regime changes are not handled"
     },
     {
       "id": "PAY-024",
@@ -1662,10 +1662,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "BLOCKED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Rules must be verified from the official source before implementation"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Gratuity estimate (days per year, wage divisor, years with the over-six-months rule, cap, fixed-term and death/disablement thresholds) from a GRATUITY rule",
+      "limitations": "Preview only: not added to full-and-final settlement; the wage divisor was not read from an official page this session so no rule is shipped and the estimate refuses until one is added"
     },
     {
       "id": "PAY-025",
@@ -1677,10 +1677,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "BLOCKED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Rules must be verified from the official source before implementation"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Bonus estimate (eligibility ceiling, 30-day minimum, minimum and maximum percentage, minimum amount reduced for days not worked); catalogue rules from the Code on Wages and labour.gov.in FAQ",
+      "limitations": "Preview only: no allocable-surplus calculation, no payment or posting, no bonus run"
     },
     {
       "id": "PAY-026",
@@ -1692,10 +1692,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "BLOCKED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Depends on TDS"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Annual salary and deduction statement per employee, labelled as not Form 16",
+      "limitations": "Form 16 itself needs the current official format, which was not read; no certificate, signature or TRACES integration"
     },
     {
       "id": "PAY-027",
@@ -1707,10 +1707,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Depends on statutory deductions"
+      "evidence": "code only, not tested beyond StatutoryCalcTest (9 arithmetic checks pass); Monthly statutory working paper (employee and employer totals per scheme, rules used per payslip)",
+      "limitations": "No returns, challans or payment files; nothing is sent to any authority"
     },
     {
       "id": "REC-001",
@@ -2102,7 +2102,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Most steps are ticked by hand; no recruitment, payroll, tickets, contracts or timesheet modules behind some steps; no automatic ledger posting; guard covers only processes started here and the two links"
+      "limitations": "Most steps are ticked by hand; recruitment, payroll, performance, service desk and contract-signing modules exist but no workflow step is linked to them (timesheets not checked); no automatic ledger posting; guard covers only processes started here and the two links"
     },
     {
       "id": "UI-010",

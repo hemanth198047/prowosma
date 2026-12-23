@@ -1,11 +1,11 @@
-# RESUME (checkpoint 2026-12-23, after B31)
-Phase: batch build, code only. B1-B31 written; no tests have been run. Next: test batches T1-T3 (Part 52), then fix what they find.
-Last feature IDs: UI-010, MOB-010, I18N-010, INT-010, SAAS-010, PERF-010.
-New backend packages: platform/, hub/ (+ resources/hub/providers.txt), prefs/. New collections: platform_tenants/plans/coupons/events/notices/audit/deletions, hub_connections/hub_logs, px_settings/px_translations.
-Changed: config/WorkspaceFilter (suspension check), ops/OpsContext (plan entitlements; HUB and PREFS modules), OpsAdvice.
-Frontend: DataGrid, NoticeBanner, utils/prefs.js, PreferencesPage (+RouteTracker), IntegrationHubPage, PlatformPage (route only, no nav item), i18n hi/te/kn/ta packs; api wrappers px*, hb*, pf*.
-Docs: docs/platform/EXTERNAL_CREDENTIALS_REQUIRED.md (generated from backend/src/main/resources/hub/providers.txt).
-Config: set app.platform.owners to the platform owners' sign-in emails; empty means nobody has platform access.
-Tests: none run for B1-B31. Backend compileJava, vite build, nav config (14) and i18n tests (3) pass. The app was never started.
-Defects: KI-043 to KI-085. No PR to main until all features are done. B2 statutory waits for 'start statutory'.
-Immediate task: T1 (unit tests for money and rules code first), once the user wants testing.
+# RESUME (checkpoint 2026-12-23, after B2)
+Phase: batch build, code only. B1-B31 and B2 written. Next: test batches T1-T3 (Part 52), then fix what they find. No PR to main until all features are done.
+Last feature IDs: PAY-020..027 (statutory payroll).
+B2 backend (hr/payroll): StatutoryCalc (pure arithmetic), PayStatutory (applies rules to a payslip), PayStatCatalogue (sourced figures, read 2026-12-23), PayStatProfile (collection pay_stat_profiles); PayStatutoryRule gained effectiveTo and origin; PayComponent.wageClass; PaySettings epfOn/esiOn/ptOn/tdsOn and employerContribExpenseAccountId; Payslip employerLines, employerTotal, statutoryWage, taxableGross, tdsAmount, rulesUsed; PayrollRun.totalEmployerContrib. Journal: employer contributions debited to expense and credited to deductions payable; reconciliation updated.
+Endpoints under /api/hr/payroll/statutory: catalogue, catalogue/{key}/adopt, profiles, bonus-preview, gratuity-preview, report/{month}, annual-statement/{employeeId}/{year}.
+Frontend: pages/hr/StatutorySection.jsx (mounted in PayrollView), api/hr.js wrappers.
+Also fixed: FlowService.limits() and FLW-010 no longer claim recruitment, payroll, performance, desk and contract modules don't exist.
+Tests: StatutoryCalcTest 9/9 pass (arithmetic only). Nothing else has been run for B1-B31; the app was never started. Backend compileJava and vite build pass.
+Defects: KI-043 to KI-090. Not sourced (refuse with RULE_MISSING): state professional tax, TDS slabs/rebate/cess for tax year 2026-27, gratuity divisor, Form 16 format, EPFO September 2026 treatment.
+Still open: ACC-011 multi-currency, CRM remainders, Part 15 meetings audit (KI-054), Part 48 review; set app.platform.owners.
+Immediate task: T1 (unit tests for money and rules code, including PayStatutory integration with a mocked MongoTemplate), once the user wants testing.

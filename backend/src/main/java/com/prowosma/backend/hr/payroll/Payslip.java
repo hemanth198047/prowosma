@@ -28,10 +28,25 @@ public class Payslip {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal payableDays = BigDecimal.ZERO;
     private String assignmentId;
     private List<Line> lines = new ArrayList<>();
+    /** Employer contributions (not deducted from the employee). */
+    private List<Line> employerLines = new ArrayList<>();
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerTotal = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal statutoryWage;
+    /** Gross that counts for income tax (taxable earnings, no reimbursements) and the tax deducted on this payslip: what later months project from. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableGross;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal tdsAmount;
+    /** The rules this payslip used, frozen at calculation time. */
+    private List<RuleUse> rulesUsed = new ArrayList<>();
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal gross = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal totalDeductions = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal net = BigDecimal.ZERO;
 
+    @Data
+    public static class RuleUse {
+        private String ruleId; private String kind; private String jurisdiction; private String effectiveFrom; private String sourceUrl; private String verifiedOn; private String verifiedBy;
+        private java.util.Map<String, String> parameters;
+        private String note;
+    }
     @Data
     public static class Line {
         private String componentId;

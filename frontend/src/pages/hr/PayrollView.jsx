@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
 import { addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import StatutorySection from "./StatutorySection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const monthNow = () => new Date().toISOString().slice(0, 7);
@@ -180,7 +181,7 @@ export default function PayrollView() {
       </section>}
       <section>
         <h3>Payroll run</h3>
-        <p className="muted">Calculating works out pay from the pay setup and approved unpaid leave. It doesn't pay anyone. No tax, provident fund or other statutory deduction is calculated for you: add the ones you need as deduction components.</p>
+        <p className="muted">Calculating works out pay from the pay setup and approved unpaid leave. It doesn't pay anyone. Provident fund, ESI, professional tax and income tax are calculated only if you switch them on under Statutory payroll, and only from rules with an official source. Anything else is a deduction component you add yourself.</p>
         <div className="acc-form-grid">
           <label>Month<input aria-label="Month" type="month" value={month} onChange={(e) => { setMonth(e.target.value); setSlips(null); }} /></label>
           <button className="btn" type="button" disabled={!!run && run.status === "APPROVED"} onClick={() => act(() => calculatePayRun(month), "Payroll calculated.")}>{run ? "Recalculate" : "Calculate"}</button>
@@ -335,6 +336,7 @@ export default function PayrollView() {
         {rules.length === 0 ? <p className="muted">No rules on file.</p> : <table className="crm-table"><thead><tr><th>Kind</th><th>Where</th><th>From</th><th>Parameters</th><th>Source</th><th>Checked</th></tr></thead>
           <tbody>{rules.map((r) => <tr key={r.id}><td>{r.kind}</td><td>{r.jurisdiction}</td><td>{r.effectiveFrom}</td><td>{Object.entries(r.parameters).map(([k, v]) => `${k}=${v}`).join(", ")}</td><td><a href={r.sourceUrl} target="_blank" rel="noreferrer">{r.sourceTitle}</a></td><td>{r.verifiedOn} by {r.verifiedBy}</td></tr>)}</tbody></table>}
       </section>
+      <StatutorySection people={people} />
       <section>
         <h3>Settings and access</h3>
         {settings && <form className="crm-panel acc-form-grid" aria-label="Payroll settings" onSubmit={(e) => { e.preventDefault(); act(() => savePaySettings({ currency }), "Settings saved."); }}>

@@ -26,6 +26,13 @@ public class PaySettings {
     /** Asset account where loans and advances to staff sit; instalments recovered through payroll are credited here. */
     private String loanRecoveryAccountId;
     /** Payment calendar: day of the month salary is paid (0 = last day), and whether it is paid in the month after the pay month. */
+    /** Statutory deductions switched on for the workspace. All default off, so payroll stays as it was until someone turns them on. */
+    private boolean epfOn;
+    private boolean esiOn;
+    private boolean ptOn;
+    private boolean tdsOn;
+    /** Where the employer share of statutory contributions is expensed and owed. Null expense account means the salary expense account. */
+    private String employerContribExpenseAccountId;
     private int payDay;
     private boolean paidInNextMonth;
     /** Standard working hours in a month, the divisor for the overtime hourly rate. Zero means overtime is not set up. */

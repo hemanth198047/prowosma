@@ -224,6 +224,14 @@ public class HrController {
     @PostMapping("/payroll/declarations/{id}/reject") public Map<String, Object> rejectDeclaration(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.decideDeclaration(ctx(a), id, false, b); }
     @GetMapping("/payroll/statutory-rules") public List<Map<String, Object>> statutoryRules(Authentication a) { return pay.rules(ctx(a)); }
     @PostMapping("/payroll/statutory-rules") public ResponseEntity<Map<String, Object>> addStatutoryRule(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addRule(ctx(a), b)); }
+    @GetMapping("/payroll/statutory/catalogue") public List<Map<String, Object>> statCatalogue(Authentication a) { return pay.catalogue(ctx(a)); }
+    @PostMapping("/payroll/statutory/catalogue/{key}/adopt") public ResponseEntity<Map<String, Object>> statAdopt(Authentication a, @PathVariable String key, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.adoptCatalogue(ctx(a), key, b)); }
+    @GetMapping("/payroll/statutory/profiles") public List<Map<String, Object>> statProfiles(Authentication a) { return pay.statProfiles(ctx(a)); }
+    @PutMapping("/payroll/statutory/profiles/{employeeId}") public Map<String, Object> saveStatProfile(Authentication a, @PathVariable String employeeId, @RequestBody Map<String, Object> b) { return pay.saveStatProfile(ctx(a), employeeId, b); }
+    @PostMapping("/payroll/statutory/bonus-preview") public Map<String, Object> bonusPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.bonusPreview(ctx(a), b); }
+    @PostMapping("/payroll/statutory/gratuity-preview") public Map<String, Object> gratuityPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.gratuityPreview(ctx(a), b); }
+    @GetMapping("/payroll/statutory/report/{month}") public Map<String, Object> statReport(Authentication a, @PathVariable String month) { return pay.statutoryReport(ctx(a), month); }
+    @GetMapping("/payroll/statutory/annual-statement/{employeeId}/{year}") public Map<String, Object> annualStatement(Authentication a, @PathVariable String employeeId, @PathVariable String year) { return pay.annualStatement(ctx(a), employeeId, year); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 

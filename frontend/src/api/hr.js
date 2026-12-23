@@ -179,3 +179,12 @@ export const lnCertificate = (id, employeeId) => client.get(`/hr/learn/courses/$
 export const lnMine = () => client.get("/hr/learn/mine").then(unwrap);
 export const lnCompliance = () => client.get("/hr/learn/compliance").then(unwrap);
 export const lnCalendar = (all) => client.get("/hr/learn/calendar", { params: { all } }).then(unwrap);
+
+export const getStatCatalogue = () => client.get("/hr/payroll/statutory/catalogue").then(unwrap);
+export const adoptStatCatalogue = (key, body) => client.post(`/hr/payroll/statutory/catalogue/${encodeURIComponent(key)}/adopt`, body).then(unwrap);
+export const getStatProfiles = () => client.get("/hr/payroll/statutory/profiles").then(unwrap);
+export const saveStatProfile = (employeeId, body) => client.put(`/hr/payroll/statutory/profiles/${encodeURIComponent(employeeId)}`, body).then(unwrap);
+export const previewBonus = (body) => client.post("/hr/payroll/statutory/bonus-preview", body).then(unwrap);
+export const previewGratuity = (body) => client.post("/hr/payroll/statutory/gratuity-preview", body).then(unwrap);
+export const getStatReport = (month) => client.get(`/hr/payroll/statutory/report/${encodeURIComponent(month)}`).then(unwrap);
+export const getAnnualStatement = (employeeId, year) => client.get(`/hr/payroll/statutory/annual-statement/${encodeURIComponent(employeeId)}/${encodeURIComponent(year)}`).then(unwrap);
