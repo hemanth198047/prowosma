@@ -65,11 +65,17 @@ public class HrWorkPlans {
         LocalDate[] r = range(from, to);
         List<HrWorkPlan> plans = mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("date").gte(r[0].toString()).lte(r[1].toString())), HrWorkPlan.class);
         Map<String, HrEmployee> managed = new HashMap<>();
+        Set<String> active = new HashSet<>();
         Set<String> ids = new HashSet<>();
         for (HrWorkPlan p : plans) ids.add(p.getEmployeeId());
-        if (!ids.isEmpty()) for (HrEmployee e : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").in(ids)), HrEmployee.class)) if (hr.canManage(c, e)) managed.put(e.getId(), e);
+        if (!ids.isEmpty()) for (HrEmployee e : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").in(ids)), HrEmployee.class)) {
+            if ("TERMINATED".equals(e.getStatus())) continue;   // plans of people who have left are not counted
+            active.add(e.getId());
+            if (hr.canManage(c, e)) managed.put(e.getId(), e);
+        }
         TreeMap<String, Map<String, Object>> days = new TreeMap<>();
         for (HrWorkPlan p : plans) {
+            if (!active.contains(p.getEmployeeId())) continue;
             Map<String, Object> day = days.computeIfAbsent(p.getDate(), k -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("date", k); for (String mode : MODES) m.put(mode, 0); m.put("people", new ArrayList<Map<String, Object>>()); return m; });
             day.merge(p.getMode(), 1, (a, b) -> (Integer) a + 1);
             HrEmployee e = managed.get(p.getEmployeeId());

@@ -66,7 +66,8 @@ public class HrSuccession {
         List<Map<String, Object>> gaps = new ArrayList<>();
         for (HrDesignation d : mongo.find(Query.query(org(c.org())), HrDesignation.class)) {
             List<HrEmployee> h = holders.getOrDefault(d.getId(), List.of());
-            List<HrSuccessor> ss = byRole.getOrDefault(d.getId(), List.of());
+            // a named successor who has since left, or who now holds this very role, no longer counts
+            List<HrSuccessor> ss = byRole.getOrDefault(d.getId(), List.of()).stream().filter(x -> { HrEmployee pe = people.get(x.getEmployeeId()); return pe != null && isActive(pe) && !d.getId().equals(pe.getDesignationId()); }).toList();
             if (ss.isEmpty() && h.size() == 1) { gaps.add(Map.of("designationId", d.getId(), "title", d.getTitle(), "holder", name(h.get(0)))); }
             if (ss.isEmpty()) continue;
             List<Map<String, Object>> sv = new ArrayList<>();

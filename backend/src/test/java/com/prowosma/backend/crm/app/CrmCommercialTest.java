@@ -76,12 +76,14 @@ class CrmCommercialTest {
         assertThat(out.getApprovals()).isEmpty();
         assertThat(out.getStatus()).isEqualTo("DRAFT");
     }
-    @Test void approvalsRequiredFollowTheDiscountThresholds() {
-        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15"))).isZero();
-        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15.01"))).isEqualTo(1);
-        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30"))).isEqualTo(1);
-        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30.01"))).isEqualTo(2);
-        assertThat(QuoteMath.approvalsRequired(null)).isZero();
+    @Test void approvalsRequiredFollowTheThresholds_andNoSecondApproverUnlessConfigured() {
+        BigDecimal second = new BigDecimal("30");
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15"), second)).isZero();
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15.01"), second)).isEqualTo(1);
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30"), second)).isEqualTo(1);
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30.01"), second)).isEqualTo(2);
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("90"), null)).isEqualTo(1);   // nothing configured: one approval, as before
+        assertThat(QuoteMath.approvalsRequired(null, second)).isZero();
     }
     @Test void onlyAQuoteWaitingForApprovalCanBeApprovedOrRejected() {
         stubQuote(quote("DRAFT"));

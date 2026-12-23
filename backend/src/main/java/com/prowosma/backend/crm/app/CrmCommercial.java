@@ -145,12 +145,21 @@ public class CrmCommercial {
         q.setMaxDiscountPct(t.maxDiscountPct()); q.setNeedsApproval(t.needsApproval());
     }
 
+    /** Unset by default: a second approver is required only when a workspace owner configures a threshold, so no quote becomes unsendable by surprise. */
+    private String secondApprovalDiscountPct;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.quote.second-approval-discount-pct:}")
+    public void setSecondApprovalDiscountPct(String v) { this.secondApprovalDiscountPct = v; }
+    private BigDecimal secondApprovalPct() {
+        if (secondApprovalDiscountPct == null || secondApprovalDiscountPct.isBlank()) return null;
+        try { BigDecimal v = new BigDecimal(secondApprovalDiscountPct.trim()); return v.signum() > 0 && v.compareTo(new BigDecimal("100")) <= 0 ? v : null; } catch (NumberFormatException e) { return null; }
+    }
+
     /** Draft → ready. A quote with a big discount waits for approval; any other goes straight to approved (ready to send). */
     public CrmQuote submit(CrmContext.Ctx ctx, String id) {
         CrmQuote q = store.load(CrmQuote.class, ctx, CrmObject.QUOTE, CrmAction.UPDATE, id, "quote");
         if (!"DRAFT".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "Only a draft quote can be submitted.");
         price(ctx, q);
-        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct())); q.setApprovals(new ArrayList<>());
+        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct(), secondApprovalPct())); q.setApprovals(new ArrayList<>());
         q.setStatus(q.isNeedsApproval() ? "PENDING_APPROVAL" : "APPROVED");
         q.setApprovalRequestedBy(ctx.email()); q.setApprovalRequestedAt(Instant.now());
         CrmQuote saved = store.save(q, ctx, null);

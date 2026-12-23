@@ -64,6 +64,16 @@ class HrSuccessionApiTest extends TwoWorkspaceTestBase {
         assertThat(s.get(0).get("readiness").asText()).isEqualTo("READY_NOW");
     }
 
+    @Test void aSuccessorWhoHasLeftNoLongerCountsAndTheRoleBecomesAGapAgain() throws Exception {
+        String cfo = role("CFO"); hire(cfo); String a = hire(null);
+        owner(post(BASE + "/succession"), body(cfo, a, "READY_NOW"), 201);
+        assertThat(owner(get(BASE + "/succession"), null, 200).get("gaps")).isEmpty();
+        mongoTemplate.updateFirst(Query.query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(a)), new org.springframework.data.mongodb.core.query.Update().set("status", "TERMINATED"), "hr_employees");
+        JsonNode plan = owner(get(BASE + "/succession"), null, 200);
+        assertThat(plan.get("roles")).isEmpty();
+        assertThat(plan.get("gaps")).hasSize(1);
+    }
+
     @Test void checksAreEnforced() throws Exception {
         String cfo = role("CFO"); String holder = hire(cfo); String a = hire(null);
         owner(post(BASE + "/succession"), body(cfo, holder, "READY_NOW"), 400);          // already in the role

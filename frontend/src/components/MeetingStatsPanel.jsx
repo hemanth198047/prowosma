@@ -4,21 +4,23 @@ import { getUmaStats } from "../api/aiMeetingAssistant";
 const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
 /** Who spoke how much, from the transcript. Cost is worked out only from an hourly rate typed here; nothing is stored. */
-export default function MeetingStatsPanel({ meetingId }) {
+export default function MeetingStatsPanel({ meetingId, refreshKey }) {
   const [stats, setStats] = useState(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [rate, setRate] = useState("");
   const [applied, setApplied] = useState("");
 
   useEffect(() => {
     let live = true;
-    setError(false);
-    getUmaStats(meetingId, applied || undefined).then((r) => { if (live) setStats(r.data); }).catch(() => { if (live) setError(true); });
+    setError("");
+    getUmaStats(meetingId, applied || undefined).then((r) => { if (live) setStats(r.data); })
+      .catch((e) => { if (live) setError(e?.response?.data?.message || "Couldn't load the meeting statistics."); });
     return () => { live = false; };
-  }, [meetingId, applied]);
+  }, [meetingId, applied, refreshKey]);
 
-  if (error) return <p role="alert">Couldn't load the meeting statistics.</p>;
-  if (!stats || stats.speakers.length === 0) return null;
+  // A rejected rate keeps the last figures and the form on screen, so the rate can be corrected.
+  if (!stats) return error ? <p role="alert">{error}</p> : null;
+  if (stats.speakers.length === 0) return null;
   return (
     <section aria-label="Meeting statistics" className="uma-card">
       <h3>Who spoke</h3>
@@ -36,7 +38,8 @@ export default function MeetingStatsPanel({ meetingId }) {
         <label>Hourly rate per person (optional) <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></label>
         <button type="submit">Work out cost</button>
       </form>
-      {stats.cost && <p role="status">Estimated cost: {stats.cost.total} ({stats.cost.people} people, {stats.cost.hours} h). {stats.cost.assumption}</p>}
+      {error && <p role="alert">{error}</p>}
+      {stats.cost && !error && <p role="status">Estimated cost: {stats.cost.total} ({stats.cost.people} people, {stats.cost.hours} h). {stats.cost.assumption}</p>}
     </section>
   );
 }

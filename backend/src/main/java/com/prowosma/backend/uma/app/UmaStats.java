@@ -50,10 +50,13 @@ public final class UmaStats {
         Cost cost = null;
         if (hourlyRate != null && hourlyRate.signum() > 0) {
             long durMs = m.getStartedAt() != null && m.getEndedAt() != null ? java.time.Duration.between(m.getStartedAt(), m.getEndedAt()).toMillis() : lastEnd;
-            int people = Math.max(acc.size(), m.getAttendees() == null ? 0 : m.getAttendees().size());
+            int invited = m.getAttendees() == null ? 0 : m.getAttendees().size();
+            boolean organiserListed = m.getCreatedBy() != null && m.getAttendees() != null && m.getAttendees().stream().anyMatch(a -> a != null && a.toLowerCase().contains(m.getCreatedBy().toLowerCase()));
+            if (m.getCreatedBy() != null && !organiserListed) invited++;   // the organiser is in the meeting even when not on the invite list
+            int people = Math.max(acc.size(), invited);
             double hours = durMs / 3_600_000.0;
             BigDecimal total = hourlyRate.multiply(BigDecimal.valueOf(people)).multiply(BigDecimal.valueOf(hours)).setScale(2, RoundingMode.HALF_UP);
-            cost = new Cost(hourlyRate, people, Math.round(hours * 100) / 100.0, total, "Hourly rate you entered x people (the larger of speakers heard and attendees invited) x the meeting's length. Not payroll data.");
+            cost = new Cost(hourlyRate, people, Math.round(hours * 100) / 100.0, total, "Hourly rate you entered x people (the larger of speakers heard and people invited, counting the organiser) x the meeting's length. Not payroll data.");
         }
         return new Stats(timed, spoken, out, bestSpeaker, timed ? best : 0, questionSegs, cost);
     }

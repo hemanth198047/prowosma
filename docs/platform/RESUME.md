@@ -48,3 +48,13 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint (batch 5 of 5)
 - HR-022: succession planning (HrSuccession, /api/hr/succession, SuccessionSection in Workforce tab). Tests: HrSuccessionApiTest 5, Succession.test 4, hr frontend 70, vite build clean.
 - All 5 requested batches coded. Next: fix KI-099 flake, run both full suites, advisor, final report.
+
+## FINAL CHECKPOINT 2026-12-23 (after 5 batches and advisor fixes)
+- Phase: remaining-features pass. Branch setup/project-memory. Batches done: 1 CRM-017 e-mail action; 2 Part 15 stats + audit; 3 CRM-009 second approver (optional threshold); 4 HR-018 hybrid plans; 5 HR-022 succession.
+- All four are still PARTIALLY_IMPLEMENTED (see inventory limitations). Last completed feature ID: HR-022 (succession). Next feature ID: CRM-011 (landing pages/journeys) or ACC-011 (foreign-currency invoices/bills), whichever the user picks.
+- Files modified this pass: uma/app/UmaStats, UmaService, UmaController; crm/core/QuoteMath, crm/app/CrmCommercial, crm/model/CrmQuote; hr/app/HrWorkPlans, HrSuccession, HrIndexes; hr/model/HrWorkPlan, HrSuccessor; HrController; frontend MeetingStatsPanel, WorkPlanSection, SuccessionSection, QuoteViews, AttendanceView, WorkforceView, AiMeetingAssistant, api files.
+- Database changes: new collections hr_work_plans (id org:employee:date), hr_successors; new indexes in HrIndexes; crm_quotes gains approvalsRequired and approvals[] (older quotes default to 0 and []).
+- New setting: app.crm.quote.second-approval-discount-pct (unset = one approval). USER DECISION NEEDED on threshold.
+- Tests: full backend 168 classes / 1,546 tests / 0 failures and full frontend 1,548 passed, both run BEFORE the advisor fixes. After the fixes only the affected backend classes (HrSuccession 6, HrWorkPlan 5, UmaStats 5, CrmCommercial 30+10) and frontend files were rerun. See TEST_STATUS.md.
+- Outstanding: KI-099 flake not fixed; KI-100; KI-101; KI-102; no browser/real MongoDB/load/security run; timer and new panels never viewed on screen; app.platform.owners email needed.
+- Immediate next task: CRM-011 or ACC-011 after the user chooses; fix KI-099.

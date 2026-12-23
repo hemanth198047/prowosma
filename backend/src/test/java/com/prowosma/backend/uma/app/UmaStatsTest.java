@@ -47,6 +47,14 @@ class UmaStatsTest {
         assertThat(st.cost().total()).isEqualByComparingTo("2250.00");
     }
 
+    @Test void theOrganiserIsCountedEvenWhenNotOnTheInviteList() {
+        UmaMeeting m = new UmaMeeting(); m.setCreatedBy("boss@x.com"); m.setStartedAt(Instant.parse("2027-01-05T10:00:00Z")); m.setEndedAt(Instant.parse("2027-01-05T11:00:00Z"));
+        m.setAttendees(new ArrayList<>(List.of("a@x.com", "b@x.com")));
+        assertThat(UmaStats.of(m, List.of(seg(1, "A", 0L, 1000L, "hi")), new BigDecimal("100")).cost().people()).isEqualTo(3);
+        m.setAttendees(new ArrayList<>(List.of("boss@x.com", "b@x.com")));
+        assertThat(UmaStats.of(m, List.of(seg(1, "A", 0L, 1000L, "hi")), new BigDecimal("100")).cost().people()).isEqualTo(2);
+    }
+
     @Test void anEmptyTranscriptGivesEmptyStats() {
         UmaStats.Stats st = UmaStats.of(new UmaMeeting(), List.of(), null);
         assertThat(st.speakers()).isEmpty();

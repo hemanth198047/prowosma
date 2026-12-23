@@ -1533,7 +1533,7 @@ function Detail({ id, team, projects }) {
         <p className="uma-ready"><CheckCircle2 size={15} aria-hidden="true" />{m.statusDetail}</p>
       )}
 
-      {d.segments?.length > 0 && <MeetingStatsPanel meetingId={m.id} />}
+      {d.segments?.length > 0 && <MeetingStatsPanel meetingId={m.id} refreshKey={`${d.segments.length}:${d.segments.filter((x) => x.edited).length}:${new Set(d.segments.map((x) => x.speaker)).size}`} />}
 
       {(hasInsights || d.segments?.length > 0) && (
         <>

@@ -64,6 +64,16 @@ class HrWorkPlanApiTest extends TwoWorkspaceTestBase {
         assertThat(call(get(BASE + "/work-plan/team?from=2027-01-01&to=2027-06-01"), memberToken(), null).getResponse().getStatus()).isEqualTo(400);
     }
 
+    @Test void plansOfPeopleWhoHaveLeftAreNotCounted() throws Exception {
+        hire("Owner", ownerEmail); hire("Mem", memberEmail);
+        String day = LocalDate.now().plusDays(3).toString();
+        call(put(BASE + "/work-plan/mine/" + day), ownerToken(), "{\"mode\":\"IN_OFFICE\"}");
+        call(put(BASE + "/work-plan/mine/" + day), memberToken(), "{\"mode\":\"IN_OFFICE\"}");
+        mongoTemplate.updateFirst(Query.query(org.springframework.data.mongodb.core.query.Criteria.where("workEmail").is(memberEmail.toLowerCase())), new org.springframework.data.mongodb.core.query.Update().set("status", "TERMINATED"), "hr_employees");
+        JsonNode t = json(call(get(BASE + "/work-plan/team"), ownerToken(), null));
+        assertThat(t.get(0).get("IN_OFFICE").asInt()).isEqualTo(1);
+    }
+
     @Test void aBlankModeClearsThePlan() throws Exception {
         hire("Mem", memberEmail);
         String day = LocalDate.now().plusDays(1).toString();

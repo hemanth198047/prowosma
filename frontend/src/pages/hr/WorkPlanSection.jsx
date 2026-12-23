@@ -3,7 +3,7 @@ import { getMyWorkPlan, getTeamWorkPlan, setMyWorkPlan } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const MODES = [["IN_OFFICE", "In the office"], ["REMOTE", "Remote"], ["ON_LOCATION", "On location"]];
-const iso = (d) => d.toISOString().slice(0, 10);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const nextDays = (n) => Array.from({ length: n }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return iso(d); });
 
 /** Where I plan to work over the next two weeks, and how many people plan each way. A plan is an intention; attendance still records what happened. */

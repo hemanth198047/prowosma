@@ -143,4 +143,7 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-054 note (2026-12-23): Part 15 meetings audit still NOT done beyond the invitation paths above.
 - KI-100 (OPEN, pre-existing on origin/main, unrelated to the invitation fix): UmaApiTest.fireflies_notetakerJoinsLiveAndTheTranscriptArrivesByItself fails on origin/main (message text expectation). Verified by running it on origin/main without the invitation commit. The cherry-pick of 12bd8d8a onto origin/main applied cleanly and the four meeting test classes pass there except that one existing failure.
 
-- KI-054 update (2026-12-23): Part 15 audited; talk-time and cost stats added. Remaining gaps are listed in docs/platform/PART15_MEETINGS_AUDIT.md (conversions to project/CRM/document, live captions, effectiveness score, knowledge extraction). WebRTC and local transcription evaluated, not built.
+- KI-054 update (2026-12-23): Part 15 audited; talk-time and cost stats added. Remaining gaps are listed in docs/platform/PART15_MEETINGS_AUDIT.md (meeting-to-CRM link, saved-document conversion, live captions, effectiveness score, knowledge extraction). WebRTC and local transcription evaluated, not built.
+
+- KI-101 (2026-12-23): CRM quotes need a second approver only if `app.crm.quote.second-approval-discount-pct` is set (unset by default; one approval, as before). With a threshold set, a workspace with one submitter and one approver cannot send quotes above it: nobody approves their own quote.
+- KI-102 (2026-12-23): the succession person picker and the work-plan UI load only the first 100 employees / next 14 days.

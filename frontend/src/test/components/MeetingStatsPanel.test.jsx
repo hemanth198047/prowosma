@@ -28,6 +28,24 @@ describe("MeetingStatsPanel", () => {
     await waitFor(() => expect(getUmaStats).toHaveBeenLastCalledWith("m1", "500"));
   });
 
+  it("keeps the figures and the form when a rate is refused, so it can be corrected", async () => {
+    render(<MeetingStatsPanel meetingId="m1" />);
+    await screen.findByText("Asha");
+    getUmaStats.mockRejectedValue({ response: { data: { message: "Enter an hourly rate between 0 and 1,000,000." } } });
+    fireEvent.change(screen.getByLabelText(/Hourly rate/), { target: { value: "abc" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Meeting cost" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter an hourly rate between 0 and 1,000,000.");
+    expect(screen.getByText("Asha")).toBeTruthy();
+    expect(screen.getByLabelText(/Hourly rate/)).toBeTruthy();
+  });
+
+  it("asks again when the transcript changes", async () => {
+    const { rerender } = render(<MeetingStatsPanel meetingId="m1" refreshKey="a" />);
+    await screen.findByText("Asha");
+    rerender(<MeetingStatsPanel meetingId="m1" refreshKey="b" />);
+    await waitFor(() => expect(getUmaStats).toHaveBeenCalledTimes(2));
+  });
+
   it("shows nothing when there is no transcript", async () => {
     getUmaStats.mockResolvedValue({ data: { ...STATS, speakers: [] } });
     const { container } = render(<MeetingStatsPanel meetingId="m1" />);
