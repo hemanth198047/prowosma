@@ -18,6 +18,7 @@ public class ChannelMessage {
     private String linkedTaskId;    // optional task reference
     private String linkedGoalId;    // optional goal reference
     private List<String> reactions = new ArrayList<>(); // emoji list
+    private String pollId;          // set when this message is a poll
     private String threadOf;        // parent message id for threaded replies
     private boolean edited = false;
     private LocalDateTime createdAt = LocalDateTime.now();

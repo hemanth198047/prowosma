@@ -52,3 +52,25 @@ export const getFileShares = (id) => client.get(`/files/items/${id}/shares`).the
 export const revokeFileShare = (id) => client.delete(`/files/shares/${id}`);
 export const getSharedFile = (token) => client.get(`/public/files/${encodeURIComponent(token)}`).then(unwrap);
 export const downloadSharedFile = (token, password) => client.post(`/public/files/${encodeURIComponent(token)}/download`, { password }, { responseType: "blob" }).then(unwrap);
+
+// Chat extras
+export const getPins = (channelId) => client.get(`/chat/channels/${channelId}/pins`).then(unwrap);
+export const pinMessage = (channelId, messageId) => client.put(`/chat/channels/${channelId}/pins/${messageId}`).then(unwrap);
+export const unpinMessage = (channelId, messageId) => client.delete(`/chat/channels/${channelId}/pins/${messageId}`);
+export const getSavedMessages = () => client.get("/chat/saved").then(unwrap);
+export const saveMessage = (channelId, messageId, note) => client.put(`/chat/channels/${channelId}/saved/${messageId}`, { note }).then(unwrap);
+export const unsaveMessage = (messageId) => client.delete(`/chat/saved/${messageId}`);
+export const markChannelRead = (channelId) => client.post(`/chat/channels/${channelId}/read`);
+export const getUnread = () => client.get("/chat/unread").then(unwrap);
+export const getReaders = (channelId, messageId) => client.get(`/chat/channels/${channelId}/messages/${messageId}/readers`).then(unwrap);
+export const scheduleMessage = (channelId, content, sendAt) => client.post(`/chat/channels/${channelId}/scheduled`, { content, sendAt }).then(unwrap);
+export const getScheduledMessages = () => client.get("/chat/scheduled").then(unwrap);
+export const cancelScheduledMessage = (id) => client.delete(`/chat/scheduled/${id}`);
+export const createPoll = (channelId, body) => client.post(`/chat/channels/${channelId}/polls`, body).then(unwrap);
+export const getPoll = (id) => client.get(`/chat/polls/${id}`).then(unwrap);
+export const votePoll = (id, options) => client.post(`/chat/polls/${id}/vote`, { options }).then(unwrap);
+export const closePoll = (id) => client.post(`/chat/polls/${id}/close`).then(unwrap);
+export const searchChat = (params) => client.get("/chat/search", { params }).then(unwrap);
+export const messageToTask = (channelId, messageId, body) => client.post(`/chat/channels/${channelId}/messages/${messageId}/task`, body || {}).then(unwrap);
+export const getChatStatuses = () => client.get("/chat/status").then(unwrap);
+export const setChatStatus = (body) => client.put("/chat/status", body).then(unwrap);

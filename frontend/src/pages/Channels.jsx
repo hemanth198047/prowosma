@@ -7,6 +7,8 @@ import { useAuth } from "../hooks/useAuth";
 import { apiErrorMessage } from "../utils/apiError";
 import PageHeader from "../components/PageHeader";
 import client from "../api/client";
+import { MessageActions, PollCard } from "../components/chat/ChatExtras";
+import { getPins, markChannelRead } from "../api/ops";
 import { useToast } from "../components/ToastContext";
 import { useConfirm } from "../hooks/useConfirm";
 import { CircleCheck as IcCircleCheck, Construction as IcConstruction, MessageSquare as IcMessageSquare, SendHorizontal as IcSendHorizontal, Target as IcTarget } from "lucide-react";
@@ -284,9 +286,12 @@ function ChannelView({ channel, title, me, onDelete, onMembers, onBack }) {
   const [text,     setText]     = useState("");
   const [sending,  setSending]  = useState(false);
   const [error,    setError]    = useState("");
+  const [pins, setPins] = useState([]);
   const bottomRef = useRef(null);
 
-  const load = useCallback(() => getMessages(channel.id).then(r=>setMessages(unwrapList(r))).catch(()=>{}), [channel.id]);
+  const loadPins = useCallback(() => getPins(channel.id).then(setPins).catch(()=>setPins([])), [channel.id]);
+  useEffect(()=>{ loadPins(); markChannelRead(channel.id).catch(()=>{}); },[loadPins, channel.id]);
+  const load = useCallback(() => getMessages(channel.id).then(r=>{ setMessages(unwrapList(r)); markChannelRead(channel.id).catch(()=>{}); }).catch(()=>{}), [channel.id]);
   useEffect(()=>{ load(); const t = setInterval(load, 5000); return ()=>clearInterval(t); },[load]);
   // Scroll only the message list: scrollIntoView would also scroll the page and push the title out of view.
   useEffect(()=>{
@@ -325,6 +330,7 @@ function ChannelView({ channel, title, me, onDelete, onMembers, onBack }) {
         )}
       </div>
 
+      {pins.length > 0 && <div className="channel-pins" role="region" aria-label="Pinned messages">📌 {pins.map(p=>p.content).join(" · ").slice(0, 200)}</div>}
       <div className="channel-messages">
         {messages.map((m,i)=>{
           const prevSameAuthor = i > 0 && messages[i-1].authorEmail===m.authorEmail;
@@ -342,7 +348,9 @@ function ChannelView({ channel, title, me, onDelete, onMembers, onBack }) {
                   </div>
                 )}
                 <div className="channel-msg-content">{m.content}</div>
+                {m.pollId && <PollCard pollId={m.pollId} />}
                 {m.linkedTaskId && <div className="channel-msg-link">Linked task</div>}
+                <MessageActions channelId={channel.id} message={m} pinned={pins.some(p=>p.id===m.id)} onChange={()=>{ loadPins(); load(); }} />
               </div>
             </div>
           );

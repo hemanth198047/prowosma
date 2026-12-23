@@ -50,6 +50,8 @@ public class ChannelController {
         if (c.isPrivate()) return isMember(c, email);
         return visibility.canSeeLinkedRecord(peopleOf(c), VisibilityService.projectsOf(c.getProjectId()));
     }
+    /** For the chat extras (pins, search, polls and so on): the same visibility rule the channel list uses. Only meaningful inside a request. */
+    public boolean canSeeChannel(Channel c, String email) { return canSee(c, email); }
     private static ResponseStatusException notFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Channel not found"); }
 
     /** The channel, or 404 if the caller can't see it. */

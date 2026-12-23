@@ -641,6 +641,7 @@ const DEFAULT_FLAGS = [
   { key:"portfolio_view",    label:"Portfolio View",       desc:"Cross-project health and analytics",      group:"Insights" },
   { key:"crm",               label:"CRM",                 desc:"Leads, deals, companies, contacts and the sales tools around them", group:"Business" },
   { key:"accounting",        label:"Accounting",          desc:"Chart of accounts, journal entries, ledger and trial balance", group:"Business" },
+  { key:"chat",               label:"Chat tools",          desc:"Pinned and saved messages, scheduled messages, polls, search and status", group:"Business" },
   { key:"files",              label:"Files",               desc:"File library with folders, versions, share links and a recycle bin", group:"Business" },
   { key:"inventory",         label:"Inventory",           desc:"Items, warehouses, stock movements and counts", group:"Business" },
   { key:"procurement",       label:"Procurement",         desc:"Suppliers, purchase orders and goods receipts", group:"Business" },

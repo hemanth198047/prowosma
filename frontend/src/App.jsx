@@ -77,6 +77,7 @@ const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const ChatToolsPage = lazy(() => import("./pages/ChatToolsPage"));
 const FilesPage = lazy(() => import("./pages/FilesPage"));
 const SharedFilePage = lazy(() => import("./pages/SharedFilePage"));
 const InventoryPage = lazy(() => import("./pages/InventoryPage"));
@@ -444,6 +445,7 @@ function AppShell() {
       "/crm":               "CRM",
       "/accounting":        "Accounting",
       "/hr":                "HR",
+      "/chat-tools":        "Chat tools",
       "/files":             "Files",
       "/inventory":         "Inventory",
       "/procurement":       "Procurement",
@@ -599,6 +601,7 @@ function AppShell() {
               <Routes>
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
+                  <Route path="/chat-tools" element={<ProtectedRoute><ChatToolsPage /></ProtectedRoute>} />
                   <Route path="/files" element={<ProtectedRoute><FilesPage /></ProtectedRoute>} />
                   <Route path="/inventory" element={<ProtectedRoute><InventoryPage /></ProtectedRoute>} />
                   <Route path="/procurement" element={<ProtectedRoute><ProcurementPage /></ProtectedRoute>} />
