@@ -80,6 +80,8 @@ public class SecurityConfig {
         "/api/public/crm/sign/**",
         // A person opening a shared file link. The unguessable token (and the optional password) is the only credential: see FilesService.
         "/api/public/files/**",
+        // The public booking pages. The booking page id (or a booking's private cancel token) is the only credential.
+        "/api/public/booking/**",
         // Same shape as /api/auth/**: /providers and /metadata/{id} are
         // pre-login informational endpoints (which SSO buttons to show,
         // what URL to give an IdP admin) with nothing sensitive in them,

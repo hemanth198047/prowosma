@@ -77,6 +77,9 @@ const CrmTargets = lazy(() => import("./pages/crm/TargetsView"));
 const CrmIntegrations = lazy(() => import("./pages/crm/IntegrationsView"));
 const CrmPriceBooks = lazy(() => import("./pages/crm/PriceBooksView"));
 const CrmTerritories = lazy(() => import("./pages/crm/TerritoriesView"));
+const SchedulePage = lazy(() => import("./pages/SchedulePage"));
+const BookingPage = lazy(() => import("./pages/BookingPage").then((m) => ({ default: m.BookingPage })));
+const CancelBookingPage = lazy(() => import("./pages/BookingPage").then((m) => ({ default: m.CancelBookingPage })));
 const ChatToolsPage = lazy(() => import("./pages/ChatToolsPage"));
 const FilesPage = lazy(() => import("./pages/FilesPage"));
 const SharedFilePage = lazy(() => import("./pages/SharedFilePage"));
@@ -366,7 +369,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -445,6 +448,7 @@ function AppShell() {
       "/crm":               "CRM",
       "/accounting":        "Accounting",
       "/hr":                "HR",
+      "/schedule":          "Time and scheduling",
       "/chat-tools":        "Chat tools",
       "/files":             "Files",
       "/inventory":         "Inventory",
@@ -499,6 +503,8 @@ function AppShell() {
         <Route path="/invite/accept" element={<AcceptInvite />} />
         <Route path="/auth/magic" element={<MagicLogin />} />
         <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
+        <Route path="/book/:publicId" element={<Suspense fallback={null}><BookingPage /></Suspense>} />
+        <Route path="/booking/cancel/:token" element={<Suspense fallback={null}><CancelBookingPage /></Suspense>} />
         <Route path="/shared-file/:token" element={<Suspense fallback={null}><SharedFilePage /></Suspense>} />
       </Routes>
     );
@@ -601,6 +607,7 @@ function AppShell() {
               <Routes>
                   <Route path="/docs" element={<ProtectedRoute><Docs /></ProtectedRoute>} />
                   {/* Meetings: one page (the AI meeting assistant, which took over the old notes page and first assistant) */}
+                  <Route path="/schedule" element={<ProtectedRoute><SchedulePage /></ProtectedRoute>} />
                   <Route path="/chat-tools" element={<ProtectedRoute><ChatToolsPage /></ProtectedRoute>} />
                   <Route path="/files" element={<ProtectedRoute><FilesPage /></ProtectedRoute>} />
                   <Route path="/inventory" element={<ProtectedRoute><InventoryPage /></ProtectedRoute>} />

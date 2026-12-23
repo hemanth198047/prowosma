@@ -74,3 +74,27 @@ export const searchChat = (params) => client.get("/chat/search", { params }).the
 export const messageToTask = (channelId, messageId, body) => client.post(`/chat/channels/${channelId}/messages/${messageId}/task`, body || {}).then(unwrap);
 export const getChatStatuses = () => client.get("/chat/status").then(unwrap);
 export const setChatStatus = (body) => client.put("/chat/status", body).then(unwrap);
+
+// Scheduling and timesheets
+export const schMe = () => client.get("/schedule/me").then(unwrap);
+export const getHours = () => client.get("/schedule/hours").then(unwrap);
+export const saveHours = (body) => client.put("/schedule/hours", body).then(unwrap);
+export const getTimesheet = (week) => client.get("/schedule/timesheet", { params: week ? { week } : {} }).then(unwrap);
+export const submitTimesheet = (week) => client.post("/schedule/timesheet/submit", { week }).then(unwrap);
+export const getPendingSheets = () => client.get("/schedule/timesheets/pending").then(unwrap);
+export const sheetAction = (id, action, body) => client.post(`/schedule/timesheets/${encodeURIComponent(id)}/${action}`, body || {}).then(unwrap);
+export const getUtilization = (from, to) => client.get("/schedule/utilization", { params: { from, to } }).then(unwrap);
+export const getApptTypes = () => client.get("/schedule/types").then(unwrap);
+export const saveApptType = (id, body) => (id ? client.put(`/schedule/types/${id}`, body) : client.post("/schedule/types", body)).then(unwrap);
+export const getMyBookings = () => client.get("/schedule/bookings").then(unwrap);
+export const cancelBooking = (id, reason) => client.delete(`/schedule/bookings/${id}`, { params: reason ? { reason } : {} });
+export const getResources = () => client.get("/schedule/resources").then(unwrap);
+export const saveResource = (id, body) => (id ? client.put(`/schedule/resources/${id}`, body) : client.post("/schedule/resources", body)).then(unwrap);
+export const reserveResource = (id, body) => client.post(`/schedule/resources/${id}/reservations`, body).then(unwrap);
+export const getReservations = (id, from, to) => client.get(`/schedule/resources/${id}/reservations`, { params: { from, to } }).then(unwrap);
+export const downloadIcs = () => client.get("/schedule/calendar.ics", { responseType: "blob" }).then(unwrap);
+export const getBookingPage = (publicId) => client.get(`/public/booking/${encodeURIComponent(publicId)}`).then(unwrap);
+export const getBookingSlots = (publicId, from, to) => client.get(`/public/booking/${encodeURIComponent(publicId)}/slots`, { params: { from, to } }).then(unwrap);
+export const bookSlot = (publicId, body) => client.post(`/public/booking/${encodeURIComponent(publicId)}/book`, body).then(unwrap);
+export const getBookingInfo = (token) => client.get(`/public/booking/cancel/${encodeURIComponent(token)}`).then(unwrap);
+export const cancelPublicBooking = (token, reason) => client.post(`/public/booking/cancel/${encodeURIComponent(token)}`, { reason });

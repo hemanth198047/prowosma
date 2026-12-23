@@ -27,6 +27,7 @@ public class TaskService {
     private final WorkspaceContext workspaceContext;
     private final VisibilityService visibility;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
+    private final com.prowosma.backend.schedule.TimesheetGuard timesheetGuard;
 
     public List<Task> getByProjectId(String projectId) {
         if (visibility.isRestricted()) return visibility.visibleTasks(workspaceContext.getWorkspaceId(), null, projectId);
@@ -305,6 +306,7 @@ public class TaskService {
 
     public Task addTimeLog(String id, TimeLog timeLog) {
         Task task = getById(id);
+        timesheetGuard.requireOpen(task.getOrganizationId(), timeLog.getLoggedBy(), timeLog.getLoggedAt());
         if (task.getTimeLogs() == null) task.setTimeLogs(new java.util.ArrayList<>());
         task.getTimeLogs().add(timeLog);
         task.setUpdatedAt(LocalDateTime.now());
@@ -316,6 +318,8 @@ public class TaskService {
 
     public Task deleteTimeLog(String id, String timeLogId) {
         Task task = getById(id);
+        if (task.getTimeLogs() != null) task.getTimeLogs().stream().filter(t -> t.getId().equals(timeLogId)).findFirst()
+                .ifPresent(t -> timesheetGuard.requireOpen(task.getOrganizationId(), t.getLoggedBy(), t.getLoggedAt()));
         task.getTimeLogs().removeIf(t -> t.getId().equals(timeLogId));
         task.setUpdatedAt(LocalDateTime.now());
         return taskRepository.save(task);
