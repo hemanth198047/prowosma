@@ -80,7 +80,8 @@ public class WorkspaceFilter extends OncePerRequestFilter {
             "/api/public/crm/mkt/",
             "/api/public/crm/contract-sign/",
             "/api/public/files/",
-            "/api/public/booking/"
+            "/api/public/booking/",
+            "/api/public/forms/"
     );
 
     @Override

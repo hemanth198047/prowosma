@@ -650,6 +650,8 @@ const DEFAULT_FLAGS = [
   { key:"procurement",       label:"Procurement",         desc:"Suppliers, purchase orders and goods receipts", group:"Business" },
   { key:"expense", label:"Expenses", desc:"Expense claims, advances, travel requests and budgets, card statement lines", group:"Business" },
   { key:"assets", label:"Assets and IT", desc:"Asset register, licences, check-out, maintenance, audits and IT service requests", group:"Business" },
+  { key:"forms", label:"Forms", desc:"Forms and surveys with logic, quizzes, approvals and conversion to tasks, leads and tickets", group:"Business" },
+  { key:"board", label:"Whiteboards", desc:"Whiteboards with notes, shapes, connectors, voting, versions and task conversion", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

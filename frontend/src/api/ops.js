@@ -164,3 +164,47 @@ export const astNewRequest = (b) => as("post", "/requests", b);
 export const astUpdateRequest = (id, b) => as("put", `/requests/${id}`, b);
 export const astReport = () => as("get", "/report");
 export const astCsv = () => client.get("/assets/register.csv", { responseType: "text" }).then(unwrap);
+
+// ───────────── Forms and surveys ─────────────
+const fm = (m, u, b) => client[m](`/forms${u}`, b).then(unwrap);
+export const frmMe = () => fm("get", "/me");
+export const frmList = () => client.get("/forms").then(unwrap);
+export const frmTemplates = () => fm("get", "/templates");
+export const frmSave = (id, b) => (id ? fm("put", `/${id}`, b) : client.post("/forms", b).then(unwrap));
+export const frmAction = (id, a) => fm("post", `/${id}/${a}`, {});
+export const frmFill = (id) => fm("get", `/${id}/fill`);
+export const frmSubmit = (id, answers) => fm("post", `/${id}/submit`, { answers });
+export const frmDraft = (id, answers) => fm("post", `/${id}/draft`, { answers });
+export const frmResume = (id, code) => fm("get", `/${id}/draft/${encodeURIComponent(code)}`);
+export const frmResponses = (id, status) => client.get(`/forms/${id}/responses`, { params: status ? { status } : {} }).then(unwrap);
+export const frmDecide = (rid, a, b) => fm("post", `/responses/${rid}/${a}`, b || {});
+export const frmConvert = (rid, target) => fm("post", `/responses/${rid}/convert/${target}`, {});
+export const frmAnalytics = (id) => fm("get", `/${id}/analytics`);
+export const frmExport = (id) => client.get(`/forms/${id}/export.csv`, { responseType: "text" }).then(unwrap);
+export const pubFormGet = (key) => client.get(`/public/forms/${encodeURIComponent(key)}`).then(unwrap);
+export const pubFormSubmit = (key, answers, website) => client.post(`/public/forms/${encodeURIComponent(key)}/submit`, { answers, website }).then(unwrap);
+export const pubFormDraft = (key, answers) => client.post(`/public/forms/${encodeURIComponent(key)}/draft`, { answers }).then(unwrap);
+export const pubFormResume = (key, code) => client.get(`/public/forms/${encodeURIComponent(key)}/draft/${encodeURIComponent(code)}`).then(unwrap);
+
+// ───────────── Whiteboard ─────────────
+const bd = (m, u, b) => client[m](`/board${u}`, b).then(unwrap);
+export const brdList = () => bd("get", "/boards");
+export const brdTemplates = () => bd("get", "/templates");
+export const brdCreate = (b) => bd("post", "/boards", b);
+export const brdOpen = (id) => bd("get", `/boards/${id}`);
+export const brdSettings = (id, b) => bd("put", `/boards/${id}`, b);
+export const brdChanges = (id, since) => client.get(`/board/boards/${id}/changes`, { params: { since } }).then(unwrap);
+export const brdAdd = (id, b) => bd("post", `/boards/${id}/elements`, b);
+export const brdChange = (id, eid, b) => bd("patch", `/boards/${id}/elements/${eid}`, b);
+export const brdRemove = (id, eid) => client.delete(`/board/boards/${id}/elements/${eid}`).then(unwrap);
+export const brdComment = (id, eid, text) => bd("post", `/boards/${id}/elements/${eid}/comments`, { text });
+export const brdComments = (id) => bd("get", `/boards/${id}/comments`);
+export const brdResolve = (cid) => bd("post", `/comments/${cid}/resolve`, {});
+export const brdVoting = (id, b) => bd("post", `/boards/${id}/voting`, b);
+export const brdVote = (id, elementId) => bd("post", `/boards/${id}/vote`, { elementId });
+export const brdTimer = (id, minutes) => bd("post", `/boards/${id}/timer`, { minutes });
+export const brdVersions = (id) => bd("get", `/boards/${id}/versions`);
+export const brdSaveVersion = (id, label) => bd("post", `/boards/${id}/versions`, { label });
+export const brdRestore = (id, sid) => bd("post", `/boards/${id}/versions/${sid}/restore`, {});
+export const brdToTask = (id, eid) => bd("post", `/boards/${id}/elements/${eid}/task`, {});
+export const brdExport = (id) => bd("get", `/boards/${id}/export`);

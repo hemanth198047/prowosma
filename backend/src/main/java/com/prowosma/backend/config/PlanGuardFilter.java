@@ -47,6 +47,7 @@ public class PlanGuardFilter extends OncePerRequestFilter {
             "/api/public/crm/contract-sign/",
             "/api/public/files/",
             "/api/public/booking/",
+            "/api/public/forms/",
             "/swagger-ui",
             "/v3/api-docs",
             "/favicon.ico"

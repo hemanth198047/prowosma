@@ -28,6 +28,10 @@ public class OpsModuleIndexes {
         ix("exp_advances", true, "organizationId", "number"); ix("exp_trips", true, "organizationId", "number"); ix("exp_budgets", true, "organizationId", "code");
         ix("exp_card_lines", true, "organizationId", "_h_key");
         ix("ast_assets", true, "organizationId", "tag"); ix("ast_assets", false, "organizationId", "status"); ix("ast_assignments", false, "organizationId", "assetId", "at"); ix("ast_maintenance", false, "organizationId", "assetId");
+        ix("frm_forms", false, "key"); ix("frm_forms", false, "organizationId", "status"); ix("frm_responses", false, "organizationId", "formId", "createdAt"); ix("frm_drafts", false, "formId", "_h_code");
+        try { mongo.indexOps("frm_drafts").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expiresAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("draft expiry index could not be created"); }
+        ix("brd_boards", false, "organizationId", "archived"); ix("brd_elements", false, "organizationId", "boardId", "rev"); ix("brd_comments", false, "organizationId", "boardId"); ix("brd_snapshots", false, "organizationId", "boardId");
+        ix("brd_votes", false, "boardId", "round");
         ix("ast_requests", true, "organizationId", "number"); ix("ops_audit", false, "organizationId", "type", "refId", "at");
     }
 }
