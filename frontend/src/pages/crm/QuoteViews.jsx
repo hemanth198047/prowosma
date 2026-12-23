@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { cancelAcceptanceLink, contractFromQuote, createAcceptanceLink, createRecord, emailQuote, getAcceptanceLinks, getPriceBooks, getRecord, listRecords, quoteAction, updateRecord } from "../../api/crm";
+import { downloadQuotePdf, cancelAcceptanceLink, contractFromQuote, createAcceptanceLink, createRecord, emailQuote, getAcceptanceLinks, getPriceBooks, getRecord, listRecords, quoteAction, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
+import { saveBlob } from "./download";
 
 const blankLine = () => ({ description: "", quantity: "1", unitPrice: "", discountPct: "0", taxPct: "0" });
 
@@ -125,6 +126,7 @@ export function QuoteRecord() {
           : <button key={action} type="button" className={action === "submit" || action === "approve" ? "btn-primary" : "btn-secondary"} onClick={() => run(action)}>{label}</button>)}
         {q.status === "ACCEPTED" && !q.contractId && can("CONTRACT", "CREATE") && <button type="button" className="btn-primary" onClick={() => setContract(true)}>Create contract</button>}
         {q.contractId && <Link to={`/crm/contracts/${q.contractId}`}>View contract</Link>}
+        <button type="button" className="btn-secondary" onClick={async () => { try { saveBlob(await downloadQuotePdf(q.id), `Quote-${q.number || q.id}.pdf`); } catch (e) { show(apiErrorMessage(e, "The PDF could not be made."), "error"); } }}>Download PDF</button>
       </div>
       {q.status === "APPROVED" && can("QUOTE", "UPDATE") && <EmailQuote quote={q} onSent={(r) => { setQ(r); show("E-mail sent and quote marked as sent", "success"); }} />}
       {q.status === "SENT" && <p className="crm-muted">"Mark as sent" only records that you sent it yourself. Use "Send by e-mail" on an approved quote to have Prowosma send it.</p>}

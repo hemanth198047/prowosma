@@ -22,8 +22,10 @@ public class CrmCommercialController {
     private final CrmSuccess success;
     private final CrmAutomation automation;
     private final CrmReports reports;
+    private final CrmQuotePdf quotePdf;
 
-    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports) {
+    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports, CrmQuotePdf quotePdf) {
+        this.quotePdf = quotePdf;
         this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk; this.success = success; this.automation = automation; this.reports = reports;
     }
 
@@ -42,6 +44,15 @@ public class CrmCommercialController {
     // ── quotes ──
     @GetMapping("/quotes") public CrmStore.Page<CrmQuote> quotes(Authentication a, @RequestParam(required = false) String dealId, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return commercial.quotes(ctx(a), dealId, status, page, size); }
     @GetMapping("/quotes/{id}") public CrmQuote quote(Authentication a, @PathVariable String id) { return commercial.quote(ctx(a), id); }
+    /** The quote as a PDF to download. Same access as reading the quote; it prints what is stored and signs nothing. */
+    @GetMapping("/quotes/{id}/pdf")
+    public ResponseEntity<byte[]> quotePdf(Authentication a, @PathVariable String id) {
+        CrmContext.Ctx c = ctx(a);
+        CrmQuote q = commercial.quote(c, id);
+        byte[] pdf = quotePdf.render(q, null);
+        String name = ("Quote-" + (q.getNumber() == null ? id : q.getNumber())).replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf";
+        return ResponseEntity.ok().header("Content-Type", "application/pdf").header("Content-Disposition", "attachment; filename=\"" + name + "\"").body(pdf);
+    }
     @PostMapping("/quotes") public ResponseEntity<CrmQuote> createQuote(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(commercial.createQuote(ctx(a), b)); }
     @PatchMapping("/quotes/{id}") public CrmQuote updateQuote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return commercial.updateQuote(ctx(a), id, b); }
     @PostMapping("/quotes/{id}/submit") public CrmQuote submit(Authentication a, @PathVariable String id) { return commercial.submit(ctx(a), id); }

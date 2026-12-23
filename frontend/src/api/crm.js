@@ -182,3 +182,5 @@ export const cdAnalytics = () => client.get("/crm/contract-docs/analytics").then
 export const cdSignView = (token) => client.get(`/public/crm/contract-sign/${encodeURIComponent(token)}`).then(unwrap);
 export const cdSign = (token, b) => client.post(`/public/crm/contract-sign/${encodeURIComponent(token)}/sign`, b).then(unwrap);
 export const cdDeclineSign = (token, reason) => client.post(`/public/crm/contract-sign/${encodeURIComponent(token)}/decline`, { reason }).then(unwrap);
+
+export const downloadQuotePdf = (id) => client.get(`/crm/quotes/${id}/pdf`, { responseType: "blob" }).then((r) => r.data);

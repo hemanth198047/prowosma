@@ -162,13 +162,13 @@
       "master_part": 8,
       "category": "Sales",
       "name": "Price books, multi-level approvals, e-signature, PDF quotes",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
+      "evidence": "backend CrmQuotePdfTest (3) passed 2026-12-23",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "STALE/MULTI-FEATURE ROW: bundles four features. Price books already exist (see CRM-033); e-signature (SignPage) and PDF quotes need checking against code before any is rebuilt. Split this row after grepping backend/frontend crm trees."
+      "limitations": "RECONCILED 2026-12-23 (row was stale): price books (CRM-033), single-level discount approval and in-app quote acceptance (CRM-007/030) and contract e-signature BASIC_ELECTRONIC (CrmContractDocs) exist. PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed; prints stored amounts, no signature or legal claim, built-in font so non-Latin-1 characters print as ?; not e-mailed as an attachment). Not found: multi-level approval chains; certified e-signature (needs a provider)."
     },
     {
       "id": "CRM-010",
@@ -190,13 +190,13 @@
       "master_part": 8,
       "category": "Marketing",
       "name": "Segments, forms, landing pages, journeys, sending e-mail",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented (sending would also require external credentials)",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23 (row was stale): lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI exist (CrmMarketingPlus). Not found: landing pages, journeys; campaign mail is deliberately not sent (lists are exported for a provider)."
     },
     {
       "id": "CRM-012",
@@ -218,13 +218,13 @@
       "master_part": 8,
       "category": "Service",
       "name": "Business-hours SLA, escalations, customer portal, e-mail-to-case",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23 (row was stale): ticket SLA targets, support hours (SupportHoursView), assignment groups, escalation, public web ticket form, CSAT/NPS exist (CrmServiceDesk, CrmDeskPlus). Not found: customer portal with sign-in; e-mail-to-case (needs an inbound mailbox, i.e. credentials)."
     },
     {
       "id": "CRM-014",
@@ -246,13 +246,13 @@
       "master_part": 8,
       "category": "Success",
       "name": "Success plans, surveys, playbooks",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23 (row was stale): CSAT/NPS surveys exist; account health exists (CrmSuccess). Not found: success plans and playbooks."
     },
     {
       "id": "CRM-016",
@@ -274,13 +274,13 @@
       "master_part": 8,
       "category": "Automation",
       "name": "Scheduled triggers, e-mail actions, approval engine",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Not found: scheduled triggers, e-mail actions, multi-step approval engine."
     },
     {
       "id": "CRM-018",
@@ -316,13 +316,13 @@
       "master_part": 8,
       "category": "Reports",
       "name": "Scheduled delivery, PDF export, dashboard builder",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23 (row was stale): report tables, saved reports and CSV export exist. Not found: scheduled delivery, PDF export, dashboard builder."
     },
     {
       "id": "CRM-021",
@@ -400,13 +400,13 @@
       "master_part": 8,
       "category": "AI",
       "name": "Any AI action that changes or sends something",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented (by decision D15)",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": null
+      "limitations": "RECONCILED 2026-12-23: AI drafts exist (CrmAssistant, drafts only, nothing applied or sent). AI actions that change data or send are deliberately not built; needs an explicit approval design first."
     },
     {
       "id": "CRM-027",
@@ -933,10 +933,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-23 (row was stale): teams that cut across departments exist (HrPeopleGroups). Not re-checked in depth."
     },
     {
       "id": "HR-003",
@@ -1197,10 +1197,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-23 (row was stale): attendance has overtime and work modes (office/remote/on-location); the editor timer reads them. Not found: hybrid-day planning, timesheet approval."
     },
     {
       "id": "HR-019",
@@ -1212,10 +1212,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-23 (row was stale): expense claims (expense module), payroll loans and claims exist. Not found: benefits and insurance."
     },
     {
       "id": "HR-020",
@@ -1227,10 +1227,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-23 (row was stale): peer recognition exists (HrPeopleGroups). Not found: employee surveys in HR (the generic forms module exists), rewards."
     },
     {
       "id": "HR-021",
@@ -1257,10 +1257,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "NOT_STARTED",
+      "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-23 (row was stale): headcount plans exist (HrHeadcountPlan). Not found: succession planning."
     },
     {
       "id": "HR-023",
@@ -1290,7 +1290,7 @@
       "status": "NOT_STARTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "NOT FOUND 2026-12-23: no policies scoped by country, organization, department, branch or category beyond workspace-wide policies and acknowledgment (HR-015)."
     },
     {
       "id": "HR-025",
