@@ -14,7 +14,7 @@ public class JwtUtil {
     @Value("${jwt.secret:prowosma-secret-key-must-be-at-least-32-chars-long}")
     private String secret;
 
-    @Value("${jwt.expiration:86400000}")
+    @Value("${jwt.expiration:2592000000}")
     private long expiration;
 
     /** "Keep me signed in on this device": how long that sign-in lasts (default 30 days). Revocable like any session. */

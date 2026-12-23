@@ -29,8 +29,10 @@ public class AttendanceSettings {
     private String idleAction = "REMIND";
     /** Remind people still clocked in this many minutes after their shift ends. */
     private int endOfDayReminderMinutes = 15;
-    /** Close a session nobody clocked out of after this many hours (it is flagged for a correction). */
-    private int autoClockOutHours = 16;
+    /** Close a session nobody clocked out of after this many hours (it is flagged for a correction). 0 = never: a person stays clocked in until they clock out themselves. */
+    private int autoClockOutHours = 0;
+    /** Marks workspaces whose old automatic clock-out limit was reset to "never" once (see AttendanceJobs.resetOldAutoClockOut). */
+    private boolean autoClockOutNever;
     /**
      * Whether this company tracks overtime at all. Off by default: many companies have no overtime concept (or work
      * Saturdays as an ordinary day), so nothing is called overtime, claimed or turned into comp-off until an admin opts in.

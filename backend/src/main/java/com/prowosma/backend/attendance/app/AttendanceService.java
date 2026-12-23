@@ -804,7 +804,7 @@ public class AttendanceService {
         if (!List.of("REMIND", "PAUSE").contains(ia)) throw AttendanceException.bad("BAD_IDLE_ACTION", "Idle action must be remind or pause.");
         s.setIdleAction(ia);
         s.setEndOfDayReminderMinutes(range(in.getEndOfDayReminderMinutes(), 0, 600, "End-of-day reminder"));
-        s.setAutoClockOutHours(range(in.getAutoClockOutHours(), 4, 24, "Automatic clock-out"));
+        if (in.getAutoClockOutHours() != 0) s.setAutoClockOutHours(range(in.getAutoClockOutHours(), 4, 168, "Automatic clock-out")); else s.setAutoClockOutHours(0);
         s.setOvertimeEnabled(in.isOvertimeEnabled());
         s.setOvertimeAfterMinutes(range(in.getOvertimeAfterMinutes(), 60, 1440, "Overtime after"));
         s.setWeekendHolidayOvertime(in.isWeekendHolidayOvertime());
@@ -940,6 +940,7 @@ public class AttendanceService {
             AttendanceSettings s = settings(l.getOrganizationId());
             AttendanceLog.Session open = l.openSession();
             if (open == null) { l.setState("OFF"); mongo.save(l); continue; }
+            if (s.getAutoClockOutHours() <= 0) continue; // never close a session for the person: they clock out themselves
             Instant limit = open.getIn().plus(Duration.ofHours(s.getAutoClockOutHours()));
             if (now.isBefore(limit)) continue;
             Instant end = l.getExpectedEnd() != null && l.getExpectedEnd().isAfter(open.getIn()) && l.getExpectedEnd().isBefore(limit) ? l.getExpectedEnd() : limit;

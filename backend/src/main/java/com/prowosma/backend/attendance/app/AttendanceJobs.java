@@ -16,7 +16,24 @@ public class AttendanceJobs {
     @Value("${app.attendance.jobs-enabled:true}")
     private boolean enabled = true;
 
-    public AttendanceJobs(AttendanceService service) { this.service = service; }
+    private final org.springframework.data.mongodb.core.MongoTemplate mongo;
+
+    public AttendanceJobs(AttendanceService service, org.springframework.data.mongodb.core.MongoTemplate mongo) { this.service = service; this.mongo = mongo; }
+
+    /**
+     * One time: people were being clocked out automatically after the workspace's limit, which clients don't want. Every workspace's limit is reset to "never".
+     * An administrator who later chooses a limit again keeps it, because the marker stays set.
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void resetOldAutoClockOut() {
+        try {
+            var r = mongo.updateMulti(new org.springframework.data.mongodb.core.query.Query(org.springframework.data.mongodb.core.query.Criteria.where("autoClockOutNever").ne(true)),
+                    new org.springframework.data.mongodb.core.query.Update().set("autoClockOutHours", 0).set("autoClockOutNever", true), com.prowosma.backend.attendance.model.AttendanceSettings.class);
+            if (r.getModifiedCount() > 0) log.info("attendance: automatic clock-out turned off for {} workspace(s)", r.getModifiedCount());
+        } catch (RuntimeException e) {
+            log.warn("attendance auto clock-out reset failed: {}", e.getClass().getSimpleName());
+        }
+    }
 
     @Scheduled(fixedDelayString = "${app.attendance.sweep-ms:300000}", initialDelayString = "${app.attendance.sweep-initial-ms:60000}")
     public void sweep() {

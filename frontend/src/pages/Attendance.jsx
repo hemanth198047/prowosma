@@ -672,7 +672,7 @@ function Rules() {
             </select>
           </Field>
           <Field label="End-of-day reminder" hint="(minutes after the shift; 0 = off)"><input type="number" min={0} max={600} value={s.endOfDayReminderMinutes} onChange={set("endOfDayReminderMinutes")} /></Field>
-          <Field label="Close a forgotten clock-out after" hint="(hours)"><input type="number" min={4} max={24} value={s.autoClockOutHours} onChange={set("autoClockOutHours")} /></Field>
+          <Field label="Close a forgotten clock-out after" hint="(hours, 0 = never: people stay clocked in until they clock out)"><input type="number" min={0} max={168} value={s.autoClockOutHours} onChange={set("autoClockOutHours")} /></Field>
           {s.overtimeEnabled && <Field label="Overtime after" hint="(worked minutes a day; 540 = 9 hours)"><input type="number" min={60} max={1440} value={s.overtimeAfterMinutes} onChange={set("overtimeAfterMinutes")} /></Field>}
           <Field label="HR" hint="(emails; they can approve, see everyone, change rules and export)"><input value={s.hrText} onChange={set("hrText")} placeholder="hr@company.com" /></Field>
         </div>
