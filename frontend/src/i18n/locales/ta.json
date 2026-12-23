@@ -1,0 +1,20 @@
+{
+  "common": {
+    "appName": "Prowosma",
+    "save": "சேமி",
+    "cancel": "ரத்துசெய்",
+    "search": "தேடு",
+    "loading": "ஏற்றுகிறது…",
+    "empty": "இன்னும் எதுவும் இல்லை"
+  },
+  "prefs": {
+    "title": "என் விருப்பங்கள்",
+    "appearance": "தோற்றம்",
+    "density": "அடர்த்தி",
+    "compact": "சுருக்கம்",
+    "comfortable": "வசதியானது",
+    "theme": "தீம்",
+    "language": "மொழி",
+    "fullscreen": "முழுத்திரை"
+  }
+}

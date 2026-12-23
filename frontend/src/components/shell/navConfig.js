@@ -40,6 +40,8 @@ export const NAV_TOP = [
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { to: "/integration-hub", label: "Integration hub", icon: Plug },
+  { to: "/preferences", label: "Preferences", icon: SlidersHorizontal },
   { to: "/workflows", label: "Business workflows", icon: Workflow },
   { to: "/command", label: "Command centre", icon: LayoutDashboard },
   { to: "/secgov", label: "Security and governance", icon: ShieldCheck },

@@ -1,0 +1,20 @@
+{
+  "common": {
+    "appName": "Prowosma",
+    "save": "सहेजें",
+    "cancel": "रद्द करें",
+    "search": "खोजें",
+    "loading": "लोड हो रहा है…",
+    "empty": "अभी कुछ नहीं है"
+  },
+  "prefs": {
+    "title": "मेरी पसंद",
+    "appearance": "रूप-रंग",
+    "density": "घनत्व",
+    "compact": "सघन",
+    "comfortable": "आरामदायक",
+    "theme": "थीम",
+    "language": "भाषा",
+    "fullscreen": "पूर्ण स्क्रीन"
+  }
+}

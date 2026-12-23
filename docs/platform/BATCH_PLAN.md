@@ -33,10 +33,10 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | B25 | Security, identity and governance (Part 40) | DONE, code only, not tested |
 | B26 | Setup guide and differentiators (Parts 41-42) | DONE, code only, not tested |
 | B27 | Cross-module workflows (Part 43) | DONE, code only, not tested |
-| B28 | UI polish, advanced common components (Parts 44, 45) | |
-| B29 | Mobile, tablet, offline (Part 46) and internationalisation (Part 47) | |
-| B30 | External integrations (Part 49) | |
-| B31 | SaaS administration and commercialisation (Part 50), performance and scalability (Part 51) | |
+| B28 | User interface and common components (Parts 44-45) | DONE, code only, not tested |
+| B29 | Mobile, tablet, offline and internationalization (Parts 46-47) | DONE, code only, not tested |
+| B30 | External integrations (Part 49) | DONE, code only, not tested |
+| B31 | SaaS administration and performance (Parts 50-51) | DONE, code only, not tested |
 | T1 | Test batch: backend tests for B1 to B15 modules, fix what breaks | |
 | T2 | Test batch: backend tests for B16 to B31, fix what breaks | |
 | T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | |
@@ -56,3 +56,6 @@ B9 note: Part 15 (meetings) was NOT audited or extended; the existing meeting as
 ## Status update (2026-12-23, third set)
 B13 AI governance, B14 service desk, B15 marketing tools, B16 contract documents and signing, B17 performance and learning are DONE as code only: backend compiles, frontend builds, nav test passes (14), no new tests.
 B18 to B22 are also DONE as code only (same checks). B23 to B27 are also DONE as code only. Next: B28 UI polish (Parts 44-45), B29 mobile and i18n (46-47), B30 integrations (49), B31 SaaS admin and performance (50-51), then test batches T1-T3.
+
+
+B28 to B31 are DONE as code only. Next: T1-T3 test batches (Part 52). Part 48 (open-source reuse) has no dedicated batch and is not reviewed.

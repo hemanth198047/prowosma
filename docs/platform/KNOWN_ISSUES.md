@@ -118,3 +118,10 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-077: Command centre: recommendations are fixed rules; self-repair assistant, automatic process generation and smart follow-ups are NOT built. Command collections use the cm_ prefix like commerce (names differ: cm_setup, cm_decisions, cm_feedback); worth renaming to avoid confusion.
 - KI-078: Workflows: most steps are manual ticks; only order-to-delivery and incident-to-bug are real links.
 - KI-079: B23 to B27 have never been run: no tests, app never started; Spring wiring (FlowService depends on FieldService and DevQaService; OpsContext checks sg_grants on every manager check) and index creation are unverified. LowCode delete() has an odd existence check to review.
+
+- KI-080: UI: only a small set of Part 44/45 items were added (density, DataGrid, favourites/recents kept in this browser). Sidebar favourites, product tours, split views, Gantt, designers and the browser-automation visual review are not done.
+- KI-081: i18n: Indian-language packs are first drafts by the assistant covering few strings; they need native review. Most screens are not translated.
+- KI-082: Integrations: nothing verified live; most adapters NOT_BUILT; setup URLs unverified. Secrets are env variables only (the older Integration model still stores config in plaintext, see earlier notes).
+- KI-083: Platform console: owners come from app.platform.owners (empty means nobody). Suspension uses platform_tenants and a 15 s cache in WorkspaceFilter (adds one cached lookup per request). Entitlements are enforced in OpsContext.isOn for newer modules only. No charging, no quota enforcement, deletion is a record only.
+- KI-084: Performance: no load testing; benchmark is a single-instance primary-key lookup test. Targets are goals only.
+- KI-085: B28 to B31 have never been run or tested; the app has not been started. WorkspaceFilter now needs MongoTemplate (constructor injection through Lombok); existing tests that construct it by hand, if any, will need updating.

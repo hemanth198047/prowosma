@@ -104,6 +104,11 @@ const LowCodePage = lazy(() => import("./pages/LowCodePage.jsx"));
 const SecGovPage = lazy(() => import("./pages/SecGovPage"));
 const CommandCenterPage = lazy(() => import("./pages/CommandCenterPage"));
 const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage"));
+const PreferencesPage = lazy(() => import("./pages/PreferencesPage"));
+const IntegrationHubPage = lazy(() => import("./pages/IntegrationHubPage"));
+import { RouteTracker } from "./pages/PreferencesPage";
+import NoticeBanner from "./components/NoticeBanner";
+const PlatformPage = lazy(() => import("./pages/PlatformPage"));
 const BusinessOverviewPage = lazy(() => import("./pages/BusinessOverviewPage"));
 const AiGovernancePage = lazy(() => import("./pages/AiGovernancePage"));
 const AutomationHubPage = lazy(() => import("./pages/AutomationHubPage"));
@@ -479,6 +484,9 @@ function AppShell() {
       "/accounting":        "Accounting",
       "/hr":                "HR",
       "/business-overview": "Business overview",
+      "/platform": "Platform administration",
+      "/integration-hub": "Integration hub",
+      "/preferences": "Preferences",
       "/workflows": "Business workflows",
       "/command": "Command centre",
       "/secgov": "Security and governance",
@@ -652,6 +660,8 @@ function AppShell() {
                 {!isDocs && <NotificationPrompt />}
                 <PageErrorBoundary resetKey={location.pathname}>
                 <Suspense fallback={<PageSkeleton />}>
+              <RouteTracker />
+              <NoticeBanner />
               {restricted && location.pathname !== "/" && !isPathAllowedForRestricted(location.pathname, accessCapabilities) ? (
                 <div className="empty-state" role="status">
                   <h2>Not part of your access</h2>
@@ -678,6 +688,9 @@ function AppShell() {
                   <Route path="/secgov" element={<ProtectedRoute><SecGovPage /></ProtectedRoute>} />
                   <Route path="/command" element={<ProtectedRoute><CommandCenterPage /></ProtectedRoute>} />
                   <Route path="/workflows" element={<ProtectedRoute><WorkflowsPage /></ProtectedRoute>} />
+                  <Route path="/preferences" element={<ProtectedRoute><PreferencesPage /></ProtectedRoute>} />
+                  <Route path="/integration-hub" element={<ProtectedRoute><IntegrationHubPage /></ProtectedRoute>} />
+                  <Route path="/platform" element={<ProtectedRoute><PlatformPage /></ProtectedRoute>} />
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
                   <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />

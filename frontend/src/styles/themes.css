@@ -2815,3 +2815,9 @@
   background: rgba(99,102,241,0.18);
   border-color: rgba(165,180,252,0.45);
 }
+
+/* Personal density (set from Preferences). Compact tightens tables, buttons and form fields; it never changes text size below 13px. */
+[data-density="compact"] .table th, [data-density="compact"] .table td, [data-density="compact"] table td, [data-density="compact"] table th { padding-top: 4px; padding-bottom: 4px; }
+[data-density="compact"] .btn { padding-top: 4px; padding-bottom: 4px; }
+[data-density="compact"] .acc-page { gap: 8px; }
+[data-density="compact"] input, [data-density="compact"] select { padding-top: 3px; padding-bottom: 3px; }

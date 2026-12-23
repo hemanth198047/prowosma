@@ -444,3 +444,45 @@ export const flCancel = (id, reason) => fl("post", `/instances/${encodeURICompon
 export const flOrderToDelivery = (orderId, b) => fl("post", `/bridges/order-to-delivery/${orderId}`, b);
 export const flIncidentToBug = (incidentId, projectId) => fl("post", `/bridges/incident-to-bug/${incidentId}`, { projectId });
 export const flBridges = () => fl("get", "/bridges");
+
+// ───────────── Regional settings and translations ─────────────
+const px = (m, u, b) => client[m](`/prefs${u}`, b).then(unwrap);
+export const pxMe = () => px("get", "/me");
+export const pxSettings = () => px("get", "/settings");
+export const pxSave = (b) => px("put", "/settings", b);
+export const pxBundle = (lang) => px("get", `/translations/${lang}`);
+export const pxSetText = (lang, key, value) => px("put", `/translations/${lang}`, { key, value });
+export const pxClearText = (lang, key) => px("delete", `/translations/${lang}/${encodeURIComponent(key)}`);
+
+// ───────────── Integration hub ─────────────
+const hb = (m, u, b) => client[m](`/hub${u}`, b).then(unwrap);
+export const hbMe = () => hb("get", "/me");
+export const hbProviders = () => hb("get", "/providers");
+export const hbGuide = (key) => hb("get", `/providers/${key}/guide`);
+export const hbConfigure = (key, b) => hb("put", `/providers/${key}`, b);
+export const hbTest = (key) => hb("post", `/providers/${key}/test`, {});
+export const hbDisconnect = (key) => hb("post", `/providers/${key}/disconnect`, {});
+export const hbLogs = (provider) => client.get("/hub/logs", { params: provider ? { provider } : {} }).then(unwrap);
+
+// ───────────── Platform owner console ─────────────
+const pf = (m, u, b) => client[m](`/platform${u}`, b).then(unwrap);
+export const pfMe = () => pf("get", "/me");
+export const pfNotices = () => pf("get", "/notices");
+export const pfTenants = (q) => client.get("/platform/tenants", { params: q ? { q } : {} }).then(unwrap);
+export const pfStatus = (id, status, reason) => pf("post", `/tenants/${encodeURIComponent(id)}/status`, { status, reason });
+export const pfAssign = (id, b) => pf("post", `/tenants/${encodeURIComponent(id)}/plan`, b);
+export const pfDeletionRequest = (id, reason) => pf("post", `/tenants/${encodeURIComponent(id)}/deletion-request`, { reason });
+export const pfDeletions = () => pf("get", "/deletions");
+export const pfDeletionAct = (id, act) => pf("post", `/deletions/${id}/${act}`, {});
+export const pfPlans = () => pf("get", "/plans");
+export const pfSavePlan = (b) => pf("post", "/plans", b);
+export const pfCoupons = () => pf("get", "/coupons");
+export const pfSaveCoupon = (b) => pf("post", "/coupons", b);
+export const pfMetrics = () => pf("get", "/metrics");
+export const pfAddNotice = (b) => pf("post", "/notices", b);
+export const pfEndNotice = (id) => pf("post", `/notices/${id}/end`, {});
+export const pfAudit = () => pf("get", "/audit");
+export const pfHealth = () => pf("get", "/health");
+export const pfPerformance = () => pf("get", "/performance");
+export const pfBenchmark = () => pf("post", "/benchmark", {});
+export const pfLimits = () => pf("get", "/limits");

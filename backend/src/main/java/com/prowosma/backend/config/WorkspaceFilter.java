@@ -68,6 +68,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
     private final WorkspaceRepository workspaceRepository;
     private final TeamMemberRepository teamMemberRepository;
     private final ObjectMapper objectMapper;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongo;
 
     private static final List<String> SKIP_PATHS = List.of(
             "/api/auth/",
@@ -117,9 +118,29 @@ public class WorkspaceFilter extends OncePerRequestFilter {
                 return;
             }
 
+            // A workspace the platform owner has suspended is closed to its own users. Platform and sign-in paths stay open so the owner can reactivate it.
+            if (authenticated && !path.contains("/api/platform/") && isSuspended(workspaceId)) {
+                response.setStatus(423);
+                response.setContentType("application/json");
+                response.getWriter().write(objectMapper.writeValueAsString(Map.of("error", "WORKSPACE_SUSPENDED", "message", "This workspace is suspended. Contact the Prowosma team or your account owner.")));
+                return;
+            }
+
             workspaceContext.setWorkspaceId(workspaceId);
         }
         filterChain.doFilter(request, response);
+    }
+
+    /** Cached for 15 seconds so the check costs almost nothing per request. A suspension takes effect within that time. */
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> suspendedCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean isSuspended(String workspaceId) {
+        long now = System.currentTimeMillis(); long[] hit = suspendedCache.get(workspaceId);
+        if (hit != null && now - hit[1] < 15_000) return hit[0] == 1;
+        boolean v;
+        try { v = mongo.exists(org.springframework.data.mongodb.core.query.Query.query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(workspaceId).and("status").is("SUSPENDED")), "platform_tenants"); }
+        catch (RuntimeException e) { return false; }
+        if (suspendedCache.size() > 10_000) suspendedCache.clear();
+        suspendedCache.put(workspaceId, new long[]{v ? 1 : 0, now}); return v;
     }
 
     /** Same "owner OR TeamMember" definition RoleGuardFilter.resolveRole uses for OWNER — reused, not reinvented, so the two checks can't drift apart. */

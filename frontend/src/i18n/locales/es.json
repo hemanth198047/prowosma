@@ -1,6 +1,11 @@
 {
   "common": {
-    "appName": "Prowosma"
+    "appName": "Prowosma",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "search": "Buscar",
+    "loading": "Cargando…",
+    "empty": "Todavía no hay nada"
   },
   "login": {
     "tagline1": "Planifica el trabajo, coordina al equipo",
@@ -78,5 +83,15 @@
       "resetFailed": "No se pudo restablecer tu contraseña. Inténtalo de nuevo."
     },
     "selfHostedNote": "Funciona en tu propio servidor. Tus datos se quedan contigo."
+  },
+  "prefs": {
+    "title": "Mis preferencias",
+    "appearance": "Apariencia",
+    "density": "Densidad",
+    "compact": "Compacta",
+    "comfortable": "Cómoda",
+    "theme": "Tema",
+    "language": "Idioma",
+    "fullscreen": "Pantalla completa"
   }
 }

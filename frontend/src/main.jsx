@@ -9,12 +9,14 @@ import { initErrorTracking, ErrorTrackingBoundary } from './config/errorTracking
 import { ErrorFallback } from './components/ErrorFallback.jsx'
 import './i18n' // must run before any component using useTranslation() renders
 import { applyDesign, currentDesign } from './utils/design'
+import { applyPrefs } from './utils/prefs'
 import { installStaleAppGuards } from './utils/staleApp'
 import { installErrorReporting } from './utils/reportError'
 import UpdateBanner from './components/UpdateBanner.jsx'
 
 // Classic or New design (?design=classic|new, or the person's saved choice). New needs no extra download.
 applyDesign(currentDesign())
+applyPrefs()
 
 // No-op unless VITE_SENTRY_DSN is set — see src/config/errorTracking.js.
 initErrorTracking()

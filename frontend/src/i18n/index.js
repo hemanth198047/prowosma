@@ -10,10 +10,18 @@ import LanguageDetector from "i18next-browser-languagedetector";
 
 import en from "./locales/en.json";
 import es from "./locales/es.json";
+import hi from "./locales/hi.json";
+import te from "./locales/te.json";
+import kn from "./locales/kn.json";
+import ta from "./locales/ta.json";
 
 export const SUPPORTED_LANGUAGES = [
   { code: "en", label: "English" },
   { code: "es", label: "Español" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "te", label: "తెలుగు" },
+  { code: "kn", label: "ಕನ್ನಡ" },
+  { code: "ta", label: "தமிழ்" },
 ];
 
 i18n
@@ -23,6 +31,10 @@ i18n
     resources: {
       en: { translation: en },
       es: { translation: es },
+      hi: { translation: hi },
+      te: { translation: te },
+      kn: { translation: kn },
+      ta: { translation: ta },
     },
     fallbackLng: "en",
     interpolation: {
@@ -33,5 +45,11 @@ i18n
       caches: ["localStorage"],
     },
   });
+
+// Right-to-left languages flip the page direction. None of the shipped languages is right-to-left; a language added later only needs its code here.
+export const RTL_LANGUAGES = ["ar", "he", "fa", "ur"];
+const applyDir = (lng) => { if (typeof document !== "undefined") { document.documentElement.lang = lng || "en"; document.documentElement.dir = RTL_LANGUAGES.includes((lng || "en").split("-")[0]) ? "rtl" : "ltr"; } };
+i18n.on("languageChanged", applyDir);
+applyDir(i18n.resolvedLanguage || i18n.language);
 
 export default i18n;

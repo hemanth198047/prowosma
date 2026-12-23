@@ -1,0 +1,20 @@
+{
+  "common": {
+    "appName": "Prowosma",
+    "save": "సేవ్ చేయండి",
+    "cancel": "రద్దు చేయండి",
+    "search": "వెతకండి",
+    "loading": "లోడ్ అవుతోంది…",
+    "empty": "ఇంకా ఏమీ లేదు"
+  },
+  "prefs": {
+    "title": "నా ప్రాధాన్యతలు",
+    "appearance": "రూపం",
+    "density": "సాంద్రత",
+    "compact": "సంక్షిప్తం",
+    "comfortable": "సౌకర్యవంతం",
+    "theme": "థీమ్",
+    "language": "భాష",
+    "fullscreen": "పూర్తి స్క్రీన్"
+  }
+}

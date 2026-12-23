@@ -7,6 +7,7 @@ import com.prowosma.backend.repository.TeamMemberRepository;
 import com.prowosma.backend.repository.WorkspaceConfigRepository;
 import com.prowosma.backend.repository.WorkspaceRepository;
 import com.prowosma.backend.service.VisibilityService;
+import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -23,7 +24,7 @@ import java.util.Optional;
  */
 @Component
 public class OpsContext {
-    public static final String INVENTORY = "inventory", PROCUREMENT = "procurement", EXPENSE = "expense", ASSETS = "assets", FORMS = "forms", BOARD = "board", COMMERCE = "commerce", MFG = "manufacturing", FIELD = "fieldservice", PLANNING = "planning", DEVQA = "devqa", SUBS = "subscriptions", LOWCODE = "lowcode", SECGOV = "secgov", COMMAND = "command", FLOWS = "flows";
+    public static final String INVENTORY = "inventory", PROCUREMENT = "procurement", EXPENSE = "expense", ASSETS = "assets", FORMS = "forms", BOARD = "board", COMMERCE = "commerce", MFG = "manufacturing", FIELD = "fieldservice", PLANNING = "planning", DEVQA = "devqa", SUBS = "subscriptions", LOWCODE = "lowcode", SECGOV = "secgov", COMMAND = "command", FLOWS = "flows", HUB = "hub", PREFS = "prefs";
 
     private final WorkspaceContext workspace;
     private final WorkspaceConfigRepository configs;
@@ -45,6 +46,7 @@ public class OpsContext {
 
     public boolean isOn(String org, String module) {
         if (!serverEnabled || org == null) return false;
+        try { Document t = mongo.findOne(Query.query(Criteria.where("_id").is(org)), Document.class, "platform_tenants"); if (t != null && t.get("entitledModules") instanceof java.util.List<?> em && !em.contains(module)) return false; } catch (RuntimeException ignored) { /* no plan records: no limit */ }
         return configs.findByWorkspaceId(org).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get(module))).orElse(true);
     }
 

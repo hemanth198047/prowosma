@@ -1,0 +1,26 @@
+# key|name|category|auth|adapter|setupUrl|credentials|purpose
+google_workspace|Google Workspace (Gmail, Calendar, Meet, Drive)|Productivity|OAUTH2|EXISTING_UNVERIFIED|https://console.cloud.google.com/|CLIENT_ID,CLIENT_SECRET|Calendar and Meet links, mail and file access for each user who connects
+microsoft_365|Microsoft 365 (Outlook, Teams, OneDrive, SharePoint)|Productivity|OAUTH2|EXISTING_UNVERIFIED|https://portal.azure.com/|CLIENT_ID,CLIENT_SECRET,TENANT_ID|Teams meetings and cards, Outlook calendar and mail, OneDrive and SharePoint files
+zoom|Zoom|Meetings|OAUTH2|NOT_BUILT|https://marketplace.zoom.us/|CLIENT_ID,CLIENT_SECRET|Create and read meetings and recordings
+slack|Slack|Messaging|OAUTH2|EXISTING_UNVERIFIED|https://api.slack.com/apps|CLIENT_ID,CLIENT_SECRET,SIGNING_SECRET|Notifications and commands in Slack channels
+whatsapp_business|WhatsApp Business|Messaging|API_KEY|NOT_BUILT|https://developers.facebook.com/docs/whatsapp|ACCESS_TOKEN,PHONE_NUMBER_ID,APP_SECRET|Customer messages and notifications using approved templates
+docusign|DocuSign|E-signature|OAUTH2|NOT_BUILT|https://developers.docusign.com/|INTEGRATION_KEY,SECRET_KEY|Send documents for legally recognised e-signature
+adobe_sign|Adobe Acrobat Sign|E-signature|OAUTH2|NOT_BUILT|https://developer.adobe.com/|CLIENT_ID,CLIENT_SECRET|Send documents for e-signature
+xero|Xero|Accounting|OAUTH2|NOT_BUILT|https://developer.xero.com/|CLIENT_ID,CLIENT_SECRET|Sync invoices, bills, contacts and payments
+quickbooks|QuickBooks Online|Accounting|OAUTH2|NOT_BUILT|https://developer.intuit.com/|CLIENT_ID,CLIENT_SECRET|Sync invoices, bills, customers and payments
+zoho_books|Zoho Books|Accounting|OAUTH2|NOT_BUILT|https://api-console.zoho.com/|CLIENT_ID,CLIENT_SECRET|Sync invoices, bills, contacts and payments
+tally|Tally|Accounting|LOCAL_XML|NOT_BUILT|https://tallysolutions.com/|HOST,PORT,COMPANY_NAME|Exchange vouchers and ledgers with a Tally installation on your network
+razorpay|Razorpay|Payments|API_KEY|NOT_BUILT|https://dashboard.razorpay.com/|KEY_ID,KEY_SECRET,WEBHOOK_SECRET|Collect payments and receive payment events
+stripe|Stripe|Payments|API_KEY|NOT_BUILT|https://dashboard.stripe.com/|SECRET_KEY,WEBHOOK_SECRET|Collect payments and receive payment events
+paypal|PayPal|Payments|OAUTH2|NOT_BUILT|https://developer.paypal.com/|CLIENT_ID,CLIENT_SECRET,WEBHOOK_ID|Collect payments and receive payment events
+cashfree|Cashfree|Payments|API_KEY|NOT_BUILT|https://merchant.cashfree.com/|APP_ID,SECRET_KEY|Collect payments and payouts
+bank_feed|Authorized banking provider|Banking|PROVIDER_SPECIFIC|NOT_BUILT||PROVIDER_SPECIFIC|Bank statements and payment status. Needs a provider your bank or regulator approves; payments are never sent from here without separate approval
+shopify|Shopify|Commerce|OAUTH2|NOT_BUILT|https://partners.shopify.com/|API_KEY,API_SECRET|Sync products, orders and stock
+woocommerce|WooCommerce|Commerce|API_KEY|NOT_BUILT|https://woocommerce.com/document/woocommerce-rest-api/|CONSUMER_KEY,CONSUMER_SECRET,STORE_URL|Sync products, orders and stock
+github|GitHub|Development|OAUTH2|EXISTING_UNVERIFIED|https://github.com/settings/developers|CLIENT_ID,CLIENT_SECRET,WEBHOOK_SECRET|Link commits and pull requests to issues; receive repository events
+gitlab|GitLab|Development|OAUTH2|EXISTING_UNVERIFIED|https://gitlab.com/-/user_settings/applications|CLIENT_ID,CLIENT_SECRET,WEBHOOK_TOKEN|Import and link issues, commits and merge requests
+bitbucket|Bitbucket|Development|OAUTH2|NOT_BUILT|https://bitbucket.org/|CLIENT_ID,CLIENT_SECRET|Link commits and pull requests
+jira|Jira|Development|OAUTH2|NOT_BUILT|https://developer.atlassian.com/console/myapps/|CLIENT_ID,CLIENT_SECRET|Import and sync issues
+confluence|Confluence|Development|OAUTH2|NOT_BUILT|https://developer.atlassian.com/console/myapps/|CLIENT_ID,CLIENT_SECRET|Import pages
+jenkins|Jenkins|Development|API_KEY|NOT_BUILT||BASE_URL,USER,API_TOKEN|Record builds and deployments from your Jenkins server
+ai_provider|Approved AI providers|AI|API_KEY|EXISTING_UNVERIFIED|https://console.anthropic.com/|API_KEY,BASE_URL,MODEL|Language-model features. Your organisation decides which provider is approved
