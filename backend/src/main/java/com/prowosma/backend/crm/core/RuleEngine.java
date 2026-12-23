@@ -10,7 +10,9 @@ import java.util.Set;
 public final class RuleEngine {
     private RuleEngine() {}
 
-    public static final Set<String> EVENTS = Set.of("LEAD_CREATED", "DEAL_CREATED", "DEAL_STAGE_CHANGED", "TICKET_CREATED");
+    public static final Set<String> EVENTS = Set.of("LEAD_CREATED", "DEAL_CREATED", "DEAL_STAGE_CHANGED", "TICKET_CREATED", "LEAD_INACTIVE", "DEAL_INACTIVE");
+    /** Events a daily job raises (the record is open and has had no activity or change for some days; conditions can test {@code daysInactive}). Not raised by a person's edit. */
+    public static final Set<String> SCHEDULED_EVENTS = Set.of("LEAD_INACTIVE", "DEAL_INACTIVE");
     public static final Set<String> ACTIONS = Set.of("CREATE_FOLLOW_UP", "ADD_TAG", "ASSIGN_OWNER");
     public static final Set<String> OPS = Set.of("EQUALS", "NOT_EQUALS", "CONTAINS", "IN", "GT", "LT", "EXISTS");
 

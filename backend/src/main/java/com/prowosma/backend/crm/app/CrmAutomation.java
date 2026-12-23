@@ -108,6 +108,47 @@ public class CrmAutomation {
         }
     }
 
+    // ── scheduled triggers ───────────────────────────────────────────────────
+    private static final int SCHEDULED_BATCH = 500, REPEAT_AFTER_DAYS = 30;
+
+    /** Every night: open leads and deals with no activity for a while raise LEAD_INACTIVE / DEAL_INACTIVE. A rule fires at most once per record every 30 days. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 40 3 * * *")
+    public void runScheduled() {
+        try {
+            Set<String> orgs = new LinkedHashSet<>();
+            for (CrmAutomationRule r : store.mongo().find(Query.query(Criteria.where("event").in(RuleEngine.SCHEDULED_EVENTS).and("enabled").is(true).and("archived").is(false)), CrmAutomationRule.class)) orgs.add(r.getOrganizationId());
+            for (String org : orgs) { try { runScheduledFor(new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN), Instant.now()); } catch (RuntimeException e) { log.warn("CRM scheduled rules failed for a workspace: {}", e.toString()); } }
+        } catch (RuntimeException e) { log.warn("CRM scheduled rules could not run: {}", e.toString()); }
+    }
+
+    /** One workspace; returns how many rule runs happened. Public so it can be run and tested without waiting for the night job. */
+    public int runScheduledFor(CrmContext.Ctx sys, Instant now) {
+        int runs = 0;
+        for (String event : RuleEngine.SCHEDULED_EVENTS) {
+            List<CrmAutomationRule> rules = store.mongo().find(Query.query(Criteria.where("organizationId").is(sys.org()).and("event").is(event).and("enabled").is(true).and("archived").is(false)).limit(100), CrmAutomationRule.class);
+            if (rules.isEmpty()) continue;
+            boolean lead = "LEAD_INACTIVE".equals(event);
+            Criteria open = Criteria.where("organizationId").is(sys.org()).and("archived").is(false);
+            open = lead ? open.and("status").nin("DISQUALIFIED", "CONVERTED") : open.and("status").is("OPEN");
+            List<CrmBase> records = new ArrayList<>();
+            if (lead) records.addAll(store.mongo().find(new Query(open).limit(SCHEDULED_BATCH), CrmLead.class)); else records.addAll(store.mongo().find(new Query(open).limit(SCHEDULED_BATCH), CrmDeal.class));
+            for (CrmBase rec : records) {
+                Instant last = rec instanceof CrmLead l && l.getLastActivityAt() != null ? l.getLastActivityAt() : rec.getUpdatedAt() != null ? rec.getUpdatedAt() : rec.getCreatedAt();
+                if (last == null) continue;
+                Map<String, Object> facts = new LinkedHashMap<>(store.facts(rec));
+                facts.put("daysInactive", ChronoUnit.DAYS.between(last, now));
+                for (CrmAutomationRule rule : rules) {
+                    List<RuleEngine.Condition> conds = rule.getConditions().stream().map(c -> new RuleEngine.Condition(c.getField(), c.getOp(), c.getValue())).toList();
+                    if (!RuleEngine.matches(conds, facts)) continue;
+                    boolean recent = store.mongo().exists(Query.query(Criteria.where("organizationId").is(sys.org()).and("ruleId").is(rule.getId()).and("recordId").is(rec.getId()).and("at").gt(now.minus(REPEAT_AFTER_DAYS, ChronoUnit.DAYS))), CrmAutomationRun.class);
+                    if (recent) continue;
+                    runRule(sys, rule, event, lead ? "LEAD" : "DEAL", rec.getId(), facts); runs++;
+                }
+            }
+        }
+        return runs;
+    }
+
     private void runRule(CrmContext.Ctx ctx, CrmAutomationRule rule, String event, String recordType, String recordId, Map<String, Object> facts) {
         List<String> done = new ArrayList<>(), failed = new ArrayList<>();
         for (CrmAutomationRule.Act a : rule.getActions()) {

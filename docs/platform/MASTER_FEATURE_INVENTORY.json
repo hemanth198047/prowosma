@@ -276,11 +276,11 @@
       "name": "Scheduled triggers, e-mail actions, approval engine",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
+      "evidence": "backend CrmScheduledRulesTest (3) passed 2026-12-23",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Not found: scheduled triggers, e-mail actions, multi-step approval engine."
+      "limitations": "RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Scheduled triggers added 2026-12-23 (LEAD_INACTIVE and DEAL_INACTIVE, nightly, once per record per 30 days; backend CrmScheduledRulesTest 3 passed). Not found: e-mail actions, multi-step approval engine."
     },
     {
       "id": "CRM-018",
