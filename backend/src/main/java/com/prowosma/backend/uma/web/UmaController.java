@@ -169,6 +169,10 @@ public class UmaController {
     @GetMapping("/meetings/{id}")
     public Map<String, Object> get(@PathVariable String id, Authentication auth) { return service.detail(ctx(auth), id); }
 
+    /** Talk time per speaker, questions raised, the longest uninterrupted stretch and, when a rate is given, the meeting's cost. */
+    @GetMapping("/meetings/{id}/stats")
+    public com.prowosma.backend.uma.app.UmaStats.Stats stats(@PathVariable String id, @RequestParam(required = false) java.math.BigDecimal hourlyRate, Authentication auth) { return service.stats(ctx(auth), id, hourlyRate); }
+
     @PostMapping("/meetings/{id}/recording")
     public UmaMeeting addRecording(@PathVariable String id, @RequestParam String fileName,
                                    @RequestParam(defaultValue = "false") boolean consent,

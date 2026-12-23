@@ -136,3 +136,4 @@ export const getUmaPrepare         = (projectId)             => client.get(`${BA
 export const getUmaOpenActions     = (projectId, limit = 100) => client.get(`${BASE}/actions`, { params: { projectId: projectId || undefined, limit }, ...fresh });
 export const getUmaTrends          = (days = 30)             => client.get(`${BASE}/trends`, { params: { days }, ...fresh });
 export const getUmaProjectMeetings = (projectId, limit = 10) => client.get(`${BASE}/meetings`, { params: { projectId, limit }, ...fresh });
+export const getUmaStats = (id, hourlyRate) => client.get(`${BASE}/meetings/${id}/stats`, { params: hourlyRate ? { hourlyRate } : undefined, ...fresh });

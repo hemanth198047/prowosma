@@ -142,3 +142,5 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-099 (OPEN, intermittent): frontend test RecordMeetingPanel.test.jsx "asks the browser for the meeting tab WITH audio, confirms with the server, then sends audio pieces..." failed in 1 of 4 runs; unrelated to recent changes; cause not investigated.
 - KI-054 note (2026-12-23): Part 15 meetings audit still NOT done beyond the invitation paths above.
 - KI-100 (OPEN, pre-existing on origin/main, unrelated to the invitation fix): UmaApiTest.fireflies_notetakerJoinsLiveAndTheTranscriptArrivesByItself fails on origin/main (message text expectation). Verified by running it on origin/main without the invitation commit. The cherry-pick of 12bd8d8a onto origin/main applied cleanly and the four meeting test classes pass there except that one existing failure.
+
+- KI-054 update (2026-12-23): Part 15 audited; talk-time and cost stats added. Remaining gaps are listed in docs/platform/PART15_MEETINGS_AUDIT.md (conversions to project/CRM/document, live captions, effectiveness score, knowledge extraction). WebRTC and local transcription evaluated, not built.

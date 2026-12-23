@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   deleteUmaMeetings: vi.fn(), previewUmaCleanup: vi.fn(), clearUmaOldMeetings: vi.fn(), startedUmaMeeting: vi.fn(), resendUmaInvites: vi.fn(),
 }));
 vi.mock("../../api/aiMeetingAssistant", () => ({
+  getUmaStats: vi.fn(() => Promise.resolve({ data: { timed: true, speakers: [] } })),
   ...Object.fromEntries(["addUmaRecording", "importUmaTranscriptText", "importUmaTranscriptFile", "completeUmaGoogle", "setUmaGooglePrefs", "syncUmaCalendar",
     "regenerateUmaMeeting", "cancelUmaMeeting", "stopUmaMeeting", "startedUmaMeeting", "completeUmaMeeting", "deleteUmaMeeting", "shareUmaMeeting", "editUmaSegment",
     "rejectUmaAction", "approveUmaActions", "exportUma", "getUmaFirefliesRecent", "importUmaFireflies",

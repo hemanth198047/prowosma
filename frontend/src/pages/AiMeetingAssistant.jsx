@@ -33,6 +33,7 @@ import { closedNote } from "../utils/meetingRecovery";
 import { REPEAT_OPTIONS, MAX_REPEATS, seriesText, repeatPayload } from "../utils/meetingRepeat";
 import AiMeetingRecorder from "../components/AiMeetingRecorder";
 import AiMeetingConnections from "../components/AiMeetingConnections";
+import MeetingStatsPanel from "../components/MeetingStatsPanel";
 import "../styles/pages/ai-meeting-assistant.css";
 import DateInput from "../components/DateInput";
 
@@ -1531,6 +1532,8 @@ function Detail({ id, team, projects }) {
       {m.status === "REVIEW_READY" && d.insights && (
         <p className="uma-ready"><CheckCircle2 size={15} aria-hidden="true" />{m.statusDetail}</p>
       )}
+
+      {d.segments?.length > 0 && <MeetingStatsPanel meetingId={m.id} />}
 
       {(hasInsights || d.segments?.length > 0) && (
         <>

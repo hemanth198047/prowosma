@@ -29,3 +29,9 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Done and pushed: ACC-011 foreign currency screen; CRM-017 nightly scheduled rules (LEAD_INACTIVE, DEAL_INACTIVE); HR-024 designation-scoped policies; CRM-015 success plans and playbooks; CRM-020 scheduled report e-mail to owner.
 - Tests run: CrmScheduledRulesTest 3, HrApiTest 15, CrmSuccessPlansTest 4, CrmScheduledReportsTest 4, ForeignCurrency.test 5, SuccessPlans.test 4, CRM frontend 105. Full suites not rerun since the previous full run.
 - Next: CRM-011 landing pages/journeys, CRM-009 multi-level approval, CRM-017 e-mail actions, Part 15 audit, Part 48 review, then the full test run.
+
+
+## Checkpoint 2026-12-23 (batch 2 of 5)
+- Part 15 audit: docs/platform/PART15_MEETINGS_AUDIT.md. Added UmaStats + GET .../meetings/{id}/stats + MeetingStatsPanel.
+- Tests run: UmaStatsTest 4, MeetingStatsPanel.test 3, AiMeetingAssistant.test (46 total with the panel test). Vite build clean. Full suites not rerun.
+- Next: batch 3 (CRM-009 multi-level quote approval).

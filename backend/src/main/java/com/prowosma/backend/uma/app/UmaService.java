@@ -1384,6 +1384,12 @@ public class UmaService {
         return q;
     }
 
+    public UmaStats.Stats stats(Ctx c, String id, java.math.BigDecimal hourlyRate) {
+        UmaMeeting m = readable(c, id);
+        if (hourlyRate != null && (hourlyRate.signum() < 0 || hourlyRate.compareTo(new java.math.BigDecimal("1000000")) > 0)) throw new UmaException(HttpStatus.BAD_REQUEST, "BAD_RATE", "Enter an hourly rate between 0 and 1,000,000.");
+        return UmaStats.of(m, store.segments(c.org(), id), hourlyRate);
+    }
+
     public UmaExporter.Export export(Ctx c, String id, String format) {
         UmaMeeting m = readable(c, id);
         UmaExporter.Export e = UmaExporter.export(m, store.insights(c.org(), id).orElse(null), store.segments(c.org(), id), format);
