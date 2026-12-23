@@ -15,6 +15,7 @@ import {
   PenTool,
   Store,
   Factory,
+  Bug,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -37,6 +38,8 @@ export const NAV_TOP = [
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { to: "/devqa", label: "Development and QA", icon: Bug },
+  { to: "/planning", label: "Planning", icon: Target },
   { to: "/fieldservice", label: "Field service", icon: Wrench },
   { to: "/manufacturing", label: "Manufacturing", icon: Factory },
   { to: "/commerce", label: "Shop", icon: Store },

@@ -655,6 +655,8 @@ const DEFAULT_FLAGS = [
   { key:"commerce", label:"Shop", desc:"Online stores, products, pages, coupons, orders and returns, plus the point of sale", group:"Business" },
   { key:"manufacturing", label:"Manufacturing", desc:"Bills of materials, production orders, work centres and capacity", group:"Business" },
   { key:"fieldservice", label:"Field service", desc:"Jobs, dispatch, technicians, contracts and deliveries", group:"Business" },
+  { key:"planning", label:"Planning", desc:"Plans, scenarios, forecasts, risks and strategy", group:"Business" },
+  { key:"devqa", label:"Development and QA", desc:"Issues, sprints, releases, tests, builds and incidents", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];
