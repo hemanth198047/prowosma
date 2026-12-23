@@ -1,12 +1,101 @@
-# Pending Features
-All parts of MASTER_REQUIREMENTS.md (Parts 7–50) remain pending until audited. Granular IDs will be generated into MASTER_FEATURE_INVENTORY.json in Phase 01.
-CRM (Part 8): code exists (merged from feature/prowosma-crm) but is IMPLEMENTED_UNVERIFIED; its own authors report nothing ran against live MongoDB, a browser or external providers. Its not-implemented items are listed in backend/docs/crm/CRM_FEATURE_COVERAGE.md (e.g. marketing segments/journeys, SLA business hours, customer portal, multi-level approvals, PDF quotes) and stay pending.
-Likely entirely missing modules (first scan, unverified): accounting/finance, HRMS, recruitment, payroll, inventory, procurement, support desk, marketing, contracts/e-sign, LMS, POS, manufacturing, field service.
+# PENDING FEATURES (rebuilt 2026-12-23 from MASTER_FEATURE_INVENTORY.json statuses; the older version of this file was stale)
+Source of truth is the inventory. Counts: BLOCKED 2, EXTERNAL_CREDENTIALS_REQUIRED 1, IMPLEMENTED_UNVERIFIED 55, NOT_STARTED 13, PARTIALLY_IMPLEMENTED 69.
 
-Accounting still pending: ACC-008 drafts/maker-checker, ACC-009 period closing, ACC-010 scheduled reversal, ACC-011 multi-currency, ACC-012 P&L/balance sheet/stored balances. Also accounts payable/receivable, invoicing, tax, bank reconciliation (Part 9+).
+## NOT_STARTED (no code)
+- CRM-009 Price books, multi-level approvals, e-signature, PDF quotes - STALE/MULTI-FEATURE ROW: bundles four features. Price books already exist (see CRM-033); e-signature (SignPage) and PDF quotes need checking against code before
+- CRM-011 Segments, forms, landing pages, journeys, sending e-mail
+- CRM-013 Business-hours SLA, escalations, customer portal, e-mail-to-case
+- CRM-015 Success plans, surveys, playbooks
+- CRM-017 Scheduled triggers, e-mail actions, approval engine
+- CRM-020 Scheduled delivery, PDF export, dashboard builder
+- CRM-026 Any AI action that changes or sends something
+- HR-002 Teams
+- HR-018 Overtime, remote and hybrid work, timesheets
+- HR-019 Employee expenses, benefits, insurance, loans
+- HR-020 Surveys, recognition, rewards
+- HR-022 Succession and workforce planning, headcount budgets
+- HR-024 Policies by country, organization, department, branch, category
 
-Accounting update 2026-12-18: ACC-009 and the P&L/balance-sheet part of ACC-012 are built (unverified). Still pending: ACC-008, ACC-010, ACC-011, stored period balances, cash-flow statement, comparatives, exports.
+## BLOCKED / EXTERNAL_CREDENTIALS_REQUIRED (see BLOCKED_FEATURES.md)
+- CRM-032 Outlook calendar, accounting systems, telephony, e-signature providers - 
+- HR-025 Encryption at rest for sensitive fields - Needs a real key source (KMS or secret); no key was invented. Fields are access-controlled, not encrypted
+- PAY-026 Form 16 preparation - Form 16 itself needs the current official format, which was not read; no certificate, signature or TRACES integration
 
-Accounting update (drafts): ACC-008 built (unverified). Pending: ACC-010, ACC-011, stored period balances, cash flow, AR/AP, invoicing, tax, bank reconciliation.
+## PARTIALLY_IMPLEMENTED (code exists, the limitation column says what is missing)
+- ACC-011 Multi-currency entries with exchange rates and revaluation - PARTIAL: dated sourced rates (refused when missing or over 31 days old), foreign-currency manual journals converted line by line with recorded rounding, revaluation of asset/liability accounts with sc
+- ACC-012 Profit & loss, balance sheet, cash flow and CSV export (done); stored period bal - Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side fro
+- ACC-020 Bank accounts and statement reconciliation - 
+- HR-008 Offboarding (exit record) - Exit record plus offboarding/clearance checklists. No exit interview forms, final settlement, asset tracking or automatic start on exit.
+- HR-009 Employment contracts - Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signa
+- HR-010 Employee documents - Upload, list, download and remove with type allow-list, 10 MB limit, authorised download by document id. No versions, expiry dates, bulk upload, or employee upload.
+- HR-012 Promotions and salary revisions - Salary is restricted-tier data; design with payroll (Phase 10) Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not rev
+- HR-013 Employee and manager self-service - Employee edits own contact fields; managers see personal tier of reports. No requests, approvals or team dashboards
+- HR-014 Skills inventory, competencies, certifications - Skills exist on TeamMember (separate, older feature) Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency framework
+- HR-015 HR helpdesk, policies and acknowledgment, announcements - Announcements and policies scoped to everyone, department, location or employment type; policy acknowledgment per version with who-has-not list. No helpdesk tickets, no read receipts for announcements
+- HR-016 Shifts and attendance - Attendance module exists separately and is not linked to HR records Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; correctio
+- HR-017 Leave management, accrual, encashment, holiday calendars - Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests with manager/HR approval, cancel, HR adjustments, capped year-end carry-over run by HR. Not built: encashment, e
+- HR-021 Grievances and disciplinary records - Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no 
+- HR-023 Attrition and workforce analytics - Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts. CODE ONLY, NOT TESTED.
+- PAY-001 Salary structures and compensation components - Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction) exist; no salary g
+- PAY-002 Employee pay assignments and revisions - Append-only, effective from the first of a month; a raise is a new version; locked once a run for that month is approved Append-only monthly versions with lock after approval; no bulk import, no appro
+- PAY-003 Payroll calendars - Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks. CODE ONLY, NOT TESTE
+- PAY-008 Arrears and payroll revisions of past months - Approved payslips are immutable; corrections need a supplementary run Pay revised back to approved months: per-month net difference (both sides recomputed with the same leave and proration, ignoring o
+- PAY-009 One-off earnings: incentives, bonuses, commissions - One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). No bulk import, no approval workflow, no tax treatment (taxable flag not stored).
+- PAY-010 Overtime - Attendance is not linked to payroll Overtime as a voidable one-off: hours x multiplier x monthly basic / standard monthly hours. No attendance link, no approval step, no per-rule overtime policies. CO
+- PAY-011 Salary advances and employee loans - Interest-free advances and loans recovered in equal monthly instalments (remainder on the last), defer and cancel, recovery posted to its own account. No interest, no disbursement posting, no auto-rec
+- PAY-012 Reimbursements and benefits - Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage de
+- PAY-013 Full and final settlement - Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave types, capped at balance) and recovery of outstanding loan balance, added as one-offs to a chosen open month;
+- PAY-015 Bank payment file generation - Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action CSV only, status GENERATED_NOT_RELEASED; nothing transm
+- PAY-016 Payroll reconciliation - Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements.
+- PAY-017 Employee tax declarations - Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload. CODE ONLY, NOT TESTED.
+- PAY-018 Country-specific payroll rules framework - Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default Statutory rules held as appe
+- PAY-019 Payroll analytics - Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or varia
+- PAY-020 EPF - Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file; September 2026 ceiling change has no rule so that month refuses; ceiling raise is a coverage ceiling used as con
+- PAY-021 ESI - Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file; off by default
+- PAY-022 Professional tax - No state slab data shipped: no official state page was read, so every state refuses with RULE_MISSING until an administrator adds a checked rule; no February or gender variants
+- PAY-023 Salary TDS - No slab rule is shipped (tax-year 2026-27 rebate and cess were not confirmed from an official page), so it refuses with RULE_MISSING until one is added; refuses if earlier months of the tax year have 
+- PAY-024 Gratuity - Preview only: not added to full-and-final settlement; the Rs 20 lakh cap comes from the FAQ, not the notification; must be adopted from the catalogue by an administrator
+- PAY-025 Statutory bonus - Preview only: no allocable-surplus calculation, no payment or posting, no bonus run
+- PAY-027 Statutory reporting - No returns, challans or payment files; nothing is sent to any authority
+- REC-001 Requisitions, jobs, candidates, applications, interviews, scorecards, offers, co - No public career page, resume upload or parsing, candidate email, background checks or cost-per-hire.
+- INV-001 Items, warehouses, stock ledger, receive/issue/count/transfer/reserve, weighted- - Nothing posts to accounting; no batches, serials, barcodes scanning or valuation methods besides weighted average.
+- PRC-001 Suppliers, purchase orders with separate approver, goods receipts into inventory - No supplier invoices, 3-way match, bidding, requisitions with budgets or payments; nothing posts to accounting.
+- DOC-010 File library: folders with sharing, versions, check-out, share links with expiry - No content search or OCR, previews limited to images and PDF, no co-editing of uploaded files, PDF tools, watermarks, conversion, comparison, backup/restore, approvals or e-acceptance on files.
+- COM-010 Chat extras: pins, saved messages, unread counts, read receipts (private), sched - No calls, screen share, live presence or typing indicators, guests, bots, retention, moderation, voice messages, message to ticket or document, e-mail or push for scheduled messages.
+- TIM-010 Working hours, weekly timesheets with approval/locking/reopen (enforced when log - No emails or reminders, no outside calendar sync or ICS import, no group or recurring appointments, leave not in capacity, no rounding, cost/billing rates, invoices from timesheets, focus time or sugg
+- AUT-010 Task events now fire automation rules; trigger narrowing; hourly rate limit; cre - No parallel branches, loops, delays, outbound HTTP (needs destination allowlist and credential vault), retries, failure emails, sub-workflows or canvas. TASK_OVERDUE, TASK_ASSIGNED, goal, sprint and p
+- BI-010 Business overview: headline metrics across modules with definitions, alert limit - No dashboard designer, pivots, charts, scheduled or emailed reports, forecasting, anomaly detection, notifications on breach.
+- AI-010 AI governance: usage records per call, monthly token cap, optional masking of pe - Covers every call through the central LLM client. No prompt-injection guard, response cache, model routing, per-user quotas, prompt library or evaluation sets. Masking is pattern-based and can miss th
+- SUP-010 Service desk: assignment groups with round-robin, category routing, escalation ( - No e-mail-to-ticket, customer portal login, live chat, chatbot, incident/problem/change management, service catalog, asset links, SLA policy per customer tier or omnichannel adapters. Feedback links a
+- MKT-010 Marketing lists and segments with consent checks, suppression list and unsubscri - Nothing is sent. No e-mail designer, landing page builder, journeys or drip, A/B tests, SMS or WhatsApp adapters, social publishing, surveys, bounce intake from a provider, delivery monitoring, referr
+- CTR-010 Contract documents: clause library, templates with variables, versions and line  - Signature level is BASIC_ELECTRONIC only (typed name, consent, time, address, fingerprint). No provider-backed or certificate-backed signing, no drag-placed signature fields, no PDF output, no e-maile
+- PRF-010 Review cycles with transparent weighted criteria, self and manager appraisal, 36 - Goals, OKRs, KPIs, check-ins and dependencies pre-exist and were not changed. No rewards, career paths UI, competency matrix editor screen, anonymous feedback or goal links from reviews. Nothing recom
+- LMS-010 Courses with text and linked-video lessons, server-graded quizzes, assignment an - No SCORM or xAPI, file uploads, assignments, question banks, instructor-led sessions or hosted video. Certificates are not accredited qualifications. Path progress is not shown as a single bar.
+- EXP-010 Expense claims with mileage and per-diem lines, receipt checks, policy flags, tw - No receipt OCR, no payment/accounting/payroll posting (CSV plus payment reference only), one currency, no FX, project/department are free-text ids, no travel booking
+- AST-010 Asset register (hardware, licences, accessories, consumables), atomic checkout a - Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation not posted, procurement link is a PO number check only
+- FRM-010 Form builder with logic, calculations, quizzes, public forms by random key, save - No public file upload, no auto-conversion on submit, structured builder not drag-and-drop, no e-mailed confirmations, typed-name signature only, no custom regex
+- BRD-010 Boards with sticky notes, shapes, connectors, freehand, frames, templates, comme - Polling not live cursors, image elements are placeholders, no PNG export, no mind-map auto-layout
+- COM-010 Multi-store shop with variants, coupons and offers, server-side pricing, guest c - No payment gateway, no customer accounts or wishlists, no accounting/CRM posting, single-page storefront limits SEO, checkout holds stock before payment (guarded by 5-open-orders-per-email plus rate l
+- MFG-010 Work centres, multi-level BOM with loop check, MRP, production orders with held  - Sub-assemblies are made by their own orders; rates are typed by an admin; no accounting posting; no shop-floor terminal; subcontracting is a cost entry only
+- FSV-010 Technicians, territories, availability, skill-checked scheduling, dispatch, chec - No route optimisation or maps provider, no true offline mode, invoicing is a draft only, territory is advisory in assignment
+- PLN-010 Plans with scenarios, drivers, revenue/expense/hiring/capex lines, rolling forec - Simulation only: no read from or write to accounting; actuals typed by hand; simple growth-rate drivers, no formula language
+- DEV-010 Projects, epics/stories/tasks/bugs with defect lifecycle, sprints, releases with - No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no roadmap view, no screenshots upload in the screen
+- SUB-010 Plans (flat, per user, tiered, volume, metered), add-ons, trials, coupons, idemp - No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; nothing posts to accounting; switching interval or currency refused; metrics only cover events since first us
+- LCD-010 Typed objects and fields, safe formula language (no server code), validation and - No drag-and-drop layout; roles limited to managers and members plus own-records; formulas cannot read other objects; views and dashboards computed in memory (5000 records); notifications in-app only
+- SEC-010 Temporary access grants (counted as manager access while active) with separation - No certification is claimed and no framework texts are seeded; revocations are recorded, not executed; approvals are not yet checked by other modules; retention never deletes; backups not run from her
+- CMD-010 Rule-based module recommendation reviewed by an admin and undoable (feature swit - No AI generation: not built: automatic process generation, self-repair assistant (deliberately: no code is generated or run against production), smart follow-up engine, natural-language questions; dig
+- FLW-010 Nine workflows as ordered step trackers with a one-per-anchor duplicate guard; r - Most steps are ticked by hand; recruitment, payroll, performance, service desk and contract-signing modules exist but no workflow step is linked to them (timesheets not checked); no automatic ledger p
+- UI-010 Personal density (compact/comfortable), full-screen, favourites and recently vis - Already existed before this batch: dark mode, command palette, breadcrumbs, shortcuts, notification bell. Not built: favourites in sidebar, recently edited, multi-tab, split views, product tours, colu
+- MOB-010 Barcode/QR scan (browser BarcodeDetector) and speech input (browser SpeechRecogn - Existing PWA, service worker and IndexedDB request queue were not reviewed or extended. Not built: receipt/document scanning, conflict resolution UI, push review, secure local storage review, native a
+- I18N-010 Hindi, Telugu, Kannada and Tamil packs (first drafts for common and preferences  - Translations cover only a few dozen strings and need native review; login strings exist in English and Spanish only; most screens are not translated. Overrides are stored but few screens read them. No
+- INT-010 Catalogue of 25 providers with adapter status, workspace configuration (directio - No provider verified live. Adapters exist (unverified) only for Google, Microsoft, Slack, GitHub, GitLab and AI providers from earlier work; the rest are NOT_BUILT. No OAuth flows, token refresh, sync
+- SAAS-010 Platform owner console (owners from server setting only): workspace list, suspen - Not built: charging and billing history, upgrade/downgrade flows beyond plan assignment, quota enforcement for seats, storage and AI, customer health scoring beyond simple flags, support management, f
+- PERF-010 Instance health, request timing from existing metrics, stated targets, a rate-li - No load or scale test was run, so no capacity claim is made. Not built: caching layer, background job review, streaming exports, search indexing review, partitioning, tracing review.
 
-Accounting update (receivables): ACC-013..016 built (unverified). Pending: ACC-017 payables, ACC-018 tax, ACC-019 credit notes, ACC-020 bank reconciliation, plus ACC-010/011 and stored balances.
+## Other open items
+- Part 15 meetings audit (KI-054) not done beyond invitation paths (KI-098).
+- Part 48 review not done.
+- Platform owners: set app.platform.owners to the owner's email (not set; no email invented).
+- TDS, professional tax and Form 16 unusable out of the box (rules not seeded without an official source).
+- Test coverage gaps: see TEST_STATUS.md 'NOT covered by logic tests'. No browser end-to-end run, real MongoDB run, load test or security review has been done.
+- Editor timer roles are set by app.timer.roles (default EDITOR).

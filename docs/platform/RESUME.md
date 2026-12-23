@@ -12,3 +12,10 @@ Immediate task: add tests for the thin B6-B31 module logic (KI-093), then run th
 
 ## Checkpoint 2026-12-23 (end of T1-T3 pass)
 Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Frontend 138 files / 1,522 tests; one earlier run had 1 unidentified flaky failure. T1/T2/T3 PARTLY DONE; see TEST_STATUS "T1-T3 final state" for the exact list of modules with no logic tests. Next: logic tests for commerce storefront and the other listed modules, browser end-to-end and real MongoDB runs, then remaining features. No PR to main until all features are done.
+
+
+## Checkpoint 2026-12-23 (evening)
+- Done and pushed to setup/project-memory: meeting invitation fix (12bd8d8a, own commit for cherry-pick; KI-098), large editor work timer (75713ca2; server endpoint GET /api/work-sessions/editor-timer, role from app.timer.roles default EDITOR, widget EditorWorkTimer.jsx), ACC-011 journal-level multi-currency (bb4ac700; PARTIAL, invoices/bills/payments still base-currency only).
+- Tests run this session: MeetingInviteDeliveryTest 4, MeetingNotifierTest 15, MeetingLifecycleApiTest 34, UmaApiTest 68, EditorTimerApiTest 3, AccountingForeignCurrencyApiTest 7, AccountingApiTest 32, AccountingScheduledReversalApiTest 5, EditorWorkTimer.test.jsx 4. Full backend and frontend suites NOT rerun since these changes.
+- Pending: see PENDING_FEATURES.md (rebuilt). Next: CRM-009/011/013/015/017/020/026, HR-002/018-020/022/024, Part 15 audit, Part 48 review, then full test run.
+- Open: KI-099 flaky RecordMeetingPanel test; no PR to main until all features are done (user decision); invitation fix not yet approved for main.
