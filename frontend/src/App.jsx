@@ -93,6 +93,8 @@ const HrNews = lazy(() => import("./pages/hr/NewsView"));
 const HrCases = lazy(() => import("./pages/hr/CasesView"));
 const HrWorkforce = lazy(() => import("./pages/hr/WorkforceView"));
 const HrPeople = lazy(() => import("./pages/hr/PeopleView"));
+const HrRecruiting = lazy(() => import("./pages/hr/RecruitingView"));
+const HrInterviews = lazy(() => import("./pages/hr/RecruitingView").then((m) => ({ default: m.MyInterviewsView })));
 const HrChart = lazy(() => import("./pages/hr/OrgChartView"));
 const AccountingLayout = lazy(() => import("./pages/accounting/AccountingLayout"));
 const AccJournals = lazy(() => import("./pages/accounting/JournalsView"));
@@ -600,6 +602,8 @@ function AppShell() {
                     <Route path="claims" element={<HrClaims />} />
                     <Route path="attendance" element={<HrAttendance />} />
                     <Route path="news" element={<HrNews />} />
+                    <Route path="recruiting" element={<HrRecruiting />} />
+                    <Route path="interviews" element={<HrInterviews />} />
                     <Route path="people" element={<HrPeople />} />
                     <Route path="cases" element={<HrCases />} />
                     <Route path="workforce" element={<HrWorkforce />} />

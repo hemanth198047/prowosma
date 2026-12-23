@@ -70,6 +70,14 @@ public class HrIndexes {
             mongo.indexOps("hr_teams").ensureIndex(on(false, "organizationId", "name"));
             mongo.indexOps("hr_recognitions").ensureIndex(on(false, "organizationId", "at"));
             mongo.indexOps("hr_headcount_plans").ensureIndex(on(true, "organizationId", "departmentId", "year"));
+            mongo.indexOps("rec_requisitions").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("rec_jobs").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("rec_candidates").ensureIndex(on(true, "organizationId", "email"));
+            mongo.indexOps("rec_applications").ensureIndex(on(false, "organizationId", "jobId", "stage"));
+            mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "applicationId"));
+            mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "panel", "scheduledAt"));
+            mongo.indexOps("rec_scorecards").ensureIndex(on(false, "organizationId", "interviewId"));
+            mongo.indexOps("rec_offers").ensureIndex(on(false, "organizationId", "applicationId", "status"));
             mongo.indexOps("hr_member_roles").ensureIndex(on(true, "organizationId", "email"));
         } catch (RuntimeException e) {
             log.warn("hr indexes could not be created: {}", e.getClass().getSimpleName());
