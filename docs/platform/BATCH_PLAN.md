@@ -37,9 +37,9 @@ Way of working: build in batches, code only. Each batch ends with a compile and 
 | B29 | Mobile, tablet, offline and internationalization (Parts 46-47) | DONE, code only, not tested |
 | B30 | External integrations (Part 49) | DONE, code only, not tested |
 | B31 | SaaS administration and performance (Parts 50-51) | DONE, code only, not tested |
-| T1 | Test batch: backend tests for B1 to B15 modules, fix what breaks | PARTLY DONE 2026-12-23: full backend suite 1,464 tests pass; B6-B31 modules had no tests, so only module smoke/isolation, inventory costing, expression language and statutory payroll were added (see TEST_STATUS) |
+| T1 | Test batch: backend tests for B1 to B15 modules, fix what breaks | PARTLY DONE 2026-12-23: full backend suite 1,495 tests pass (1 skipped helper). Logic tests now exist for inventory, procurement, expense, assets, access grants, subscription invoices, manufacturing, POS shifts, platform suspension, prefs, the expression language and statutory payroll; many B6-B31 modules still have none (list in TEST_STATUS) |
 | T2 | Test batch: backend tests for B16 to B31, fix what breaks | PARTLY DONE 2026-12-23 (same run and the same limits as T1) |
-| T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | PARTLY DONE 2026-12-23: frontend unit/smoke suite 1,517 pass; no browser end-to-end, no real MongoDB, security sweep limited to sign-in and cross-workspace checks on 22 module endpoints |
+| T3 | Test batch: frontend, end-to-end (needs a browser and real MongoDB, neither available in this sandbox), security and tenant isolation sweep, final gap report (Parts 52, 53, 56) | PARTLY DONE 2026-12-23: frontend suite 138 files / 1,522 tests pass (one earlier unidentified flaky failure); no browser end-to-end, no real MongoDB, security sweep limited to sign-in and cross-workspace checks on 22 module endpoints |
 
 About 32 build batches plus 3 test batches. This is an estimate: a batch is a module-sized vertical slice (data, API, screens, permissions), and sizes vary. Phase 01 to 05 items (audit, shared foundation, design system, project management completion) are folded into B25, B28 and the first test batch rather than run separately.
 

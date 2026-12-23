@@ -16,7 +16,7 @@ class OpsWorkflowApiTest extends OpsApiTestBase {
 
     @BeforeEach
     void clean() {
-        for (String c : new String[]{"exp_claims", "exp_policy", "exp_advances", "exp_trips", "exp_budgets", "exp_card_lines", "ast_assets", "ast_assignments", "ast_maintenance", "ast_audits", "ast_requests", "sg_grants", "sg_sod", "sb_plans", "sb_subs", "sb_invoices", "sb_usage", "sb_coupons", "sb_events", "sb_config"}) mongoTemplate.remove(new Query(), c);
+        for (String c : new String[]{"exp_claims", "exp_policy", "exp_advances", "exp_trips", "exp_budgets", "exp_card_lines", "ast_assets", "ast_assignments", "ast_maintenance", "ast_audits", "ast_requests", "sg_grants", "sg_sod", "sb_plans", "sb_subs", "sb_invoices", "sb_usage", "sb_coupons", "sb_events", "sb_config", "px_settings", "ops_roles", "sg_sod"}) mongoTemplate.remove(new Query(), c);
     }
 
     // ───── expense ─────
@@ -109,6 +109,34 @@ class OpsWorkflowApiTest extends OpsApiTestBase {
         outsider(post("/api/secgov/grants/" + id + "/approve"), "{}", 404);
         outsider(post("/api/secgov/grants/" + id + "/revoke"), null, 404);
         assertThat(owner(get("/api/secgov/grants"), null, 200).get(0).get("status").asText()).isEqualTo("REQUESTED");
+    }
+
+    @Test void anApprovedGrantGivesRealAccessAndRevokingItTakesItAway() throws Exception {
+        String item = "{\"sku\":\"G-1\",\"name\":\"Grant test\",\"uom\":\"pcs\"}";
+        member(post("/api/inventory/items"), item, 403);
+        String id = grant();
+        member(post("/api/inventory/items"), item, 403);                              // requested is not approved
+        admin(post("/api/secgov/grants/" + id + "/approve"), "{}", 200);
+        member(post("/api/inventory/items"), item, 201);                              // now a manager of inventory only
+        member(post("/api/procurement/suppliers"), "{\"code\":\"S1\",\"name\":\"S\"}", 403);
+        admin(post("/api/secgov/grants/" + id + "/revoke"), null, 200);
+        member(post("/api/inventory/items"), "{\"sku\":\"G-2\",\"name\":\"Again\",\"uom\":\"pcs\"}", 403);
+    }
+
+    @Test void separationOfDutiesBlocksAConflictingGrantUnlessAReasonIsRecorded() throws Exception {
+        owner(post("/api/secgov/sod"), "{\"moduleA\":\"inventory\",\"moduleB\":\"procurement\",\"reason\":\"Whoever buys must not also receive stock\"}", 201);
+        admin(post("/api/secgov/grants/" + grant() + "/approve"), "{}", 200);        // inventory first: no conflict yet
+        String second = owner(post("/api/secgov/grants"), "{\"email\":\"" + ME + "\",\"module\":\"procurement\",\"expiresOn\":\"" + LocalDate.now().plusDays(10) + "\",\"reason\":\"Cover buyer\"}", 201).get("id").asText();
+        assertThat(code(admin(post("/api/secgov/grants/" + second + "/approve"), "{}", 409))).isEqualTo("SOD_CONFLICT");
+        admin(post("/api/secgov/grants/" + second + "/approve"), "{\"note\":\"Approved by the finance head for the audit month\"}", 200);
+    }
+
+    // ───── settings ─────
+    @Test void aDefaultLanguageCanActuallyBeChosen() throws Exception {
+        owner(put("/api/prefs/settings"), "{\"defaultLocale\":\"hi\",\"currency\":\"INR\",\"timezone\":\"Asia/Kolkata\",\"fyStartMonth\":4}", 200);
+        assertThat(owner(get("/api/prefs/settings"), null, 200).get("defaultLocale").asText()).isEqualTo("hi");
+        assertThat(code(owner(put("/api/prefs/settings"), "{\"defaultLocale\":\"xx\",\"currency\":\"INR\",\"timezone\":\"Asia/Kolkata\",\"fyStartMonth\":4}", 400))).isEqualTo("INVALID_DEFAULTLOCALE");
+        member(put("/api/prefs/settings"), "{\"defaultLocale\":\"te\"}", 403);
     }
 
     // ───── subscriptions ─────

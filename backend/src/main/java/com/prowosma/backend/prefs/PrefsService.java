@@ -18,6 +18,13 @@ import static com.prowosma.backend.ops.OpsStore.*;
 @Service
 public class PrefsService {
     private static final Set<String> LANGS = Set.of("en", "hi", "te", "kn", "ta", "es");
+    /** Languages are stored in lower case, but OpsStore.oneOf upper-cases its input, so no language could ever be chosen. Compare in lower case. */
+    private static String locale(Map<String, Object> b) {
+        String v = OpsStore.str(b.get("defaultLocale")).toLowerCase(Locale.ROOT);
+        if (v.isEmpty()) return "en";
+        if (!LANGS.contains(v)) throw OpsException.invalid("INVALID_DEFAULTLOCALE", "defaultLocale must be one of " + new java.util.TreeSet<>(LANGS) + ".");
+        return v;
+    }
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_.]{1,120}");
     private final OpsStore store;
     public PrefsService(OpsStore store) { this.store = store; }
@@ -31,7 +38,7 @@ public class PrefsService {
         c.requireManager(); String tz = text(b, "timezone", 60, true); try { ZoneId.of(tz); } catch (RuntimeException e) { throw OpsException.invalid("INVALID_TIMEZONE", "Unknown time zone."); }
         String cur = text(b, "currency", 3, true).toUpperCase(Locale.ROOT); try { Currency.getInstance(cur); } catch (RuntimeException e) { throw OpsException.invalid("INVALID_CURRENCY", "Unknown currency code."); }
         int fy = num(b.get("fyStartMonth"), "Financial year start month", 0, false, true).intValue(); if (fy < 1 || fy > 12) throw OpsException.invalid("INVALID_MONTH", "1 to 12.");
-        Document d = new Document("_id", c.org()).append("organizationId", c.org()).append("defaultLocale", oneOf(b, "defaultLocale", LANGS, "en")).append("currency", cur).append("timezone", tz).append("numberSystem", oneOf(b, "numberSystem", Set.of("INDIAN", "INTERNATIONAL"), "INDIAN")).append("fyStartMonth", fy).append("timeFormat", oneOf(b, "timeFormat", Set.of("12", "24"), "12")).append("dateFormat", oneOf(b, "dateFormat", Set.of("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"), "DD/MM/YYYY")).append("weekStart", oneOf(b, "weekStart", Set.of("MONDAY", "SUNDAY", "SATURDAY"), "MONDAY")).append("updatedBy", c.email()).append("updatedAt", new Date());
+        Document d = new Document("_id", c.org()).append("organizationId", c.org()).append("defaultLocale", locale(b)).append("currency", cur).append("timezone", tz).append("numberSystem", oneOf(b, "numberSystem", Set.of("INDIAN", "INTERNATIONAL"), "INDIAN")).append("fyStartMonth", fy).append("timeFormat", oneOf(b, "timeFormat", Set.of("12", "24"), "12")).append("dateFormat", oneOf(b, "dateFormat", Set.of("DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"), "DD/MM/YYYY")).append("weekStart", oneOf(b, "weekStart", Set.of("MONDAY", "SUNDAY", "SATURDAY"), "MONDAY")).append("updatedBy", c.email()).append("updatedAt", new Date());
         store.mongo().save(d, "px_settings"); store.audit(c, "prefs", "settings", c.org(), "SAVED", null); return settings(c);
     }
     public Map<String, String> bundle(OpsContext.Ctx c, String lang) { if (!LANGS.contains(lang)) throw OpsException.invalid("UNKNOWN_LANGUAGE", "Unsupported language."); Map<String, String> m = new TreeMap<>(); for (Document d : store.mongo().find(Query.query(Criteria.where("organizationId").is(c.org()).and("lang").is(lang)), Document.class, "px_translations")) m.put(d.getString("key"), d.getString("value")); return m; }

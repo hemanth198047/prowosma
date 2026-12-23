@@ -1604,7 +1604,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); EPF employee and employer contributions on the statutory wage (add-back test), capped at a ceiling held as sourced data with end dates; catalogue entries read from labour.gov.in this session",
+      "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (EPF on the statutory wage, ceiling, frozen rules, balanced journal, rule end dates, stale-run refusal) on the embedded database (not real MongoDB, no browser); EPF employee and employer contributions on the statutory wage (add-back test), capped at a ceiling held as sourced data with end dates; catalogue entries read from labour.gov.in this session",
       "limitations": "Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file; September 2026 ceiling change has no rule so that month refuses; ceiling raise is a coverage ceiling used as contribution cap by the adopter; off by default"
     },
     {
@@ -1619,7 +1619,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); ESI employee and employer contribution within a sourced wage ceiling, none above it; catalogue entries from esic.gov.in and labour.gov.in FAQ",
+      "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (ESI at and one rupee above a manual ceiling) on the embedded database (not real MongoDB, no browser); ESI employee and employer contribution within a sourced wage ceiling, none above it; catalogue entries from esic.gov.in and labour.gov.in FAQ",
       "limitations": "Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file; off by default"
     },
     {
@@ -1634,7 +1634,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); Generic state slab engine (rule kind PT, jurisdiction IN-xx) applied to taxable earnings, with the employee profile holding the state",
+      "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (highest slab at or below earnings, exact slab start, RULE_MISSING) on the embedded database (not real MongoDB, no browser); Generic state slab engine (rule kind PT, jurisdiction IN-xx) applied to taxable earnings, with the employee profile holding the state",
       "limitations": "No state slab data shipped: no official state page was read, so every state refuses with RULE_MISSING until an administrator adds a checked rule; no February or gender variants"
     },
     {
@@ -1649,7 +1649,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); Monthly TDS from a projected annual figure under a data-driven new-regime slab rule (standard deduction, rebate with marginal relief, cess), spreading remaining tax over remaining months",
+      "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (new joiner projected year worked by hand to 4,225.00, TDS_HISTORY_INCOMPLETE, TDS_RULE_STALE) on the embedded database. NOT tested: a full year with approved earlier runs, one-offs through the API, surcharge refusal. No sourced TDS rule is shipped; Monthly TDS from a projected annual figure under a data-driven new-regime slab rule (standard deduction, rebate with marginal relief, cess), spreading remaining tax over remaining months",
       "limitations": "No slab rule is shipped (tax-year 2026-27 rebate and cess were not confirmed from an official page), so it refuses with RULE_MISSING until one is added; refuses if earlier months of the tax year have no approved statutory payslip (TDS_HISTORY_INCOMPLETE) or the rule predates the tax year; old regime, declarations, surcharge, previous-employer income not handled"
     },
     {
@@ -1679,7 +1679,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); Bonus estimate (eligibility ceiling, 30-day minimum, minimum and maximum percentage, minimum amount reduced for days not worked); catalogue rules from the Code on Wages and labour.gov.in FAQ",
+      "evidence": "tested: StatutoryCalcTest arithmetic only (no API test of the bonus preview); Bonus estimate (eligibility ceiling, 30-day minimum, minimum and maximum percentage, minimum amount reduced for days not worked); catalogue rules from the Code on Wages and labour.gov.in FAQ",
       "limitations": "Preview only: no allocable-surplus calculation, no payment or posting, no bonus run"
     },
     {
@@ -1694,7 +1694,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "BLOCKED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); Annual salary and deduction statement per employee, labelled as not Form 16",
+      "evidence": "code only: no test of the annual statement (StatutoryCalcTest does not touch it); Annual salary and deduction statement per employee, labelled as not Form 16",
       "limitations": "Form 16 itself needs the current official format, which was not read; no certificate, signature or TRACES integration"
     },
     {
@@ -1709,7 +1709,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic plus StatutoryPayrollApiTest through the HTTP API with the embedded database (not real MongoDB, no browser); Monthly statutory working paper (employee and employer totals per scheme, rules used per payslip)",
+      "evidence": "tested only incidentally: the monthly report is fetched once inside the EPF API test and checked for rule names and the source URL; totals are not asserted; Monthly statutory working paper (employee and employer totals per scheme, rules used per payslip)",
       "limitations": "No returns, challans or payment files; nothing is sent to any authority"
     },
     {
