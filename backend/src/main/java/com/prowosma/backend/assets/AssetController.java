@@ -1,0 +1,50 @@
+package com.prowosma.backend.assets;
+
+import com.prowosma.backend.ops.OpsContext;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+/** Assets and IT service requests under /api/assets. Members can read the register and raise requests; managers change things. */
+@RestController
+@RequestMapping("/api/assets")
+public class AssetController {
+    private final OpsContext context;
+    private final AssetService svc;
+
+    public AssetController(OpsContext context, AssetService svc) { this.context = context; this.svc = svc; }
+    private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.ASSETS); }
+
+    @GetMapping("/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
+    @GetMapping("/items") public List<Map<String, Object>> list(Authentication a, @RequestParam(required = false) String type, @RequestParam(required = false) String status, @RequestParam(required = false) String q) { return svc.list(ctx(a), type, status, q); }
+    @PostMapping("/items") public ResponseEntity<Map<String, Object>> create(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.save(ctx(a), null, b)); }
+    @GetMapping("/items/{id}") public Map<String, Object> get(Authentication a, @PathVariable String id) { return svc.get(ctx(a), id); }
+    @PutMapping("/items/{id}") public Map<String, Object> edit(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.save(ctx(a), id, b); }
+    @GetMapping("/items/{id}/label") public Map<String, Object> label(Authentication a, @PathVariable String id) { return svc.label(ctx(a), id); }
+    @PostMapping("/items/{id}/checkout") public Map<String, Object> checkout(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.checkout(ctx(a), id, b); }
+    @PostMapping("/items/{id}/checkin") public Map<String, Object> checkin(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.checkin(ctx(a), id, b == null ? Map.of() : b); }
+    @PostMapping("/items/{id}/stock") public Map<String, Object> stock(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.addStock(ctx(a), id, b); }
+    @PostMapping("/items/{id}/status") public Map<String, Object> status(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.setStatus(ctx(a), id, b); }
+    @PostMapping("/items/{id}/maintenance") public Map<String, Object> maint(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.openMaintenance(ctx(a), id, b); }
+    @PostMapping("/maintenance/{mid}/close") public Map<String, Object> closeMaint(Authentication a, @PathVariable String mid, @RequestBody(required = false) Map<String, Object> b) { return svc.closeMaintenance(ctx(a), mid, b == null ? Map.of() : b); }
+    @GetMapping("/maintenance-due") public List<Map<String, Object>> due(Authentication a) { return svc.maintenanceDue(ctx(a)); }
+    @PostMapping("/items/{id}/dispose") public Map<String, Object> dispose(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.requestDisposal(ctx(a), id, b); }
+    @PostMapping("/items/{id}/dispose/approve") public Map<String, Object> approveDisposal(Authentication a, @PathVariable String id) { return svc.decideDisposal(ctx(a), id, true); }
+    @PostMapping("/items/{id}/dispose/refuse") public Map<String, Object> refuseDisposal(Authentication a, @PathVariable String id) { return svc.decideDisposal(ctx(a), id, false); }
+
+    @GetMapping("/audits") public List<Map<String, Object>> audits(Authentication a) { return svc.audits(ctx(a)); }
+    @PostMapping("/audits") public ResponseEntity<Map<String, Object>> startAudit(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.startAudit(ctx(a), b)); }
+    @PostMapping("/audits/{id}/scan") public Map<String, Object> scan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.scan(ctx(a), id, String.valueOf(b.get("tag"))); }
+    @PostMapping("/audits/{id}/close") public Map<String, Object> closeAudit(Authentication a, @PathVariable String id) { return svc.closeAudit(ctx(a), id); }
+
+    @GetMapping("/requests") public List<Map<String, Object>> requests(Authentication a, @RequestParam(defaultValue = "mine") String scope) { return svc.requests(ctx(a), scope); }
+    @PostMapping("/requests") public ResponseEntity<Map<String, Object>> request(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.request(ctx(a), b)); }
+    @PutMapping("/requests/{id}") public Map<String, Object> updateRequest(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.updateRequest(ctx(a), id, b); }
+
+    @GetMapping("/report") public Map<String, Object> report(Authentication a) { return svc.report(ctx(a)); }
+    @GetMapping(value = "/register.csv", produces = MediaType.TEXT_PLAIN_VALUE) public String csv(Authentication a) { return svc.registerCsv(ctx(a)); }
+}

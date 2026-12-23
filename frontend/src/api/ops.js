@@ -119,3 +119,48 @@ export const saveAiLimits = (body) => client.put("/ai-governance/limits", body).
 export const getAiUsage = (params) => client.get("/ai-governance/usage", { params }).then(unwrap);
 export const getAiFeedbackSummary = () => client.get("/ai-governance/feedback").then(unwrap);
 export const sendAiFeedback = (body) => client.post("/ai-governance/feedback", body);
+
+// ───────────── Expenses and travel ─────────────
+const ex = (m, u, b) => client[m](`/expense${u}`, b).then(unwrap);
+export const expMe = () => ex("get", "/me");
+export const expPolicy = () => ex("get", "/policy");
+export const expSavePolicy = (b) => ex("put", "/policy", b);
+export const expClaims = (scope, status) => client.get("/expense/claims", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const expNewClaim = (b) => ex("post", "/claims", b);
+export const expClaim = (id) => ex("get", `/claims/${id}`);
+export const expAddLine = (id, b) => ex("post", `/claims/${id}/lines`, b);
+export const expRemoveLine = (id, l) => client.delete(`/expense/claims/${id}/lines/${l}`).then(unwrap);
+export const expClaimAction = (id, a, b) => ex("post", `/claims/${id}/${a}`, b || {});
+export const expPayableCsv = () => client.get("/expense/payable.csv", { responseType: "text" }).then(unwrap);
+export const expAdvances = (scope) => client.get("/expense/advances", { params: { scope } }).then(unwrap);
+export const expNewAdvance = (b) => ex("post", "/advances", b);
+export const expAdvanceAction = (id, a, b) => ex("post", `/advances/${id}/${a}`, b || {});
+export const expBudgets = () => ex("get", "/budgets");
+export const expNewBudget = (b) => ex("post", "/budgets", b);
+export const expTrips = (scope) => client.get("/expense/trips", { params: { scope } }).then(unwrap);
+export const expNewTrip = (b) => ex("post", "/trips", b);
+export const expTripAction = (id, a, b) => ex("post", `/trips/${id}/${a}`, b || {});
+export const expImportCard = (csv) => ex("post", "/card-lines/import", { csv });
+export const expCardLines = (status) => client.get("/expense/card-lines", { params: status ? { status } : {} }).then(unwrap);
+export const expCardAction = (id, b) => ex("post", `/card-lines/${id}`, b);
+export const expAnalytics = (from, to) => client.get("/expense/analytics", { params: { from: from || "", to: to || "" } }).then(unwrap);
+export const expBillable = () => ex("get", "/billable");
+
+// ───────────── Assets and IT service ─────────────
+const as = (m, u, b) => client[m](`/assets${u}`, b).then(unwrap);
+export const astMe = () => as("get", "/me");
+export const astList = (p) => client.get("/assets/items", { params: p || {} }).then(unwrap);
+export const astSave = (id, b) => (id ? as("put", `/items/${id}`, b) : as("post", "/items", b));
+export const astGet = (id) => as("get", `/items/${id}`);
+export const astLabel = (id) => as("get", `/items/${id}/label`);
+export const astAction = (id, a, b) => as("post", `/items/${id}/${a}`, b || {});
+export const astCloseMaint = (mid, b) => as("post", `/maintenance/${mid}/close`, b || {});
+export const astAudits = () => as("get", "/audits");
+export const astStartAudit = (b) => as("post", "/audits", b);
+export const astScan = (id, tag) => as("post", `/audits/${id}/scan`, { tag });
+export const astCloseAudit = (id) => as("post", `/audits/${id}/close`, {});
+export const astRequests = (scope) => client.get("/assets/requests", { params: { scope } }).then(unwrap);
+export const astNewRequest = (b) => as("post", "/requests", b);
+export const astUpdateRequest = (id, b) => as("put", `/requests/${id}`, b);
+export const astReport = () => as("get", "/report");
+export const astCsv = () => client.get("/assets/register.csv", { responseType: "text" }).then(unwrap);

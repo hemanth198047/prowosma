@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** One error shape for the inventory and procurement controllers. */
-@RestControllerAdvice(basePackages = {"com.prowosma.backend.inventory", "com.prowosma.backend.procurement", "com.prowosma.backend.files", "com.prowosma.backend.chat", "com.prowosma.backend.schedule", "com.prowosma.backend.bi", "com.prowosma.backend.aigov"})
+@RestControllerAdvice(basePackages = {"com.prowosma.backend.inventory", "com.prowosma.backend.procurement", "com.prowosma.backend.files", "com.prowosma.backend.chat", "com.prowosma.backend.schedule", "com.prowosma.backend.bi", "com.prowosma.backend.aigov", "com.prowosma.backend.expense", "com.prowosma.backend.assets", "com.prowosma.backend.forms", "com.prowosma.backend.board", "com.prowosma.backend.commerce", "com.prowosma.backend.mfg", "com.prowosma.backend.field", "com.prowosma.backend.planning", "com.prowosma.backend.devqa"})
 public class OpsAdvice {
     @ExceptionHandler(OpsException.class)
     public ResponseEntity<Map<String, Object>> handle(OpsException e) {

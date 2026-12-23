@@ -648,6 +648,8 @@ const DEFAULT_FLAGS = [
   { key:"files",              label:"Files",               desc:"File library with folders, versions, share links and a recycle bin", group:"Business" },
   { key:"inventory",         label:"Inventory",           desc:"Items, warehouses, stock movements and counts", group:"Business" },
   { key:"procurement",       label:"Procurement",         desc:"Suppliers, purchase orders and goods receipts", group:"Business" },
+  { key:"expense", label:"Expenses", desc:"Expense claims, advances, travel requests and budgets, card statement lines", group:"Business" },
+  { key:"assets", label:"Assets and IT", desc:"Asset register, licences, check-out, maintenance, audits and IT service requests", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

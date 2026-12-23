@@ -10,6 +10,8 @@ import {
   Sparkles, Brain, Wand2, Tag, SlidersHorizontal, Building, ShieldCheck,
   KeyRound, Palette, Wrench, Code2, UserCircle, Settings, AlarmClock, Award, Handshake, Calculator, Contact, Boxes, ShoppingCart, FolderOpen, MessagesSquare, CalendarClock,
   Sparkles as AiGovIcon,
+  Receipt,
+  Laptop,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -32,6 +34,7 @@ export const NAV_TOP = [
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { to: "/expense", label: "Expenses", icon: Receipt },
 ];
 
 export const NAV_GROUPS = [
