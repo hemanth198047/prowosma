@@ -13,7 +13,7 @@ public final class RuleEngine {
     public static final Set<String> EVENTS = Set.of("LEAD_CREATED", "DEAL_CREATED", "DEAL_STAGE_CHANGED", "TICKET_CREATED", "LEAD_INACTIVE", "DEAL_INACTIVE");
     /** Events a daily job raises (the record is open and has had no activity or change for some days; conditions can test {@code daysInactive}). Not raised by a person's edit. */
     public static final Set<String> SCHEDULED_EVENTS = Set.of("LEAD_INACTIVE", "DEAL_INACTIVE");
-    public static final Set<String> ACTIONS = Set.of("CREATE_FOLLOW_UP", "ADD_TAG", "ASSIGN_OWNER");
+    public static final Set<String> ACTIONS = Set.of("CREATE_FOLLOW_UP", "ADD_TAG", "ASSIGN_OWNER", "SEND_EMAIL");
     public static final Set<String> OPS = Set.of("EQUALS", "NOT_EQUALS", "CONTAINS", "IN", "GT", "LT", "EXISTS");
 
     public record Condition(String field, String op, String value) {}
@@ -67,6 +67,12 @@ public final class RuleEngine {
                 }
                 case "ADD_TAG" -> { if (m.getOrDefault("tag", "").isBlank()) p.add("A tag action needs a tag."); }
                 case "ASSIGN_OWNER" -> { if (!CrmNormalize.validEmail(CrmNormalize.email(m.get("ownerEmail")))) p.add("Assigning needs a valid e-mail address."); }
+                case "SEND_EMAIL" -> {
+                    String to = m.getOrDefault("to", "").trim();
+                    if (!"OWNER".equalsIgnoreCase(to) && !CrmNormalize.validEmail(CrmNormalize.email(to))) p.add("An e-mail action goes to OWNER (the record's owner) or to a team member's e-mail address.");
+                    if (m.getOrDefault("subject", "").isBlank() || m.get("subject").length() > 150) p.add("An e-mail needs a subject of up to 150 characters.");
+                    if (m.getOrDefault("body", "").length() > 1000) p.add("An e-mail body can be up to 1000 characters.");
+                }
                 default -> { }
             }
         }

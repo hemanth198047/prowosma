@@ -5,7 +5,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 
 const EVENTS = { LEAD_CREATED: "A lead is created", DEAL_CREATED: "A deal is created", DEAL_STAGE_CHANGED: "A deal changes stage", TICKET_CREATED: "A ticket is created", LEAD_INACTIVE: "An open lead has had no activity (checked nightly; use the field daysInactive)", DEAL_INACTIVE: "An open deal has not changed (checked nightly; use the field daysInactive)" };
 const OPS = { EQUALS: "is", NOT_EQUALS: "is not", CONTAINS: "contains", IN: "is one of (a|b)", GT: "is more than", LT: "is less than", EXISTS: "is filled in" };
-const ACTIONS = { CREATE_FOLLOW_UP: "Create a follow-up", ADD_TAG: "Add a tag", ASSIGN_OWNER: "Assign to someone" };
+const ACTIONS = { CREATE_FOLLOW_UP: "Create a follow-up", ADD_TAG: "Add a tag", ASSIGN_OWNER: "Assign to someone", SEND_EMAIL: "E-mail a team member" };
 
 export default function AutomationView() {
   const { show } = useToast();
@@ -75,6 +75,13 @@ function RuleForm({ onClose, onSaved }) {
       <label className="crm-field"><span>Then</span><select value={action} onChange={(e) => setAction(e.target.value)}>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       {action === "CREATE_FOLLOW_UP" && <><input aria-label="Follow-up subject" placeholder="Follow-up subject" value={p.subject} onChange={(e) => setP({ ...p, subject: e.target.value })} required /><input aria-label="Due in days" type="number" min="0" max="365" value={p.dueInDays} onChange={(e) => setP({ ...p, dueInDays: e.target.value })} /></>}
       {action === "ADD_TAG" && <input aria-label="Tag" placeholder="Tag" value={p.tag} onChange={(e) => setP({ ...p, tag: e.target.value })} required />}
+      {action === "SEND_EMAIL" && (
+        <>
+          <input aria-label="E-mail to" placeholder="OWNER or a team member's e-mail" value={p.to || ""} onChange={(e) => setP({ ...p, to: e.target.value })} required />
+          <input aria-label="E-mail subject" placeholder="Subject" value={p.subject || ""} onChange={(e) => setP({ ...p, subject: e.target.value })} required />
+          <input aria-label="E-mail message" placeholder="Message (optional)" value={p.body || ""} onChange={(e) => setP({ ...p, body: e.target.value })} />
+        </>
+      )}
       {action === "ASSIGN_OWNER" && <input aria-label="Owner e-mail" type="email" placeholder="owner@company.com" value={p.ownerEmail} onChange={(e) => setP({ ...p, ownerEmail: e.target.value })} required />}
       {error && <p role="alert" className="crm-error">{error}</p>}
       <div className="crm-actions"><button type="submit" className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>

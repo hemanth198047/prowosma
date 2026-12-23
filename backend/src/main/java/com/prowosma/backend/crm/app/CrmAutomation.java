@@ -165,6 +165,12 @@ public class CrmAutomation {
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(rule.getId()).and("organizationId").is(ctx.org())), new Update().set("lastRunAt", run.getAt()), CrmAutomationRule.class);
     }
 
+    private com.prowosma.backend.service.EmailService mail;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMail(com.prowosma.backend.service.EmailService mail) { this.mail = mail; }
+
+    private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+
     private String act(CrmContext.Ctx ctx, CrmAutomationRule.Act a, String recordType, String recordId, Map<String, Object> facts) {
         Map<String, String> p = a.getParams() == null ? Map.of() : a.getParams();
         switch (a.getType()) {
@@ -198,6 +204,15 @@ public class CrmAutomation {
                 act.setCreatedAt(Instant.now()); act.setUpdatedAt(act.getCreatedAt());
                 store.mongo().insert(act);
                 return "created follow-up \"" + act.getSubject() + "\"";
+            }
+            case "SEND_EMAIL" -> {
+                // Only to people inside the workspace: a rule can't be used to mail customers or outsiders.
+                String to = "OWNER".equalsIgnoreCase(p.get("to").trim()) ? CrmNormalize.email(String.valueOf(facts.get("ownerEmail"))) : CrmNormalize.email(p.get("to"));
+                if (to == null || to.isBlank() || "null".equals(to) || members.findAllByEmailAndOrganizationId(to, ctx.org()).isEmpty()) throw CrmException.invalid("The e-mail recipient isn't a member of this workspace.");
+                if (mail == null) throw CrmException.invalid("E-mail isn't set up.");
+                String body = "<p>" + esc(p.getOrDefault("body", "")).replace("\n", "<br>") + "</p><p>Record: " + esc(recordType) + " " + esc(String.valueOf(facts.getOrDefault("name", facts.getOrDefault("subject", recordId)))) + "</p>";
+                if (!mail.sendHtmlEmailForWorkspace(ctx.org(), to, null, p.get("subject").trim(), body)) throw CrmException.invalid("The e-mail could not be sent.");
+                return "e-mailed " + to;
             }
             default -> throw CrmException.invalid("Unknown action.");
         }
