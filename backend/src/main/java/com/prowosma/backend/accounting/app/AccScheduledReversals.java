@@ -44,7 +44,7 @@ public class AccScheduledReversals {
         c.require(AccAction.POST_JOURNAL);
         AccJournalEntry e = entryId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(entryId)), AccJournalEntry.class);
         if (e == null) throw AccException.notFound("journal entry");
-        if (!"MANUAL".equals(e.getKind())) throw AccException.conflict("NOT_MANUAL", "Only manual journal entries can be reversed automatically.");
+        if (!List.of("MANUAL", "REVALUATION").contains(e.getKind())) throw AccException.conflict("NOT_MANUAL", "Only manual journal entries and currency revaluations can be reversed automatically.");
         String day = PostingGate.parse(date, "reversal date").toString();
         if (day.compareTo(e.getDate()) <= 0) throw AccException.invalid("REVERSAL_DATE", "The reversal date must be after the entry's date (" + e.getDate() + ").");
         if (mongo.exists(Query.query(org(c).and("reversesId").is(entryId)), AccJournalEntry.class))

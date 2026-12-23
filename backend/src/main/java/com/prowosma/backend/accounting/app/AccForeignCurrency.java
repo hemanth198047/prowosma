@@ -1,0 +1,190 @@
+package com.prowosma.backend.accounting.app;
+
+import com.prowosma.backend.accounting.core.*;
+import com.prowosma.backend.accounting.model.AccAccount;
+import com.prowosma.backend.accounting.model.AccExchangeRate;
+import com.prowosma.backend.accounting.model.AccJournalEntry;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/**
+ * Multi-currency for the general ledger (ACC-011, journal level).
+ * <ul>
+ * <li>Rates are dated, carry a source, and are never guessed: an entry dated before any rate, or more than {@link #MAX_RATE_AGE_DAYS} days after the latest one, is refused.</li>
+ * <li>An entry typed in a foreign currency balances in that currency, is converted line by line to the base currency at the rate in force on its date,
+ *     and balances in the base currency too (a rounding difference of at most one smallest unit per line is put on the largest opposite line and recorded on the entry).</li>
+ * <li>Revaluation brings the base-currency value of foreign balance-sheet accounts to the closing rate. A balance that has been settled to zero in the foreign
+ *     currency but still carries a base-currency amount is the realised gain or loss, booked as its own entry that is never reversed. The unrealised entry can be reversed automatically on a later date.</li>
+ * </ul>
+ * Not covered: invoices, bills, receipts and payments are still base-currency only.
+ */
+@Component
+public class AccForeignCurrency {
+    public static final int MAX_RATE_AGE_DAYS = 31;
+    private final MongoTemplate mongo;
+    private final AccPeriods periods;
+    private final AccJournals journals;
+    private final AccScheduledReversals reversals;
+    private final AccAudit audit;
+
+    public AccForeignCurrency(MongoTemplate mongo, AccPeriods periods, AccJournals journals, AccScheduledReversals reversals, AccAudit audit) {
+        this.mongo = mongo; this.periods = periods; this.journals = journals; this.reversals = reversals; this.audit = audit;
+    }
+
+    private static Criteria org(AccContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
+
+    private String foreign(AccContext.Ctx c, String currency) {
+        String cur = currency == null ? "" : currency.trim().toUpperCase(Locale.ROOT);
+        if (!AccMoney.validCurrency(cur)) throw AccException.invalid("CURRENCY", "Choose a three-letter currency code, for example USD.");
+        if (cur.equals(periods.settings(c).getBaseCurrency())) throw AccException.invalid("BASE_CURRENCY", cur + " is this workspace's own currency. It needs no exchange rate.");
+        return cur;
+    }
+
+    public AccExchangeRate setRate(AccContext.Ctx c, String currency, String date, BigDecimal rate, String source) {
+        c.require(AccAction.MANAGE_ACCOUNTS);
+        String cur = foreign(c, currency);
+        String d = PostingGate.parse(date, "date").toString();
+        if (rate == null || rate.signum() <= 0) throw AccException.invalid("RATE", "The rate must be greater than zero.");
+        if (rate.stripTrailingZeros().scale() > 8) throw AccException.invalid("RATE", "A rate can have at most 8 decimals.");
+        String src = source == null ? "" : source.trim();
+        if (src.length() < 3 || src.length() > 200) throw AccException.invalid("RATE_SOURCE", "Say where this rate comes from (3 to 200 characters), for example the bank or the published rate.");
+        AccExchangeRate cur0 = mongo.findOne(Query.query(org(c).and("currency").is(cur).and("date").is(d)), AccExchangeRate.class);
+        if (cur0 != null) {
+            if (mongo.exists(Query.query(org(c).and("foreignCurrency").is(cur).and("rateDate").is(d)), AccJournalEntry.class))
+                throw AccException.conflict("RATE_IN_USE", "Entries have already been posted at the " + cur + " rate for " + d + ", so it can't be changed.");
+            mongo.remove(cur0);
+        }
+        AccExchangeRate r = new AccExchangeRate();
+        r.setOrganizationId(c.org()); r.setCurrency(cur); r.setDate(d); r.setRate(rate); r.setSource(src); r.setEnteredBy(c.email()); r.setCreatedAt(Instant.now());
+        try { r = mongo.insert(r); }
+        catch (DuplicateKeyException dup) { throw AccException.conflict("TRY_AGAIN", "Another rate was entered at the same moment. Please try again."); }
+        audit.record(c, "EXCHANGE_RATE_SET", "EXCHANGE_RATE", r.getId(), Map.of("currency", cur, "date", d, "rate", rate.toPlainString(), "source", src));
+        return r;
+    }
+
+    public List<AccExchangeRate> rates(AccContext.Ctx c, String currency) {
+        c.require(AccAction.READ);
+        Criteria cr = org(c);
+        if (currency != null && !currency.isBlank()) cr = cr.and("currency").is(currency.trim().toUpperCase(Locale.ROOT));
+        return mongo.find(Query.query(cr).with(Sort.by(Sort.Order.asc("currency"), Sort.Order.desc("date"))).limit(500), AccExchangeRate.class);
+    }
+
+    /** The latest rate on or before the date. Refuses rather than guessing when there is none, or it is too old to trust. */
+    public AccExchangeRate rateOn(AccContext.Ctx c, String currency, String date) {
+        AccExchangeRate r = mongo.findOne(Query.query(org(c).and("currency").is(currency).and("date").lte(date)).with(Sort.by(Sort.Direction.DESC, "date")), AccExchangeRate.class);
+        if (r == null) throw AccException.conflict("RATE_MISSING", "There is no " + currency + " exchange rate on or before " + date + ". Enter one first.").with("currency", currency).with("date", date);
+        if (ChronoUnit.DAYS.between(LocalDate.parse(r.getDate()), LocalDate.parse(date)) > MAX_RATE_AGE_DAYS)
+            throw AccException.conflict("RATE_STALE", "The latest " + currency + " rate is from " + r.getDate() + ", more than " + MAX_RATE_AGE_DAYS + " days before " + date + ". Enter a current rate.").with("currency", currency).with("date", date);
+        return r;
+    }
+
+    /** Converts one amount to the base currency at a rate: half-up at the base currency's own number of decimals. */
+    public static BigDecimal toBase(BigDecimal foreignAmount, BigDecimal rate, String baseCurrency) {
+        return foreignAmount.multiply(rate).setScale(AccMoney.digits(baseCurrency), RoundingMode.HALF_UP);
+    }
+
+    /** Posts an entry typed in a foreign currency. Lines carry foreign amounts; the stored entry carries both. */
+    public AccJournalEntry post(AccContext.Ctx c, String currency, String date, String memo, String reference, String key, List<JournalRules.LineIn> lines) {
+        c.require(AccAction.POST_JOURNAL);
+        String cur = foreign(c, currency);
+        String base = periods.settings(c).getBaseCurrency();
+        JournalRules.Checked inForeign = JournalRules.check(lines, cur);           // balances in the foreign currency, at its scale
+        String d = PostingGate.parse(date, "date").toString();
+        AccExchangeRate rate = rateOn(c, cur, d);
+        List<JournalRules.LineIn> in = inForeign.lines();
+        List<BigDecimal[]> amounts = new ArrayList<>();
+        BigDecimal[] bd = new BigDecimal[in.size()], bc = new BigDecimal[in.size()];
+        BigDecimal debits = BigDecimal.ZERO, credits = BigDecimal.ZERO;
+        for (int i = 0; i < in.size(); i++) {
+            JournalRules.LineIn l = in.get(i);
+            bd[i] = l.debit().signum() > 0 ? toBase(l.debit(), rate.getRate(), base) : BigDecimal.ZERO;
+            bc[i] = l.credit().signum() > 0 ? toBase(l.credit(), rate.getRate(), base) : BigDecimal.ZERO;
+            debits = debits.add(bd[i]); credits = credits.add(bc[i]);
+            amounts.add(new BigDecimal[]{ l.debit().signum() > 0 ? l.debit() : null, l.credit().signum() > 0 ? l.credit() : null });
+        }
+        BigDecimal diff = debits.subtract(credits), unit = BigDecimal.ONE.movePointLeft(AccMoney.digits(base));
+        BigDecimal rounding = null;
+        if (diff.signum() != 0) {
+            if (diff.abs().compareTo(unit.multiply(BigDecimal.valueOf(in.size()))) > 0) throw AccException.conflict("FX_ROUNDING", "The converted amounts differ by more than rounding allows. Check the lines.");
+            // Too much debit: raise the biggest credit; too much credit: raise the biggest debit. The foreign amounts stay exactly as typed.
+            boolean raiseCredit = diff.signum() > 0;
+            int at = -1;
+            for (int i = 0; i < in.size(); i++) {
+                BigDecimal v = raiseCredit ? bc[i] : bd[i];
+                if (v.signum() > 0 && (at < 0 || v.compareTo(raiseCredit ? bc[at] : bd[at]) > 0)) at = i;
+            }
+            if (at < 0) throw AccException.conflict("FX_ROUNDING", "The converted amounts don't balance and there is no line to carry the rounding.");
+            if (raiseCredit) bc[at] = bc[at].add(diff); else bd[at] = bd[at].add(diff.negate());
+            rounding = diff.abs();
+        }
+        List<JournalRules.LineIn> baseLines = new ArrayList<>();
+        for (int i = 0; i < in.size(); i++) baseLines.add(new JournalRules.LineIn(in.get(i).accountId(), bd[i], bc[i], in.get(i).description()));
+        return journals.postForeign(c, "MANUAL", d, memo, reference, key, baseLines, new AccJournals.Foreign(cur, rate.getRate(), rate.getDate(), rounding, amounts));
+    }
+
+    public record Revaluation(String currency, String asOf, String rate, String rateDate, AccJournalEntry unrealised, AccJournalEntry realised, AccScheduledReversalInfo reversal) {}
+    public record AccScheduledReversalInfo(String on, String status) {}
+
+    /**
+     * Revalues every asset and liability account that holds {@code currency} to the rate in force on {@code asOf}. Running it again for the same
+     * day returns the same entries. {@code reverseOn} (optional, after asOf) schedules the unrealised entry to be reversed automatically.
+     */
+    public Revaluation revalue(AccContext.Ctx c, String currency, String asOf, String unrealisedAccountId, String realisedAccountId, String reverseOn) {
+        c.require(AccAction.POST_JOURNAL);
+        String cur = foreign(c, currency);
+        String base = periods.settings(c).getBaseCurrency();
+        String d = PostingGate.parse(asOf, "date").toString();
+        if (unrealisedAccountId == null || unrealisedAccountId.isBlank()) throw AccException.invalid("GAIN_LOSS_ACCOUNT", "Choose the account that takes exchange gains and losses.");
+        AccExchangeRate rate = rateOn(c, cur, d);
+
+        Map<String, BigDecimal> foreignBal = new LinkedHashMap<>(), baseBal = new LinkedHashMap<>();
+        for (AccJournalEntry e : mongo.find(Query.query(org(c).and("foreignCurrency").is(cur).and("date").lte(d)), AccJournalEntry.class)) {
+            for (AccJournalEntry.Line l : e.getLines()) {
+                if (!"ASSET".equals(l.getRootType()) && !"LIABILITY".equals(l.getRootType())) continue;   // income and expense lines are not revalued
+                BigDecimal fd = nz(l.getForeignDebit()).subtract(nz(l.getForeignCredit()));
+                BigDecimal bd = nz(l.getDebit()).subtract(nz(l.getCredit()));
+                foreignBal.merge(l.getAccountId(), fd, BigDecimal::add);
+                baseBal.merge(l.getAccountId(), bd, BigDecimal::add);
+            }
+        }
+        List<JournalRules.LineIn> unreal = new ArrayList<>(), real = new ArrayList<>();
+        BigDecimal netUnreal = BigDecimal.ZERO, netReal = BigDecimal.ZERO;
+        for (String acc : foreignBal.keySet()) {
+            BigDecimal f = foreignBal.get(acc), b = baseBal.get(acc);
+            boolean settled = f.signum() == 0;
+            BigDecimal adj = (settled ? BigDecimal.ZERO : toBase(f, rate.getRate(), base)).subtract(b);
+            if (adj.signum() == 0) continue;
+            JournalRules.LineIn line = adj.signum() > 0 ? new JournalRules.LineIn(acc, adj, BigDecimal.ZERO, "Revaluation at " + rate.getRate().toPlainString())
+                                                        : new JournalRules.LineIn(acc, BigDecimal.ZERO, adj.negate(), "Revaluation at " + rate.getRate().toPlainString());
+            if (settled) { real.add(line); netReal = netReal.add(adj); } else { unreal.add(line); netUnreal = netUnreal.add(adj); }
+        }
+        String realAcc = realisedAccountId == null || realisedAccountId.isBlank() ? unrealisedAccountId : realisedAccountId;
+        AccJournals.Foreign tag = new AccJournals.Foreign(cur, rate.getRate(), rate.getDate(), null, null);
+        AccJournalEntry u = unreal.isEmpty() ? null : journals.postForeign(c, "REVALUATION", d, "Revaluation of " + cur + " balances at " + d, cur, "fx-reval:" + cur + ":" + d, withGainLoss(unreal, unrealisedAccountId, netUnreal), tag);
+        AccJournalEntry r = real.isEmpty() ? null : journals.postForeign(c, "FX_REALISED", d, "Realised exchange difference on settled " + cur + " balances at " + d, cur, "fx-real:" + cur + ":" + d, withGainLoss(real, realAcc, netReal), tag);
+        AccScheduledReversalInfo rev = null;
+        if (u != null && reverseOn != null && !reverseOn.isBlank()) { var s = reversals.schedule(c, u.getId(), reverseOn); rev = new AccScheduledReversalInfo(s.getReverseOn(), s.getStatus()); }
+        return new Revaluation(cur, d, rate.getRate().toPlainString(), rate.getDate(), u, r, rev);
+    }
+
+    private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
+
+    /** The offset to the gain/loss account: the opposite of everything adjusted. */
+    private static List<JournalRules.LineIn> withGainLoss(List<JournalRules.LineIn> lines, String gainLossAccount, BigDecimal netAdjustment) {
+        List<JournalRules.LineIn> out = new ArrayList<>(lines);
+        if (netAdjustment.signum() > 0) out.add(new JournalRules.LineIn(gainLossAccount, BigDecimal.ZERO, netAdjustment, "Exchange gain / loss"));
+        else if (netAdjustment.signum() < 0) out.add(new JournalRules.LineIn(gainLossAccount, netAdjustment.negate(), BigDecimal.ZERO, "Exchange gain / loss"));
+        return out;
+    }
+}

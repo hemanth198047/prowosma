@@ -35,8 +35,10 @@ public class AccountingController {
     private final AccReconciliations recs;
     private final AccStatements statements;
     private final AccScheduledReversals reversals;
+    private final AccForeignCurrency fx;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements) { this.statements = statements;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements, AccForeignCurrency fx) { this.statements = statements;
+        this.fx = fx;
         this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs; this.reversals = reversals;
     }
 
@@ -111,6 +113,26 @@ public class AccountingController {
         if (b.lines() != null) for (LineBody l : b.lines()) lines.add(l == null ? null : new JournalRules.LineIn(l.accountId(), l.debit(), l.credit(), l.description()));
         String key = headerKey != null && !headerKey.isBlank() ? headerKey : b.idempotencyKey();
         return ResponseEntity.status(HttpStatus.CREATED).body(journals.post(ctx(a), b.date(), b.memo(), b.reference(), key, lines));
+    }
+
+    // ── foreign currency (ACC-011, journal level) ──
+    public record RateBody(String currency, String date, BigDecimal rate, String source) {}
+    public record ForeignPostBody(String currency, String date, String memo, String reference, String idempotencyKey, List<LineBody> lines) {}
+    public record RevalueBody(String currency, String asOf, String unrealisedAccountId, String realisedAccountId, String reverseOn) {}
+
+    @GetMapping("/exchange-rates") public List<com.prowosma.backend.accounting.model.AccExchangeRate> rates(Authentication a, @RequestParam(required = false) String currency) { return fx.rates(ctx(a), currency); }
+    @PostMapping("/exchange-rates") public ResponseEntity<com.prowosma.backend.accounting.model.AccExchangeRate> setRate(Authentication a, @RequestBody RateBody b) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(fx.setRate(ctx(a), b.currency(), b.date(), b.rate(), b.source()));
+    }
+    @PostMapping("/journals/foreign")
+    public ResponseEntity<AccJournalEntry> postForeign(Authentication a, @RequestBody ForeignPostBody b, @RequestHeader(value = "Idempotency-Key", required = false) String headerKey) {
+        List<JournalRules.LineIn> lines = new ArrayList<>();
+        if (b.lines() != null) for (LineBody l : b.lines()) lines.add(l == null ? null : new JournalRules.LineIn(l.accountId(), l.debit(), l.credit(), l.description()));
+        String key = headerKey != null && !headerKey.isBlank() ? headerKey : b.idempotencyKey();
+        return ResponseEntity.status(HttpStatus.CREATED).body(fx.post(ctx(a), b.currency(), b.date(), b.memo(), b.reference(), key, lines));
+    }
+    @PostMapping("/fx/revalue") public AccForeignCurrency.Revaluation revalue(Authentication a, @RequestBody RevalueBody b) {
+        return fx.revalue(ctx(a), b.currency(), b.asOf(), b.unrealisedAccountId(), b.realisedAccountId(), b.reverseOn());
     }
 
     // ── draft journals (maker-checker) ──

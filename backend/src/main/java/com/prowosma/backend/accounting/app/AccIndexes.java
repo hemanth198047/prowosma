@@ -28,6 +28,8 @@ public class AccIndexes {
     public void ensureAll() {
         try {
             mongo.indexOps("acc_statement_lines").ensureIndex(on(false, "organizationId", "accountId", "date"));
+            mongo.indexOps("acc_exchange_rates").ensureIndex(on(true, "organizationId", "currency", "date"));
+            mongo.indexOps("acc_journal_entries").ensureIndex(on(false, "organizationId", "foreignCurrency", "date"));
             mongo.indexOps("acc_accounts").ensureIndex(on(true, "organizationId", "code"));
             mongo.indexOps("acc_fiscal_years").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("acc_settings").ensureIndex(on(true, "organizationId"));

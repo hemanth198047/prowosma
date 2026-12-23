@@ -29,6 +29,11 @@ public class AccJournalEntry {
     private String memo;
     private String reference;
     private String currency;
+    /** Set when the entry was entered in another currency: that currency, the rate to the base currency, the date of that rate and any cent-level rounding moved onto a line so the base amounts balance. Null for ordinary entries (= base currency, rate 1). */
+    private String foreignCurrency;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeRate;
+    private String rateDate;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal roundingAdjustment;
     private List<Line> lines = new ArrayList<>();
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal total;
     /** The caller's key (or a generated one): the same key can never post twice. */
@@ -50,5 +55,8 @@ public class AccJournalEntry {
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal debit = BigDecimal.ZERO;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal credit = BigDecimal.ZERO;
         private String description;
+        /** The amount in the entry's foreign currency (null on ordinary entries). The debit/credit above are always in the base currency. */
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal foreignDebit;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal foreignCredit;
     }
 }

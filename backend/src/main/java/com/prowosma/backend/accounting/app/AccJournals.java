@@ -61,7 +61,19 @@ public class AccJournals {
         return reverseEntry(c, load(c, entryId), date, memo);
     }
 
+    /** What makes an entry foreign: its currency, the rate used (and the date of that rate), cent rounding moved onto a line, and the foreign amount of each line (null on a revaluation). */
+    public record Foreign(String currency, java.math.BigDecimal rate, String rateDate, java.math.BigDecimal rounding, List<java.math.BigDecimal[]> amounts) {}
+
+    /** Posts an entry whose lines were entered in a foreign currency and converted to the base currency. Same checks as any entry. */
+    public AccJournalEntry postForeign(AccContext.Ctx c, String kind, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> baseLines, Foreign f) {
+        return postKind(c, kind, date, memo, reference, idempotencyKey, baseLines, f);
+    }
+
     private AccJournalEntry postKind(AccContext.Ctx c, String kind, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> lines) {
+        return postKind(c, kind, date, memo, reference, idempotencyKey, lines, null);
+    }
+
+    private AccJournalEntry postKind(AccContext.Ctx c, String kind, String date, String memo, String reference, String idempotencyKey, List<JournalRules.LineIn> lines, Foreign f) {
         c.require(AccAction.POST_JOURNAL);
         AccSettings settings = periods.settings(c);
         JournalRules.Checked checked = JournalRules.check(lines, settings.getBaseCurrency());
@@ -69,7 +81,7 @@ public class AccJournals {
         if (key.length() > 100) throw AccException.invalid("IDEMPOTENCY_KEY", "The idempotency key is limited to 100 characters.");
         String m = clip(memo, 500, "memo"), ref = clip(reference, 100, "reference");
         String d = PostingGate.parse(date, "date").toString();
-        String fp = fingerprint(d, settings.getBaseCurrency(), m, ref, checked.lines());
+        String fp = fingerprint(d, settings.getBaseCurrency(), m, ref, checked.lines()) + foreignPrint(f);
 
         AccJournalEntry again = byKey(c, key);
         if (again != null) return replay(again, fp);
@@ -87,7 +99,7 @@ public class AccJournals {
             if ("MANUAL".equals(kind) && a.getId().equals(settings.getPayablesAccountId()))
                 throw AccException.invalid("CONTROL_ACCOUNT", a.getCode() + " " + a.getName() + " is the payables control account. Enter a bill or record a payment instead of a manual entry.");
         }
-        return insert(c, build(c, d, m, ref, key, fp, settings.getBaseCurrency(), checked.lines(), checked.total(), accounts, kind, null), "JOURNAL_POSTED");
+        return insert(c, build(c, d, m, ref, key, fp, settings.getBaseCurrency(), checked.lines(), checked.total(), accounts, kind, null, f), "JOURNAL_POSTED");
     }
 
     /** Posts the opposite of an entry. Asking again returns the reversal that already exists. */
@@ -115,8 +127,18 @@ public class AccJournals {
         Map<String, AccAccount> accounts = accountsFor(c, checked.lines());
         String m = clip(memo, 500, "memo");
         if (m == null) m = "Reversal of " + orig.getLabel();
-        String fp = fingerprint(d, orig.getCurrency(), m, orig.getLabel(), checked.lines());
-        return insert(c, build(c, d, m, orig.getLabel(), key, fp, orig.getCurrency(), checked.lines(), checked.total(), accounts, "REVERSAL", orig.getId()), "JOURNAL_REVERSED");
+        Foreign f = null;
+        if (orig.getForeignCurrency() != null) {
+            List<java.math.BigDecimal[]> amounts = null;
+            if (orig.getLines().stream().anyMatch(l -> l.getForeignDebit() != null || l.getForeignCredit() != null)) {
+                amounts = new ArrayList<>();
+                for (AccJournalEntry.Line l : orig.getLines()) amounts.add(new java.math.BigDecimal[]{ l.getForeignCredit(), l.getForeignDebit() });
+            }
+            java.math.BigDecimal r = orig.getRoundingAdjustment() == null ? null : orig.getRoundingAdjustment().negate();
+            f = new Foreign(orig.getForeignCurrency(), orig.getExchangeRate(), orig.getRateDate(), r, amounts);
+        }
+        String fp = fingerprint(d, orig.getCurrency(), m, orig.getLabel(), checked.lines()) + foreignPrint(f);
+        return insert(c, build(c, d, m, orig.getLabel(), key, fp, orig.getCurrency(), checked.lines(), checked.total(), accounts, "REVERSAL", orig.getId(), f), "JOURNAL_REVERSED");
     }
 
     /**
@@ -246,7 +268,12 @@ public class AccJournals {
     static AccJournalEntry fit(AccJournalEntry e) {
         String cur = e.getCurrency();
         e.setTotal(AccMoney.fit(e.getTotal(), cur));
-        for (AccJournalEntry.Line l : e.getLines()) { l.setDebit(AccMoney.fit(l.getDebit(), cur)); l.setCredit(AccMoney.fit(l.getCredit(), cur)); }
+        String fc = e.getForeignCurrency();
+        for (AccJournalEntry.Line l : e.getLines()) {
+            l.setDebit(AccMoney.fit(l.getDebit(), cur)); l.setCredit(AccMoney.fit(l.getCredit(), cur));
+            if (fc != null) { l.setForeignDebit(AccMoney.fit(l.getForeignDebit(), fc)); l.setForeignCredit(AccMoney.fit(l.getForeignCredit(), fc)); }
+        }
+        if (fc != null && e.getRoundingAdjustment() != null) e.setRoundingAdjustment(AccMoney.fit(e.getRoundingAdjustment(), cur));
         return e;
     }
 
@@ -266,15 +293,31 @@ public class AccJournals {
 
     private AccJournalEntry build(AccContext.Ctx c, String date, String memo, String ref, String key, String fp, String currency, List<JournalRules.LineIn> lines,
                                   java.math.BigDecimal total, Map<String, AccAccount> accounts, String kind, String reverses) {
+        return build(c, date, memo, ref, key, fp, currency, lines, total, accounts, kind, reverses, null);
+    }
+
+    private static String foreignPrint(Foreign f) {
+        if (f == null) return "";
+        StringBuilder sb = new StringBuilder("|FX|").append(f.currency()).append('|').append(f.rate().toPlainString()).append('|').append(f.rateDate());
+        if (f.amounts() != null) for (java.math.BigDecimal[] a : f.amounts()) sb.append('|').append(a[0] == null ? "" : a[0].toPlainString()).append('/').append(a[1] == null ? "" : a[1].toPlainString());
+        return sb.toString();
+    }
+
+    private AccJournalEntry build(AccContext.Ctx c, String date, String memo, String ref, String key, String fp, String currency, List<JournalRules.LineIn> lines,
+                                  java.math.BigDecimal total, Map<String, AccAccount> accounts, String kind, String reverses, Foreign f) {
         AccJournalEntry e = new AccJournalEntry();
         e.setOrganizationId(c.org()); e.setDate(date); e.setMemo(memo); e.setReference(ref); e.setCurrency(currency); e.setTotal(total);
         e.setIdempotencyKey(key); e.setFingerprint(fp); e.setKind(kind); e.setReversesId(reverses); e.setCreatedBy(c.email()); e.setCreatedAt(Instant.now());
+        if (f != null) { e.setForeignCurrency(f.currency()); e.setExchangeRate(f.rate()); e.setRateDate(f.rateDate()); e.setRoundingAdjustment(f.rounding()); }
+        int idx = 0;
         for (JournalRules.LineIn l : lines) {
             AccAccount a = accounts.get(l.accountId());
             if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "One of the accounts doesn't exist in this workspace.");
             AccJournalEntry.Line x = new AccJournalEntry.Line();
             x.setAccountId(a.getId()); x.setAccountCode(a.getCode()); x.setAccountName(a.getName()); x.setRootType(a.getRootType());
             x.setDebit(l.debit()); x.setCredit(l.credit()); x.setDescription(l.description());
+            if (f != null && f.amounts() != null) { x.setForeignDebit(f.amounts().get(idx)[0]); x.setForeignCredit(f.amounts().get(idx)[1]); }
+            idx++;
             e.getLines().add(x);
         }
         return e;

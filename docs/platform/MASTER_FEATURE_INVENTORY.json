@@ -732,10 +732,10 @@
       ],
       "date_researched": "2026-12-17",
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
-      "status": "NOT_STARTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Needs a specialist-reviewed design; base currency is currently fixed once an entry exists"
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend AccountingForeignCurrencyApiTest (7) passed 2026-12-23 against in-memory Mongo",
+      "limitations": "PARTIAL: dated sourced rates (refused when missing or over 31 days old), foreign-currency manual journals converted line by line with recorded rounding, revaluation of asset/liability accounts with scheduled reversal, realised difference on balances settled to zero. NOT done: invoices, bills, receipts and payments are still base-currency only; no per-party foreign balances; no UI; no rate import; base currency still fixed once an entry exists; reports show base amounts only."
     },
     {
       "id": "ACC-012",
