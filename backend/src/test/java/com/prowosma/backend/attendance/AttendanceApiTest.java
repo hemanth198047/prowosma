@@ -1,5 +1,6 @@
 package com.prowosma.backend.attendance;
 
+import com.prowosma.backend.attendance.model.AttendanceSettings;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prowosma.backend.attendance.app.AttendanceService;
@@ -285,6 +286,9 @@ class AttendanceApiTest extends TwoWorkspaceTestBase {
     @Test
     void aForgottenClockOutIsClosedAutomatically_andFlagged() throws Exception {
         enable();
+        AttendanceSettings limit = service.settings(workspaceId);
+        limit.setAutoClockOutHours(16);
+        mongoTemplate.save(limit);
         call(post(BASE + "/me/clock-in"), memberToken(), "{\"workMode\":\"REMOTE\"}", 200);
         AttendanceLog log = storedLog(memberEmail, today());
         log.getSessions().get(0).setIn(Instant.now().minus(Duration.ofHours(20)));
@@ -296,6 +300,20 @@ class AttendanceApiTest extends TwoWorkspaceTestBase {
         assertThat(closed.isAutoClosed()).isTrue();
         assertThat(closed.getSessions().get(0).getSource()).isEqualTo("AUTO_CLOSED");
         assertThat(closed.getWorkedMinutes()).isEqualTo(16 * 60);
+    }
+
+    @Test
+    void byDefaultNobodyIsClockedOutAutomatically() throws Exception {
+        enable();
+        call(post(BASE + "/me/clock-in"), memberToken(), "{\"workMode\":\"REMOTE\"}", 200);
+        AttendanceLog log = storedLog(memberEmail, today());
+        log.getSessions().get(0).setIn(Instant.now().minus(Duration.ofHours(30)));
+        log.setExpectedEnd(null);
+        mongoTemplate.save(log);
+        assertThat(service.autoClose(Instant.now())).isZero();
+        AttendanceLog still = storedLog(memberEmail, today());
+        assertThat(still.getState()).isEqualTo("WORKING");
+        assertThat(still.isAutoClosed()).isFalse();
     }
 
     // ── leave, absence, overtime, comp-off ──────────────────────────────
