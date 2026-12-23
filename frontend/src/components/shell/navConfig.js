@@ -13,6 +13,7 @@ import {
   Receipt,
   Laptop,
   PenTool,
+  Store,
 } from "lucide-react";
 
 // gate: { can: "<capability>" } (access context) or { cando: "<action>" } (role)
@@ -35,6 +36,7 @@ export const NAV_TOP = [
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },
+  { to: "/commerce", label: "Shop", icon: Store },
   { to: "/board", label: "Whiteboards", icon: PenTool },
   { to: "/forms", label: "Forms", icon: ClipboardList },
   { to: "/expense", label: "Expenses", icon: Receipt },

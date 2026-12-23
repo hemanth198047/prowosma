@@ -32,6 +32,9 @@ public class OpsModuleIndexes {
         try { mongo.indexOps("frm_drafts").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expiresAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("draft expiry index could not be created"); }
         ix("brd_boards", false, "organizationId", "archived"); ix("brd_elements", false, "organizationId", "boardId", "rev"); ix("brd_comments", false, "organizationId", "boardId"); ix("brd_snapshots", false, "organizationId", "boardId");
         ix("brd_votes", false, "boardId", "round");
+        ix("cm_stores", true, "slug"); ix("cm_products", true, "storeId", "slug"); ix("cm_pages", true, "storeId", "slug"); ix("cm_coupons", true, "organizationId", "code"); ix("cm_orders", true, "organizationId", "number"); ix("cm_orders", false, "storeId", "number"); ix("cm_orders", false, "organizationId", "status");
+        ix("cm_returns", false, "orderId"); ix("cm_carts", false, "organizationId", "converted", "updatedAt");
+        ix("cm_sales", true, "organizationId", "registerId", "clientId"); ix("cm_sales", false, "sessionId"); ix("cm_sales", true, "organizationId", "number"); ix("cm_giftcards", true, "organizationId", "_h_code");
         ix("ast_requests", true, "organizationId", "number"); ix("ops_audit", false, "organizationId", "type", "refId", "at");
     }
 }

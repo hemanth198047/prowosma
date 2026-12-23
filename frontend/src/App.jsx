@@ -92,6 +92,9 @@ const AssetsPage = lazy(() => import("./pages/AssetsPage.jsx"));
 const FormsPage = lazy(() => import("./pages/FormsPage.jsx"));
 const FormFillPage = lazy(() => import("./pages/FormFillPage"));
 const BoardPage = lazy(() => import("./pages/BoardPage.jsx"));
+const CommercePage = lazy(() => import("./pages/CommercePage.jsx"));
+const PosPage = lazy(() => import("./pages/PosPage"));
+const ShopPage = lazy(() => import("./pages/ShopPage"));
 const BusinessOverviewPage = lazy(() => import("./pages/BusinessOverviewPage"));
 const AiGovernancePage = lazy(() => import("./pages/AiGovernancePage"));
 const AutomationHubPage = lazy(() => import("./pages/AutomationHubPage"));
@@ -387,7 +390,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -467,6 +470,8 @@ function AppShell() {
       "/accounting":        "Accounting",
       "/hr":                "HR",
       "/business-overview": "Business overview",
+      "/pos": "Point of sale",
+      "/commerce": "Shop",
       "/board": "Whiteboards",
       "/forms": "Forms",
       "/assets": "Assets and IT",
@@ -528,6 +533,7 @@ function AppShell() {
         <Route path="/invite/accept" element={<AcceptInvite />} />
         <Route path="/auth/magic" element={<MagicLogin />} />
         <Route path="/f/:key" element={<Suspense fallback={null}><FormFillPage publicMode /></Suspense>} />
+        <Route path="/shop/:slug" element={<Suspense fallback={null}><ShopPage /></Suspense>} />
         <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
         <Route path="/book/:publicId" element={<Suspense fallback={null}><BookingPage /></Suspense>} />
         <Route path="/booking/cancel/:token" element={<Suspense fallback={null}><CancelBookingPage /></Suspense>} />
@@ -643,6 +649,8 @@ function AppShell() {
                   <Route path="/forms" element={<ProtectedRoute><FormsPage /></ProtectedRoute>} />
                   <Route path="/forms/fill/:id" element={<ProtectedRoute><FormFillPage /></ProtectedRoute>} />
                   <Route path="/board" element={<ProtectedRoute><BoardPage /></ProtectedRoute>} />
+                  <Route path="/commerce" element={<ProtectedRoute><CommercePage /></ProtectedRoute>} />
+                  <Route path="/pos" element={<ProtectedRoute><PosPage /></ProtectedRoute>} />
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
                   <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />
