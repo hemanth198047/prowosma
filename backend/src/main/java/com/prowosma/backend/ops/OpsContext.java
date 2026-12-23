@@ -63,7 +63,8 @@ public class OpsContext {
         else role = members.findAllByEmailAndOrganizationId(email, org).stream().findFirst().map(TeamMember::getRole).orElse("NONE");
         if ("NONE".equals(role)) throw OpsException.forbidden("You aren't a member of this workspace.");
         boolean manager = "OWNER".equals(role) || "ADMIN".equals(role)
-                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e)), OpsRole.class);
+                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e)), OpsRole.class)
+                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e).and("status").is("ACTIVE").and("expiresOn").gte(java.time.LocalDate.now().toString())), "sg_grants");
         return new Ctx(org, e, module, manager);
     }
 }

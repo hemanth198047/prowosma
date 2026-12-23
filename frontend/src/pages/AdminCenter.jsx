@@ -659,6 +659,7 @@ const DEFAULT_FLAGS = [
   { key:"devqa", label:"Development and QA", desc:"Issues, sprints, releases, tests, builds and incidents", group:"Business" },
   { key:"subscriptions", label:"Subscriptions", desc:"Recurring plans you sell to customers", group:"Business" },
   { key:"lowcode", label:"App builder", desc:"Build your own business apps with tables, formulas, rules and approval", group:"Business" },
+  { key:"secgov", label:"Security and governance", desc:"Security and governance records", group:"Business" },
   { key:"hr",                label:"HR",                  desc:"Employee records, departments, designations, reporting lines and the HR org chart", group:"Business" },
   { key:"payroll",           label:"Payroll",             desc:"Monthly payroll runs and payslips (needs HR on). Salary is visible only to payroll administrators and to each person for their own payslips", group:"Business" },
 ];

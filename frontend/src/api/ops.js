@@ -390,3 +390,23 @@ export const lcApproval = (id, rid, env, action, note) => client.post(`/lowcode/
 export const lcDashboard = (id, name, env) => client.get(`/lowcode/apps/${id}/dashboards/${encodeURIComponent(name)}`, { params: { env } }).then(unwrap);
 export const lcNotifications = () => lc("get", "/notifications");
 export const lcTry = (expr, values) => lc("post", "/try-expression", { expr, values });
+
+// ───────────── Security and governance ─────────────
+const sg = (m, u, b) => client[m](`/secgov${u}`, b).then(unwrap);
+export const sgMe = () => sg("get", "/me");
+export const sgList = (what) => sg("get", `/${what}`);
+export const sgAdd = (what, b) => sg("post", `/${what}`, b);
+export const sgPut = (what, id, b) => sg("put", `/${what}/${id}`, b);
+export const sgAct = (what, id, act, b) => sg("post", `/${what}/${id}/${act}`, b || {});
+export const sgDelete = (what, id) => client.delete(`/secgov/${what}/${id}`).then(unwrap);
+export const sgReviewItem = (id, index, decision, note) => sg("post", `/reviews/${id}/items/${index}`, { decision, note });
+export const sgReviewActioned = (id, index) => sg("post", `/reviews/${id}/items/${index}/actioned`);
+export const sgPending = (id) => sg("get", `/policies/${id}/pending`);
+export const sgPrivacyDays = (days) => sg("put", "/privacy-days", { days });
+export const sgBackups = (days) => client.get("/secgov/backups", { params: { restoreTestEveryDays: days } }).then(unwrap);
+export const sgControl = (id, b) => sg("post", `/frameworks/${id}/controls`, b);
+export const sgEvidence = (id, code, b) => sg("post", `/frameworks/${id}/controls/${encodeURIComponent(code)}/evidence`, b);
+export const sgSeal = () => sg("post", "/audit/seal");
+export const sgVerify = () => sg("get", "/audit/verify");
+export const sgLatestSeal = () => sg("get", "/audit/latest-seal");
+export const sgAudit = (module) => client.get("/secgov/audit", { params: module ? { module } : {} }).then(unwrap);
