@@ -39,3 +39,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint (batch 3 of 5)
 - CRM-009: two-level quote approval (QuoteMath.approvalsRequired, CrmQuote.approvals). Tests: CrmCommercialTest 30, CrmCommercialCoreTest 10, CrmCommercial.test.jsx. Thresholds 15%/30% are constants.
 - Next: batch 4 (HR-018 timesheet approval / HR gaps).
+
+## Checkpoint (batch 4 of 5)
+- HR-018: hybrid-day planning (HrWorkPlans, /api/hr/work-plan/*, WorkPlanSection in Attendance). Timesheet approval was already in schedule module; inventory corrected. Tests: HrWorkPlanApiTest 4, WorkPlan.test 3, hr frontend 66, vite build clean.
+- Known: UI picks days using browser UTC date; server uses its own local date (edge near midnight).
+- Next: batch 5 (HR-019 benefits or HR-022 succession).

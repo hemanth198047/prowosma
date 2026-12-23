@@ -189,3 +189,6 @@ export const previewGratuity = (body) => client.post("/hr/payroll/statutory/grat
 export const getStatReport = (month) => client.get(`/hr/payroll/statutory/report/${encodeURIComponent(month)}`).then(unwrap);
 export const getAnnualStatement = (employeeId, year) => client.get(`/hr/payroll/statutory/annual-statement/${encodeURIComponent(employeeId)}/${encodeURIComponent(year)}`).then(unwrap);
 export const getStatKinds = () => client.get("/hr/payroll/statutory/kinds").then(unwrap);
+export const getMyWorkPlan = (from, to) => client.get("/hr/work-plan/mine", { params: { from, to } }).then(unwrap);
+export const setMyWorkPlan = (date, mode) => client.put(`/hr/work-plan/mine/${date}`, { mode }).then(unwrap);
+export const getTeamWorkPlan = (from, to) => client.get("/hr/work-plan/team", { params: { from, to } }).then(unwrap);

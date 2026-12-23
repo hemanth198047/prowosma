@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { assignShift, attendanceCheckIn, attendanceCheckOut, decideAttendanceFix, getAttendanceBoard, getAttendanceFixes, getAttendanceMonth, getAttendanceToday, getShifts, listEmployees, requestAttendanceFix, saveShift } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import WorkPlanSection from "./WorkPlanSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]];
@@ -71,6 +72,7 @@ export default function AttendanceView() {
             <td><button className="btn" type="button" onClick={() => run(() => decideAttendanceFix(f.id, true), "Approved.")}>Approve</button>{" "}
               <button className="btn" type="button" onClick={() => { const n = window.prompt("Why is it being rejected?"); if (n) run(() => decideAttendanceFix(f.id, false, n), "Rejected."); }}>Reject</button></td></tr>)}</tbody></table>
       </section>}
+      <WorkPlanSection hasRecord={!!myEmployeeId} />
       {admin && <AdminAttendance />}
     </div>
   );

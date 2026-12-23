@@ -1199,8 +1199,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-23 (row was stale): attendance has overtime and work modes (office/remote/on-location); the editor timer reads them. Not found: hybrid-day planning, timesheet approval."
+      "evidence": "HrWorkPlanApiTest (4), WorkPlan.test.jsx (3). Timesheet tests exist in the schedule module.",
+      "limitations": "CORRECTED 2026-12-23: timesheet submit/approve/reject/lock/reopen already exists in the schedule module (SchSheet, /api/schedule/timesheets). Hybrid-day planning added (HrWorkPlans: own plan per day up to 90 days ahead; everyone sees counts; names only for people the viewer manages). Overtime and work modes exist in attendance. Not done: team or office capacity limits, required office days, plan-vs-actual report, timesheets are not shown inside the HR module."
     },
     {
       "id": "HR-019",
