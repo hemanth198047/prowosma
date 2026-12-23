@@ -28,6 +28,15 @@ public class HrIndexes {
             mongo.indexOps("hr_employees").ensureIndex(on(true, "organizationId", "employeeNumber"));
             mongo.indexOps("hr_employees").ensureIndex(on(false, "organizationId", "status", "lastName"));
             mongo.indexOps("hr_employees").ensureIndex(on(false, "organizationId", "managerId"));
+            mongo.indexOps("hr_reviews").ensureIndex(on(false, "organizationId", "cycleId", "managerId"));
+            mongo.indexOps("hr_reviews").ensureIndex(on(false, "organizationId", "cycleId", "peerIds"));
+            mongo.indexOps("hr_feedback").ensureIndex(on(false, "organizationId", "toId", "kind"));
+            mongo.indexOps("hr_one_on_ones").ensureIndex(on(false, "organizationId", "employeeId"));
+            mongo.indexOps("hr_one_on_ones").ensureIndex(on(false, "organizationId", "managerId"));
+            mongo.indexOps("hr_dev_plans").ensureIndex(on(false, "organizationId", "employeeId"));
+            mongo.indexOps("lms_enrollments").ensureIndex(on(false, "organizationId", "employeeId"));
+            mongo.indexOps("lms_enrollments").ensureIndex(on(false, "organizationId", "courseId"));
+            mongo.indexOps("lms_enrollments").ensureIndex(on(false, "status", "expiresOn"));
             mongo.indexOps("hr_departments").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("hr_designations").ensureIndex(on(true, "organizationId", "title"));
             mongo.indexOps("hr_events").ensureIndex(on(false, "organizationId", "employeeId", "at"));

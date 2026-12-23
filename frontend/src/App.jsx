@@ -74,6 +74,8 @@ const LeadFormPage = lazy(() => import("./pages/crm/LeadFormPage"));
 const UnsubscribePage = lazy(() => import("./pages/crm/UnsubscribePage"));
 const CrmContractDocs = lazy(() => import("./pages/crm/ContractDocsView"));
 const ContractSignPage = lazy(() => import("./pages/crm/ContractSignPage"));
+const HrPerformance = lazy(() => import("./pages/hr/PerformanceView"));
+const HrLearning = lazy(() => import("./pages/hr/LearningView"));
 const CrmDesk = lazy(() => import("./pages/crm/DeskView"));
 const CsatPage = lazy(() => import("./pages/crm/CsatPage"));
 const WebTicketPage = lazy(() => import("./pages/crm/WebTicketPage"));
@@ -654,6 +656,8 @@ function AppShell() {
                     <Route path="declarations" element={<HrDeclarations />} />
                     <Route path="checklist-setup" element={<HrChecklistSetup />} />
                     <Route path="leave-setup" element={<HrLeaveSetup />} />
+                    <Route path="performance" element={<HrPerformance />} />
+                    <Route path="learning" element={<HrLearning />} />
                   </Route>
                   <Route path="/accounting" element={<ProtectedRoute><AccountingLayout /></ProtectedRoute>}>
                     <Route index element={<AccJournals />} />

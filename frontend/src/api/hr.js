@@ -133,3 +133,49 @@ export const getRecognitions = () => client.get("/hr/recognitions").then(unwrap)
 export const giveRecognition = (body) => client.post("/hr/recognitions", body).then(unwrap);
 export const getHeadcountPlans = (year) => client.get("/hr/headcount-plans", { params: { year } }).then(unwrap);
 export const setHeadcountPlan = (body) => client.put("/hr/headcount-plans", body).then(unwrap);
+
+// Performance
+export const pfCycles = () => client.get("/hr/perf/cycles").then(unwrap);
+export const pfSaveCycle = (id, b) => (id ? client.put(`/hr/perf/cycles/${id}`, b) : client.post("/hr/perf/cycles", b)).then(unwrap);
+export const pfAdvance = (id) => client.post(`/hr/perf/cycles/${id}/advance`).then(unwrap);
+export const pfReviews = (cycleId, scope) => client.get(`/hr/perf/cycles/${cycleId}/reviews`, { params: { scope } }).then(unwrap);
+export const pfAnalytics = (cycleId) => client.get(`/hr/perf/cycles/${cycleId}/analytics`).then(unwrap);
+export const pfReview = (id) => client.get(`/hr/perf/reviews/${encodeURIComponent(id)}`).then(unwrap);
+export const pfSelf = (id, b) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/self`, b).then(unwrap);
+export const pfManager = (id, b) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/manager`, b).then(unwrap);
+export const pfPeers = (id, peerIds) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/peers`, { peerIds }).then(unwrap);
+export const pfPeerFeedback = (id, b) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/peer-feedback`, b);
+export const pfPeerSummary = (id) => client.get(`/hr/perf/reviews/${encodeURIComponent(id)}/peer-summary`).then(unwrap);
+export const pfCalibrate = (id, b) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/calibrate`, b).then(unwrap);
+export const pfShare = (id) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/share`).then(unwrap);
+export const pfAcknowledge = (id, comment) => client.post(`/hr/perf/reviews/${encodeURIComponent(id)}/acknowledge`, { comment }).then(unwrap);
+export const pfGive = (b) => client.post("/hr/perf/feedback", b).then(unwrap);
+export const pfFeedback = (direction) => client.get("/hr/perf/feedback", { params: { direction } }).then(unwrap);
+export const pfMeetings = () => client.get("/hr/perf/one-on-ones").then(unwrap);
+export const pfSchedule = (b) => client.post("/hr/perf/one-on-ones", b).then(unwrap);
+export const pfUpdateMeeting = (id, b) => client.patch(`/hr/perf/one-on-ones/${id}`, b).then(unwrap);
+export const pfPlans = (employeeId) => client.get("/hr/perf/plans", { params: { employeeId } }).then(unwrap);
+export const pfCreatePlan = (b) => client.post("/hr/perf/plans", b).then(unwrap);
+export const pfUpdatePlan = (id, b) => client.patch(`/hr/perf/plans/${id}`, b).then(unwrap);
+export const pfGaps = (employeeId) => client.get(`/hr/perf/gaps/${employeeId}`).then(unwrap);
+export const pfRole = (designationId) => client.get(`/hr/perf/roles/${designationId}`).then(unwrap);
+export const pfSaveRole = (designationId, b) => client.put(`/hr/perf/roles/${designationId}`, b).then(unwrap);
+export const pfSuccession = () => client.get("/hr/perf/succession").then(unwrap);
+export const pfSaveSuccession = (id, b) => (id ? client.put(`/hr/perf/succession/${id}`, b) : client.post("/hr/perf/succession", b)).then(unwrap);
+
+// Learning
+export const lnCatalog = () => client.get("/hr/learn/courses").then(unwrap);
+export const lnCourse = (id) => client.get(`/hr/learn/courses/${id}`).then(unwrap);
+export const lnSaveCourse = (id, b) => (id ? client.put(`/hr/learn/courses/${id}`, b) : client.post("/hr/learn/courses", b)).then(unwrap);
+export const lnStatus = (id, status) => client.post(`/hr/learn/courses/${id}/status`, { status }).then(unwrap);
+export const lnEnroll = (id) => client.post(`/hr/learn/courses/${id}/enroll`).then(unwrap);
+export const lnAssign = (id, b) => client.post(`/hr/learn/courses/${id}/assign`, b).then(unwrap);
+export const lnLessonDone = (id, lid) => client.post(`/hr/learn/courses/${id}/lessons/${lid}/done`).then(unwrap);
+export const lnQuiz = (id, answers) => client.post(`/hr/learn/courses/${id}/quiz`, { answers }).then(unwrap);
+export const lnFinish = (id) => client.post(`/hr/learn/courses/${id}/finish`).then(unwrap);
+export const lnRestart = (id) => client.post(`/hr/learn/courses/${id}/restart`).then(unwrap);
+export const lnDashboard = (id) => client.get(`/hr/learn/courses/${id}/dashboard`).then(unwrap);
+export const lnCertificate = (id, employeeId) => client.get(`/hr/learn/courses/${id}/certificate`, { params: { employeeId } }).then(unwrap);
+export const lnMine = () => client.get("/hr/learn/mine").then(unwrap);
+export const lnCompliance = () => client.get("/hr/learn/compliance").then(unwrap);
+export const lnCalendar = (all) => client.get("/hr/learn/calendar", { params: { all } }).then(unwrap);
