@@ -1119,14 +1119,14 @@ class UmaApiTest extends TwoWorkspaceTestBase {
 
     java.util.Set<String> mailedTo(int calls) {
         org.mockito.ArgumentCaptor<String> to = org.mockito.ArgumentCaptor.forClass(String.class);
-        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.timeout(5000).times(calls)).sendHtmlEmail(to.capture(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.timeout(5000).times(calls)).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), to.capture(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
         return to.getAllValues().stream().map(String::toLowerCase).collect(java.util.stream.Collectors.toSet());
     }
 
     @Test
-    void scheduling_alsoEmailsEveryGuestOurselves_exceptTheOrganizerAndGmailGuests_withTheTimeInTheOrganizersZone() throws Exception {
-        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+    void scheduling_alsoEmailsEveryGuestOurselves_gmailGuestsIncluded_exceptTheOrganizer_withTheTimeInTheOrganizersZone() throws Exception {
+        org.mockito.Mockito.when(mailServer.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         enable(ownerToken(), workspaceId);
         signInGoogle();
@@ -1134,9 +1134,9 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         MvcResult r = schedule(ownerToken(), Map.of("title", "Titan test", "start", start.toString(), "durationMinutes", 30, "timezone", "Asia/Kolkata",
                 "attendees", List.of("a@wilmarcs.services", "B@wilmarcs.services", "c@wilmarcs.services", "someone@gmail.com", ownerEmail)));
         assertThat(r.getResponse().getStatus()).as(r.getResponse().getContentAsString()).isEqualTo(201);
-        assertThat(mailedTo(3)).containsExactlyInAnyOrder("a@wilmarcs.services", "b@wilmarcs.services", "c@wilmarcs.services");
+        assertThat(mailedTo(4)).containsExactlyInAnyOrder("a@wilmarcs.services", "b@wilmarcs.services", "c@wilmarcs.services", "someone@gmail.com");   // a second copy beats a missed invitation
         org.mockito.ArgumentCaptor<String> subject = org.mockito.ArgumentCaptor.forClass(String.class), html = org.mockito.ArgumentCaptor.forClass(String.class);
-        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.atLeastOnce()).sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), subject.capture(), html.capture());
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.atLeastOnce()).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), subject.capture(), html.capture());
         assertThat(subject.getValue()).contains("Titan test");
         assertThat(html.getValue()).contains("https://meet.google.com/abc-defg-hij").contains("IST");
         // and the calendar still got the whole list, so Google's own invitation goes out too
@@ -1146,7 +1146,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void scheduling_aMailServerFailure_doesNotLoseTheMeeting() throws Exception {
-        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.when(mailServer.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenThrow(new RuntimeException("smtp down"));
         enable(ownerToken(), workspaceId);
         signInGoogle();
@@ -1186,13 +1186,13 @@ class UmaApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void resend_addsWhoeverIsMissingFromTheCalendarEvent_andEmailsTheRest_onceAMinute() throws Exception {
-        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.when(mailServer.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         enable(ownerToken(), workspaceId);
         signInGoogle();
         MvcResult r = schedule(ownerToken(), Map.of("title", "Resend me", "start", inOneHour().toString(), "attendees", List.of("a@acme.test", "b@acme.test", "g@gmail.com")));
         String id = json(r).get("id").asText();
-        mailedTo(2);
+        mailedTo(3);
         org.mockito.Mockito.clearInvocations(mailServer);
         cal().requests.clear();
         // Google's event only has the organizer: the three guests were "lost" on the way
@@ -1213,12 +1213,12 @@ class UmaApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void resend_whenGoogleCantBeUpdated_theEmailsStillGoOut_andTheNoteSaysWhy() throws Exception {
-        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.when(mailServer.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         enable(ownerToken(), workspaceId);
         signInGoogle();
         String id = json(schedule(ownerToken(), Map.of("title", "Calendar down", "start", inOneHour().toString(), "attendees", List.of("a@acme.test", "g@gmail.com")))).get("id").asText();
-        mailedTo(1);
+        mailedTo(2);
         org.mockito.Mockito.clearInvocations(mailServer);
         cal().calendarStatus = 500;
         MvcResult res = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), ownerToken(), workspaceId)).andReturn();
@@ -1232,7 +1232,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
 
     @Test
     void resend_canBeNarrowedToSomePeople_andRefusesWhenThereIsNobody() throws Exception {
-        org.mockito.Mockito.when(mailServer.sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.when(mailServer.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         enable(ownerToken(), workspaceId);
         signInGoogle();
@@ -1262,7 +1262,7 @@ class UmaApiTest extends TwoWorkspaceTestBase {
         assertThat(other.getResponse().getStatus()).isIn(403, 404);
         MvcResult member = mvc.perform(as(post(BASE + "/meetings/" + id + "/resend-invites"), memberToken(), workspaceId)).andReturn();
         assertThat(member.getResponse().getStatus()).as(member.getResponse().getContentAsString()).isIn(403, 404);
-        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.after(300).never()).sendHtmlEmail(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+        org.mockito.Mockito.verify(mailServer, org.mockito.Mockito.after(300).never()).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
 

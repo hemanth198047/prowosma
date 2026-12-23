@@ -94,7 +94,16 @@ public class EmailService {
     // Used by InvitationService, AuthEnhancementsController (HTML)
     public boolean sendHtmlEmail(String toEmail, String toName,
                                String subject, String html) {
-        return send(toEmail, subject, html, true);
+        return send(toEmail, subject, html, true, null);
+    }
+
+    /**
+     * Same, but for a workspace named by the caller. Code that sends from a background thread (meeting invitations and reminders) has no request,
+     * so the request-scoped workspace lookup finds nothing and the mail used to go out through the server-wide sender instead of the workspace's own
+     * mail settings. Passing the workspace id keeps the workspace's sender.
+     */
+    public boolean sendHtmlEmailForWorkspace(String workspaceId, String toEmail, String toName, String subject, String html) {
+        return send(toEmail, subject, html, true, workspaceId);
     }
 
     /**
@@ -107,7 +116,7 @@ public class EmailService {
      * should check it and surface a real error instead of claiming success.
      */
     private boolean send(String to, String subject,
-                      String content, boolean isHtml) {
+                      String content, boolean isHtml, String explicitWorkspaceId) {
         if (to != null && suppressionRepository.existsByEmail(to.trim().toLowerCase())) {
             // This address previously hard-bounced or complained — a provider
             // told us, in writing, to stop. Sending again risks the sending
@@ -119,7 +128,7 @@ public class EmailService {
             return false;
         }
 
-        ResolvedSender resolved = resolveSender();
+        ResolvedSender resolved = resolveSender(explicitWorkspaceId);
 
         // Only the server-default path (no per-workspace SMTP override) is
         // eligible for Resend — a workspace that has explicitly configured
@@ -245,9 +254,9 @@ public class EmailService {
         return suppressionRepository.findAll();
     }
 
-    private ResolvedSender resolveSender() {
-        String workspaceId = null;
-        try {
+    private ResolvedSender resolveSender(String explicitWorkspaceId) {
+        String workspaceId = explicitWorkspaceId;
+        if (workspaceId == null) try {
             // WorkspaceContext is request-scoped - this throws if called from
             // a thread with no active HTTP request (the DigestService
             // scheduled jobs, for example). That's expected there, not an
