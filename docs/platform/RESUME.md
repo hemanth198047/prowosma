@@ -9,3 +9,6 @@ Tests: backend 1,464 pass, frontend 1,517 pass (see TEST_STATUS). Not run: brows
 Defects: KI-043 to KI-093. Not sourced (refuse with RULE_MISSING): state professional tax, TDS slabs/rebate/cess for tax year 2026-27, Form 16 format, EPFO September 2026 treatment.
 Still open: ACC-011 multi-currency, CRM remainders, Part 15 meetings audit (KI-054), Part 48 review; set app.platform.owners.
 Immediate task: add tests for the thin B6-B31 module logic (KI-093), then run the app against real MongoDB and a browser; set app.platform.owners; the remaining open feature work is ACC-011, CRM remainders, Part 15 meetings audit, Part 48 review.
+
+## Checkpoint 2026-12-23 (end of T1-T3 pass)
+Backend full 1,469 tests, 0 failures, 1 skipped. Frontend 137 files / 1,520 tests, 0 failures. T1/T2 PARTLY DONE, T3 PARTLY DONE (see TEST_STATUS addendum). Next: logic tests for the modules listed there, more statutory API tests (ESI, PT, TDS, STALE_RUN), a StatutorySection render test, browser end-to-end and real MongoDB runs. No PR to main until all features are done.
