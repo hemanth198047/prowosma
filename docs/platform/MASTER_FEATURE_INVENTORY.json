@@ -168,7 +168,7 @@
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): price books (CRM-033), single-level discount approval and in-app quote acceptance (CRM-007/030) and contract e-signature BASIC_ELECTRONIC (CrmContractDocs) exist. PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed; prints stored amounts, no signature or legal claim, built-in font so non-Latin-1 characters print as ?; not e-mailed as an attachment). Not found: multi-level approval chains; certified e-signature (needs a provider)."
+      "limitations": "RECONCILED 2026-12-23 (row was stale): price books (CRM-033), single-level discount approval and in-app quote acceptance (CRM-007/030) and contract e-signature BASIC_ELECTRONIC (CrmContractDocs) exist. PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed; prints stored amounts, no signature or legal claim, built-in font so non-Latin-1 characters print as ?; not e-mailed as an attachment). Not found: multi-level approval chains; certified e-signature (needs a provider). Update 2026-12-23: discounts over 30% now need two different approvers (over 15% still one); approvals are recorded per person. Thresholds are fixed constants, not configurable per workspace; approval is by role permission, not named approver chains."
     },
     {
       "id": "CRM-010",

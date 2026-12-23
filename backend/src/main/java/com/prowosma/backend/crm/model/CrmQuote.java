@@ -40,6 +40,15 @@ public class CrmQuote extends CrmBase {
     private Instant approvalRequestedAt;
     private String approvedBy;
     private Instant approvedAt;
+    /** How many different people must approve (set when the quote is submitted) and who has so far. */
+    private int approvalsRequired;
+    private List<Approval> approvals = new ArrayList<>();
+
+    @Data
+    public static class Approval {
+        private String by;
+        private Instant at;
+    }
     private String rejectionReason;
     private Instant sentAt;
     private Instant decidedAt;

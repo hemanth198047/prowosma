@@ -57,6 +57,32 @@ class CrmCommercialTest {
         assertThat(out.getApprovedBy()).isEqualTo("mgr@a.com");
         verify(audit).record(eq(manager), eq("APPROVE"), eq("QUOTE"), eq("q1"), any(), any());
     }
+    @Test void aVeryLargeDiscountNeedsTwoDifferentApprovers() {
+        CrmQuote q = quote("PENDING_APPROVAL"); q.setApprovalsRequired(2); stubQuote(q);
+        CrmContext.Ctx second = new CrmContext.Ctx("orgA", "mgr2@a.com", CrmRole.SALES_MANAGER);
+        CrmQuote afterFirst = commercial.approve(manager, "q1");
+        assertThat(afterFirst.getStatus()).isEqualTo("PENDING_APPROVAL");
+        assertThat(afterFirst.getApprovals()).hasSize(1);
+        assertThatThrownBy(() -> commercial.approve(manager, "q1")).isInstanceOf(CrmException.class).hasMessageContaining("already approved");
+        CrmQuote afterSecond = commercial.approve(second, "q1");
+        assertThat(afterSecond.getStatus()).isEqualTo("APPROVED");
+        assertThat(afterSecond.getApprovals()).extracting(CrmQuote.Approval::getBy).containsExactly("mgr@a.com", "mgr2@a.com");
+        assertThat(afterSecond.getApprovedBy()).isEqualTo("mgr2@a.com");
+    }
+    @Test void reopeningAQuoteClearsEveryApproval() {
+        CrmQuote q = quote("PENDING_APPROVAL"); q.setApprovalsRequired(2); stubQuote(q);
+        commercial.approve(manager, "q1");
+        CrmQuote out = commercial.reopen(manager, "q1");
+        assertThat(out.getApprovals()).isEmpty();
+        assertThat(out.getStatus()).isEqualTo("DRAFT");
+    }
+    @Test void approvalsRequiredFollowTheDiscountThresholds() {
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15"))).isZero();
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("15.01"))).isEqualTo(1);
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30"))).isEqualTo(1);
+        assertThat(QuoteMath.approvalsRequired(new BigDecimal("30.01"))).isEqualTo(2);
+        assertThat(QuoteMath.approvalsRequired(null)).isZero();
+    }
     @Test void onlyAQuoteWaitingForApprovalCanBeApprovedOrRejected() {
         stubQuote(quote("DRAFT"));
         assertThatThrownBy(() -> commercial.approve(manager, "q1")).extracting(e -> code(e)).isEqualTo("BAD_STATE");

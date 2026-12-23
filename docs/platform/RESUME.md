@@ -35,3 +35,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Part 15 audit: docs/platform/PART15_MEETINGS_AUDIT.md. Added UmaStats + GET .../meetings/{id}/stats + MeetingStatsPanel.
 - Tests run: UmaStatsTest 4, MeetingStatsPanel.test 3, AiMeetingAssistant.test (46 total with the panel test). Vite build clean. Full suites not rerun.
 - Next: batch 3 (CRM-009 multi-level quote approval).
+
+## Checkpoint (batch 3 of 5)
+- CRM-009: two-level quote approval (QuoteMath.approvalsRequired, CrmQuote.approvals). Tests: CrmCommercialTest 30, CrmCommercialCoreTest 10, CrmCommercial.test.jsx. Thresholds 15%/30% are constants.
+- Next: batch 4 (HR-018 timesheet approval / HR gaps).

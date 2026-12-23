@@ -71,6 +71,11 @@ describe("Quotes", () => {
     await waitFor(() => expect(api.quoteAction).toHaveBeenCalledWith("q1", "approve", undefined));
     expect(await screen.findByRole("button", { name: "Mark as sent" })).toBeInTheDocument();
   });
+  it("shows how far a two-approver quote has got", async () => {
+    api.getRecord.mockResolvedValue(quote({ status: "PENDING_APPROVAL", needsApproval: true, maxDiscountPct: 35, approvalsRequired: 2, approvals: [{ by: "mgr@a.com" }] }));
+    app("/crm/quotes/q1");
+    expect(await screen.findByText(/Approval 1 of 2 · approved by mgr@a.com/)).toBeInTheDocument();
+  });
   it("rejecting asks for a reason first", async () => {
     api.getRecord.mockResolvedValue(quote({ status: "PENDING_APPROVAL", needsApproval: true, maxDiscountPct: 20 }));
     api.quoteAction.mockResolvedValue(quote({ status: "REJECTED", rejectionReason: "Too deep" }));

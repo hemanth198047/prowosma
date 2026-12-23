@@ -105,6 +105,9 @@ export function QuoteRecord() {
       <p><Link to="/crm/quotes">← Quotes</Link> · <Link to={`/crm/deals/${q.dealId}`}>Deal</Link></p>
       <h2>{q.number} <span className="crm-muted">{q.status.replace("_", " ")}</span></h2>
       {q.needsApproval && q.status !== "APPROVED" && q.status !== "SENT" && q.status !== "ACCEPTED" && <p role="status">Discount of up to {q.maxDiscountPct}% needs approval before this can be sent.</p>}
+      {q.status === "PENDING_APPROVAL" && q.approvalsRequired > 1 && (
+        <p role="status">Approval {q.approvals?.length || 0} of {q.approvalsRequired}{q.approvals?.length ? ` · approved by ${q.approvals.map((a) => a.by).join(", ")}` : ""}. A second, different approver is needed for a discount this large.</p>
+      )}
       {q.rejectionReason && <p role="status">Needs changes: {q.rejectionReason}</p>}
       {editing ? <QuoteBuilder quote={q} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); show("Quote saved", "success"); load(); }} /> : (
         <table className="crm-table" aria-label="Quote lines">

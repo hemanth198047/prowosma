@@ -12,6 +12,16 @@ public final class QuoteMath {
     /** A discount above this share of the list price needs a manager's approval before the quote can be sent. */
     public static final BigDecimal APPROVAL_DISCOUNT_PCT = new BigDecimal("15");
 
+    /** A discount above this share needs a second, different approver as well. */
+    public static final BigDecimal SECOND_APPROVAL_DISCOUNT_PCT = new BigDecimal("30");
+
+    /** How many different people must approve: 0 for a normal quote, 1 above the first threshold, 2 above the second. */
+    public static int approvalsRequired(BigDecimal maxDiscountPct) {
+        if (maxDiscountPct == null) return 0;
+        if (maxDiscountPct.compareTo(SECOND_APPROVAL_DISCOUNT_PCT) > 0) return 2;
+        return maxDiscountPct.compareTo(APPROVAL_DISCOUNT_PCT) > 0 ? 1 : 0;
+    }
+
     public record Line(String description, BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountPct, BigDecimal taxPct) {}
     public record LineTotal(BigDecimal list, BigDecimal discount, BigDecimal net, BigDecimal tax, BigDecimal gross) {}
     public record Totals(List<LineTotal> lines, BigDecimal list, BigDecimal discount, BigDecimal subtotal, BigDecimal tax, BigDecimal total, BigDecimal maxDiscountPct, boolean needsApproval) {}

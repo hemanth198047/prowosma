@@ -150,6 +150,7 @@ public class CrmCommercial {
         CrmQuote q = store.load(CrmQuote.class, ctx, CrmObject.QUOTE, CrmAction.UPDATE, id, "quote");
         if (!"DRAFT".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "Only a draft quote can be submitted.");
         price(ctx, q);
+        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct())); q.setApprovals(new ArrayList<>());
         q.setStatus(q.isNeedsApproval() ? "PENDING_APPROVAL" : "APPROVED");
         q.setApprovalRequestedBy(ctx.email()); q.setApprovalRequestedAt(Instant.now());
         CrmQuote saved = store.save(q, ctx, null);
@@ -163,9 +164,15 @@ public class CrmCommercial {
         CrmQuote q = store.load(CrmQuote.class, ctx, CrmObject.QUOTE, CrmAction.READ, id, "quote");
         if (!"PENDING_APPROVAL".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "This quote isn't waiting for approval.");
         if (ctx.email().equalsIgnoreCase(q.getApprovalRequestedBy())) throw CrmException.forbidden("You can't approve a quote you submitted. Ask another approver.");
-        q.setStatus("APPROVED"); q.setApprovedBy(ctx.email()); q.setApprovedAt(Instant.now()); q.setRejectionReason(null);
+        if (q.getApprovals() != null && q.getApprovals().stream().anyMatch(a -> ctx.email().equalsIgnoreCase(a.getBy()))) throw CrmException.forbidden("You have already approved this quote. A different approver has to give the next approval.");
+        CrmQuote.Approval a = new CrmQuote.Approval(); a.setBy(ctx.email()); a.setAt(Instant.now());
+        if (q.getApprovals() == null) q.setApprovals(new ArrayList<>());
+        q.getApprovals().add(a);
+        q.setRejectionReason(null);
+        boolean done = q.getApprovals().size() >= Math.max(1, q.getApprovalsRequired());
+        if (done) { q.setStatus("APPROVED"); q.setApprovedBy(ctx.email()); q.setApprovedAt(a.getAt()); }
         CrmQuote saved = store.save(q, ctx, null);
-        audit.record(ctx, "APPROVE", "QUOTE", id, Map.of("status", Arrays.asList("PENDING_APPROVAL", "APPROVED")), null);
+        audit.record(ctx, "APPROVE", "QUOTE", id, Map.of("status", Arrays.asList("PENDING_APPROVAL", saved.getStatus()), "approvals", Arrays.asList(q.getApprovals().size() - 1, q.getApprovals().size())), null);
         return saved;
     }
 
@@ -186,7 +193,7 @@ public class CrmCommercial {
         expireIfDue(q);
         if (!Set.of("REJECTED", "APPROVED", "PENDING_APPROVAL", "SENT", "EXPIRED", "DECLINED").contains(q.getStatus())) throw CrmException.conflict("BAD_STATE", "This quote can't be reopened.");
         String before = q.getStatus();
-        q.setStatus("DRAFT"); q.setApprovedBy(null); q.setApprovedAt(null); q.setApprovalRequestedBy(null); q.setApprovalRequestedAt(null); q.setSentAt(null);
+        q.setStatus("DRAFT"); q.setApprovedBy(null); q.setApprovedAt(null); q.setApprovals(new ArrayList<>()); q.setApprovalRequestedBy(null); q.setApprovalRequestedAt(null); q.setSentAt(null);
         CrmQuote saved = store.save(q, ctx, null);
         audit.record(ctx, "REOPEN", "QUOTE", id, Map.of("status", Arrays.asList(before, "DRAFT")), null);
         return saved;
