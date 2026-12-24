@@ -14,3 +14,8 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 - CRM-026: AI actions that change data or send need an approval design first (CLAUDE.md Part 42: no unrestricted AI actions).
 - ACC-011: per-party foreign statements, spreading one payment over several foreign invoices, voiding a foreign receipt on its own, and foreign-currency bank accounts are large accounting changes not yet built.
 - ACC-012: per-account cash-flow classification override, stored period balances (KI-012) and PDF/XLSX export are unbuilt.
+
+## Batch 2 (HR rows)
+- HR-012: no approval workflow, future-dated changes or pay revision (pay revision needs payroll design and statutory sign-off). Stays PARTIAL.
+- HR-014: competency frameworks and gap analysis not built; expiry list exists, no reminder sending. Stays PARTIAL.
+- HR-016: no geo/device capture, rotating rosters, half-day rules or payroll hand-off of absences. Stays PARTIAL.

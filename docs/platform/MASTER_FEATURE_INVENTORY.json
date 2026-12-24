@@ -1109,8 +1109,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10) Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. CODE ONLY, NOT TESTED."
+      "evidence": "HrPromotionsApiTest (2 tests, pass)",
+      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10) Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. Backend API tested; no browser run."
     },
     {
       "id": "HR-013",
@@ -1139,8 +1139,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "Skills exist on TeamMember (separate, older feature) Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, no expiry reminders. CODE ONLY, NOT TESTED."
+      "evidence": "HrSkillsApiTest (3 tests, pass); ExpiringCertifications.test (2, pass)",
+      "limitations": "Skills exist on TeamMember (separate, older feature) Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, expiring certifications listed for HR (GET /api/hr/skills/expiring) but no notifications sent. Backend API tested; no browser run."
     },
     {
       "id": "HR-015",
@@ -1169,8 +1169,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "Attendance module exists separately and is not linked to HR records Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. CODE ONLY, NOT TESTED."
+      "evidence": "HrAttendanceApiTest (4 tests, pass)",
+      "limitations": "Attendance module exists separately and is not linked to HR records Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. Backend API tested; no browser run."
     },
     {
       "id": "HR-017",

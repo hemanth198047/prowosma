@@ -137,6 +137,7 @@ public class HrController {
     @GetMapping("/skills") public List<Map<String, Object>> skillCatalogue(Authentication a) { return skills.catalogue(ctx(a)); }
     @PostMapping("/skills") public ResponseEntity<Map<String, Object>> addSkill(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(skills.saveSkill(ctx(a), null, b)); }
     @PutMapping("/skills/{id}") public Map<String, Object> editSkill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return skills.saveSkill(ctx(a), id, b); }
+    @GetMapping("/skills/expiring") public List<Map<String, Object>> expiringCerts(Authentication a, @RequestParam(defaultValue = "90") int days) { return skills.expiringCertifications(ctx(a), days); }
     @GetMapping("/skills/{id}/people") public List<Map<String, Object>> whoHasSkill(Authentication a, @PathVariable String id, @RequestParam(defaultValue = "1") int minLevel) { return skills.whoHas(ctx(a), id, minLevel); }
     @GetMapping("/employees/{id}/skills") public List<Map<String, Object>> employeeSkills(Authentication a, @PathVariable String id) { return skills.forEmployee(ctx(a), id); }
     @PostMapping("/employees/{id}/skills") public Map<String, Object> setSkill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return skills.setSkill(ctx(a), id, b); }

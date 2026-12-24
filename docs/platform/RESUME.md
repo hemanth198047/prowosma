@@ -153,3 +153,6 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint 2026-12-24 (partial-row pass, batch 1 of 8)
 - Closed (IMPLEMENTED): HR-002 (HrTeamsApiTest 2, Teams.test 2), ACC-020 (AccountingStatementImportApiTest 3). Advanced, still PARTIAL: CRM-015 (custom playbooks + plan report API; CrmSuccessPlansTest 7, SuccessPlans.test), ACC-012 (CSV buttons on ageing and tax summary; AgeingCsv.test). Left PARTIAL with blockers in BLOCKED_FEATURES.md: CRM-009/011/013/017/020/026, ACC-011.
 - Next: batch 2 = HR-008 .. HR-018 (11 rows).
+
+## Checkpoint: partial-row pass, batch 2 (in progress)
+Tested this batch: HR-012 (HrPromotionsApiTest 2), HR-014 (HrSkillsApiTest 3, new expiring-certifications route and section), HR-016 (HrAttendanceApiTest 4). All stay PARTIAL with remaining gaps in BLOCKED_FEATURES.md. Remaining rows: HR-008, 009, 010, 013, 015, 017, 018, 019. No full suite run since batch 1.

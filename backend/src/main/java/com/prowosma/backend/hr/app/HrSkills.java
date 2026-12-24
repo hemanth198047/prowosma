@@ -110,4 +110,20 @@ public class HrSkills {
         out.sort(Comparator.comparing((Map<String, Object> m) -> (Integer) m.get("level")).reversed());
         return out;
     }
+
+    /** Certifications that have lapsed or lapse within the next N days (1 to 365), for HR to chase. Current employees only. Nothing is sent. */
+    public List<Map<String, Object>> expiringCertifications(HrContext.Ctx c, int days) {
+        c.requireAdmin();
+        if (days < 1 || days > 365) throw HrException.invalid("INVALID_DAYS", "Look ahead 1 to 365 days.");
+        String today = LocalDate.now().toString(), limit = LocalDate.now().plusDays(days).toString();
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, HrEmployee> people = new HashMap<>(); Map<String, HrSkill> skills = new HashMap<>();
+        for (HrEmployeeSkill k : mongo.find(Query.query(org(c.org()).and("expiresOn").ne(null).lte(limit)).with(Sort.by("expiresOn")).limit(1000), HrEmployeeSkill.class)) {
+            HrEmployee e = people.computeIfAbsent(k.getEmployeeId(), id -> mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrEmployee.class));
+            HrSkill s = skills.computeIfAbsent(k.getSkillId(), id -> mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrSkill.class));
+            if (e == null || s == null || "TERMINATED".equals(e.getStatus()) || !"CERTIFICATION".equals(s.getKind())) continue;
+            out.add(Map.of("employeeId", e.getId(), "name", (e.getFirstName() + " " + e.getLastName()).trim(), "certification", s.getName(), "expiresOn", k.getExpiresOn(), "expired", k.getExpiresOn().compareTo(today) < 0));
+        }
+        return out;
+    }
 }
