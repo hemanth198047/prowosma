@@ -149,3 +149,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint 2026-12-24 (MFG-010 accounting)
 - mfg/MfgPosting.java, POST /api/manufacturing/orders/{id}/post, kind MANUFACTURING (not reversible); InvPosting routes production movements via WIP (accounts wipAccountId, conversionAccountId added to inv_settings). MfgPostingApiTest 2/2, InvPostingApiTest 2/2, ManufacturingApiTest 3/3; MfgPostCost + StockPosting frontend 5/5; smoke 450/450; vite build clean. Next: full backend + frontend runs.
+
+## Checkpoint 2026-12-24 (partial-row pass, batch 1 of 8)
+- Closed (IMPLEMENTED): HR-002 (HrTeamsApiTest 2, Teams.test 2), ACC-020 (AccountingStatementImportApiTest 3). Advanced, still PARTIAL: CRM-015 (custom playbooks + plan report API; CrmSuccessPlansTest 7, SuccessPlans.test), ACC-012 (CSV buttons on ageing and tax summary; AgeingCsv.test). Left PARTIAL with blockers in BLOCKED_FEATURES.md: CRM-009/011/013/017/020/026, ACC-011.
+- Next: batch 2 = HR-008 .. HR-018 (11 rows).

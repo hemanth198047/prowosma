@@ -1,3 +1,5 @@
+import CsvButton from "./CsvButton";
+import { N } from "./csv";
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { discardBill, getAccounts, getAccSettings, getTaxCodes, getPayablesAgeing, getPayablesByCurrency, getVendors, getBill, postBill, listBills, recordPayment, saveVendor, saveBill, voidBill } from "../../api/accounting";
@@ -296,6 +298,7 @@ export function PayablesAgeingView() {
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
         <>
+          <CsvButton filename={`payables-ageing-${data.asOf}.csv`} rows={() => [["Vendor", ...cols.map(([, l]) => l)], ...data.rows.map((r) => [r.partyName, ...cols.map(([k]) => N(r[k]))]), ["Total", ...cols.map(([k]) => N(data.totals[k]))]]} />
           <table className="crm-table">
             <caption className="crm-muted">Amounts we owe vendors, by days past the due date ({data.currency})</caption>
             <thead><tr><th>Vendor</th>{cols.map(([, l]) => <th key={l} className="acc-num">{l}</th>)}</tr></thead>

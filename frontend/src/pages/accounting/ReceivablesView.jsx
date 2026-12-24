@@ -1,3 +1,5 @@
+import CsvButton from "./CsvButton";
+import { N } from "./csv";
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { discardInvoice, getAccounts, getAccSettings, getTaxCodes, getAgeing, getReceivablesByCurrency, getCustomers, getInvoice, issueInvoice, listInvoices, recordReceipt, saveCustomer, saveInvoice, voidInvoice } from "../../api/accounting";
@@ -295,6 +297,7 @@ export function AgeingView() {
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
         <>
+          <CsvButton filename={`receivables-ageing-${data.asOf}.csv`} rows={() => [["Customer", ...cols.map(([, l]) => l)], ...data.rows.map((r) => [r.partyName, ...cols.map(([k]) => N(r[k]))]), ["Total", ...cols.map(([k]) => N(data.totals[k]))]]} />
           <table className="crm-table">
             <caption className="crm-muted">Amounts owed by customers, by days past the due date ({data.currency})</caption>
             <thead><tr><th>Customer</th>{cols.map(([, l]) => <th key={l} className="acc-num">{l}</th>)}</tr></thead>

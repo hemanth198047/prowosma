@@ -20,7 +20,7 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
     String companyId;
 
     @BeforeEach void setUp() {
-        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit"}) mongoTemplate.dropCollection(c);
+        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit", "crm_playbooks"}) mongoTemplate.dropCollection(c);
         admin = new CrmContext.Ctx(workspaceId, "boss@a.com", CrmRole.CRM_ADMIN);
         reader = new CrmContext.Ctx(workspaceId, "ro@a.com", CrmRole.READ_ONLY);
         outsider = new CrmContext.Ctx("another-workspace", "boss@b.com", CrmRole.CRM_ADMIN);
@@ -58,5 +58,52 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         assertThatThrownBy(() -> plans.create(admin, companyId, Map.of("title", " "))).isInstanceOf(CrmException.class);
         CrmSuccessPlan p = plans.create(admin, companyId, Map.of("title", "ok"));
         assertThatThrownBy(() -> plans.update(admin, p.getId(), Map.of("status", "PAUSED"))).isInstanceOf(CrmException.class);
+    }
+
+    @Test void aWorkspaceCanDefineItsOwnPlaybookAndStartPlansFromIt() {
+        Map<String, Object> pb = plans.saveCustomPlaybook(admin, null, Map.of("name", "Upsell", "steps", java.util.List.of(Map.of("text", "Review usage", "days", 0), Map.of("text", "Propose add-on", "days", 14))));
+        String key = "CUSTOM:" + pb.get("id");
+        assertThat(plans.playbooks(admin)).containsKeys("ONBOARDING", key);
+        CrmSuccessPlan p = plans.create(admin, companyId, Map.of("playbook", key));
+        assertThat(p.getTitle()).isEqualTo("Upsell plan");
+        assertThat(p.getPlaybook()).isEqualTo(key);
+        assertThat(p.getSteps()).hasSize(2);
+        assertThat(p.getSteps().get(1).getDueDate()).isEqualTo(LocalDate.now().plusDays(14));
+        // editing the playbook later does not change plans already started
+        plans.saveCustomPlaybook(admin, (String) pb.get("id"), Map.of("name", "Upsell v2", "steps", java.util.List.of(Map.of("text", "Only one", "days", 1))));
+        assertThat(plans.forCompany(admin, companyId).get(0).getSteps()).hasSize(2);
+        assertThat(plans.customPlaybooks(admin)).hasSize(1);
+        plans.removeCustomPlaybook(admin, (String) pb.get("id"));
+        assertThat(plans.playbooks(admin)).doesNotContainKey(key);
+        assertThatThrownBy(() -> plans.create(admin, companyId, Map.of("playbook", key))).isInstanceOf(CrmException.class);
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+    }
+
+    @Test void customPlaybooksAreAdminOnlyValidatedAndPrivateToTheWorkspace() {
+        Map<String, Object> ok = Map.of("name", "A", "steps", java.util.List.of(Map.of("text", "x", "days", 1)));
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(reader, null, ok)).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", " ", "steps", java.util.List.of(Map.of("text", "x"))))).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "B", "steps", java.util.List.of()))).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "B", "steps", java.util.List.of(Map.of("text", "x", "days", 9999))))).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "B", "steps", java.util.List.of(Map.of("text", "x", "days", "soon"))))).isInstanceOf(CrmException.class);
+        Map<String, Object> made = plans.saveCustomPlaybook(admin, null, ok);
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "a", "steps", java.util.List.of(Map.of("text", "x"))))).as("duplicate name").isInstanceOf(CrmException.class);
+        assertThat(plans.playbooks(outsider)).doesNotContainKey("CUSTOM:" + made.get("id"));
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(outsider, (String) made.get("id"), ok)).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.removeCustomPlaybook(outsider, (String) made.get("id"))).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.removeCustomPlaybook(reader, (String) made.get("id"))).isInstanceOf(CrmException.class);
+    }
+
+    @Test void theReportCountsPlansAndListsOverdueOpenStepsForAdminsOnly() {
+        CrmSuccessPlan p = plans.create(admin, companyId, Map.of("playbook", "AT_RISK"));
+        plans.create(admin, companyId, Map.of("title", "Blank"));
+        plans.update(admin, p.getId(), Map.of("steps", java.util.List.of(Map.of("text", "Late", "dueDate", LocalDate.now().minusDays(2).toString()), Map.of("text", "Fine", "dueDate", LocalDate.now().plusDays(2).toString(), "done", true))));
+        Map<String, Object> r = plans.report(admin);
+        assertThat(((Map<?, ?>) r.get("plansByStatus")).get("ACTIVE")).isEqualTo(2);
+        assertThat(r.get("openSteps")).isEqualTo(1);
+        assertThat(r.get("doneSteps")).isEqualTo(1);
+        assertThat((java.util.List<?>) r.get("overdueSteps")).hasSize(1);
+        assertThatThrownBy(() -> plans.report(reader)).isInstanceOf(CrmException.class);
+        assertThat(((Map<?, ?>) plans.report(outsider).get("plansByStatus")).get("ACTIVE")).isEqualTo(0);
     }
 }

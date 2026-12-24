@@ -111,7 +111,12 @@ public class CrmCommercialController {
     @PostMapping("/articles/{id}/unpublish") public CrmArticle unpublish(Authentication a, @PathVariable String id) { return desk.setPublished(ctx(a), id, false); }
 
     // ── customer success plans and playbooks ──
-    @GetMapping("/success/playbooks") public Map<String, List<Object[]>> playbooks() { return plans.playbooks(); }
+    @GetMapping("/success/playbooks") public Map<String, List<Object[]>> playbooks(Authentication a) { return plans.playbooks(ctx(a)); }
+    @GetMapping("/success/custom-playbooks") public List<Map<String, Object>> customPlaybooks(Authentication a) { return plans.customPlaybooks(ctx(a)); }
+    @PostMapping("/success/custom-playbooks") public ResponseEntity<Map<String, Object>> addPlaybook(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(plans.saveCustomPlaybook(ctx(a), null, b)); }
+    @PutMapping("/success/custom-playbooks/{id}") public Map<String, Object> editPlaybook(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return plans.saveCustomPlaybook(ctx(a), id, b); }
+    @DeleteMapping("/success/custom-playbooks/{id}") public ResponseEntity<Void> deletePlaybook(Authentication a, @PathVariable String id) { plans.removeCustomPlaybook(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @GetMapping("/success/plan-report") public Map<String, Object> planReport(Authentication a) { return plans.report(ctx(a)); }
     @GetMapping("/success/companies/{companyId}/plans") public List<CrmSuccessPlan> companyPlans(Authentication a, @PathVariable String companyId) { return plans.forCompany(ctx(a), companyId); }
     @PostMapping("/success/companies/{companyId}/plans") public ResponseEntity<CrmSuccessPlan> createPlan(Authentication a, @PathVariable String companyId, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(plans.create(ctx(a), companyId, b)); }
     @PatchMapping("/success/plans/{id}") public CrmSuccessPlan updatePlan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return plans.update(ctx(a), id, b); }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { createSuccessPlan, getPlaybooks, getSuccessPlans, tickSuccessStep, updateSuccessPlan } from "../../api/crm";
+import { createSuccessPlan, getCustomPlaybooks, getPlaybooks, getSuccessPlans, tickSuccessStep, updateSuccessPlan } from "../../api/crm";
+import PlaybookEditor from "./PlaybookEditor";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 
@@ -10,13 +11,14 @@ export default function SuccessPlans({ company, can }) {
   const { show } = useToast();
   const [plans, setPlans] = useState(null);
   const [books, setBooks] = useState([]);
+  const [custom, setCustom] = useState([]);
   const [error, setError] = useState("");
   const [title, setTitle] = useState("");
   const [playbook, setPlaybook] = useState("");
   const canEdit = can("COMPANY", "UPDATE");
 
   const load = useCallback(async () => {
-    try { setError(""); const [p, b] = await Promise.all([getSuccessPlans(company.id), getPlaybooks()]); setPlans(p); setBooks(Object.keys(b || {})); }
+    try { setError(""); const [p, b, cu] = await Promise.all([getSuccessPlans(company.id), getPlaybooks(), getCustomPlaybooks()]); setPlans(p); setBooks(Object.keys(b || {})); setCustom(cu || []); }
     catch (e) { setError(apiErrorMessage(e, "Couldn't load success plans.")); }
   }, [company.id]);
   useEffect(() => { load(); }, [load]);
@@ -57,10 +59,11 @@ export default function SuccessPlans({ company, can }) {
       {canEdit && (
         <form onSubmit={start} aria-label="New success plan" className="crm-toolbar">
           <label>Title<input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></label>
-          <label>Start from<select value={playbook} onChange={(e) => setPlaybook(e.target.value)}><option value="">A blank plan</option>{books.map((b) => <option key={b} value={b}>{NAMES[b] || b} playbook</option>)}</select></label>
+          <label>Start from<select value={playbook} onChange={(e) => setPlaybook(e.target.value)}><option value="">A blank plan</option>{books.map((b) => <option key={b} value={b}>{NAMES[b] || custom.find((c) => `CUSTOM:${c.id}` === b)?.name || b} playbook</option>)}</select></label>
           <button className="btn-primary" type="submit" disabled={!title && !playbook}>Create plan</button>
         </form>
       )}
+      {can("SETTINGS", "CONFIGURE") && <PlaybookEditor playbooks={custom} onChanged={load} />}
     </section>
   );
 }

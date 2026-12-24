@@ -248,11 +248,11 @@
       "name": "Success plans, surveys, playbooks",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "backend CrmSuccessPlansTest (4) and frontend SuccessPlans.test (4) passed 2026-12-23",
+      "evidence": "backend CrmSuccessPlansTest (4) and frontend SuccessPlans.test (4) passed 2026-12-23 | CrmSuccessPlansTest (7) and SuccessPlans.test.jsx passed 2026-12-24",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "CSAT/NPS surveys and account health existed. Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-23: per company, dated checklist steps, who ticked each, status, same access as the company; playbooks are fixed checklists and run nothing by themselves. Not done: custom playbooks, playbook automation, plan reports."
+      "limitations": "CSAT/NPS surveys and account health existed. Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-23: per company, dated checklist steps, who ticked each, status, same access as the company; playbooks are fixed checklists and run nothing by themselves. ADDED 2026-12-24: custom playbooks per workspace (CRM admins; name plus 1 to 30 steps with days-after-start; plans already started keep their steps) and a plan report endpoint (plans by status, open and done steps, overdue open steps; admins only). Not done: playbook automation (deliberate: nothing runs by itself), a screen for the plan report (API only)."
     },
     {
       "id": "CRM-016",
@@ -754,7 +754,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingApiTest and AccountingCashFlowApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
-      "limitations": "Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entries in memory (50,000 cap, KI-012); stored period balances not built. Ageing and tax summary have no CSV button yet."
+      "limitations": "Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entries in memory (50,000 cap, KI-012); stored period balances not built. Ageing (receivables and payables) and the tax summary got CSV buttons 2026-12-24 (AgeingCsv.test.jsx)."
     },
     {
       "id": "ACC-013",
@@ -895,10 +895,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from standard receivables practice, not from fresh competitor research; research Xero/ERPNext/Zoho invoicing before extending",
-      "status": "PARTIALLY_IMPLEMENTED",
+      "status": "IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-24 (row was stale): bank statement import and reconciliation exist (AccStatements, AccReconciliations) with AccountingReconciliationApiTest. Not re-reviewed in depth."
+      "evidence": " | AccountingStatementImportApiTest (3) and AccountingReconciliationApiTest (4) passed 2026-12-24 (in-memory Mongo)",
+      "limitations": "Reviewed 2026-12-24. Statements come in by pasted or uploaded CSV only (date, description, amount or debit/credit; all-or-nothing per line with problems listed; re-import adds nothing; identical lines kept). No live bank feed (needs a provider and credentials). Reconciliation needs the ticked lines to explain the statement balance exactly; only the latest reconciliation can be undone. Screens never viewed in a browser."
     },
     {
       "id": "HR-001",
@@ -933,10 +933,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
+      "status": "IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-23 (row was stale): teams that cut across departments exist (HrPeopleGroups). Not re-checked in depth."
+      "evidence": " | HrTeamsApiTest (2) and hr/Teams.test.jsx (2) passed 2026-12-24 (in-memory Mongo)",
+      "limitations": "Reviewed 2026-12-24 against the row (teams that cut across departments, lead, members, admin-only changes). Teams are people groups only: no team calendar, no team-level permissions. Screens never viewed in a browser."
     },
     {
       "id": "HR-003",

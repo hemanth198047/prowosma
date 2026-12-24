@@ -1,3 +1,5 @@
+import CsvButton from "./CsvButton";
+import { N } from "./csv";
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { createTaxCode, getAccounts, getAccSettings, getTaxCodes, getTaxSummary, setTaxCodeActive } from "../../api/accounting";
@@ -92,6 +94,7 @@ export function TaxSummaryView() {
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
         <>
+          <CsvButton filename={`tax-summary-${data.from || ""}-${data.to || ""}.csv`} rows={() => [["Tax code", "Applies to", "Rate %", "Net amount", "Tax"], ...data.rows.map((r) => [r.name, r.kind === "SALES" ? "Sales" : "Purchases", N(r.rate), N(r.base), N(r.tax)]), ["Tax collected on sales", "", "", "", N(data.collected)], ["Tax paid on purchases", "", "", "", N(data.paid)], ["Net tax payable", "", "", "", N(data.payable)]]} />
           <table className="crm-table">
             <caption className="crm-muted">Tax on posted invoices and bills, less credit and debit notes ({data.currency}). Voided documents are left out.</caption>
             <thead><tr><th>Tax code</th><th>Applies to</th><th className="acc-num">Rate</th><th className="acc-num">Net amount</th><th className="acc-num">Tax</th></tr></thead>
