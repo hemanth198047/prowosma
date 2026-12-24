@@ -1916,11 +1916,11 @@
       "name": "Expense claims with mileage and per-diem lines, receipt checks, policy flags, two-step approval, advances, travel requests, budgets, card statement import and matching, analytics, payable CSV",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "backend ExpensePostingApiTest (4: once-only posting, advance, refusals incl. locked period/other workspace/non-manager, currency) and frontend ExpensePosting.test.jsx (2) passed 2026-12-24 against in-memory Mongo; screens never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No receipt OCR, no payment/accounting/payroll posting (CSV plus payment reference only), one currency, no FX, project/department are free-text ids, no travel booking"
+      "limitations": "Posting to accounting added 2026-12-24: a manager posts a PAID claim (POST /api/expense/claims/{id}/post) as one EXPENSE journal: expense by category account (else the default expense account) against the payment account, with any advance applied taken from the employee advances account; idempotent per claim; refuses with ACCOUNTS_MISSING, NOT_PAID, CURRENCY_MISMATCH or the accounting error (period lock, role); the entry cannot be reversed from the journal. Accounts are chosen in the policy. Per-category accounts are API-only (the screen keeps them but does not edit them). No receipt OCR, no payroll posting (CSV plus payment reference), one currency (a claim in a different currency than the books is refused), no FX, project/department are free-text ids, no travel booking. Employee payable is not tracked: the claim is recorded at payment, not at approval."
     },
     {
       "id": "AST-010",

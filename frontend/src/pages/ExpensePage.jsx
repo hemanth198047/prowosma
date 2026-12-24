@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, asCsvDownload, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import { getAccounts } from "../api/accounting";
 
 const STATUS_HELP = { DRAFT: "Draft", SUBMITTED: "Waiting for approval", L1_APPROVED: "Waiting for second approval", APPROVED: "Approved, not paid", REJECTED: "Rejected", PAID: "Paid", CANCELLED: "Cancelled" };
 
@@ -21,7 +22,7 @@ export default function ExpensePage() {
       const tabs = [["claims", "Claims"], ["advances", "Advances"], ["travel", "Travel"], ...(me.manager ? [["cards", "Card statement"], ["policy", "Policy"], ["reports", "Reports"]] : [])];
       return (
         <div className="acc-page">
-          <PageHeader title="Expenses and travel" description={`Everything is in ${policy.currency}; there is no currency conversion. Receipts are attached from the file library (no automatic reading of receipts). Nothing is posted to accounting or payroll.`} />
+          <PageHeader title="Expenses and travel" description={`Everything is in ${policy.currency}; there is no currency conversion. Receipts are attached from the file library (no automatic reading of receipts). A paid claim can be posted to accounting from its row (once the accounts are chosen under Policy); nothing goes to payroll.`} />
           <Tabs tabs={tabs} value={tab} onChange={setTab} />
           {tab === "claims" && <>
             <Form title="New claim" fields={[{ k: "title", label: "What is it for", req: true, max: 150 }]} submit="Start a claim" busy={busy} onSubmit={async (b) => { const r = await run(() => api.expNewClaim(b), "Claim started."); if (r && r.id) setOpenId(r.id); return !!r; }} />
@@ -35,6 +36,8 @@ export default function ExpensePage() {
                   <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const note = window.prompt("What should be fixed?"); if (note) run(() => api.expClaimAction(r.id, "return", { note }), "Sent back."); }}>Return</button>
                 </>}
                 {me.manager && r.status === "APPROVED" && <button className="btn" type="button" disabled={busy} onClick={() => { const paymentRef = window.prompt("Payment reference (for example the bank transfer number)?"); if (paymentRef) run(() => api.expClaimAction(r.id, "paid", { paymentRef }), "Marked paid."); }}>Mark paid</button>}
+                {me.manager && r.status === "PAID" && !r.entryId && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.expPostClaim(r.id), "Posted to accounting.")}>Post to accounting</button>}
+                {r.entryId && <span className="muted">In the books: {r.entryLabel}</span>}
               </>} />
             {me.manager && <button className="btn btn-secondary" type="button" onClick={async () => asCsvDownload("approved-unpaid-claims.csv", await api.expPayableCsv())}>Download approved, unpaid claims (CSV)</button>}
           </>}
@@ -117,6 +120,31 @@ function CardTab({ run, busy }) {
   );
 }
 
+/** Which accounts a paid claim is recorded against. Choosing them is what lets "Post to accounting" work; nothing is assumed. */
+function AccountsForm({ policy, run, busy }) {
+  const cur = policy.accounts || {};
+  const [accounts, setAccounts] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [pick, setPick] = useState({ expenseAccountId: cur.expenseAccountId || "", paymentAccountId: cur.paymentAccountId || "", advanceAccountId: cur.advanceAccountId || "" });
+  useEffect(() => { let live = true; getAccounts().then((a) => { if (live) setAccounts(a.filter((x) => !x.group)); }).catch(() => { if (live) setFailed(true); }); return () => { live = false; }; }, []);
+  if (failed) return <p className="muted">Accounting accounts can't be listed (accounting may be off, or you may not have an accounting role), so claims can't be posted from here.</p>;
+  if (!accounts) return null;
+  const sel = (k, label) => (
+    <label>{label}<select value={pick[k]} onChange={(e) => setPick({ ...pick, [k]: e.target.value })}>
+      <option value="">Not chosen</option>
+      {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+    </select></label>
+  );
+  return (
+    <form aria-label="Accounting accounts" onSubmit={(e) => { e.preventDefault(); run(() => api.expSavePolicy({ accounts: pick }), "Accounts saved."); }}>
+      <h3>Accounting accounts</h3>
+      <p className="muted">Used when a paid claim is posted: expenses go to the expense account, the money leaves the payment account, and an advance already given comes out of the advances account. Mileage and per diem always use the expense account.</p>
+      {sel("expenseAccountId", "Expense account")}{sel("paymentAccountId", "Payment (bank or cash) account")}{sel("advanceAccountId", "Employee advances account")}
+      <button className="btn" type="submit" disabled={busy}>Save accounts</button>
+    </form>
+  );
+}
+
 function PolicyTab({ policy, run, busy }) {
   const [cats, setCats] = useState((policy.categories || []).map((c) => `${c.code},${c.name},${c.limitPerClaimLine ?? ""},${c.noteRequired ? "note" : ""}`).join("\n"));
   const [rates, setRates] = useState((policy.perDiem || []).map((r) => `${r.code},${r.label || ""},${r.perDay}`).join("\n"));
@@ -124,9 +152,10 @@ function PolicyTab({ policy, run, busy }) {
     <div>
       <Form title="Policy" initial={policy} submit="Save settings" resetOnOk={false} busy={busy} fields={[{ k: "currency", label: "Currency" }, { k: "receiptRequiredOver", label: "Receipt needed over", type: "number" }, { k: "level2Threshold", label: "Second approval from (0 = never)", type: "number" }, { k: "mileageRate", label: "Mileage rate per km (blank = none)", type: "number" }, { k: "maxAgeDays", label: "Claim lines older than (days) are flagged", type: "number" }]}
         onSubmit={(b) => run(() => api.expSavePolicy(b), "Policy saved.")} />
+      <AccountsForm policy={policy} run={run} busy={busy} />
       <h3>Categories</h3><p>One per line: <code>CODE,Name,limit per line (optional),note (if a note is required)</code></p>
       <textarea aria-label="Categories" rows={5} style={{ width: "100%" }} value={cats} onChange={(e) => setCats(e.target.value)} />
-      <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.expSavePolicy({ categories: cats.split("\n").filter((l) => l.trim()).map((l) => { const [code, name, limit, note] = l.split(",").map((x) => x.trim()); return { code, name, limitPerClaimLine: limit || undefined, noteRequired: note === "note" }; }) }), "Categories saved.")}>Save categories</button>
+      <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.expSavePolicy({ categories: cats.split("\n").filter((l) => l.trim()).map((l) => { const [code, name, limit, note] = l.split(",").map((x) => x.trim()); return { code, name, limitPerClaimLine: limit || undefined, noteRequired: note === "note", accountId: (policy.categories || []).find((x) => x.code === code)?.accountId }; }) }), "Categories saved.")}>Save categories</button>
       <h3>Per-diem rates</h3><p>One per line: <code>CODE,Label,amount per day</code>. No rate is assumed.</p>
       <textarea aria-label="Per-diem rates" rows={4} style={{ width: "100%" }} value={rates} onChange={(e) => setRates(e.target.value)} />
       <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.expSavePolicy({ perDiem: rates.split("\n").filter((l) => l.trim()).map((l) => { const [code, label, perDay] = l.split(",").map((x) => x.trim()); return { code, label, perDay }; }) }), "Rates saved.")}>Save rates</button>

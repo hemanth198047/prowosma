@@ -113,3 +113,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Rate-import label renamed (it is a paste box). Stale claims removed from PENDING_FEATURES, KNOWN_ISSUES and inventory.
 - Tests: HrGrievanceApiTest 4/4, HrPayrollApiTest 17/17 after these fixes. Full suites were green before them (backend 1,597, frontend 1,584).
 - Next batch (checkpoint, not done): modules that post nothing to accounting: PRC-001 goods receipt to draft supplier bill with 3-way match, EXP-010 claim to journal, AST-010 depreciation journals, SUB-010 charge to draft invoice.
+
+## Checkpoint 2026-12-24 (EXP-010 posting)
+- EXP-010: ExpenseService.postToAccounting, route POST /api/expense/claims/{id}/post, policy "accounts" (+ optional category accountId), AccJournals refuses reversing EXPENSE entries, ExpensePage: Accounting accounts form and Post to accounting button.
+- Tests: ExpensePostingApiTest 4/4, ExpensePosting.test.jsx 2/2, vite build clean. Other expense tests not rerun yet. Full suites not rerun since the review fixes.
+- Next: PRC-001 (goods receipt to draft supplier bill), AST-010 (depreciation journals), SUB-010 (charge to draft invoice); then full backend then frontend run.

@@ -33,7 +33,13 @@ public class ExpenseService {
     private static final Set<String> KINDS = Set.of("EXPENSE", "MILEAGE", "PERDIEM");
     private final OpsStore store;
 
-    public ExpenseService(OpsStore store) { this.store = store; }
+    private final com.prowosma.backend.accounting.app.AccContext accCtx;
+    private final com.prowosma.backend.accounting.app.AccJournals journals;
+    private final com.prowosma.backend.accounting.app.AccPeriods periods;
+
+    public ExpenseService(OpsStore store, com.prowosma.backend.accounting.app.AccContext accCtx, com.prowosma.backend.accounting.app.AccJournals journals, com.prowosma.backend.accounting.app.AccPeriods periods) {
+        this.store = store; this.accCtx = accCtx; this.journals = journals; this.periods = periods;
+    }
 
     // ───────────── policy ─────────────
     public Map<String, Object> policy(OpsContext.Ctx c) {
@@ -57,6 +63,12 @@ public class ExpenseService {
         if (b.containsKey("mileageRate")) { BigDecimal r = num(b.get("mileageRate"), "Mileage rate", 4, true, false); if (r == null) p.remove("mileageRate"); else p.put("mileageRate", dec(r)); }
         if (b.containsKey("maxAgeDays")) { int d = (int) num(b.get("maxAgeDays"), "Maximum age", 0, false, true).longValue(); if (d > 730) throw OpsException.invalid("INVALID_AGE", "At most 730 days."); p.put("maxAgeDays", d); }
         if (b.containsKey("duplicateWindowDays")) p.put("duplicateWindowDays", (int) Math.min(365, num(b.get("duplicateWindowDays"), "Duplicate window", 0, false, true).longValue()));
+        if (b.containsKey("accounts")) {
+            Map<String, Object> a = b.get("accounts") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+            Document acc = new Document();
+            for (String k : List.of("expenseAccountId", "paymentAccountId", "advanceAccountId")) { String v = str(a.get(k)); if (v.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid."); if (!v.isEmpty()) acc.append(k, v); }
+            p.put("accounts", acc);
+        }
         if (b.containsKey("categories")) {
             List<Document> cats = new ArrayList<>(); Set<String> seen = new HashSet<>();
             for (Map<String, Object> m : maps(b.get("categories"))) {
@@ -65,6 +77,7 @@ public class ExpenseService {
                 Document d = new Document("code", code).append("name", text(m, "name", 80, true));
                 BigDecimal lim = num(m.get("limitPerClaimLine"), "Limit", 2, false, false); if (lim != null) d.append("limitPerClaimLine", dec(lim));
                 d.append("noteRequired", Boolean.TRUE.equals(m.get("noteRequired")) || "true".equals(str(m.get("noteRequired"))));
+                String acct = str(m.get("accountId")); if (acct.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid."); if (!acct.isEmpty()) d.append("accountId", acct);
                 cats.add(d);
             }
             if (cats.size() > 100) throw OpsException.invalid("TOO_MANY", "At most 100 categories.");
@@ -292,6 +305,56 @@ public class ExpenseService {
         if (!store.claim(c, CLAIMS, id, List.of("APPROVED"), u)) throw OpsException.conflict("NOT_PAYABLE", "Only an approved claim that hasn't been paid can be marked paid.");
         store.audit(c, "expense", "claim", id, "PAID", ref);
         return OpsStore.view(store.get(c, CLAIMS, id, "claim"));
+    }
+
+    /**
+     * Records a paid claim in the books: expense (by category account, else the default one) against the bank or cash account, with any advance already
+     * given taken from the employee advances account. One entry per claim (the claim id is the idempotency key); asking again returns the same entry.
+     * Needs the accounting role that may post journals. Nothing is posted by paying a claim; this is a separate step so paying never depends on accounting.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> postToAccounting(OpsContext.Ctx c, String id) {
+        c.requireManager();
+        Document d = store.get(c, CLAIMS, id, "claim");
+        if (d.get("entryId") != null) return OpsStore.view(d);
+        if (!"PAID".equals(d.getString("status"))) throw OpsException.conflict("NOT_PAID", "Only a claim that has been paid can be posted to accounting (this one is " + d.getString("status") + ").");
+        Document policy = policyDoc(c);
+        Document acc = policy.get("accounts") instanceof Document x ? x : new Document();
+        String defExpense = acc.getString("expenseAccountId"), bank = acc.getString("paymentAccountId"), advance = acc.getString("advanceAccountId");
+        BigDecimal applied = d.get("advanceApplied") == null ? BigDecimal.ZERO : bd(d.get("advanceApplied"));
+        if (bank == null || (defExpense == null && docs(policy.get("categories")).stream().anyMatch(k -> k.getString("accountId") == null)) )
+            throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the expense and payment accounts in the expense policy first.");
+        if (applied.signum() > 0 && advance == null) throw OpsException.conflict("ACCOUNTS_MISSING", "This claim used an advance. Choose the employee advances account in the expense policy first.");
+        Map<String, BigDecimal> byAccount = new LinkedHashMap<>();
+        for (Document l : docs(d.get("lines"))) {
+            Document cat = category(policy, str(l.get("categoryCode")));
+            String account = cat != null && cat.getString("accountId") != null ? cat.getString("accountId") : defExpense;
+            if (account == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the default expense account in the expense policy first (it covers mileage, per diem and categories without their own account).");
+            byAccount.merge(account, bd(l.get("amount")), BigDecimal::add);
+        }
+        BigDecimal total = bd(d.get("total")), net = total.subtract(applied);
+        if (total.signum() <= 0) throw OpsException.conflict("EMPTY_CLAIM", "There is nothing to post: the claim has no amount.");
+        Document updated;
+        try {
+            com.prowosma.backend.accounting.app.AccContext.Ctx ac = accCtx.of(c.email());
+            String base = periods.settings(ac).getBaseCurrency();
+            String cur = d.getString("currency");
+            if (!base.equals(cur)) throw OpsException.conflict("CURRENCY_MISMATCH", "This claim is in " + cur + " but the books are kept in " + base + ". Expense claims are not converted.");
+            String label = "Expense claim " + d.getString("number");
+            List<com.prowosma.backend.accounting.core.JournalRules.LineIn> lines = new ArrayList<>();
+            byAccount.forEach((acct, amt) -> lines.add(new com.prowosma.backend.accounting.core.JournalRules.LineIn(acct, amt, BigDecimal.ZERO, label)));
+            if (applied.signum() > 0) lines.add(new com.prowosma.backend.accounting.core.JournalRules.LineIn(advance, BigDecimal.ZERO, applied, label + " advance applied"));
+            if (net.signum() > 0) lines.add(new com.prowosma.backend.accounting.core.JournalRules.LineIn(bank, BigDecimal.ZERO, net, label + " paid"));
+            Date paid = (Date) d.get("paidAt");
+            String date = (paid == null ? LocalDate.now() : paid.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()).toString();
+            var e = journals.postSystem(ac, "EXPENSE", date, label + " · " + str(d.get("employee")), d.getString("number"), "expense:" + id, lines);
+            store.claim(c, CLAIMS, id, List.of("PAID"), new Update().set("entryId", e.getId()).set("entryLabel", e.getLabel()).set("postedDate", e.getDate()).set("postedBy", c.email()));
+            store.audit(c, "expense", "claim", id, "POSTED_TO_ACCOUNTING", e.getLabel());
+            updated = store.get(c, CLAIMS, id, "claim");
+        } catch (com.prowosma.backend.accounting.core.AccException ex) {
+            throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage());
+        }
+        return OpsStore.view(updated);
     }
 
     public Map<String, Object> getClaim(OpsContext.Ctx c, String id) {

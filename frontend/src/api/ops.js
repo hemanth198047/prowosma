@@ -142,6 +142,7 @@ export const expClaim = (id) => ex("get", `/claims/${id}`);
 export const expAddLine = (id, b) => ex("post", `/claims/${id}/lines`, b);
 export const expRemoveLine = (id, l) => client.delete(`/expense/claims/${id}/lines/${l}`).then(unwrap);
 export const expClaimAction = (id, a, b) => ex("post", `/claims/${id}/${a}`, b || {});
+export const expPostClaim = (id) => ex("post", `/claims/${id}/post`, {});
 export const expPayableCsv = () => client.get("/expense/payable.csv", { responseType: "text" }).then(unwrap);
 export const expAdvances = (scope) => client.get("/expense/advances", { params: { scope } }).then(unwrap);
 export const expNewAdvance = (b) => ex("post", "/advances", b);
