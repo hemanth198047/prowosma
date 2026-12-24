@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getWorkforce } from "../../api/hr";
 import SuccessionSection from "./SuccessionSection";
 import ExpiringDocumentsSection from "./ExpiringDocumentsSection";
+import ExitSummarySection from "./ExitSummarySection";
 
 /** Headcount, joiners, leavers and attrition. Counts people only, never pay. */
 export default function WorkforceView() {
@@ -21,6 +22,7 @@ export default function WorkforceView() {
       {Object.keys(data.exitReasons).length === 0 ? <p className="muted">Nobody left.</p> : <ul>{Object.entries(data.exitReasons).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>}
       <SuccessionSection />
       <ExpiringDocumentsSection />
+      <ExitSummarySection />
     </div>
   );
 }
