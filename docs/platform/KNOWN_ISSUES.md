@@ -145,5 +145,6 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 
 - KI-054 update (2026-12-23): Part 15 audited; talk-time and cost stats added. Remaining gaps are listed in docs/platform/PART15_MEETINGS_AUDIT.md (meeting-to-CRM link, saved-document conversion, live captions, effectiveness score, knowledge extraction). WebRTC and local transcription evaluated, not built.
 
-- KI-101 (2026-12-23): CRM quotes need a second approver only if `app.crm.quote.second-approval-discount-pct` is set (unset by default; one approval, as before). With a threshold set, a workspace with one submitter and one approver cannot send quotes above it: nobody approves their own quote.
+- KI-101 (2026-12-24): the second quote approver is now a workspace setting (CRM admin, on the Price books page; server property is only the fallback; unset = one approval). With a threshold set, a workspace with one submitter and one approver cannot send quotes above it: nobody approves their own quote. Quotes already waiting keep the approval count they were submitted with.
+- KI-103 (2026-12-24): platform owners can now add and remove other owners in the console (Platform owners tab). The very first owner still has to come from the server setting app.platform.owners, otherwise anyone could claim the platform. Owners from the server setting can only be removed there.
 - KI-102 (2026-12-23): the succession person picker and the work-plan UI load only the first 100 employees / next 14 days.

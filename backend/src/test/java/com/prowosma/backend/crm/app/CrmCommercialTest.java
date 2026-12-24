@@ -85,6 +85,26 @@ class CrmCommercialTest {
         assertThat(QuoteMath.approvalsRequired(new BigDecimal("90"), null)).isEqualTo(1);   // nothing configured: one approval, as before
         assertThat(QuoteMath.approvalsRequired(null, second)).isZero();
     }
+    @Test void theSecondApproverThresholdIsAWorkspaceSetting_onlyAnAdminChangesIt() {
+        org.springframework.data.mongodb.core.MongoTemplate mongo = mock(org.springframework.data.mongodb.core.MongoTemplate.class);
+        when(store.mongo()).thenReturn(mongo);
+        CrmContext.Ctx admin = new CrmContext.Ctx("orgA", "admin@a.com", CrmRole.CRM_ADMIN);
+        assertThat(commercial.quoteSettings(manager).get("secondApprovalDiscountPct")).isNull();            // nothing set: one approval
+        assertThatThrownBy(() -> commercial.setSecondApproval(manager, new BigDecimal("30"))).isInstanceOf(CrmException.class).extracting("code").isEqualTo("FORBIDDEN");
+        assertThatThrownBy(() -> commercial.setSecondApproval(admin, new BigDecimal("15"))).isInstanceOf(CrmException.class).extracting("code").isEqualTo("INVALID");
+        assertThatThrownBy(() -> commercial.setSecondApproval(admin, new BigDecimal("101"))).isInstanceOf(CrmException.class).extracting("code").isEqualTo("INVALID");
+        commercial.setSecondApproval(admin, new BigDecimal("30"));
+        org.mockito.ArgumentCaptor<CrmSettings> saved = org.mockito.ArgumentCaptor.forClass(CrmSettings.class);
+        verify(mongo).save(saved.capture());
+        assertThat(saved.getValue().getOrganizationId()).isEqualTo("orgA");
+        assertThat(saved.getValue().getSecondApprovalDiscountPct()).isEqualByComparingTo("30");
+        // the saved value is what the workspace then uses
+        when(mongo.findOne(any(org.springframework.data.mongodb.core.query.Query.class), eq(CrmSettings.class))).thenReturn(saved.getValue());
+        assertThat((BigDecimal) commercial.quoteSettings(manager).get("secondApprovalDiscountPct")).isEqualByComparingTo("30");
+        // clearing it goes back to one approval
+        commercial.setSecondApproval(admin, null);
+        verify(mongo, times(2)).save(any(CrmSettings.class));
+    }
     @Test void onlyAQuoteWaitingForApprovalCanBeApprovedOrRejected() {
         stubQuote(quote("DRAFT"));
         assertThatThrownBy(() -> commercial.approve(manager, "q1")).extracting(e -> code(e)).isEqualTo("BAD_STATE");

@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { createPriceBook, listRecords, getPriceBooks, updatePriceBook } from "../../api/crm";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
+import QuoteApprovalSettings from "./QuoteApprovalSettings";
 
 /** Price books: named price lists that override the product list price for the products they contain. */
 export default function PriceBooksView() {
@@ -30,6 +31,7 @@ export default function PriceBooksView() {
               <td>{manage && <button type="button" className="btn-secondary" aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)}>Edit</button>}</td></tr>))}</tbody>
         </table>
       )}
+      <QuoteApprovalSettings canConfigure={can("SETTINGS", "CONFIGURE")} />
     </div>
   );
 }

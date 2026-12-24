@@ -13,12 +13,13 @@ export default function PlatformPage() {
   return (
     <div className="acc-page">
       <PageHeader title="Platform administration" description="Workspaces, plans, notices and system health for the platform owners. Plans and revenue figures are records and estimates: nothing is charged by this product." />
-      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["owners", "Platform owners"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
       {tab === "tenants" && <Tenants />}
       {tab === "plans" && <Plans />}
       {tab === "metrics" && <Metrics />}
       {tab === "notices" && <Notices />}
       {tab === "health" && <Health />}
+      {tab === "owners" && <Owners />}
       {tab === "audit" && <AuditTab />}
       {tab === "limits" && <LimitsTab />}
     </div>
@@ -96,5 +97,16 @@ function Health() {
   );
 }
 
+function Owners() {
+  const [s, reload] = usePage(() => api.pfOwners());
+  const [run, busy] = useRun(reload);
+  return (
+    <div>
+      <p>Platform owners can suspend workspaces, change plans and add other owners. Add only people who run the platform. Owners named in the server setting can only be removed there.</p>
+      <Form title="Add a platform owner" fields={[{ k: "email", label: "Sign-in email", req: true }]} submit="Add owner" busy={busy} onSubmit={(b) => run(() => api.pfAddOwner(b.email), "Owner added.")} />
+      <Table rows={(s.data || []).map((o) => ({ ...o, id: o.email, sourceLabel: o.source === "SERVER_SETTING" ? "Server setting" : `Added by ${o.addedBy || "an owner"}` }))} cols={[["email", "Email"], ["sourceLabel", "How they became an owner"]]} actions={(o) => o.removable ? <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfRemoveOwner(o.email), "Owner removed.")}>Remove</button> : null} />
+    </div>
+  );
+}
 function AuditTab() { const [s] = usePage(() => api.pfAudit()); return <Table rows={s.data || []} cols={[["at", "When"], ["by", "By"], ["action", "Action"], ["target", "Target"], ["note", "Note"]]} />; }
 function LimitsTab() { const [s] = usePage(() => api.pfLimits()); return <Table rows={(s.data || []).map((x, n) => ({ ...x, id: n }))} cols={[["item", "Item"], ["note", "Note"]]} />; }

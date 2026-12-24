@@ -45,6 +45,18 @@ public class CrmCommercialController {
     // ── quotes ──
     @GetMapping("/quotes") public CrmStore.Page<CrmQuote> quotes(Authentication a, @RequestParam(required = false) String dealId, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return commercial.quotes(ctx(a), dealId, status, page, size); }
     @GetMapping("/quotes/{id}") public CrmQuote quote(Authentication a, @PathVariable String id) { return commercial.quote(ctx(a), id); }
+    @GetMapping("/quote-settings")
+    public Map<String, Object> quoteSettings(Authentication a) { return commercial.quoteSettings(ctx(a)); }
+
+    /** Body {"secondApprovalDiscountPct": 30} sets the threshold; null or blank clears it (one approval is then enough). */
+    @PutMapping("/quote-settings")
+    public Map<String, Object> setQuoteSettings(Authentication a, @RequestBody Map<String, Object> b) {
+        String v = s(b, "secondApprovalDiscountPct");
+        java.math.BigDecimal pct;
+        try { pct = v == null || v.isBlank() ? null : new java.math.BigDecimal(v.trim()); } catch (NumberFormatException e) { throw CrmException.invalid("Enter the discount percentage as a number, for example 30."); }
+        return commercial.setSecondApproval(ctx(a), pct);
+    }
+
     /** The quote as a PDF to download. Same access as reading the quote; it prints what is stored and signs nothing. */
     @GetMapping("/quotes/{id}/pdf")
     public ResponseEntity<byte[]> quotePdf(Authentication a, @PathVariable String id) {

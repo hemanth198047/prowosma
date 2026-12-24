@@ -44,7 +44,44 @@ public class PlatformService {
     }
     public static final Set<String> MODULES = Set.of("inventory", "procurement", "expense", "assets", "forms", "board", "commerce", "manufacturing", "fieldservice", "planning", "devqa", "subscriptions", "lowcode", "secgov", "command", "flows", "hub", "prefs");
 
-    public boolean isOwner(String email) { return email != null && owners.contains(email.trim().toLowerCase(Locale.ROOT)); }
+    /** Owners named in the server setting (cannot be removed here) plus owners added by an existing owner through the console. */
+    public boolean isOwner(String email) {
+        if (email == null) return false;
+        String e = email.trim().toLowerCase(Locale.ROOT);
+        return owners.contains(e) || mongo.exists(Query.query(Criteria.where("_id").is(e)), "platform_owners");
+    }
+    private boolean anyOwner() { return !owners.isEmpty() || mongo.count(new Query(), "platform_owners") > 0; }
+
+    public List<Map<String, Object>> owners(String email) {
+        need(email);
+        Map<String, Map<String, Object>> out = new TreeMap<>();
+        for (String o : owners) out.put(o, new LinkedHashMap<>(Map.of("email", o, "source", "SERVER_SETTING", "removable", false)));
+        for (Document d : mongo.findAll(Document.class, "platform_owners")) {
+            String o = d.getString("_id");
+            if (out.containsKey(o)) continue;
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("email", o); m.put("source", "ADDED"); m.put("addedBy", d.getString("addedBy")); m.put("removable", true); out.put(o, m);
+        }
+        return new ArrayList<>(out.values());
+    }
+    /** Owners can add owners. Anyone added has full platform access, so it is audited and only an existing owner can do it. */
+    public Map<String, Object> addOwner(String email, String newEmail) {
+        String by = need(email);
+        String n = s(newEmail).toLowerCase(Locale.ROOT);
+        if (!n.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || n.length() > 254) throw OpsException.invalid("INVALID_EMAIL", "Enter the sign-in email address of the new owner.");
+        if (isOwner(n)) throw OpsException.invalid("ALREADY_OWNER", "That person is already a platform owner.");
+        mongo.insert(new Document("_id", n).append("addedBy", by).append("addedAt", new Date()), "platform_owners");
+        audit(by, "ADD_OWNER", n, "");
+        return Map.of("email", n, "source", "ADDED");
+    }
+    public void removeOwner(String email, String target) {
+        String by = need(email);
+        String t = s(target).toLowerCase(Locale.ROOT);
+        if (owners.contains(t)) throw OpsException.invalid("SERVER_OWNER", "That owner comes from the server setting and can only be removed there.");
+        if (!mongo.exists(Query.query(Criteria.where("_id").is(t)), "platform_owners")) throw OpsException.notFound("owner");
+        if (t.equals(by) && owners.isEmpty() && mongo.count(new Query(), "platform_owners") <= 1) throw OpsException.invalid("LAST_OWNER", "You are the only platform owner. Add another owner first.");
+        mongo.remove(Query.query(Criteria.where("_id").is(t)), "platform_owners");
+        audit(by, "REMOVE_OWNER", t, "");
+    }
     private String need(String email) { if (!isOwner(email)) throw OpsException.forbidden("Platform administration is limited to the platform owners."); return email.trim().toLowerCase(Locale.ROOT); }
     private static String s(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
     private static Map<String, Object> view(Document d) { Map<String, Object> m = new LinkedHashMap<>(); for (var e : d.entrySet()) { Object v = e.getValue(); m.put(e.getKey().equals("_id") ? "id" : e.getKey(), v instanceof Decimal128 x ? x.bigDecimalValue() : v); } return m; }
@@ -52,7 +89,7 @@ public class PlatformService {
     private static int whole(Object v, String label) { try { int i = Integer.parseInt(s(v)); if (i < 0) throw new NumberFormatException(); return i; } catch (NumberFormatException e) { throw OpsException.invalid("INVALID_NUMBER", label + " must be a whole number, zero or more."); } }
     private void audit(String by, String action, String target, String note) { mongo.insert(new Document("_id", UUID.randomUUID().toString()).append("by", by).append("action", action).append("target", target).append("note", note).append("at", new Date()), "platform_audit"); }
 
-    public Map<String, Object> me(String email) { return Map.of("owner", isOwner(email), "configured", !owners.isEmpty()); }
+    public Map<String, Object> me(String email) { return Map.of("owner", isOwner(email), "configured", anyOwner()); }
 
     // ───────────── tenants ─────────────
     public List<Map<String, Object>> tenants(String email, String q) {

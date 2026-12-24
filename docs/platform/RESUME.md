@@ -58,3 +58,9 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Tests: full backend 168 classes / 1,546 tests / 0 failures and full frontend 1,548 passed, both run BEFORE the advisor fixes. After the fixes only the affected backend classes (HrSuccession 6, HrWorkPlan 5, UmaStats 5, CrmCommercial 30+10) and frontend files were rerun. See TEST_STATUS.md.
 - Outstanding: KI-099 flake not fixed; KI-100; KI-101; KI-102; no browser/real MongoDB/load/security run; timer and new panels never viewed on screen; app.platform.owners email needed.
 - Immediate next task: CRM-011 or ACC-011 after the user chooses; fix KI-099.
+
+## Checkpoint 2026-12-24
+- User asked: make the two open settings user-configurable and push only the editor timer to main. Done: editor timer on main (2ed4904a, after invitation fix 4815d3ae).
+- Second quote approver: CrmSettings.secondApprovalDiscountPct, GET/PUT /api/crm/quote-settings (CRM_ADMIN), QuoteApprovalSettings on the Price books page.
+- Platform owners: collection platform_owners; GET/POST/DELETE /api/platform/owners; Platform owners tab. First owner still must come from app.platform.owners (bootstrap).
+- Tests: CrmCommercialTest 31, PlatformOwnersApiTest 4, QuoteApprovalSettings.test 4, PlatformOwners.test 3, crm frontend 110.

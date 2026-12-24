@@ -149,9 +149,37 @@ public class CrmCommercial {
     private String secondApprovalDiscountPct;
     @org.springframework.beans.factory.annotation.Value("${app.crm.quote.second-approval-discount-pct:}")
     public void setSecondApprovalDiscountPct(String v) { this.secondApprovalDiscountPct = v; }
-    private BigDecimal secondApprovalPct() {
+    /** The workspace's own setting wins; the server property is only the fallback for workspaces that have not set one. */
+    private BigDecimal secondApprovalPct(String orgId) {
+        try {
+            CrmSettings st = store.mongo() == null ? null : store.mongo().findOne(org.springframework.data.mongodb.core.query.Query.query(org.springframework.data.mongodb.core.query.Criteria.where("organizationId").is(orgId)), CrmSettings.class);
+            if (st != null && st.getSecondApprovalDiscountPct() != null) return st.getSecondApprovalDiscountPct();
+        } catch (RuntimeException ignored) { /* fall back to the server property */ }
         if (secondApprovalDiscountPct == null || secondApprovalDiscountPct.isBlank()) return null;
         try { BigDecimal v = new BigDecimal(secondApprovalDiscountPct.trim()); return v.signum() > 0 && v.compareTo(new BigDecimal("100")) <= 0 ? v : null; } catch (NumberFormatException e) { return null; }
+    }
+
+    public Map<String, Object> quoteSettings(CrmContext.Ctx ctx) {
+        BigDecimal v = secondApprovalPct(ctx.org());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("firstApprovalDiscountPct", QuoteMath.APPROVAL_DISCOUNT_PCT);
+        m.put("secondApprovalDiscountPct", v);
+        return m;
+    }
+
+    /** Sets or, with null, clears the workspace's second-approver threshold. Quotes already waiting keep the number of approvals they were submitted with. */
+    public Map<String, Object> setSecondApproval(CrmContext.Ctx ctx, BigDecimal pct) {
+        ctx.require(CrmObject.SETTINGS, CrmAction.CONFIGURE);
+        if (pct != null && (pct.compareTo(QuoteMath.APPROVAL_DISCOUNT_PCT) <= 0 || pct.compareTo(new BigDecimal("100")) > 0))
+            throw CrmException.invalid("The second approver threshold must be above " + QuoteMath.APPROVAL_DISCOUNT_PCT.stripTrailingZeros().toPlainString() + "% (where the first approval starts) and at most 100%.");
+        var mongo = store.mongo();
+        CrmSettings st = mongo.findOne(org.springframework.data.mongodb.core.query.Query.query(org.springframework.data.mongodb.core.query.Criteria.where("organizationId").is(ctx.org())), CrmSettings.class);
+        if (st == null) { st = new CrmSettings(); st.setId(java.util.UUID.randomUUID().toString()); st.setOrganizationId(ctx.org()); }
+        BigDecimal before = st.getSecondApprovalDiscountPct();
+        st.setSecondApprovalDiscountPct(pct); st.setUpdatedAt(Instant.now()); st.setUpdatedBy(ctx.email());
+        mongo.save(st);
+        audit.record(ctx, "CONFIGURE", "SETTINGS", st.getId(), Map.of("secondApprovalDiscountPct", Arrays.asList(before, pct)), null);
+        return quoteSettings(ctx);
     }
 
     /** Draft → ready. A quote with a big discount waits for approval; any other goes straight to approved (ready to send). */
@@ -159,7 +187,7 @@ public class CrmCommercial {
         CrmQuote q = store.load(CrmQuote.class, ctx, CrmObject.QUOTE, CrmAction.UPDATE, id, "quote");
         if (!"DRAFT".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "Only a draft quote can be submitted.");
         price(ctx, q);
-        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct(), secondApprovalPct())); q.setApprovals(new ArrayList<>());
+        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct(), secondApprovalPct(ctx.org()))); q.setApprovals(new ArrayList<>());
         q.setStatus(q.isNeedsApproval() ? "PENDING_APPROVAL" : "APPROVED");
         q.setApprovalRequestedBy(ctx.email()); q.setApprovalRequestedAt(Instant.now());
         CrmQuote saved = store.save(q, ctx, null);

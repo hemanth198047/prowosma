@@ -23,6 +23,8 @@ public class CrmSettings {
     private int scoreWarm = 25;
     private int scoreHot = 50;
     private String defaultCurrency = "INR";
+    /** A discount above this share needs a second, different approver. Null means no second approver (one approval is enough). */
+    private java.math.BigDecimal secondApprovalDiscountPct;
     private List<String> lostReasons = new ArrayList<>();
     private Instant updatedAt;
     private String updatedBy;

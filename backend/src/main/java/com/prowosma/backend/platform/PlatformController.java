@@ -15,6 +15,9 @@ public class PlatformController {
     private static String s(Map<String, Object> b, String k) { return b == null || b.get(k) == null ? "" : String.valueOf(b.get(k)).trim(); }
 
     @GetMapping("/me") public Map<String, Object> me(Authentication a) { return svc.me(a.getName()); }
+    @GetMapping("/owners") public List<Map<String, Object>> owners(Authentication a) { return svc.owners(a.getName()); }
+    @PostMapping("/owners") public Map<String, Object> addOwner(Authentication a, @RequestBody Map<String, Object> b) { return svc.addOwner(a.getName(), String.valueOf(b.get("email"))); }
+    @DeleteMapping("/owners") public void removeOwner(Authentication a, @RequestParam String email) { svc.removeOwner(a.getName(), email); }
     @GetMapping("/notices") public List<Map<String, Object>> notices() { return svc.activeNotices(); }
     @GetMapping("/tenants") public List<Map<String, Object>> tenants(Authentication a, @RequestParam(defaultValue = "") String q) { return svc.tenants(a.getName(), q); }
     @PostMapping("/tenants/{id}/status") public Map<String, Object> status(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.setStatus(a.getName(), id, s(b, "status"), s(b, "reason")); }

@@ -191,3 +191,5 @@ export const getSuccessPlans = (companyId) => client.get(`/crm/success/companies
 export const createSuccessPlan = (companyId, body) => client.post(`/crm/success/companies/${companyId}/plans`, body).then(unwrap);
 export const updateSuccessPlan = (id, body) => client.patch(`/crm/success/plans/${id}`, body).then(unwrap);
 export const tickSuccessStep = (id, stepId, done) => client.post(`/crm/success/plans/${id}/steps/${stepId}`, { done }).then(unwrap);
+export const getQuoteSettings = () => client.get("/crm/quote-settings").then(unwrap);
+export const setQuoteSettings = (secondApprovalDiscountPct) => client.put("/crm/quote-settings", { secondApprovalDiscountPct }).then(unwrap);
