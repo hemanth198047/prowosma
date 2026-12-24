@@ -240,6 +240,8 @@ public class AccountingController {
     @PostMapping("/bills/{id}/void") public AccPayables.BillView voidBill(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return payables.voidBill(ctx(a), id, b == null ? null : str(b.get("date"))); }
     @PostMapping("/bills/{id}/payments") public ResponseEntity<AccPayables.BillView> payBill(Authentication a, @PathVariable String id, @RequestBody PaymentBody b, @RequestHeader(value = "Idempotency-Key", required = false) String key) {
         return ResponseEntity.status(HttpStatus.CREATED).body(payables.pay(ctx(a), id, b.date(), b.amount(), b.bankAccountId(), b.reference(), key, b.baseAmount(), b.gainLossAccountId())); }
+    @GetMapping("/reports/receivables-by-currency") public AccReceivables.OpenByCurrency receivablesByCurrency(Authentication a, @RequestParam(required = false) String asOf) { return receivables.openByCurrency(ctx(a), asOf); }
+    @GetMapping("/reports/payables-by-currency") public AccPayables.OpenByCurrency payablesByCurrency(Authentication a, @RequestParam(required = false) String asOf) { return payables.openByCurrency(ctx(a), asOf); }
     @GetMapping("/reports/payables-ageing") public AccPayables.Ageing payablesAgeing(Authentication a, @RequestParam(required = false) String asOf) { return payables.ageing(ctx(a), asOf); }
     @PutMapping("/settings/payables-account") public AccSettings payablesAccount(Authentication a, @RequestBody Map<String, Object> b) { return periods.setPayablesAccount(ctx(a), str(b.get("accountId"))); }
 

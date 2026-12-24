@@ -6,7 +6,7 @@ import { ToastContext } from "../../../components/ToastContext";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), scheduleReversal: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), setReceivablesAccount: vi.fn(), setCashAccounts: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), getReceivablesByCurrency: vi.fn(), setReceivablesAccount: vi.fn(), setCashAccounts: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -48,6 +48,7 @@ function app(path = "/accounting") {
 }
 
 beforeEach(() => {
+  api.getReceivablesByCurrency.mockResolvedValue({ asOf: "2026-03-15", baseCurrency: "INR", rows: [], totals: [] });
   vi.clearAllMocks();
   api.accStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.accMe.mockResolvedValue({ role: "ACC_ADMIN", can: ALL });
@@ -511,6 +512,17 @@ describe("receivables", () => {
     await waitFor(() => expect(api.createCreditNote).toHaveBeenCalledTimes(1));
     expect(api.createCreditNote.mock.calls[0][0]).toBe("i1");
     expect(api.createCreditNote.mock.calls[0][1]).toMatchObject({ amount: "10.50", accountId: "a2", reason: "Returned" });
+  });
+
+  it("lists open balances in each currency under the ageing report, only when one is foreign", async () => {
+    const row = { partyId: "c1", partyName: "Acme", current: "0.00", d1to30: "100.00", d31to60: "0.00", d61to90: "0.00", over90: "0.00", total: "100.00" };
+    api.getAgeing.mockResolvedValue({ asOf: "2026-03-15", currency: "INR", rows: [row], totals: { ...row, partyName: "Total" }, ledgerBalance: "100.00", reconciled: true, note: null });
+    api.getReceivablesByCurrency.mockResolvedValue({ asOf: "2026-03-15", baseCurrency: "INR", rows: [{ partyId: "c1", partyName: "Acme", currency: "USD", outstanding: "110.00", baseValue: "8800.00", documents: 2 }], totals: [{ currency: "USD", outstanding: "110.00", baseValue: "8800.00", documents: 2 }] });
+    app("/accounting/ageing");
+    const sec = await screen.findByRole("region", { name: "Open balances by currency" });
+    expect(sec.textContent).toContain("8,800.00");
+    expect(sec.textContent).toContain("110.00");
+    expect(sec.textContent).toContain("USD");
   });
 
   it("shows the ageing buckets and the ledger reconciliation, or the warning", async () => {

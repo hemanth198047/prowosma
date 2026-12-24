@@ -93,3 +93,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint 2026-12-24 (exit summary, grievance test)
 - HR-008: exit-interview summary panel (ExitSummarySection in WorkforceView; counts only, hidden below 5). HrGrievances now has HrGrievanceApiTest (3).
 - Tests run: HrGrievanceApiTest 3/3, HR frontend folder 86/86, vite build clean. Full suites not rerun.
+
+## Checkpoint 2026-12-24 (open balances by currency)
+- ACC-011: GET /api/accounting/reports/receivables-by-currency and payables-by-currency (openByCurrency), panel OpenByCurrency under both ageing reports (only shown when a foreign document is open).
+- Tests run: AccountingForeignInvoiceApiTest 17/17, accounting frontend folder 87/87, vite build clean. Full suites not rerun.
+- Next: other PARTIAL rows needing no outside input; then the full backend and frontend runs; advisor; honest final report.

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(),
   getVendors: vi.fn(), saveVendor: vi.fn(), listBills: vi.fn(), getBill: vi.fn(), saveBill: vi.fn(), discardBill: vi.fn(), postBill: vi.fn(), voidBill: vi.fn(),
-  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(), createDebitNote: vi.fn(), createCreditNote: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(),
+  recordPayment: vi.fn(), getPayablesAgeing: vi.fn(), getPayablesByCurrency: vi.fn(), createDebitNote: vi.fn(), createCreditNote: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -35,6 +35,7 @@ function app(path) {
 }
 
 beforeEach(() => {
+  api.getPayablesByCurrency.mockResolvedValue({ asOf: "2026-03-15", baseCurrency: "INR", rows: [], totals: [] });
   vi.clearAllMocks();
   api.accStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.accMe.mockResolvedValue({ role: "ACC_ADMIN", can: ALL });

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { discardBill, getAccounts, getAccSettings, getTaxCodes, getPayablesAgeing, getVendors, getBill, postBill, listBills, recordPayment, saveVendor, saveBill, voidBill } from "../../api/accounting";
+import { discardBill, getAccounts, getAccSettings, getTaxCodes, getPayablesAgeing, getPayablesByCurrency, getVendors, getBill, postBill, listBills, recordPayment, saveVendor, saveBill, voidBill } from "../../api/accounting";
 import NoteForm from "./NoteForm";
+import OpenByCurrency from "./OpenByCurrency";
 import { useToast } from "../../components/ToastContext";
 import { digits, fmt, fromMinor, lineMinor, taxMinor, today, toMinor } from "./accHelpers";
 
@@ -309,6 +310,7 @@ export function PayablesAgeingView() {
             : data.note
             ? <p role="alert" className="acc-balance bad">{data.note}</p>
             : <p role="status" className="acc-balance ok">Vendor balances match the payables account in the ledger ({fmt(data.ledgerBalance, d)}).</p>}
+          <OpenByCurrency load={getPayablesByCurrency} asOf={data.asOf} party="Supplier" />
         </>
       )}
     </div>

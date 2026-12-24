@@ -338,6 +338,54 @@ public class AccReceivables {
     @org.springframework.beans.factory.annotation.Autowired public void setFx(AccForeignCurrency fx) { this.fx = fx; }
     @org.springframework.beans.factory.annotation.Autowired public void setNotes(AccNotes notes) { this.notes = notes; }
 
+    // ── open balances by currency ──
+    public record CurrencyBalance(String partyId, String partyName, String currency, BigDecimal outstanding, BigDecimal baseValue, int documents) {}
+    public record OpenByCurrency(String asOf, String baseCurrency, List<CurrencyBalance> rows, List<CurrencyBalance> totals) {}
+
+    /** What each customer still owes in the currency of the documents, next to its value in the base currency as booked. Same open-document rule as the ageing report. */
+    public OpenByCurrency openByCurrency(AccContext.Ctx c, String asOfText) {
+        c.require(AccAction.READ);
+        String base = periods.settings(c).getBaseCurrency();
+        int bd = AccMoney.digits(base);
+        LocalDate asOf = asOfText == null || asOfText.isBlank() ? LocalDate.now() : PostingGate.parse(asOfText, "as-of date");
+        String ao = asOf.toString();
+        Map<String, Long> settledTo = new HashMap<>();
+        Map<String, Long> carriedTo = new HashMap<>();
+        for (AccReceipt r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccReceipt.class)) {
+            settledTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
+            if (r.getBaseCarried() != null) carriedTo.merge(r.getInvoiceId(), r.getBaseCarried().movePointRight(bd).longValueExact(), Long::sum);
+        }
+        notes.carriedTo(c, "SALES", ao).forEach((k, v) -> carriedTo.merge(k, v, Long::sum));
+        notes.notedTo(c, "SALES", ao).forEach((k, v) -> settledTo.merge(k, v, Long::sum));
+        Map<String, long[]> sums = new TreeMap<>();       // key party|currency -> {document currency minor, base minor, documents}
+        Map<String, String[]> labels = new HashMap<>();
+        Map<String, long[]> tot = new TreeMap<>();
+        for (AccInvoice i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccInvoice.class)) {
+            long paid = settledTo.getOrDefault(i.getId(), 0L);
+            long open = i.getTotalMinor() - paid;
+            if (open <= 0) continue;
+            long baseOut = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - carriedTo.getOrDefault(i.getId(), 0L) : open;
+            if (baseOut <= 0) continue;
+            String cur = i.getCurrency() == null ? base : i.getCurrency();
+            String key = i.getPartyId() + "|" + cur;
+            long[] a = sums.computeIfAbsent(key, k -> new long[3]);
+            a[0] += open; a[1] += baseOut; a[2]++;
+            labels.put(key, new String[]{i.getPartyId(), i.getPartyName(), cur});
+            long[] t = tot.computeIfAbsent(cur, k -> new long[3]);
+            t[0] += open; t[1] += baseOut; t[2]++;
+        }
+        List<CurrencyBalance> rows = new ArrayList<>();
+        sums.entrySet().stream().sorted(Comparator.comparing((Map.Entry<String, long[]> e) -> labels.get(e.getKey())[1], String.CASE_INSENSITIVE_ORDER).thenComparing(e -> labels.get(e.getKey())[2]))
+            .forEach(e -> { String[] l = labels.get(e.getKey()); rows.add(balance(l[0], l[1], l[2], e.getValue(), bd)); });
+        List<CurrencyBalance> totals = new ArrayList<>();
+        tot.forEach((cur, v) -> totals.add(balance(null, "Total", cur, v, bd)));
+        return new OpenByCurrency(ao, base, rows, totals);
+    }
+
+    private static CurrencyBalance balance(String id, String name, String cur, long[] v, int bd) {
+        return new CurrencyBalance(id, name, cur, BigDecimal.valueOf(v[0], AccMoney.digits(cur)), BigDecimal.valueOf(v[1], bd), (int) v[2]);
+    }
+
     public Ageing ageing(AccContext.Ctx c, String asOfText) {
         c.require(AccAction.READ);
         AccSettings s = periods.settings(c);

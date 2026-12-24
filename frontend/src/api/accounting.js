@@ -63,6 +63,8 @@ export const postBill = (id) => client.post(`/accounting/bills/${id}/post`).then
 export const voidBill = (id, date) => client.post(`/accounting/bills/${id}/void`, { date }).then(unwrap);
 // The key makes a double click or a retry after a lost response record one payment, not two.
 export const recordPayment = (id, body, key) => client.post(`/accounting/bills/${id}/payments`, body, { headers: key ? { "Idempotency-Key": key } : undefined }).then(unwrap);
+export const getReceivablesByCurrency = (params) => client.get("/accounting/reports/receivables-by-currency", { params }).then(unwrap);
+export const getPayablesByCurrency = (params) => client.get("/accounting/reports/payables-by-currency", { params }).then(unwrap);
 export const getPayablesAgeing = (params) => client.get("/accounting/reports/payables-ageing", { params }).then(unwrap);
 export const setPayablesAccount = (accountId) => client.put("/accounting/settings/payables-account", { accountId }).then(unwrap);
 export const listCreditNotes = (invoiceId) => client.get(`/accounting/invoices/${invoiceId}/credit-notes`).then(unwrap);

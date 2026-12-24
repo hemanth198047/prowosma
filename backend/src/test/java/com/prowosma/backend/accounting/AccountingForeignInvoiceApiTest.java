@@ -301,6 +301,34 @@ class AccountingForeignInvoiceApiTest extends TwoWorkspaceTestBase {
         assertThat(d(a.get("totals").get("total"))).isEqualByComparingTo("0");
     }
 
+    @Test void openBalancesAreListedPerPartyAndCurrencyAtTheirBookedValue() throws Exception {
+        rate("USD", "2026-03-01", "80.00");
+        String c = customer();
+        String id = invoice(c, "2026-03-02", "100.00", "USD", 200);
+        invoice(c, "2026-03-03", "50.00", "USD", 200);
+        invoice(c, "2026-03-04", "50.00", null, 200);
+        owner(post(BASE + "/invoices/" + id + "/receipts"), receipt("2026-03-10", "40.00", "3200.00", true), 201);
+        JsonNode r = parse(owner(get(BASE + "/reports/receivables-by-currency?asOf=2026-03-31"), null, 200));
+        assertThat(r.get("rows")).hasSize(2);
+        JsonNode usd = null, inr = null;
+        for (JsonNode x : r.get("rows")) { if ("USD".equals(x.get("currency").asText())) usd = x; else inr = x; }
+        assertThat(d(usd.get("outstanding"))).isEqualByComparingTo("110.00");                       // 100 + 50 less the 40 received
+        assertThat(d(usd.get("baseValue"))).isEqualByComparingTo("8800.00");                        // 150 booked at 80 = 12,000, less 40 carried at 80 = 3,200
+        assertThat(usd.get("documents").asInt()).isEqualTo(2);
+        assertThat(d(inr.get("outstanding"))).isEqualByComparingTo("50.00");
+        assertThat(r.get("totals")).hasSize(2);
+        // Everything the report shows in base currency agrees with the ageing report, which is proved against the ledger.
+        JsonNode a = parse(owner(get(BASE + "/reports/receivables-ageing?asOf=2026-03-31"), null, 200));
+        assertThat(d(a.get("totals").get("total"))).isEqualByComparingTo(d(usd.get("baseValue")).add(d(inr.get("baseValue"))));
+        assertThat(parse(owner(get(BASE + "/reports/receivables-by-currency?asOf=2026-03-01"), null, 200)).get("rows")).isEmpty();
+        // A bill appears on the payables side only.
+        String v = vendor();
+        bill(v, "2026-03-05", "10.00", "USD");
+        JsonNode p = parse(owner(get(BASE + "/reports/payables-by-currency?asOf=2026-03-31"), null, 200));
+        assertThat(p.get("rows")).hasSize(1);
+        assertThat(d(p.get("rows").get(0).get("baseValue"))).isEqualByComparingTo("800.00");
+    }
+
     @Test void foreignDocumentsStayInsideTheirWorkspace() throws Exception {
         rate("USD", "2026-03-01", "80.00");
         String c = customer();
