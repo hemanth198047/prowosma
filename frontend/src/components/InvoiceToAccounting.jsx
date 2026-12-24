@@ -13,7 +13,7 @@ export default function InvoiceToAccounting({ invoice, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    Promise.all([getCustomers(), getAccounts()]).then(([c, a]) => { if (live) setLists({ customers: c.filter((x) => x.active !== false), accounts: a.filter((x) => !x.group) }); }).catch(() => { if (live) setFailed(true); });
+    Promise.all([getCustomers(), getAccounts()]).then(([c, a]) => { if (live) setLists({ customers: c.filter((x) => x.active !== false), accounts: a.filter((x) => !x.group && x.active !== false && x.rootType === "INCOME") }); }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, []);
   async function submit(e) {

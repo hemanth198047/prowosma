@@ -10,7 +10,7 @@ import InvoiceToAccounting from "../../components/InvoiceToAccounting";
 beforeEach(() => {
   vi.clearAllMocks();
   acc.getCustomers.mockResolvedValue([{ id: "c1", name: "Acme" }, { id: "c2", name: "Old", active: false }]);
-  acc.getAccounts.mockResolvedValue([{ id: "a1", code: "4100", name: "Sales" }, { id: "g", code: "4000", name: "Income", group: true }]);
+  acc.getAccounts.mockResolvedValue([{ id: "a1", code: "4100", name: "Sales", rootType: "INCOME" }, { id: "e1", code: "6000", name: "Rent", rootType: "EXPENSE" }, { id: "g", code: "4000", name: "Income", group: true }]);
 });
 
 describe("Invoice to accounting", () => {
@@ -19,7 +19,7 @@ describe("Invoice to accounting", () => {
     const done = vi.fn();
     render(<InvoiceToAccounting invoice={{ id: "i1", number: "INV-00001" }} onClose={() => {}} onDone={done} />);
     const form = await screen.findByRole("form", { name: "Send INV-00001 to accounting" });
-    expect([...form.querySelectorAll("option")].some((o) => o.textContent === "Old" || o.textContent.includes("Income"))).toBe(false);
+    expect([...form.querySelectorAll("option")].some((o) => o.textContent === "Old" || o.textContent.includes("Income") || o.textContent.includes("Rent"))).toBe(false);
     const [cust, account] = form.querySelectorAll("select");
     fireEvent.change(cust, { target: { value: "c1" } }); fireEvent.change(account, { target: { value: "a1" } });
     fireEvent.submit(form);

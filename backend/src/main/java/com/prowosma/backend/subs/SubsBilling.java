@@ -32,13 +32,22 @@ public class SubsBilling {
 
     public SubsBilling(OpsStore store, AccContext accCtx, AccReceivables receivables, AccPeriods periods) { this.store = store; this.accCtx = accCtx; this.receivables = receivables; this.periods = periods; }
 
+    /** True while the accounting invoice still exists (a discarded draft is deleted). */
+    static boolean draftExists(String org, String accountingId, org.springframework.data.mongodb.core.MongoTemplate mongo) { return mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("_id").is(accountingId)), "acc_invoices"); }
+    private boolean draftExists(String org, String accountingId) { return draftExists(org, accountingId, store.mongo()); }
+
     @SuppressWarnings("unchecked") private static List<Document> docs(Object v) { return v == null ? List.of() : (List<Document>) v; }
 
     public Map<String, Object> draftInvoice(OpsContext.Ctx c, String id, Map<String, Object> b) {
         c.requireManager();
         Document inv = store.get(c, SubsService.INV, id, "invoice");
         String existing = inv.getString("accountingInvoiceId");
-        if (existing != null && !"PENDING".equals(existing)) return Map.of("invoiceId", existing, "created", false);
+        if (existing != null && !"PENDING".equals(existing)) {
+            if (draftExists(c.org(), existing)) return Map.of("invoiceId", existing, "created", false);
+            // The draft was discarded in Accounting: forget the dead link so the invoice can be sent again.
+            store.mongo().updateFirst(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").is(id).and("accountingInvoiceId").is(existing)), new Update().unset("accountingInvoiceId"), SubsService.INV);
+            inv.remove("accountingInvoiceId");
+        }
         String customerId = str(b.get("customerId")), accountId = str(b.get("accountId"));
         if (customerId.isEmpty() || accountId.isEmpty()) throw OpsException.invalid("CHOOSE_CUSTOMER_AND_ACCOUNT", "Choose the accounting customer and the income account.");
         if (!"OPEN".equals(inv.getString("status"))) throw OpsException.conflict("NOT_OPEN", "Only an open invoice can be sent to accounting (this one is " + inv.getString("status") + ").");

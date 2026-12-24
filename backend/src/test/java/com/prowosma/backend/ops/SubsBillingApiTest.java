@@ -50,6 +50,19 @@ class SubsBillingApiTest extends OpsApiTestBase {
         assertThat(mongoTemplate.count(new Query(), "acc_journal_entries")).as("a draft posts nothing").isZero();
     }
 
+    @Test void aSentInvoiceCannotBeVoidedWhileItsDraftLivesAndCanBeSentAgainOnceTheDraftIsDiscarded() throws Exception {
+        String id = invoice(null);
+        String first = owner(post(S + "/invoices/" + id + "/draft-sales-invoice"), body(), 200).get("invoiceId").asText();
+        assertThat(code(owner(post(S + "/invoices/" + id + "/void"), "{\"reason\":\"sent by mistake\"}", 409))).isEqualTo("SENT_TO_ACCOUNTING");
+        owner(delete(ACC + "/invoices/" + first), null, 204);
+        JsonNode again = owner(post(S + "/invoices/" + id + "/draft-sales-invoice"), body(), 200);
+        assertThat(again.get("created").asBoolean()).as("the dead link is forgotten, so a new draft is made").isTrue();
+        assertThat(again.get("invoiceId").asText()).isNotEqualTo(first);
+        assertThat(mongoTemplate.count(new Query(), "acc_invoices")).isEqualTo(1);
+        owner(delete(ACC + "/invoices/" + again.get("invoiceId").asText()), null, 204);
+        assertThat(owner(post(S + "/invoices/" + id + "/void"), "{\"reason\":\"not needed now\"}", 200).get("status").asText()).isEqualTo("VOID");
+    }
+
     @Test void aDiscountedInvoiceKeepsItsTotalAsOneNetLine() throws Exception {
         owner(post(S + "/coupons"), "{\"code\":\"TEN\",\"type\":\"PERCENT\",\"value\":\"10\"}", 201);
         String id = invoice("TEN");

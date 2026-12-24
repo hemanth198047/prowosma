@@ -136,3 +136,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint 2026-12-24 (SUB-010 invoices to accounting)
 - SubsBilling + POST /api/subscriptions/invoices/{id}/draft-sales-invoice; sb_invoices.accountingInvoiceId; InvoiceToAccounting.jsx on SubscriptionsPage.
 - Tests: SubsBillingApiTest 3/3, InvoiceToAccounting.test.jsx 3/3, vite build clean. Full backend (1,609) and frontend (1,597) runs passed after this.
+
+## Checkpoint 2026-12-24 (SUB-010 hardening after review)
+- Voiding a subscription invoice is refused (SENT_TO_ACCOUNTING) while its accounting draft exists; a discarded draft's dead link is cleared so it can be re-sent. Income-account list filtered to active INCOME accounts. Page-level test added.
+- Tests since the last full runs (backend 1,609 / frontend 1,597): SubsBillingApiTest 4, OpsModulesApiTest 4, OpsWorkflowApiTest 12, two frontend files (4 tests), vite build clean. No new full run.
