@@ -48,6 +48,12 @@ public class WorkSessionController {
      * this never starts, stops or clocks anyone out.
      * Mode PROJECT: the project they are working on now. CLOCK_IN: no project timer, so the time since they last clocked in. NONE: neither.
      */
+    /** Which roles see the large timer, so the screen and the server agree (the server still refuses everyone else). */
+    @GetMapping("/editor-timer/roles")
+    public Map<String, Object> editorTimerRoles() {
+        return Map.of("roles", Arrays.stream(timerRoles.split(",")).map(String::trim).filter(r -> !r.isEmpty()).map(r -> r.toUpperCase(java.util.Locale.ROOT)).toList());
+    }
+
     @GetMapping("/editor-timer")
     public Map<String, Object> editorTimer(Authentication auth) {
         var caller = attendance.caller(org(), auth.getName());
@@ -56,22 +62,29 @@ public class WorkSessionController {
         Instant now = Instant.now();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eligible", true); out.put("serverNow", now.toString());
+        var log = attendance.me(caller).get("log") instanceof com.prowosma.backend.attendance.model.AttendanceLog l ? l : null;
         Object running = service.me(org(), auth.getName(), attendance.zone(org()), now).get("running");
+        Instant since = null; String mode = "NONE", label = null;
         if (running instanceof WorkSession w && w.getStartedAt() != null) {
-            out.put("mode", "PROJECT"); out.put("startedAt", w.getStartedAt().toString()); out.put("projectId", w.getProjectId()); out.put("label", w.getProjectName());
-            return out;
-        }
-        Map<String, Object> day = attendance.me(caller);
-        Object logObj = day.get("log");
-        if (logObj instanceof com.prowosma.backend.attendance.model.AttendanceLog log && ("WORKING".equals(log.getState()) || "ON_BREAK".equals(log.getState()))) {
-            Instant since = null;
+            since = w.getStartedAt(); mode = "PROJECT"; label = w.getProjectName(); out.put("projectId", w.getProjectId());
+        } else if (log != null && ("WORKING".equals(log.getState()) || "ON_BREAK".equals(log.getState()))) {
             for (var sess : log.getSessions()) if (sess.getOut() == null && sess.getIn() != null) since = sess.getIn();
-            if (since != null) {
-                out.put("mode", "CLOCK_IN"); out.put("startedAt", since.toString()); out.put("state", log.getState());
-                out.put("label", log.getProjectName() != null ? log.getProjectName() : "Clocked in"); return out;
-            }
+            if (since != null) { mode = "CLOCK_IN"; label = log.getProjectName() != null ? log.getProjectName() : "Clocked in"; }
         }
-        out.put("mode", "NONE");
+        out.put("mode", mode);
+        if (since == null) return out;
+        // Breaks are not work: finished breaks since the start are taken off, and a break that is still running freezes the clock.
+        long breakMs = 0; Instant pausedAt = null;
+        if (log != null) for (var br : log.getBreaks()) {
+            if (br.getStart() == null) continue;
+            Instant from = br.getStart().isAfter(since) ? br.getStart() : since;
+            if (br.getEnd() == null) { if (!from.isAfter(now)) pausedAt = from; }
+            else if (br.getEnd().isAfter(from)) breakMs += Duration.between(from, br.getEnd()).toMillis();
+        }
+        out.put("startedAt", since.plusMillis(breakMs).toString());
+        out.put("onBreak", pausedAt != null);
+        if (pausedAt != null) out.put("pausedAt", pausedAt.toString());
+        out.put("label", label);
         return out;
     }
 
