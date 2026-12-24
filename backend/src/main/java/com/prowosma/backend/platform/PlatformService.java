@@ -145,6 +145,18 @@ public class PlatformService {
         int pct = whole(b.get("percentOff"), "Percent off"); if (pct < 1 || pct > 100) throw OpsException.invalid("INVALID_PERCENT", "1 to 100.");
         Document d = new Document("_id", code).append("percentOff", pct).append("validUntil", s(b.get("validUntil")).isEmpty() ? null : LocalDate.parse(s(b.get("validUntil"))).toString()).append("active", !Boolean.FALSE.equals(b.get("active"))); mongo.save(d, "platform_coupons"); audit(by, "COUPON_SAVED", code, null); return view(d);
     }
+    public List<Map<String, Object>> rollouts(String email) {
+        need(email); List<Map<String, Object>> o = new ArrayList<>(); for (String m : new TreeSet<>(MODULES)) { Document d = mongo.findOne(Query.query(Criteria.where("_id").is(m)), Document.class, "platform_rollouts"); Map<String, Object> r = new LinkedHashMap<>(); r.put("module", m); r.put("percent", d == null ? 100 : d.get("percent")); o.add(r); } return o;
+    }
+    /** Release a module to a share of workspaces. 100 means everyone (the record is removed); 0 means no one. */
+    public Map<String, Object> setRollout(String email, String module, Object percent) {
+        String by = need(email); if (!MODULES.contains(module)) throw OpsException.invalid("UNKNOWN_MODULE", "Unknown module " + module + ".");
+        int p; try { p = Integer.parseInt(s(percent)); } catch (NumberFormatException e) { p = -1; } if (p < 0 || p > 100) throw OpsException.invalid("INVALID_PERCENT", "Percent must be a whole number from 0 to 100.");
+        if (p == 100) mongo.remove(Query.query(Criteria.where("_id").is(module)), "platform_rollouts");
+        else mongo.upsert(Query.query(Criteria.where("_id").is(module)), new Update().set("percent", p).set("by", by).set("at", new Date()), "platform_rollouts");
+        com.prowosma.backend.config.TenantGate.forgetRollouts(); audit(by, "ROLLOUT_SET", module, p + "%");
+        return Map.of("module", module, "percent", p, "note", "Applies within about 15 seconds. A workspace keeps the same answer as the percentage rises.");
+    }
     public List<Map<String, Object>> coupons(String email) { need(email); List<Map<String, Object>> o = new ArrayList<>(); for (Document d : mongo.findAll(Document.class, "platform_coupons")) o.add(view(d)); return o; }
 
     /** Revenue shown here is computed from plan assignments and member counts. Nothing is charged by this product, so it is not collected revenue. */

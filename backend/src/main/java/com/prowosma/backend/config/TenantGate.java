@@ -56,6 +56,24 @@ public class TenantGate {
         Query q = Query.query(Criteria.where("organizationId").is(org));
         return Math.max(g.mongo.count(q, com.prowosma.backend.model.User.class), g.mongo.count(q, com.prowosma.backend.model.TeamMember.class));
     }
+    private volatile java.util.Map<String, Integer> rollouts = java.util.Map.of(); private volatile long rolloutsAt;
+    /**
+     * Gradual release of a module. With no rollout record a module is for everyone; with one, a workspace is in when a fixed hash of
+     * its id and the module is below the percentage. The same workspace always gets the same answer, and raising the percentage only ever adds workspaces.
+     */
+    public static boolean inRollout(String org, String module) {
+        TenantGate g = instance; if (g == null || org == null || module == null) return true;
+        long now = System.currentTimeMillis();
+        if (now - g.rolloutsAt > 15_000) {
+            try { java.util.Map<String, Integer> m = new java.util.HashMap<>(); for (org.bson.Document d : g.mongo.findAll(org.bson.Document.class, "platform_rollouts")) if (d.get("percent") instanceof Number n) m.put(d.getString("_id"), n.intValue()); g.rollouts = m; }
+            catch (RuntimeException e) { g.rollouts = java.util.Map.of(); }
+            g.rolloutsAt = now;
+        }
+        Integer pct = g.rollouts.get(module); if (pct == null || pct >= 100) return true; if (pct <= 0) return false;
+        return bucket(org, module) < pct;
+    }
+    public static int bucket(String org, String module) { java.util.zip.CRC32 c = new java.util.zip.CRC32(); c.update((org + ":" + module).getBytes(java.nio.charset.StandardCharsets.UTF_8)); return (int) (c.getValue() % 100); }
+    public static void forgetRollouts() { TenantGate g = instance; if (g != null) g.rolloutsAt = 0; }
     public static boolean available() { return instance != null; }
     public static boolean isSuspended(String org) { TenantGate g = instance; return g != null && g.suspended(org); }
 
