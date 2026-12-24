@@ -152,3 +152,4 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-105 (2026-12-24): CRM-011 journeys never e-mail the people on the list (only workspace members); no behaviour triggers, A/B tests or template designer. Landing pages are plain text.
 - KI-106 (2026-12-24): HR-021 grievance code (HrGrievances) has no automated test; disciplinary records, helpdesk, exit interviews and document expiry were added with API and UI tests but never viewed in a browser. One HR administrator can draft and issue a disciplinary record. The exit-interview summary has no screen. Document expiry sends no reminders.
 
+- KI-107 (2026-12-24): CrmTools.test 'merges the others...' can time out when the machine is busy (passes alone). Same family as KI-099; not fixed.
