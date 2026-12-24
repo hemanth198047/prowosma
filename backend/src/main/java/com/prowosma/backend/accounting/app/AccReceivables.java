@@ -353,6 +353,7 @@ public class AccReceivables {
             receiptsTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
             if (r.getBaseCarried() != null) carriedTo.merge(r.getInvoiceId(), r.getBaseCarried().movePointRight(d).longValueExact(), Long::sum);
         }
+        notes.carriedTo(c, "SALES", ao).forEach((k, v) -> carriedTo.merge(k, v, Long::sum));
         notes.notedTo(c, "SALES", ao).forEach((k, v) -> receiptsTo.merge(k, v, Long::sum));
         for (AccInvoice i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccInvoice.class)) {
             long paid = receiptsTo.getOrDefault(i.getId(), 0L);

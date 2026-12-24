@@ -31,6 +31,11 @@ public class AccNote {
     private String accountId;       // the income account credited back, or the expense account credited
     private String taxCodeId;    // optional: the amount is gross and contains this tax
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxAmount = BigDecimal.ZERO;
+    /** Notes against a foreign-currency document are in that document's currency (amount, taxAmount) and use its booked rate. */
+    private String baseCurrency;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeRate;
+    /** The base-currency value taken off the document by this note (same carry-out rule as a receipt). Null on base-currency documents. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseCarried;
     private String reason;
     private String idempotencyKey;
     private String entryId;

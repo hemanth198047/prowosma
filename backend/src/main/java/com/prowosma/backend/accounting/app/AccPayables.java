@@ -347,6 +347,7 @@ public class AccPayables {
             paidTo.merge(r.getBillId(), r.getAmountMinor(), Long::sum);
             if (r.getBaseCarried() != null) carriedTo.merge(r.getBillId(), r.getBaseCarried().movePointRight(d).longValueExact(), Long::sum);
         }
+        notes.carriedTo(c, "PURCHASE", ao).forEach((k, v) -> carriedTo.merge(k, v, Long::sum));
         notes.notedTo(c, "PURCHASE", ao).forEach((k, v) -> paidTo.merge(k, v, Long::sum));
         for (AccBill i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccBill.class)) {
             long paid = paidTo.getOrDefault(i.getId(), 0L);

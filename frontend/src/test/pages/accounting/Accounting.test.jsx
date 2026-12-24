@@ -480,12 +480,12 @@ describe("receivables", () => {
     expect(typeof key).toBe("string");
   });
 
-  it("records a foreign-currency receipt with the base amount and gain account, and offers no credit note", async () => {
+  it("records a foreign-currency receipt with the base amount and gain account", async () => {
     api.listInvoices.mockResolvedValue([INV({ outstandingMinor: 10000, outstanding: "100.00", invoice: { currency: "USD", baseCurrency: "INR", total: "100.00", totalMinor: 10000 } })]);
     api.recordReceipt.mockResolvedValue(INV());
     app("/accounting/invoices");
     await screen.findByText("INV-000001");
-    expect(screen.queryByRole("button", { name: "Credit note" })).toBeNull();            // not supported for foreign documents
+    expect(screen.getByRole("button", { name: "Credit note" })).toBeTruthy();         // foreign invoices can be credited in their own currency
     fireEvent.click(screen.getByText("Record receipt"));
     fireEvent.change(await screen.findByLabelText("Paid into"), { target: { value: "a1" } });
     expect(screen.getByLabelText("Amount received (USD)").value).toBe("100.00");

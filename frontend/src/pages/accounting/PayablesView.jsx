@@ -238,7 +238,7 @@ export function BillsView() {
         {maker && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}>New bill</button>}
       </div>
       {editing && <BillForm key={editing.id || "new"} taxes={taxList} vendors={vendors} expense={expense} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
-      {noteFor && <NoteForm key={noteFor.bill.id} sales={false} documentId={noteFor.bill.id} label={noteFor.bill.label} outstandingMinor={noteFor.outstandingMinor} accounts={expense} currency={currency} taxes={taxList.filter((x) => x.active)} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
+      {noteFor && <NoteForm key={noteFor.bill.id} sales={false} documentId={noteFor.bill.id} label={noteFor.bill.label} outstandingMinor={noteFor.outstandingMinor} accounts={expense} currency={noteFor.bill.baseCurrency ? noteFor.bill.currency : currency} taxes={taxList.filter((x) => x.active)} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
       {paymentFor && <PaymentForm key={paymentFor.bill.id} view={paymentFor} banks={banks} currency={currency} gainLoss={accounts.filter((a) => !a.group && a.active !== false && (a.rootType === "INCOME" || a.rootType === "EXPENSE"))} onDone={() => { setPaymentFor(null); load(); }} />}
       {error && <p role="alert" className="crm-error">Couldn't load bills.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>
@@ -260,7 +260,7 @@ export function BillsView() {
                   </>}
                   {maker && i.status === "ISSUED" && <>
                     {!v.paid && <button className="btn" type="button" onClick={() => setPaymentFor(v)}>Record payment</button>}
-                    {!v.paid && !i.baseCurrency && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Debit note</button>}
+                    {!v.paid && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Debit note</button>}
                     {i.paidMinor === 0 && <button className="btn" type="button" onClick={() => window.confirm(`Void ${i.label}? This posts a reversing entry.`) && act(() => voidBill(i.id, today()), "Bill voided.")}>Void</button>}
                   </>}
                 </td>

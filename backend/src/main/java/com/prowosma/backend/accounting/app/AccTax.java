@@ -109,7 +109,7 @@ public class AccTax {
         for (AccBill b : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").gte(f).lte(t)), AccBill.class))
             for (AccBill.Line l : b.getLines()) if (l.getTaxCodeId() != null) add.accept(l.getTaxCodeId(), new BigDecimal[]{inBase(l.getAmount(), b.getBaseCurrency(), b.getExchangeRate()), inBase(l.getTaxAmount(), b.getBaseCurrency(), b.getExchangeRate())});
         for (AccNote n : mongo.find(Query.query(org(c).and("date").gte(f).lte(t).and("taxCodeId").ne(null)), AccNote.class))
-            add.accept(n.getTaxCodeId(), new BigDecimal[]{n.getAmount().subtract(n.getTaxAmount()).negate(), n.getTaxAmount().negate()});
+            add.accept(n.getTaxCodeId(), new BigDecimal[]{inBase(n.getAmount().subtract(n.getTaxAmount()), n.getBaseCurrency(), n.getExchangeRate()).negate(), inBase(n.getTaxAmount(), n.getBaseCurrency(), n.getExchangeRate()).negate()});
         List<TaxRow> rows = new ArrayList<>();
         BigDecimal collected = BigDecimal.ZERO, paid = BigDecimal.ZERO;
         for (Map.Entry<String, BigDecimal[]> e : acc.entrySet()) {

@@ -56,23 +56,25 @@ public class AccNotes {
             }
         }
         // The document, read through a small adapter so both sides share the one reservation path.
-        String status, label, partyId, issueDate, docCurrency; long totalMinor;
+        String status, label, partyId, issueDate, docCurrency = null, docBase = null, docRateDate = null; java.math.BigDecimal docRate = null; long totalMinor, docBaseTotalMinor = 0;
         if (sales) {
             AccInvoice i = documentId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(documentId)), AccInvoice.class);
             if (i == null) throw AccException.notFound("invoice");
-            if (i.getBaseCurrency() != null) throw AccException.conflict("FOREIGN_DOCUMENT", "This invoice is in " + i.getCurrency() + ". Credit notes against foreign-currency invoices are not supported yet; void the invoice (if nothing is paid) and raise it again.");
+            if (i.getBaseCurrency() != null) { docCurrency = i.getCurrency(); docBase = i.getBaseCurrency(); docRate = i.getExchangeRate(); docRateDate = i.getRateDate(); docBaseTotalMinor = i.getBaseTotalMinor(); }
             status = i.getStatus(); label = i.getLabel(); partyId = i.getPartyId(); issueDate = i.getIssueDate(); totalMinor = i.getTotalMinor();
         } else {
             AccBill b = documentId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(documentId)), AccBill.class);
             if (b == null) throw AccException.notFound("bill");
-            if (b.getBaseCurrency() != null) throw AccException.conflict("FOREIGN_DOCUMENT", "This bill is in " + b.getCurrency() + ". Debit notes against foreign-currency bills are not supported yet; void the bill (if nothing is paid) and enter it again.");
+            if (b.getBaseCurrency() != null) { docCurrency = b.getCurrency(); docBase = b.getBaseCurrency(); docRate = b.getExchangeRate(); docRateDate = b.getRateDate(); docBaseTotalMinor = b.getBaseTotalMinor(); }
             status = b.getStatus(); label = b.getLabel(); partyId = b.getPartyId(); issueDate = b.getIssueDate(); totalMinor = b.getTotalMinor();
         }
         String what = sales ? "invoice" : "bill";
         if (!"ISSUED".equals(status)) throw AccException.conflict("DOCUMENT_NOT_POSTED", (sales ? "Credit" : "Debit") + " notes can only be raised against a posted " + what + ".");
         AccSettings s = periods.settings(c);
         String control = sales ? s.getReceivablesAccountId() : s.getPayablesAccountId();
-        String cur = s.getBaseCurrency();
+        boolean foreign = docBase != null;
+        if (foreign && !docBase.equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency has changed since this " + what + " was posted.");
+        String cur = foreign ? docCurrency : s.getBaseCurrency();
         int d = AccMoney.digits(cur);
         if (amount == null) throw AccException.invalid("AMOUNT", "Enter the amount.");
         BigDecimal exact = AccMoney.exact(amount, cur);
@@ -104,6 +106,7 @@ public class AccNotes {
         n.setOrganizationId(c.org()); n.setSide(side); n.setDocumentId(documentId); n.setDocumentLabel(label); n.setPartyId(partyId); n.setDate(day);
         n.setAmount(exact); n.setAmountMinor(minor); n.setAccountId(acct.getId()); n.setReason(reason.trim());
         if (tc != null) { n.setTaxCodeId(tc.getId()); n.setTaxAmount(taxAmt); }
+        if (foreign) { n.setBaseCurrency(docBase); n.setExchangeRate(docRate); }
         n.setIdempotencyKey(key != null ? key : "auto:" + UUID.randomUUID()); n.setCreatedBy(c.email()); n.setCreatedAt(Instant.now());
         try {
             n.setNumber(nextNumber(c, sales));
@@ -121,7 +124,40 @@ public class AccNotes {
                 lines.add(new JournalRules.LineIn(acct.getId(), BigDecimal.ZERO, netAmt, n.getLabel()));
                 if (tc != null && taxAmt.signum() > 0) lines.add(new JournalRules.LineIn(tc.getAccountId(), BigDecimal.ZERO, taxAmt, n.getLabel() + " tax"));
             }
-            AccJournalEntry e = journals.postSystem(c, sales ? "CREDIT_NOTE" : "DEBIT_NOTE", day, n.getLabel() + " · " + label, label, "note:" + n.getId(), lines);
+            AccJournalEntry e;
+            if (foreign) {
+                // The control account gives up the same share of the document's booked base value that a receipt would; the other lines convert at the booked rate,
+                // and the (rounding-sized) difference goes onto the largest of them.
+                int bd = AccMoney.digits(docBase);
+                long after = ((Number) paidOf(reserved)).longValue(), before = after - minor;
+                BigDecimal carry = BigDecimal.valueOf(AccForeignCurrency.carriedMinor(docBaseTotalMinor, totalMinor, after) - AccForeignCurrency.carriedMinor(docBaseTotalMinor, totalMinor, before), bd);
+                List<JournalRules.LineIn> base = new ArrayList<>();
+                List<BigDecimal[]> amts = new ArrayList<>();
+                int biggest = -1; BigDecimal biggestAmt = BigDecimal.ZERO;
+                for (int k = 0; k < lines.size(); k++) {
+                    JournalRules.LineIn l = lines.get(k);
+                    boolean isControl = l.accountId().equals(control);
+                    BigDecimal bdv = l.debit().signum() > 0 ? AccForeignCurrency.toBase(l.debit(), docRate, docBase) : BigDecimal.ZERO, bcv = l.credit().signum() > 0 ? AccForeignCurrency.toBase(l.credit(), docRate, docBase) : BigDecimal.ZERO;
+                    if (isControl) { if (l.debit().signum() > 0) bdv = carry; else bcv = carry; }
+                    else if (l.debit().add(l.credit()).compareTo(biggestAmt) > 0) { biggest = k; biggestAmt = l.debit().add(l.credit()); }
+                    base.add(new JournalRules.LineIn(l.accountId(), bdv, bcv, l.description()));
+                    amts.add(new BigDecimal[]{l.debit().signum() > 0 ? l.debit() : null, l.credit().signum() > 0 ? l.credit() : null});
+                }
+                BigDecimal dr = BigDecimal.ZERO, cr = BigDecimal.ZERO;
+                for (JournalRules.LineIn l : base) { dr = dr.add(l.debit()); cr = cr.add(l.credit()); }
+                BigDecimal diff = dr.subtract(cr), unit = BigDecimal.ONE.movePointLeft(bd);
+                BigDecimal rounding = null;
+                if (diff.signum() != 0) {
+                    if (biggest < 0 || diff.abs().compareTo(unit.multiply(BigDecimal.valueOf(5))) > 0) throw AccException.conflict("FX_ROUNDING", "The converted amounts differ by more than rounding allows. Check the amount.");
+                    JournalRules.LineIn l = base.get(biggest);
+                    // sales: the non-control lines are debits (too much debit: reduce); purchases: they are credits (too much debit: raise)
+                    base.set(biggest, sales ? new JournalRules.LineIn(l.accountId(), l.debit().subtract(diff), l.credit(), l.description()) : new JournalRules.LineIn(l.accountId(), l.debit(), l.credit().add(diff), l.description()));
+                    rounding = diff.abs();
+                }
+                e = journals.postForeign(c, sales ? "CREDIT_NOTE" : "DEBIT_NOTE", day, n.getLabel() + " · " + label, label, "note:" + n.getId(), base, new AccJournals.Foreign(cur, docRate, docRateDate, rounding, amts));
+                mongo.updateFirst(Query.query(Criteria.where("_id").is(n.getId())), new Update().set("baseCarried", carry), AccNote.class);
+                n.setBaseCarried(carry);
+            } else e = journals.postSystem(c, sales ? "CREDIT_NOTE" : "DEBIT_NOTE", day, n.getLabel() + " · " + label, label, "note:" + n.getId(), lines);
             mongo.updateFirst(Query.query(Criteria.where("_id").is(n.getId())), new Update().set("entryId", e.getId()), AccNote.class);
             n.setEntryId(e.getId());
         } catch (RuntimeException ex) {
@@ -137,6 +173,16 @@ public class AccNotes {
     public Map<String, Long> notedTo(AccContext.Ctx c, String side, String asOf) {
         Map<String, Long> m = new HashMap<>();
         for (AccNote n : mongo.find(Query.query(org(c).and("side").is(side).and("date").lte(asOf)), AccNote.class)) m.merge(n.getDocumentId(), n.getAmountMinor(), Long::sum);
+        return m;
+    }
+
+    private static long paidOf(Object doc) { return doc instanceof AccInvoice i ? i.getPaidMinor() : ((AccBill) doc).getPaidMinor(); }
+
+    /** Base-currency value taken off foreign documents by notes up to a date, so ageing can subtract it exactly as posted. */
+    public Map<String, Long> carriedTo(AccContext.Ctx c, String side, String asOf) {
+        Map<String, Long> m = new HashMap<>();
+        for (AccNote n : mongo.find(Query.query(org(c).and("side").is(side).and("date").lte(asOf).and("baseCarried").ne(null)), AccNote.class))
+            m.merge(n.getDocumentId(), n.getBaseCarried().movePointRight(AccMoney.digits(n.getBaseCurrency())).longValueExact(), Long::sum);
         return m;
     }
 
