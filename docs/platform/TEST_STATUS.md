@@ -113,3 +113,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 169 classes, 1,554 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer.serveUntilToldToStop).
 - Frontend: 146 files, 1,557 tests passed.
 - Not run: browser end-to-end, real MongoDB, load, security review.
+
+## Full run 2026-12-24 (after CRM-011 and ACC-011)
+- Backend: 171 classes, 1,569 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer.serveUntilToldToStop), in-memory Mongo only.
+- Frontend: 148 files, 1,564 tests passed; vite build clean.
+- Not run: browser end-to-end, real MongoDB, load, security.
