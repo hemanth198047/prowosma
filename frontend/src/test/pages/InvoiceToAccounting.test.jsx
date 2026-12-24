@@ -5,7 +5,7 @@ const ops = vi.hoisted(() => ({ sbInvoiceAct: vi.fn() }));
 const acc = vi.hoisted(() => ({ getCustomers: vi.fn(), getAccounts: vi.fn() }));
 vi.mock("../../api/ops", () => ops);
 vi.mock("../../api/accounting", () => acc);
-import InvoiceToAccounting from "../../pages/InvoiceToAccounting";
+import InvoiceToAccounting from "../../components/InvoiceToAccounting";
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -2,7 +2,7 @@ import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
-import InvoiceToAccounting from "./InvoiceToAccounting";
+import InvoiceToAccounting from "../components/InvoiceToAccounting";
 import { useToast } from "../components/ToastContext";
 
 const rows = (s) => (s || "").split("\n").map((x) => x.trim()).filter(Boolean);

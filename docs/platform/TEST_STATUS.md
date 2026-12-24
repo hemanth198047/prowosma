@@ -132,3 +132,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 ## 2026-12-24 second full runs (after review fixes and EXP-010)
 - Backend: 177 classes, 1,602 tests, 0 failures, 0 errors, 1 skipped. Frontend: 154 files, 1,586 tests. One full frontend run had 1 failure (RecordMeetingPanel, KI-099/KI-108, intermittent); the next full run passed.
 - Not run: browser end-to-end, real MongoDB, load, security review.
+
+## Full runs 2026-12-24 (after SUB-010)
+- Backend: 180 classes, 1,609 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer). In-memory Mongo only.
+- Frontend: 157 files, 1,597 tests, all passed (first run caught a smoke-test crash in the new component, fixed by moving it to components/).
+- NOT run: browser end-to-end, real MongoDB, load, security.

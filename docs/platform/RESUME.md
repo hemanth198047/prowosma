@@ -135,4 +135,4 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint 2026-12-24 (SUB-010 invoices to accounting)
 - SubsBilling + POST /api/subscriptions/invoices/{id}/draft-sales-invoice; sb_invoices.accountingInvoiceId; InvoiceToAccounting.jsx on SubscriptionsPage.
-- Tests: SubsBillingApiTest 3/3, InvoiceToAccounting.test.jsx 3/3, vite build clean. Next: full backend then frontend runs.
+- Tests: SubsBillingApiTest 3/3, InvoiceToAccounting.test.jsx 3/3, vite build clean. Full backend (1,609) and frontend (1,597) runs passed after this.
