@@ -42,7 +42,7 @@ public class HrDisciplinaryRecords {
         m.put("action", d.getAction()); m.put("validUntil", d.getValidUntil()); m.put("status", d.getStatus());
         m.put("issuedAt", d.getIssuedAt() == null ? null : d.getIssuedAt().toString()); m.put("acknowledgedAt", d.getAcknowledgedAt() == null ? null : d.getAcknowledgedAt().toString());
         m.put("appealStatement", d.getAppealStatement()); m.put("decisionReason", d.getDecisionReason());
-        if (c.admin()) {
+        if (c.admin() && !d.getEmployeeId().equals(c.employeeId())) {
             HrEmployee e = mongo.findOne(Query.query(org(c.org()).and("_id").is(d.getEmployeeId())), HrEmployee.class);
             m.put("employeeName", e == null ? null : (e.getFirstName() + " " + e.getLastName()).trim());
             m.put("createdBy", d.getCreatedBy()); m.put("issuedBy", d.getIssuedBy()); m.put("decisionBy", d.getDecisionBy()); m.put("trail", d.getTrail());

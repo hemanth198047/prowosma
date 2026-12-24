@@ -11,7 +11,7 @@ import SkillsSection from "./SkillsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = { FULL_TIME: "Full time", PART_TIME: "Part time", CONTRACT: "Contract", INTERN: "Intern" };
-const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company", ONBOARDING_STARTED: "Onboarding started", OFFBOARDING_STARTED: "Offboarding started", LEAVE_ADJUSTED: "Leave balance adjusted", DOCUMENT_ADDED: "Document added", DOCUMENT_REMOVED: "Document removed" };
+const EVENTS = { JOINED: "Joined", CONFIRMED: "Confirmed", DEPARTMENT_CHANGED: "Department changed", DESIGNATION_CHANGED: "Designation changed", MANAGER_CHANGED: "Manager changed", TYPE_CHANGED: "Employment type changed", PROFILE_UPDATED: "Profile updated", TERMINATED: "Left the company", ONBOARDING_STARTED: "Onboarding started", OFFBOARDING_STARTED: "Offboarding started", LEAVE_ADJUSTED: "Leave balance adjusted", DOCUMENT_ADDED: "Document added", DOCUMENT_REMOVED: "Document removed", DOCUMENT_EXPIRY_SET: "Document expiry changed" };
 const PERSONAL_FIELDS = [["dateOfBirth", "Date of birth", "date"], ["personalPhone", "Personal phone", "text"], ["address", "Address", "text"], ["emergencyContactName", "Emergency contact", "text"], ["emergencyContactPhone", "Emergency contact phone", "text"]];
 const FIELD_LABEL = { dateOfBirth: "date of birth", personalPhone: "personal phone", address: "address", emergencyContactName: "emergency contact", emergencyContactPhone: "emergency contact phone", nationalId: "national ID" };
 
@@ -127,7 +127,7 @@ export default function EmployeeView() {
       <PromotionsSection employeeId={id} admin={admin} onChanged={load} />
       <DocumentsSection employeeId={id} admin={admin} />
       <ChecklistsSection employeeId={id} admin={admin} />
-      <ExitInterviewSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
+      <ExitInterviewSection key={id} employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       {history && (
         <section aria-label="Employment history">
           <h3>History</h3>

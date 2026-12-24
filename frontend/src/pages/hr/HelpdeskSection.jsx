@@ -12,9 +12,12 @@ export default function HelpdeskSection({ admin }) {
   const [mine, setMine] = useState([]);
   const [all, setAll] = useState([]);
   const [f, setF] = useState({ category: "PAYROLL", subject: "", message: "" });
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
-    try { setMine(await getHelpdesk("mine")); } catch { setMine([]); }
-    if (admin) { try { setAll(await getHelpdesk("all")); } catch { setAll([]); } }
+    let bad = false;
+    try { setMine(await getHelpdesk("mine")); } catch { bad = true; }
+    if (admin) { try { setAll(await getHelpdesk("all")); } catch { bad = true; } }
+    setFailed(bad);
   }, [admin]);
   useEffect(() => { load(); }, [load]);
   async function run(fn, ok) { try { await fn(); if (ok) show(ok, "success"); load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } }
@@ -36,8 +39,9 @@ export default function HelpdeskSection({ admin }) {
         <label>Your question<textarea required rows={3} maxLength={3000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></label>
         <button className="btn" type="submit">Ask HR</button>
       </form>
-      {mine.length === 0 ? <p className="muted">You haven't asked HR anything.</p> : mine.map((t) => <Ticket key={t.id} t={t} />)}
-      {admin && <><h4>Questions from others</h4>{all.length === 0 ? <p className="muted">None.</p> : all.map((t) => <Ticket key={t.id} t={t} hr />)}</>}
+      {failed && <p role="alert">Couldn't load tickets. <button className="btn" type="button" onClick={load}>Retry</button></p>}
+      {failed ? null : mine.length === 0 ? <p className="muted">You haven't asked HR anything.</p> : mine.map((t) => <Ticket key={t.id} t={t} />)}
+      {admin && !failed && <><h4>Questions from others</h4>{all.length === 0 ? <p className="muted">None.</p> : all.map((t) => <Ticket key={t.id} t={t} hr />)}</>}
     </section>
   );
 }

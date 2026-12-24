@@ -28,4 +28,11 @@ describe("HelpdeskSection", () => {
     fireEvent.click(screen.getByText("Close"));
     await waitFor(() => expect(api.closeHelpdesk).toHaveBeenCalledWith("t2"));
   });
+
+  it("says it could not load instead of claiming nothing was asked", async () => {
+    api.getHelpdesk.mockRejectedValue({ response: { status: 500 } });
+    render(<HelpdeskSection admin={false} />);
+    expect(await screen.findByText(/Couldn't load tickets/)).toBeTruthy();
+    expect(screen.queryByText("You haven't asked HR anything.")).toBeNull();
+  });
 });

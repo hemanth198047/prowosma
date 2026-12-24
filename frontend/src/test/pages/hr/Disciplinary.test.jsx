@@ -43,4 +43,11 @@ describe("DisciplinarySection", () => {
     fireEvent.click(await screen.findByText("Issue"));
     await waitFor(() => expect(api.issueDisciplinary).toHaveBeenCalledWith("r2"));
   });
+
+  it("says it could not load instead of claiming there are no records", async () => {
+    api.getMyDisciplinary.mockRejectedValue({ response: { status: 500 } });
+    render(<DisciplinarySection admin={false} />);
+    expect(await screen.findByText("Couldn't load disciplinary records.")).toBeTruthy();
+    expect(screen.queryByText("No records.")).toBeNull();
+  });
 });

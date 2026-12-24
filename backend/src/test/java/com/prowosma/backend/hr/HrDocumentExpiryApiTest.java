@@ -102,4 +102,13 @@ class HrDocumentExpiryApiTest extends TwoWorkspaceTestBase {
         MvcResult other = call(get(BASE + "/documents/expiring?days=30"), ownerToken(), otherWorkspaceId, null);
         assertThat(status(other) == 200 ? json(other).size() : 0).isZero();
     }
+
+    @Test void aManagersViewOfTheHistoryLeavesOutDocumentEntries() throws Exception {
+        String id = up(report, "Secret contract", date(30), 201);
+        owner(put(BASE + "/documents/" + id + "/expiry"), "{\"expiresOn\":\"" + date(40) + "\"}", 200);
+        MvcResult mgr = asMember(get(BASE + "/employees/" + report + "/history"), null);
+        assertThat(status(mgr)).isEqualTo(200);
+        assertThat(raw(mgr)).doesNotContain("DOCUMENT_").doesNotContain("Secret contract");
+        assertThat(owner(get(BASE + "/employees/" + report + "/history"), null, 200).toString()).contains("DOCUMENT_EXPIRY_SET").contains("Secret contract");
+    }
 }

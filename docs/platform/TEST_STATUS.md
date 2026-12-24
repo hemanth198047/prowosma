@@ -121,5 +121,5 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 
 ## Full run 2026-12-24 (after the HR batch: HR-008, HR-010, HR-015, HR-021)
 - Backend: 175 classes, 1,586 tests, 0 failures, 0 errors, 1 skipped (in-memory Mongo only).
-- Frontend: 152 files; 1,573 of 1,574 passed. CrmTools "merges the others into the record the person chooses to keep" timed out once while the backend suite ran in parallel and passed alone (26/26): a load-sensitive timing flake, logged as KI-107, not proven fixed.
+- Frontend: 152 files; 1,573 of 1,574 passed. CrmTools "merges the others into the record the person chooses to keep" failed once while the backend suite ran in parallel and passed alone (26/26). Cause suspected to be load-related timing (error text not captured); KI-107, not proven fixed.
 - Not run: browser end-to-end, real MongoDB, load, security.

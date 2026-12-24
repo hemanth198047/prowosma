@@ -15,13 +15,17 @@ export default function DisciplinarySection({ admin }) {
   const [all, setAll] = useState([]);
   const [people, setPeople] = useState([]);
   const [f, setF] = useState(blank);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
-    try { setMine(await getMyDisciplinary()); } catch { setMine([]); }
-    if (admin) { try { setAll(await getDisciplinary()); } catch { setAll([]); } }
+    let bad = false;
+    try { setMine(await getMyDisciplinary()); } catch { bad = true; }
+    if (admin) { try { setAll(await getDisciplinary()); } catch { bad = true; } }
+    setFailed(bad);
   }, [admin]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (admin) listEmployees({ size: 100 }).then((r) => setPeople(r?.items || [])).catch(() => {}); }, [admin]);
   async function run(fn, ok) { try { await fn(); show(ok, "success"); load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } }
+  if (failed) return <section aria-label="Disciplinary records"><h3>Disciplinary records</h3><p role="alert">Couldn't load disciplinary records.</p><button className="btn" type="button" onClick={load}>Retry</button></section>;
   if (!admin && mine.length === 0) return null;
   return (
     <section aria-label="Disciplinary records">

@@ -392,6 +392,8 @@ public class HrService {
         if (tier(c, e) == HrViews.Tier.DIRECTORY) throw HrException.forbidden("You can't see this person's employment history.");
         List<Map<String, Object>> out = new ArrayList<>();
         for (HrEvent v : mongo.find(Query.query(org(c.org()).and("employeeId").is(id)).with(Sort.by(Sort.Order.asc("effectiveDate"), Sort.Order.asc("at"))), HrEvent.class)) {
+            // Document titles and dates are for HR and the person only; a manager's view of the history leaves those entries out.
+            if (v.getType() != null && v.getType().startsWith("DOCUMENT_") && !c.admin() && !id.equals(c.employeeId())) continue;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", v.getId()); m.put("type", v.getType()); m.put("effectiveDate", v.getEffectiveDate()); m.put("from", v.getFromValue()); m.put("to", v.getToValue());
             m.put("note", v.getNote()); m.put("fields", v.getFields()); m.put("by", v.getBy()); m.put("at", v.getAt() == null ? null : v.getAt().toString());
