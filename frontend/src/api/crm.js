@@ -193,3 +193,9 @@ export const updateSuccessPlan = (id, body) => client.patch(`/crm/success/plans/
 export const tickSuccessStep = (id, stepId, done) => client.post(`/crm/success/plans/${id}/steps/${stepId}`, { done }).then(unwrap);
 export const getQuoteSettings = () => client.get("/crm/quote-settings").then(unwrap);
 export const setQuoteSettings = (secondApprovalDiscountPct) => client.put("/crm/quote-settings", { secondApprovalDiscountPct }).then(unwrap);
+export const mktJourneys = () => client.get("/crm/mkt/journeys").then(unwrap);
+export const mktSaveJourney = (id, b) => (id ? client.put(`/crm/mkt/journeys/${id}`, b) : client.post("/crm/mkt/journeys", b)).then(unwrap);
+export const mktDeleteJourney = (id) => client.delete(`/crm/mkt/journeys/${id}`);
+export const mktJourneyStatus = (id, status) => client.post(`/crm/mkt/journeys/${id}/status`, { status }).then(unwrap);
+export const mktRunJourney = (id) => client.post(`/crm/mkt/journeys/${id}/run`, {}).then(unwrap);
+export const mktJourneyPeople = (id) => client.get(`/crm/mkt/journeys/${id}/people`).then(unwrap);

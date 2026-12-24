@@ -192,11 +192,11 @@
       "name": "Segments, forms, landing pages, journeys, sending e-mail",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
+      "evidence": "CrmJourneysTest (8), JourneysTab.test (4), LeadFormPage.test (2). Run against in-memory MongoDB only.",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented (sending would also require external credentials)",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI exist (CrmMarketingPlus). Not found: landing pages, journeys; campaign mail is deliberately not sent (lists are exported for a provider)."
+      "limitations": "Lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI (CrmMarketingPlus). ADDED 2026-12-24: landing pages (a lead form with plain-text headline, body and button text, a view counter, and on/off publishing; no HTML, images or visual editor) and journeys (CrmJourneys: timed steps of wait, follow-up task, tag, or e-mail to a team member over a marketing list; idempotent enrolment; people leave when converted, disqualified, unsubscribed or archived; failing steps are recorded and skipped; daily job and run-now). NOT done: customer e-mail (journeys and campaigns never mail the people in a list; lists are exported for the company's own provider), behaviour-triggered journeys (a journey only covers the people in its list), A/B testing, email template designer, per-step reporting beyond counts and each person's log."
     },
     {
       "id": "CRM-012",

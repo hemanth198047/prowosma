@@ -22,6 +22,11 @@ public class CrmLeadForm {
     /** The exact wording next to the consent box. A copy is saved with every lead that ticks it. */
     private String consentText = "I agree to receive marketing messages. I can unsubscribe at any time.";
     private boolean enabled = true;
+    /** Landing-page content shown above the form. Plain text only (blank lines start a new paragraph); nothing here is ever rendered as HTML. */
+    private String pageHeadline;
+    private String pageBody;
+    private String buttonText;
+    private long views;
     private long submissions;
     private String createdBy;
     private Instant createdAt;

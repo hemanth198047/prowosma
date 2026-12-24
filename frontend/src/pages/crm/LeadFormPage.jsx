@@ -24,7 +24,8 @@ export default function LeadFormPage() {
   };
   return shell(
     <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
-      <h1>{form.name}</h1>
+      <h1>{form.pageHeadline || form.name}</h1>
+      {form.pageBody && form.pageBody.split(/\n\s*\n/).map((para, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{para}</p>)}
       <label>First name<input value={f.firstName} maxLength={100} onChange={set("firstName")} /></label>
       <label>Last name<input value={f.lastName} maxLength={100} onChange={set("lastName")} /></label>
       <label>Email<input type="email" required value={f.email} onChange={set("email")} /></label>
@@ -34,7 +35,7 @@ export default function LeadFormPage() {
       <input aria-hidden="true" tabIndex={-1} autoComplete="off" name="website" value={f.website} onChange={set("website")} style={{ position: "absolute", left: "-9999px" }} />
       <label><input type="checkbox" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} /> {form.consentText}{form.requireConsent ? "" : " (optional)"}</label>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" className="btn-primary" disabled={busy || (form.requireConsent && !f.consent)}>{busy ? "Sending…" : "Send"}</button>
+      <button type="submit" className="btn-primary" disabled={busy || (form.requireConsent && !f.consent)}>{busy ? "Sending…" : form.buttonText || "Send"}</button>
     </form>
   );
 }

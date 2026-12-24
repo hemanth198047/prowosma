@@ -64,3 +64,9 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Second quote approver: CrmSettings.secondApprovalDiscountPct, GET/PUT /api/crm/quote-settings (CRM_ADMIN), QuoteApprovalSettings on the Price books page.
 - Platform owners: collection platform_owners; GET/POST/DELETE /api/platform/owners; Platform owners tab. First owner still must come from app.platform.owners (bootstrap).
 - Tests: CrmCommercialTest 31, PlatformOwnersApiTest 4, QuoteApprovalSettings.test 4, PlatformOwners.test 3, crm frontend 110.
+
+## Checkpoint 2026-12-24 (CRM-011)
+- Landing pages: CrmLeadForm gains pageHeadline/pageBody/buttonText/views; public view counts views; LeadFormPage renders them as plain text.
+- Journeys: CrmJourney, CrmJourneyEnrolment (collections crm_journeys, crm_journey_enrolments), CrmJourneys service, routes /api/crm/mkt/journeys/*, nightly job 03:50, JourneysTab. Reuses CrmAutomation.perform for the actions.
+- Tests: CrmJourneysTest 8, JourneysTab.test 4, LeadFormPage.test 2. Full suites not yet rerun for this item.
+- Next: ACC-011.

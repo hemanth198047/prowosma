@@ -169,6 +169,18 @@ public class CrmMarketingPlus {
         return out;
     }
 
+    public record ListRef(String id, String kind) {}
+
+    /** The people in a list, for journeys. Same access checks as previewing the list. */
+    public List<ListRef> listRefs(CrmContext.Ctx ctx, String listId, boolean[] partial) {
+        CrmMktList l = loadList(ctx, listId);
+        List<ListRef> out = new ArrayList<>();
+        for (Member m : members(ctx, l, partial)) out.add(new ListRef(m.id(), l.getKind()));
+        return out;
+    }
+
+    public String listKind(CrmContext.Ctx ctx, String listId) { return loadList(ctx, listId).getKind(); }
+
     private CrmMktList loadList(CrmContext.Ctx ctx, String id) {
         CrmMktList l = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), CrmMktList.class);
         if (l == null) throw CrmException.notFound("list");
@@ -232,6 +244,9 @@ public class CrmMarketingPlus {
         if (b.containsKey("source")) { String sc = s(b.get("source")).toUpperCase(Locale.ROOT); if (!Set.of("WEBSITE_FORM", "LANDING_PAGE").contains(sc)) throw CrmException.invalid("Source is WEBSITE_FORM or LANDING_PAGE."); f.setSource(sc); }
         if (b.get("requireConsent") instanceof Boolean r) f.setRequireConsent(r);
         if (b.containsKey("consentText")) { String t = s(b.get("consentText")); if (t.length() > 500) throw CrmException.invalid("Keep the consent wording under 500 characters."); if (!t.isEmpty()) f.setConsentText(t); }
+        if (b.containsKey("pageHeadline")) { String h = s(b.get("pageHeadline")); if (h.length() > 120) throw CrmException.invalid("Keep the page headline under 120 characters."); f.setPageHeadline(h.isEmpty() ? null : h); }
+        if (b.containsKey("pageBody")) { String t = String.valueOf(b.get("pageBody") == null ? "" : b.get("pageBody")).trim(); if (t.length() > 3000) throw CrmException.invalid("Keep the page text under 3,000 characters."); f.setPageBody(t.isEmpty() ? null : t); }
+        if (b.containsKey("buttonText")) { String t = s(b.get("buttonText")); if (t.length() > 40) throw CrmException.invalid("Keep the button text under 40 characters."); f.setButtonText(t.isEmpty() ? null : t); }
         if (b.get("enabled") instanceof Boolean e) f.setEnabled(e);
         return store.mongo().save(f);
     }
@@ -247,7 +262,14 @@ public class CrmMarketingPlus {
         return f;
     }
 
-    public Map<String, Object> publicFormView(String key) { CrmLeadForm f = publicForm(key); return Map.of("name", f.getName(), "requireConsent", f.isRequireConsent(), "consentText", f.getConsentText()); }
+    public Map<String, Object> publicFormView(String key) {
+        CrmLeadForm f = publicForm(key);
+        store.mongo().updateFirst(Query.query(Criteria.where("_id").is(f.getId())), new Update().inc("views", 1), CrmLeadForm.class);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", f.getName()); m.put("requireConsent", f.isRequireConsent()); m.put("consentText", f.getConsentText());
+        m.put("pageHeadline", f.getPageHeadline()); m.put("pageBody", f.getPageBody()); m.put("buttonText", f.getButtonText());
+        return m;
+    }
 
     /** A visitor submits the form. Always answers "received" for a repeat visitor, so the form can't be used to find out who is already a lead. */
     public Map<String, Object> publicSubmit(String key, Map<String, Object> b) {

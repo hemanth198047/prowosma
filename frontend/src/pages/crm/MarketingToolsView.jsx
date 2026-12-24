@@ -3,8 +3,9 @@ import { mktCalendar, mktDeleteForm, mktDeleteList, mktExport, mktForms, mktList
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { saveBlob } from "./download";
+import JourneysTab from "./JourneysTab";
 
-const TABS = [["lists", "Lists and segments"], ["forms", "Lead forms"], ["suppress", "Suppression"], ["utm", "UTM links"], ["roi", "Calendar and ROI"]];
+const TABS = [["lists", "Lists and segments"], ["forms", "Lead forms and pages"], ["journeys", "Journeys"], ["suppress", "Suppression"], ["utm", "UTM links"], ["roi", "Calendar and ROI"]];
 
 export default function MarketingToolsView() {
   const [tab, setTab] = useState("lists");
@@ -12,8 +13,24 @@ export default function MarketingToolsView() {
     <div className="crm-page" style={{ display: "grid", gap: 16 }}>
       <p className="crm-muted">Nothing is sent from here. Lists are exported for your sending provider and include only people who agreed to marketing and haven't opted out.</p>
       <div role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "btn" : "btn-secondary"} onClick={() => setTab(k)} style={{ marginRight: 6 }}>{l}</button>)}</div>
-      {tab === "lists" && <Lists />}{tab === "forms" && <Forms />}{tab === "suppress" && <Suppress />}{tab === "utm" && <Utm />}{tab === "roi" && <Roi />}
+      {tab === "lists" && <Lists />}{tab === "forms" && <Forms />}{tab === "journeys" && <JourneysTab />}{tab === "suppress" && <Suppress />}{tab === "utm" && <Utm />}{tab === "roi" && <Roi />}
     </div>
+  );
+}
+
+/** The text shown above the form when it is used as a landing page. Plain text only. */
+function PageContent({ form, onSave }) {
+  const [p, setP] = useState({ pageHeadline: form.pageHeadline || "", pageBody: form.pageBody || "", buttonText: form.buttonText || "" });
+  return (
+    <details>
+      <summary>Landing page text for {form.name}</summary>
+      <form style={{ display: "grid", gap: 6, maxWidth: 520 }} onSubmit={(e) => { e.preventDefault(); onSave({ ...p, source: p.pageHeadline || p.pageBody ? "LANDING_PAGE" : "WEBSITE_FORM" }); }}>
+        <input aria-label={`Headline for ${form.name}`} placeholder="Headline" maxLength={120} value={p.pageHeadline} onChange={(e) => setP({ ...p, pageHeadline: e.target.value })} />
+        <textarea aria-label={`Page text for ${form.name}`} rows={4} maxLength={3000} placeholder="Page text. A blank line starts a new paragraph. Plain text only." value={p.pageBody} onChange={(e) => setP({ ...p, pageBody: e.target.value })} />
+        <input aria-label={`Button text for ${form.name}`} placeholder="Button text (default: Send)" maxLength={40} value={p.buttonText} onChange={(e) => setP({ ...p, buttonText: e.target.value })} />
+        <button className="btn-secondary">Save page text</button>
+      </form>
+    </details>
   );
 }
 
@@ -59,7 +76,7 @@ function Forms() {
   const run = async (fn, ok) => { try { await fn(); if (ok) show(ok, "success"); load(); } catch (e) { show(apiErrorMessage(e, "That didn't work."), "error"); } };
   return (
     <section className="crm-panel">
-      <h2>Lead forms</h2>
+      <h2>Lead forms and landing pages</h2>
       <form style={{ display: "flex", gap: 8, flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); run(() => mktSaveForm(null, { name: f.name, ownerEmail: f.ownerEmail, campaignId: f.campaignId || undefined }), "Form created").then(() => setF({ name: "", ownerEmail: "", campaignId: "" })); }}>
         <input aria-label="Form name" placeholder="Form name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <input aria-label="Assign new leads to" type="email" placeholder="Assign leads to (email)" value={f.ownerEmail} onChange={(e) => setF({ ...f, ownerEmail: e.target.value })} />
@@ -68,9 +85,10 @@ function Forms() {
       </form>
       {!forms ? <p role="status">Loading…</p> : forms.length === 0 ? <p className="crm-muted">No forms yet.</p> : (
         <ul>{forms.map((x) => (
-          <li key={x.id}><strong>{x.name}</strong> · {x.submissions} submissions · {x.enabled ? "on" : "off"}<br /><code>{`${window.location.origin}/lead-form/${x.id}`}</code>{" "}
+          <li key={x.id}><strong>{x.name}</strong> · {x.submissions} submissions · {x.views || 0} views · {x.enabled ? "on" : "off"}<br /><code>{`${window.location.origin}/lead-form/${x.id}`}</code>{" "}
             <button type="button" className="btn-secondary" onClick={() => run(() => mktSaveForm(x.id, { enabled: !x.enabled }))}>{x.enabled ? "Turn off" : "Turn on"}</button>{" "}
-            <button type="button" className="btn-secondary" onClick={() => run(() => mktDeleteForm(x.id), "Deleted")}>Delete</button></li>))}</ul>)}
+            <button type="button" className="btn-secondary" onClick={() => run(() => mktDeleteForm(x.id), "Deleted")}>Delete</button>
+            <PageContent form={x} onSave={(b) => run(() => mktSaveForm(x.id, b), "Page saved")} /></li>))}</ul>)}
       <p className="crm-muted">Add ?utm_source=…&amp;utm_medium=… to the form link and the lead remembers where it came from. People must tick the consent box, and the exact wording is saved with the lead.</p>
     </section>
   );

@@ -171,6 +171,9 @@ public class CrmAutomation {
 
     private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
 
+    /** Runs one action outside a rule (used by marketing journeys). Same checks and same limits as a rule's action. */
+    public String perform(CrmContext.Ctx ctx, CrmAutomationRule.Act a, String recordType, String recordId, Map<String, Object> facts) { return act(ctx, a, recordType, recordId, facts); }
+
     private String act(CrmContext.Ctx ctx, CrmAutomationRule.Act a, String recordType, String recordId, Map<String, Object> facts) {
         Map<String, String> p = a.getParams() == null ? Map.of() : a.getParams();
         switch (a.getType()) {
