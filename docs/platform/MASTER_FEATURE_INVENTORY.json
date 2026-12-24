@@ -1930,11 +1930,11 @@
       "name": "Asset register (hardware, licences, accessories, consumables), atomic checkout and return, maintenance, audits by scan, disposal approval, service requests, depreciation shown on screen",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "AssetDepreciationApiTest (2) and AssetDepreciation.test.jsx (1) passed 2026-12-24 against in-memory Mongo; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation not posted, procurement link is a PO number check only"
+      "limitations": "Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation posted by month (see below), procurement link is a PO number check only Depreciation posting added 2026-12-24: a manager posts a finished month (POST /api/assets/depreciation/run), one DEPRECIATION journal per asset and month, idempotent, straight line from the month after purchase to the salvage value (months add up exactly), disposed assets stop at their disposal month, accounts chosen under the Depreciation tab, refusals ACCOUNTS_MISSING / MONTH_NOT_OVER / accounting errors (period lock). Not built: declining-balance or other methods, disposal gain/loss journal, purchase journal, asset classes with their own accounts, depreciation in a currency other than the books."
     },
     {
       "id": "FRM-010",

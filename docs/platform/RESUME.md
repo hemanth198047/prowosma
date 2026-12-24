@@ -122,3 +122,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint 2026-12-24 (end of this batch)
 - Full backend 1,602 tests 0 failures; full frontend 1,586 (one intermittent RecordMeetingPanel failure in one run, KI-108). main untouched at 2ed4904a. Branch pushed.
 - Still open: 82 PARTIAL rows (see PENDING_FEATURES). Next batch: PRC-001 goods receipt to draft supplier bill with 3-way match, AST-010 depreciation journals, SUB-010 charge to draft invoice.
+
+## Checkpoint 2026-12-24 (AST-010 depreciation posting)
+- AssetService.postDepreciation + routes /api/assets/depreciation/*, collection ast_depreciation (idempotency record), ast_settings (accounts); AccJournals refuses reversing DEPRECIATION entries; Depreciation tab on AssetsPage.
+- Tests: AssetDepreciationApiTest 2/2, AssetDepreciation.test.jsx 1/1, vite build clean. Full suites not rerun since the previous full run.
+- Next: PRC-001 (goods receipt to draft supplier bill + 3-way match), SUB-010.

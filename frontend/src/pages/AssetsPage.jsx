@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Code39, Form, Gate, Kv, Table, Tabs, asCsvDownload, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import { getAccounts } from "../api/accounting";
 
 const TYPES = [["HARDWARE", "Hardware"], ["LICENSE", "Software licence"], ["ACCESSORY", "Accessory"], ["CONSUMABLE", "Consumable"]];
 
-/** Asset register, check-out and return, maintenance, audits, disposal and IT service requests. Depreciation is shown, not posted. */
+/** Asset register, check-out and return, maintenance, audits, disposal and IT service requests. Depreciation is shown and a manager can post it to accounting by month. */
 export default function AssetsPage() {
   const [tab, setTab] = useState("register");
   const [filter, setFilter] = useState({ type: "", status: "", q: "" });
@@ -20,7 +21,7 @@ export default function AssetsPage() {
     <Gate state={state} name="Assets" flag="assets" onRetry={reload}>{({ me, items, requests }) => (
       <div className="acc-page">
         <PageHeader title="Assets and IT service" description="Register, check-out, maintenance, audits and requests. Depreciation is a straight-line figure for information only; nothing is posted to accounting. Automatic device discovery and configuration-item maps are not built." />
-        <Tabs tabs={[["register", "Register"], ["requests", "Service requests"], ...(me.manager ? [["audits", "Audits"], ["report", "Reports"]] : [])]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["register", "Register"], ["requests", "Service requests"], ...(me.manager ? [["audits", "Audits"], ["depreciation", "Depreciation"], ["report", "Reports"]] : [])]} value={tab} onChange={setTab} />
         {tab === "register" && <>
           <div className="crm-panel" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input aria-label="Search" placeholder="Search name, tag or serial" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
@@ -41,6 +42,7 @@ export default function AssetsPage() {
             </>} />
         </>}
         {tab === "audits" && me.manager && <AuditTab run={run} busy={busy} />}
+        {tab === "depreciation" && me.manager && <DepreciationTab />}
         {tab === "report" && me.manager && <ReportTab />}
       </div>
     )}</Gate>
@@ -92,6 +94,46 @@ function AuditTab({ run, busy }) {
           {a.status === "CLOSED" && a.missing.length > 0 && <p>Missing: {a.missing.join(", ")}</p>}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Posts one finished month of straight-line depreciation to accounting. Running a month again posts nothing twice. */
+function DepreciationTab() {
+  const [accts, setAccts] = useState(null), [list, setList] = useState([]), [pick, setPick] = useState({ expenseAccountId: "", accumulatedAccountId: "" });
+  const [month, setMonth] = useState(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString().slice(0, 7));
+  const [rows, setRows] = useState([]), [msg, setMsg] = useState(""), [err, setErr] = useState(""), [working, setWorking] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.all([api.astDepAccounts(), getAccounts()]).then(([cur, a]) => { if (!live) return; setPick({ expenseAccountId: cur.expenseAccountId || "", accumulatedAccountId: cur.accumulatedAccountId || "" }); setList(a.filter((x) => !x.group)); setAccts(true); })
+      .catch(() => { if (live) setAccts(false); });
+    return () => { live = false; };
+  }, []);
+  useEffect(() => { let live = true; api.astDepFor(month).then((r) => { if (live) setRows(r); }).catch(() => { if (live) setRows([]); }); return () => { live = false; }; }, [month, msg]);
+  if (accts === null) return <p role="status">Loading…</p>;
+  if (accts === false) return <p role="alert">Couldn't load the accounting accounts. Accounting may be off, or you may not have an accounting role.</p>;
+  const sel = (k, label) => <label>{label}<select value={pick[k]} onChange={(e) => setPick({ ...pick, [k]: e.target.value })}><option value="">Not chosen</option>{list.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>;
+  async function save(e) { e.preventDefault(); setErr(""); try { await api.astSaveDepAccounts(pick); setMsg("Accounts saved."); } catch (x) { setErr(x?.response?.data?.message || "The accounts weren't saved."); } }
+  async function post(e) {
+    e.preventDefault(); setErr(""); setWorking(true);
+    try { const r = await api.astDepRun(month); setMsg(`${r.posted} posted (${r.total}), ${r.alreadyPosted} already posted, ${r.skipped} not due.`); }
+    catch (x) { setMsg(""); setErr(x?.response?.data?.message || "The month wasn't posted."); } finally { setWorking(false); }
+  }
+  return (
+    <div>
+      <form aria-label="Depreciation accounts" onSubmit={save}>
+        <h3>Accounts</h3>{sel("expenseAccountId", "Depreciation expense account")}{sel("accumulatedAccountId", "Accumulated depreciation account")}
+        <button className="btn" type="submit">Save accounts</button>
+      </form>
+      <form aria-label="Post depreciation" onSubmit={post}>
+        <h3>Post a month</h3>
+        <p className="muted">Straight line from the month after purchase, over the useful life, down to the salvage value. Only a finished month can be posted, and posting it again changes nothing. Amounts are in the books' currency.</p>
+        <label>Month<input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setMsg(""); }} required /></label>
+        <button className="btn" type="submit" disabled={working}>Post depreciation</button>
+      </form>
+      {err && <p role="alert" className="crm-error">{err}</p>}
+      {msg && <p role="status">{msg}</p>}
+      <Table title={`Posted for ${month}`} rows={rows} cols={[["tag", "Asset"], ["amount", "Amount"], ["entryLabel", "Journal"]]} />
     </div>
   );
 }

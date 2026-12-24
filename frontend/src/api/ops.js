@@ -160,6 +160,10 @@ export const expBillable = () => ex("get", "/billable");
 
 // ───────────── Assets and IT service ─────────────
 const as = (m, u, b) => client[m](`/assets${u}`, b).then(unwrap);
+export const astDepAccounts = () => as("get", "/depreciation/accounts");
+export const astSaveDepAccounts = (b) => as("put", "/depreciation/accounts", b);
+export const astDepFor = (month) => client.get("/assets/depreciation", { params: { month } }).then(unwrap);
+export const astDepRun = (month) => as("post", "/depreciation/run", { month });
 export const astMe = () => as("get", "/me");
 export const astList = (p) => client.get("/assets/items", { params: p || {} }).then(unwrap);
 export const astSave = (id, b) => (id ? as("put", `/items/${id}`, b) : as("post", "/items", b));

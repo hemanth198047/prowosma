@@ -36,6 +36,10 @@ public class AssetController {
     @PostMapping("/items/{id}/dispose/approve") public Map<String, Object> approveDisposal(Authentication a, @PathVariable String id) { return svc.decideDisposal(ctx(a), id, true); }
     @PostMapping("/items/{id}/dispose/refuse") public Map<String, Object> refuseDisposal(Authentication a, @PathVariable String id) { return svc.decideDisposal(ctx(a), id, false); }
 
+    @GetMapping("/depreciation/accounts") public Map<String, Object> depAccounts(Authentication a) { return svc.depreciationAccounts(ctx(a)); }
+    @PutMapping("/depreciation/accounts") public Map<String, Object> saveDepAccounts(Authentication a, @RequestBody Map<String, Object> b) { return svc.saveDepreciationAccounts(ctx(a), b); }
+    @GetMapping("/depreciation") public List<Map<String, Object>> depreciation(Authentication a, @RequestParam String month) { return svc.depreciationFor(ctx(a), month); }
+    @PostMapping("/depreciation/run") public Map<String, Object> runDepreciation(Authentication a, @RequestBody Map<String, Object> b) { return svc.postDepreciation(ctx(a), String.valueOf(b.get("month"))); }
     @GetMapping("/audits") public List<Map<String, Object>> audits(Authentication a) { return svc.audits(ctx(a)); }
     @PostMapping("/audits") public ResponseEntity<Map<String, Object>> startAudit(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.startAudit(ctx(a), b)); }
     @PostMapping("/audits/{id}/scan") public Map<String, Object> scan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.scan(ctx(a), id, String.valueOf(b.get("tag"))); }

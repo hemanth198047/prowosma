@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.time.YearMonth;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -23,7 +24,7 @@ import static com.prowosma.backend.ops.OpsStore.*;
 /**
  * Asset register: hardware, software licences (seats), accessories and consumables (quantity).
  * A hardware asset is out with one person at a time (conditional status change), a licence never has more people than seats, and a consumable never goes below zero.
- * Disposal needs a second manager. Depreciation is a straight-line calculation shown on screen; nothing posts to accounting.
+ * Disposal needs a second manager. Depreciation is straight-line; a manager can post a month of it to accounting (one journal per asset and month, idempotent).
  * Device-discovery integrations and configuration-item relationships are not built.
  */
 @Service
@@ -33,7 +34,10 @@ public class AssetService {
     private static final Set<String> TYPES = Set.of("HARDWARE", "LICENSE", "ACCESSORY", "CONSUMABLE");
     private final OpsStore store;
 
-    public AssetService(OpsStore store) { this.store = store; }
+    private final com.prowosma.backend.accounting.app.AccContext accCtx;
+    private final com.prowosma.backend.accounting.app.AccJournals journals;
+
+    public AssetService(OpsStore store, com.prowosma.backend.accounting.app.AccContext accCtx, com.prowosma.backend.accounting.app.AccJournals journals) { this.store = store; this.accCtx = accCtx; this.journals = journals; }
 
     @SuppressWarnings("unchecked") private static List<Document> docs(Object v) { return v == null ? List.of() : (List<Document>) v; }
 
@@ -255,6 +259,83 @@ public class AssetService {
         if (!store.claim(c, ASSETS, id, List.of("DISPOSAL_PENDING"), u)) throw OpsException.conflict("NOT_PENDING", "No disposal is waiting for this asset.");
         store.audit(c, "assets", "asset", id, approve ? "DISPOSED" : "DISPOSAL_REFUSED", null);
         return view(c, store.get(c, ASSETS, id, "asset"));
+    }
+
+    // ───────────── depreciation posting ─────────────
+    static final String DEP = "ast_depreciation", SETTINGS = "ast_settings";
+
+    public Map<String, Object> depreciationAccounts(OpsContext.Ctx c) {
+        Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("expenseAccountId", d == null ? null : d.getString("expenseAccountId")); m.put("accumulatedAccountId", d == null ? null : d.getString("accumulatedAccountId"));
+        return m;
+    }
+
+    public Map<String, Object> saveDepreciationAccounts(OpsContext.Ctx c, Map<String, Object> b) {
+        c.requireManager();
+        String e = str(b.get("expenseAccountId")), a = str(b.get("accumulatedAccountId"));
+        if (e.length() > 80 || a.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid.");
+        if (!e.isEmpty() && e.equals(a)) throw OpsException.invalid("SAME_ACCOUNT", "The expense and accumulated depreciation accounts must be different.");
+        Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
+        if (d == null) d = new Document("_id", c.org()).append("organizationId", c.org());
+        d.put("expenseAccountId", e.isEmpty() ? null : e); d.put("accumulatedAccountId", a.isEmpty() ? null : a); d.put("updatedBy", c.email());
+        store.save(SETTINGS, d);
+        store.audit(c, "assets", "depreciation", c.org(), "ACCOUNTS_SAVED", null);
+        return depreciationAccounts(c);
+    }
+
+    /** What was posted for a month: one line per asset. */
+    public List<Map<String, Object>> depreciationFor(OpsContext.Ctx c, String month) {
+        YearMonth.parse(month);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Document d : store.list(c, DEP, Criteria.where("month").is(month), Sort.by("tag"), 5000)) out.add(OpsStore.view(d));
+        return out;
+    }
+
+    /**
+     * Posts one month's straight-line depreciation: for each asset with a cost, a life and a purchase date, the charge is the change in accumulated
+     * depreciation between the month before and this one (the same formula the register shows), so the months add up to cost less salvage exactly.
+     * The first charge is the month after the purchase month. One journal per asset and month, keyed so that running the month again posts nothing twice.
+     * A disposed asset stops at its disposal month. Only a month that has ended can be posted.
+     */
+    public Map<String, Object> postDepreciation(OpsContext.Ctx c, String monthText) {
+        c.requireManager();
+        YearMonth month;
+        try { month = YearMonth.parse(str(monthText)); } catch (Exception e) { throw OpsException.invalid("INVALID_MONTH", "Use a month like 2026-03."); }
+        if (month.atEndOfMonth().isAfter(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Depreciation can only be posted for a month that has ended.");
+        Map<String, Object> acc = depreciationAccounts(c);
+        String expense = (String) acc.get("expenseAccountId"), accumulated = (String) acc.get("accumulatedAccountId");
+        if (expense == null || accumulated == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the depreciation expense and accumulated depreciation accounts first.");
+        int posted = 0, already = 0, skipped = 0; BigDecimal total = BigDecimal.ZERO;
+        try {
+            com.prowosma.backend.accounting.app.AccContext.Ctx ac = accCtx.of(c.email());
+            for (Document a : store.list(c, ASSETS, Criteria.where("purchaseCost").ne(null).and("usefulLifeMonths").ne(null).and("purchaseDate").ne(null), Sort.by("tag"), 5000)) {
+                int life = a.getInteger("usefulLifeMonths", 0);
+                BigDecimal base = bd(a.get("purchaseCost")).subtract(bd(a.get("salvageValue"))).max(BigDecimal.ZERO);
+                Date disposed = a.getString("status") != null && "DISPOSED".equals(a.getString("status")) ? (Date) a.get("disposedAt") : null;
+                if (life <= 0 || base.signum() == 0 || (disposed != null && YearMonth.from(disposed.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()).isBefore(month))) { skipped++; continue; }
+                long k = ChronoUnit.MONTHS.between(YearMonth.from(LocalDate.parse(a.getString("purchaseDate"))), month);
+                if (k < 1 || k > life) { skipped++; continue; }
+                BigDecimal amount = cumulative(base, k, life).subtract(cumulative(base, k - 1, life));
+                if (amount.signum() <= 0) { skipped++; continue; }
+                String recordId = c.org() + ":" + a.getString("_id") + ":" + month;
+                if (store.mongo().exists(Query.query(Criteria.where("_id").is(recordId)), DEP)) { already++; continue; }
+                String label = "Depreciation " + a.getString("tag") + " " + month;
+                var e = journals.postSystem(ac, "DEPRECIATION", month.atEndOfMonth().toString(), label, a.getString("tag"), "asset-dep:" + recordId,
+                        List.of(new com.prowosma.backend.accounting.core.JournalRules.LineIn(expense, amount, BigDecimal.ZERO, label), new com.prowosma.backend.accounting.core.JournalRules.LineIn(accumulated, BigDecimal.ZERO, amount, label)));
+                store.save(DEP, new Document("_id", recordId).append("organizationId", c.org()).append("assetId", a.getString("_id")).append("tag", a.getString("tag")).append("month", month.toString())
+                        .append("amount", dec(amount)).append("entryId", e.getId()).append("entryLabel", e.getLabel()).append("postedBy", c.email()).append("postedAt", now()));
+                posted++; total = total.add(amount);
+            }
+        } catch (com.prowosma.backend.accounting.core.AccException ex) {
+            throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage() + (posted > 0 ? " (" + posted + " asset(s) were already posted; run the month again to continue.)" : ""));
+        }
+        store.audit(c, "assets", "depreciation", month.toString(), "POSTED", posted + " posted");
+        return Map.of("month", month.toString(), "posted", posted, "alreadyPosted", already, "skipped", skipped, "total", total);
+    }
+
+    private static BigDecimal cumulative(BigDecimal base, long months, int life) {
+        return base.multiply(BigDecimal.valueOf(months)).divide(BigDecimal.valueOf(life), 2, RoundingMode.HALF_UP);
     }
 
     // ───────────── audits ─────────────
