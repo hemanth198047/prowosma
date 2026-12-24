@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPurchaseOrder, getInvItems, getInvWarehouses, getPurchaseOrders, getSupplierPerformance, getSuppliers, poAction, prcMe, saveSupplier } from "../api/ops";
 import PageHeader from "../components/PageHeader";
+import OrderBilling from "./OrderBilling";
 import { useToast } from "../components/ToastContext";
 import "../styles/pages/crm.css";
 import "../styles/pages/accounting.css";
@@ -71,6 +72,7 @@ export default function ProcurementPage() {
             <strong>{o.number}</strong> · {sname(o.supplierId)} · {o.status.replace("_", " ")} · {o.total} {o.currency}{o.expectedDate ? ` · expected ${o.expectedDate}` : ""}
             <ul>{o.lines.map((l) => <li key={l.itemId}>{iname(l.itemId)}: ordered {l.quantity}, received {l.received}, price {l.unitPrice}</li>)}</ul>
             {o.decisionNote && <p className="muted">Note: {o.decisionNote}</p>}
+            {me.manager && ["PARTIALLY_RECEIVED", "RECEIVED"].includes(o.status) && <OrderBilling order={o} />}
             {me.manager && <div>
               {o.status === "DRAFT" && <button className="btn" type="button" onClick={() => run(() => poAction(o.id, "submit"), "Sent for approval.")}>Submit for approval</button>}
               {o.status === "PENDING_APPROVAL" && <>

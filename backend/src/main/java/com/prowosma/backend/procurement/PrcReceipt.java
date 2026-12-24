@@ -21,6 +21,8 @@ public class PrcReceipt {
     private List<Line> lines = new ArrayList<>();
     private String by;
     private java.time.Instant at;
+    /** The draft supplier bill made from this receipt (set once; "PENDING" while it is being made). */
+    private String billId;
 
     @Data
     public static class Line {

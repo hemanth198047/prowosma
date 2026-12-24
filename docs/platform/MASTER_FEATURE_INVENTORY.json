@@ -1748,11 +1748,11 @@
       "name": "Suppliers, purchase orders with separate approver, goods receipts into inventory, delivery record",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "PrcBillingApiTest (2) and OrderBilling.test.jsx (2) passed 2026-12-24 against in-memory Mongo; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No supplier invoices, 3-way match, bidding, requisitions with budgets or payments; nothing posts to accounting."
+      "limitations": "Supplier bills from receipts added 2026-12-24 (PrcBilling): a manager makes one DRAFT supplier bill per goods receipt in Accounting (vendor and booking account chosen by the person; nothing is posted; refuses a currency other than the books' and a missing vendor/account) and can check ordered / received / billed per item (issues: not billed, part billed, billed more than received, price differs). The match reads the bills' lines by their \"SKU - name\" description, so a renamed line shows as unmatched; bills not made from a receipt are not counted. No supplier-invoice upload, no automatic matching tolerance, bidding, requisitions with budgets or payments from Procurement. Goods receipt does not post a stock journal."
     },
     {
       "id": "DOC-010",

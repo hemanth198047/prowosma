@@ -31,6 +31,9 @@ export const saveSupplier = (id, body) => (id ? client.put(`/procurement/supplie
 export const getPurchaseOrders = (status) => client.get("/procurement/orders", { params: status ? { status } : {} }).then(unwrap);
 export const createPurchaseOrder = (body) => client.post("/procurement/orders", body).then(unwrap);
 export const poAction = (id, action, body) => client.post(`/procurement/orders/${id}/${action}`, body || {}).then(unwrap);
+export const getOrderReceipts = (id) => client.get(`/procurement/orders/${id}/receipts`).then(unwrap);
+export const draftBillFromReceipt = (id, body) => client.post(`/procurement/receipts/${id}/draft-bill`, body).then(unwrap);
+export const getOrderMatch = (id) => client.get(`/procurement/orders/${id}/match`).then(unwrap);
 export const getSupplierPerformance = () => client.get("/procurement/supplier-performance").then(unwrap);
 
 // Files

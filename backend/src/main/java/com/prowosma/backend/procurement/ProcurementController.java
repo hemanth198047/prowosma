@@ -15,7 +15,9 @@ public class ProcurementController {
     private final OpsContext context;
     private final ProcurementService prc;
 
-    public ProcurementController(OpsContext context, ProcurementService prc) { this.context = context; this.prc = prc; }
+    private final PrcBilling billing;
+
+    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing) { this.context = context; this.prc = prc; this.billing = billing; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.PROCUREMENT); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -31,5 +33,8 @@ public class ProcurementController {
     @PostMapping("/orders/{id}/reject") public Map<String, Object> reject(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return prc.decide(ctx(a), id, false, note(b)); }
     @PostMapping("/orders/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id) { return prc.cancel(ctx(a), id); }
     @PostMapping("/orders/{id}/receive") public Map<String, Object> receive(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return prc.receive(ctx(a), id, b); }
+    @GetMapping("/orders/{id}/receipts") public List<Map<String, Object>> receipts(Authentication a, @PathVariable String id) { return billing.receipts(ctx(a), id); }
+    @PostMapping("/receipts/{id}/draft-bill") public Map<String, Object> draftBill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return billing.draftBill(ctx(a), id, b); }
+    @GetMapping("/orders/{id}/match") public Map<String, Object> match(Authentication a, @PathVariable String id) { return billing.match(ctx(a), id); }
     @GetMapping("/supplier-performance") public List<Map<String, Object>> performance(Authentication a) { return prc.performance(ctx(a)); }
 }

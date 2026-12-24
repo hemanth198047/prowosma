@@ -127,3 +127,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - AssetService.postDepreciation + routes /api/assets/depreciation/*, collection ast_depreciation (idempotency record), ast_settings (accounts); AccJournals refuses reversing DEPRECIATION entries; Depreciation tab on AssetsPage.
 - Tests: AssetDepreciationApiTest 2/2, AssetDepreciation.test.jsx 1/1, vite build clean. Full suites not rerun since the previous full run.
 - Next: PRC-001 (goods receipt to draft supplier bill + 3-way match), SUB-010.
+
+## Checkpoint 2026-12-24 (PRC-001 bills from receipts)
+- PrcBilling + routes GET /orders/{id}/receipts, POST /receipts/{id}/draft-bill, GET /orders/{id}/match; PrcReceipt.billId; OrderBilling.jsx on ProcurementPage.
+- Tests: PrcBillingApiTest 2/2, OrderBilling.test.jsx 2/2, vite build clean.
+- Next: SUB-010 (subscription charge to a draft sales invoice), then full backend + frontend runs.
