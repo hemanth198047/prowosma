@@ -53,7 +53,7 @@ public class HrDocuments {
     private Map<String, Object> view(HrDocument d) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", d.getId()); m.put("category", d.getCategory()); m.put("title", d.getTitle()); m.put("fileName", d.getOriginalName()); m.put("size", d.getSize());
-        m.put("uploadedBy", d.getUploadedBy()); m.put("uploadedAt", d.getUploadedAt() == null ? null : d.getUploadedAt().toString());
+        m.put("expiresOn", d.getExpiresOn()); m.put("uploadedBy", d.getUploadedBy()); m.put("uploadedAt", d.getUploadedAt() == null ? null : d.getUploadedAt().toString());
         return m;
     }
 
@@ -64,8 +64,17 @@ public class HrDocuments {
         return out;
     }
 
-    public Map<String, Object> upload(HrContext.Ctx c, String employeeId, MultipartFile file, String category, String title) {
+    public Map<String, Object> upload(HrContext.Ctx c, String employeeId, MultipartFile file, String category, String title) { return upload(c, employeeId, file, category, title, null); }
+
+    private static String expiry(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try { return LocalDate.parse(raw.trim()).toString(); }
+        catch (java.time.format.DateTimeParseException ex) { throw HrException.invalid("INVALID_EXPIRY", "Enter the expiry date as year-month-day, for example 2027-03-31."); }
+    }
+
+    public Map<String, Object> upload(HrContext.Ctx c, String employeeId, MultipartFile file, String category, String title, String expiresOn) {
         c.requireAdmin();
+        String exp = expiry(expiresOn);
         HrEmployee e = employee(c, employeeId);
         if (file == null || file.isEmpty()) throw HrException.invalid("NO_FILE", "Choose a file to upload.");
         if (file.getSize() > MAX_BYTES) throw HrException.invalid("TOO_LARGE", "Files can be at most 10 MB.");
@@ -83,7 +92,7 @@ public class HrDocuments {
         catch (IOException ex) { throw HrException.invalid("UPLOAD_REFUSED", ex.getMessage() == null ? "The file couldn't be stored." : ex.getMessage()); }
         HrDocument d = new HrDocument();
         d.setOrganizationId(c.org()); d.setEmployeeId(e.getId()); d.setCategory(cat); d.setTitle(t); d.setStoredName(stored); d.setOriginalName(original); d.setContentType(type);
-        d.setSize(file.getSize()); d.setUploadedBy(c.email()); d.setUploadedAt(Instant.now());
+        d.setExpiresOn(exp); d.setSize(file.getSize()); d.setUploadedBy(c.email()); d.setUploadedAt(Instant.now());
         try { mongo.insert(d); }
         catch (RuntimeException ex) { try { storage.delete(stored); } catch (IOException ignored) { /* nothing more to do */ } throw ex; }
         event(c, e.getId(), "DOCUMENT_ADDED", t);
@@ -105,6 +114,36 @@ public class HrDocuments {
         mongo.remove(Query.query(org(c.org()).and("_id").is(id)), HrDocument.class);
         try { storage.delete(d.getStoredName()); } catch (IOException ex) { log.warn("hr document file {} could not be deleted: {}", id, ex.getClass().getSimpleName()); }
         event(c, d.getEmployeeId(), "DOCUMENT_REMOVED", d.getTitle());
+    }
+
+    /** Sets or clears the expiry date of a document (blank clears it). */
+    public Map<String, Object> setExpiry(HrContext.Ctx c, String id, String expiresOn) {
+        c.requireAdmin();
+        HrDocument d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrDocument.class);
+        if (d == null) throw HrException.notFound("document");
+        d.setExpiresOn(expiry(expiresOn));
+        mongo.save(d);
+        event(c, d.getEmployeeId(), "DOCUMENT_EXPIRY_SET", d.getTitle() + (d.getExpiresOn() == null ? " (cleared)" : " → " + d.getExpiresOn()));
+        return view(d);
+    }
+
+    /** Documents already expired or expiring within {@code days} days (1 to 365), soonest first. People who have left are not listed. HR only. */
+    public List<Map<String, Object>> expiring(HrContext.Ctx c, int days) {
+        c.requireAdmin();
+        if (days < 1 || days > 365) throw HrException.invalid("INVALID_DAYS", "Choose between 1 and 365 days.");
+        LocalDate today = LocalDate.now();
+        String limit = today.plusDays(days).toString();
+        Map<String, HrEmployee> people = new HashMap<>();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (HrDocument d : mongo.find(Query.query(org(c.org()).and("expiresOn").ne(null).lte(limit)).with(Sort.by(Sort.Direction.ASC, "expiresOn")), HrDocument.class)) {
+            HrEmployee e = people.computeIfAbsent(d.getEmployeeId(), k -> mongo.findOne(Query.query(org(c.org()).and("_id").is(k)), HrEmployee.class));
+            if (e == null || "TERMINATED".equals(e.getStatus())) continue;
+            Map<String, Object> m = view(d);
+            m.put("employeeId", e.getId()); m.put("employeeName", e.getFirstName() + " " + e.getLastName());
+            m.put("daysLeft", java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(d.getExpiresOn())));
+            out.add(m);
+        }
+        return out;
     }
 
     private void event(HrContext.Ctx c, String employeeId, String type, String title) {

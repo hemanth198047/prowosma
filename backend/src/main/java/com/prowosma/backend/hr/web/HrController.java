@@ -165,9 +165,11 @@ public class HrController {
     @GetMapping("/employees/{id}/documents") public List<Map<String, Object>> documents(Authentication a, @PathVariable String id) { return docs.list(ctx(a), id); }
     @PostMapping(value = "/employees/{id}/documents", consumes = "multipart/form-data")
     public ResponseEntity<Map<String, Object>> upload(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
-                                                      @RequestParam(required = false) String category, @RequestParam(required = false) String title) {
-        return ResponseEntity.status(201).body(docs.upload(ctx(a), id, file, category, title));
+                                                      @RequestParam(required = false) String category, @RequestParam(required = false) String title, @RequestParam(required = false) String expiresOn) {
+        return ResponseEntity.status(201).body(docs.upload(ctx(a), id, file, category, title, expiresOn));
     }
+    @GetMapping("/documents/expiring") public List<Map<String, Object>> expiringDocuments(Authentication a, @RequestParam(defaultValue = "60") int days) { return docs.expiring(ctx(a), days); }
+    @PutMapping("/documents/{id}/expiry") public Map<String, Object> setDocumentExpiry(Authentication a, @PathVariable String id, @RequestBody Map<String, String> body) { return docs.setExpiry(ctx(a), id, body.get("expiresOn")); }
     @GetMapping("/documents/{id}/download")
     public ResponseEntity<org.springframework.core.io.InputStreamResource> download(Authentication a, @PathVariable String id) {
         com.prowosma.backend.hr.app.HrDocuments.Download d = docs.download(ctx(a), id);

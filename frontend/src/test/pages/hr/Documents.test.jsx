@@ -42,7 +42,7 @@ describe("Documents", () => {
     fireEvent.change(screen.getByLabelText(/^File/), { target: { files: [file] } });
     fireEvent.change(screen.getByLabelText("Category"), { target: { value: "OFFER_LETTER" } });
     fireEvent.click(screen.getByText("Upload"));
-    await waitFor(() => expect(api.uploadEmployeeDocument).toHaveBeenCalledWith("e1", file, "OFFER_LETTER", ""));
+    await waitFor(() => expect(api.uploadEmployeeDocument).toHaveBeenCalledWith("e1", file, "OFFER_LETTER", "", ""));
     fireEvent.click(screen.getByText("Remove"));
     await waitFor(() => expect(api.deleteEmployeeDocument).toHaveBeenCalledWith("d1"));
   });

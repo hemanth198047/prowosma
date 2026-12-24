@@ -21,6 +21,8 @@ public class HrDocument {
     private String originalName;
     private String contentType;
     private long size;
+    /** Optional date (yyyy-MM-dd) after which the document is no longer valid: an ID proof, a work permit, a certificate. */
+    private String expiresOn;
     private String uploadedBy;
     private Instant uploadedAt;
 }

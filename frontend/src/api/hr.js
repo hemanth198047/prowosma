@@ -39,9 +39,9 @@ export const completeTask = (id, note) => client.post(`/hr/tasks/${id}/complete`
 export const reopenTask = (id) => client.post(`/hr/tasks/${id}/reopen`).then(unwrap);
 
 export const getEmployeeDocuments = (id) => client.get(`/hr/employees/${id}/documents`).then(unwrap);
-export const uploadEmployeeDocument = (id, file, category, title) => {
+export const uploadEmployeeDocument = (id, file, category, title, expiresOn) => {
   const form = new FormData();
-  form.append("file", file); form.append("category", category); if (title) form.append("title", title);
+  form.append("file", file); form.append("category", category); if (title) form.append("title", title); if (expiresOn) form.append("expiresOn", expiresOn);
   return client.post(`/hr/employees/${id}/documents`, form).then(unwrap);
 };
 export const downloadEmployeeDocument = (docId) => client.get(`/hr/documents/${docId}/download`, { responseType: "blob" }).then((r) => r.data);
@@ -195,3 +195,5 @@ export const getTeamWorkPlan = (from, to) => client.get("/hr/work-plan/team", { 
 export const getSuccessionPlan = () => client.get("/hr/succession").then(unwrap);
 export const addSuccessor = (body) => client.post("/hr/succession", body).then(unwrap);
 export const removeSuccessor = (id) => client.delete(`/hr/succession/${id}`);
+export const getExpiringDocuments = (days = 60) => client.get("/hr/documents/expiring", { params: { days } }).then(unwrap);
+export const setDocumentExpiry = (docId, expiresOn) => client.put(`/hr/documents/${docId}/expiry`, { expiresOn }).then(unwrap);
