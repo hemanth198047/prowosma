@@ -161,3 +161,6 @@ Batch 3 closed: tests added for HR-023 (2), PAY-010 overtime and PAY-003 pay dat
 Batch 4 closed: PAY-017 declarations test added (HrPayrollApiTest 21 pass); evidence refreshed PAY-011..019. No rows moved to IMPLEMENTED; PARTIAL still 80. Next: batch 5 (PAY-023 onward). No full suite since batch 1.
 Batch 5 closed (partly): tests added for PAY-024/025/027 (StatutoryPayrollApiTest 12), REC-001 (HrRecruitmentApiTest 2), DOC-010 (FilesApiTest 4). COM-010, TIM-010, AUT-010 still have no API tests. No rows moved to IMPLEMENTED; PARTIAL still 80. Next: write tests for COM-010/TIM-010/AUT-010, then batch 6. No full suite since batch 1.
 Batch 6 partial: tests for AI-010 (4), BI-010 (2), FRM-010 (3), BRD-010 (5), all pass. Still to test: SUP-010, MKT-010, CTR-010, PRF-010, LMS-010. PARTIAL still 80. No full suite since batch 1.
+
+## Checkpoint: partial-row pass batch 6 (2026-12-24)
+Added HrLearnApiTest (4), HrPerformanceApiTest (3), CrmContractSigningIT (3 + 1 disabled, KI-109). Earlier in batch 6: AiGovernanceApiTest, BusinessOverviewApiTest, FormsApiTest, BoardApiTest. PARTIAL rows still 80 of 140. No full suite run since batch 1. Next: batch-5 leftovers (COM-010, TIM-010, AUT-010 API tests), then batch 7.

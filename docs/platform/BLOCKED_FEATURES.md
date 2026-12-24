@@ -39,3 +39,8 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 ## Batch 6 (BI-010..BRD-010), in progress
 - Tested now, still PARTIAL: AI-010 (no prompt-injection guard, caching, routing), BI-010 (no designer, charts, scheduled reports), FRM-010 (no public upload, e-mail confirmations), BRD-010 (polling, no PNG export).
 - Not yet tested: SUP-010, MKT-010 (CrmMarketingTest exists, not mapped), CTR-010, PRF-010, LMS-010. EXP-010 and AST-010 already have tests.
+
+## Partial-row pass, batch 6 (2026-12-24)
+Tested this batch: BI-010 (2), AI-010 (4), FRM-010 (3), BRD-010 (5), LMS-010 (4), PRF-010 (3), CTR-010 (3 pass, 1 disabled). SUP-010 and MKT-010 have unit tests only. EXP-010 and AST-010 already had API tests. No row moved to IMPLEMENTED: each still lists missing features in its limitations (SCORM, e-mail delivery, provider-backed signatures, etc.).
+- CTR-010 blocker: signing success path is unverified. `CrmContractDocs.sign` does `updateFirst` with `signers.$.status` after an `elemMatch` query. The in-memory test server rejects it ("positional operator did not find the match"). It probably works on real MongoDB but that is not proven; needs a real-MongoDB run. Test `signersSignInOrder...` is @Disabled until then.
+- Not tested at API level: SUP-010 service desk, MKT-010 marketing.
