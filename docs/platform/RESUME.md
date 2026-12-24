@@ -143,3 +143,6 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint 2026-12-24 (PAY-009 bulk import)
 - POST /api/hr/payroll/adjustments/import (CSV, all-or-nothing, 500 rows); OneOffImport.jsx in PayrollView. HrPayrollApiTest 18/18, 14 hr frontend files 91/91, vite build clean. No full run since.
+
+## Checkpoint 2026-12-24 (INV-001 accounting posting)
+- inventory/InvPosting.java; /api/inventory/posting/{accounts,run} and GET /posting; kind INVENTORY (not reversible); StockPosting.jsx on InventoryPage (managers). InvPostingApiTest 2/2, StockPosting.test 3/3, smoke 450/450, vite build clean. No full run since.

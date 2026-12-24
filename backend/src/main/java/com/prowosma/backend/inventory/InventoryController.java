@@ -15,8 +15,9 @@ import java.util.Map;
 public class InventoryController {
     private final OpsContext context;
     private final InventoryService inv;
+    private final InvPosting posting;
 
-    public InventoryController(OpsContext context, InventoryService inv) { this.context = context; this.inv = inv; }
+    public InventoryController(OpsContext context, InventoryService inv, InvPosting posting) { this.context = context; this.inv = inv; this.posting = posting; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.INVENTORY); }
     private static String s(Map<String, Object> b, String k) { return b.get(k) == null ? null : String.valueOf(b.get(k)); }
@@ -39,4 +40,9 @@ public class InventoryController {
     @PostMapping("/transfer") public Map<String, Object> transfer(Authentication a, @RequestBody Map<String, Object> b) { return inv.transfer(ctx(a), s(b, "itemId"), s(b, "fromWarehouseId"), s(b, "toWarehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), s(b, "note")); }
     @PostMapping("/reserve") public Map<String, Object> reserve(Authentication a, @RequestBody Map<String, Object> b) { return inv.reserve(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), false); }
     @PostMapping("/release") public Map<String, Object> release(Authentication a, @RequestBody Map<String, Object> b) { return inv.reserve(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), true); }
+
+    @GetMapping("/posting/accounts") public Map<String, Object> postingAccounts(Authentication a) { return posting.accounts(ctx(a)); }
+    @PutMapping("/posting/accounts") public Map<String, Object> savePostingAccounts(Authentication a, @RequestBody Map<String, Object> b) { return posting.saveAccounts(ctx(a), b); }
+    @GetMapping("/posting") public List<Map<String, Object>> postingHistory(Authentication a) { return posting.history(ctx(a)); }
+    @PostMapping("/posting/run") public Map<String, Object> runPosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.post(ctx(a), s(b, "month")); }
 }

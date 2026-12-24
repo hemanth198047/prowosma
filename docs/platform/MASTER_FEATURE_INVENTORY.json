@@ -1734,11 +1734,11 @@
       "name": "Items, warehouses, stock ledger, receive/issue/count/transfer/reserve, weighted-average cost, low stock",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "code only, not tested | InvPostingApiTest (2) and StockPosting.test.jsx (3) passed 2026-12-24 (in-memory Mongo; never viewed in a browser)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Nothing posts to accounting; no batches, serials, barcodes scanning or valuation methods besides weighted average."
+      "limitations": "no batches, serials, barcodes scanning or valuation methods besides weighted average. Month-end posting to accounting added 2026-12-24 (InvPosting): one balanced INVENTORY journal per finished UTC month, once only: receipts Dr stock / Cr clearing, issues Dr cost of goods / Cr stock at the movement average cost, count differences against an adjustment account, transfers ignored. Four accounts chosen by the person. Supplier bills must be booked against the clearing account (not enforced). Not reversible from the journal list; posting is per month, not per movement; one stock account (no per-category or per-warehouse accounts); a posted month is not corrected if movements are later discovered wrong, post a manual entry instead."
     },
     {
       "id": "PRC-001",

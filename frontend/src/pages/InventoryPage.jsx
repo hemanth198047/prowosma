@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getInvItems, getInvMovements, getInvOverview, getInvStock, getInvWarehouses, invAction, invMe, saveInvItem, saveInvWarehouse } from "../api/ops";
+import StockPosting from "../components/StockPosting";
 import PageHeader from "../components/PageHeader";
 import { useToast } from "../components/ToastContext";
 import "../styles/pages/crm.css";
@@ -39,10 +40,11 @@ export default function InventoryPage() {
   };
   return (
     <div className="acc-page">
-      <PageHeader title="Inventory" description="Items, warehouses and stock. Stock value uses weighted average cost. Nothing here posts to accounting yet." />
+      <PageHeader title="Inventory" description="Items, warehouses and stock. Stock value uses weighted average cost. Managers can post each finished month to accounting." />
       <p className="muted">Stock value {overview.stockValue}. {(overview.lowStock || []).length} item(s) at or under their reorder level.</p>
       {(overview.lowStock || []).length > 0 && <ul>{(overview.lowStock || []).map((l) => <li key={l.itemId}>{l.sku} {l.name}: {l.onHand} on hand, reorder at {l.reorderLevel}{Number(l.suggestedOrder) > 0 ? `, suggest ordering ${l.suggestedOrder}` : ""}</li>)}</ul>}
       {me.manager && <>
+        <StockPosting />
         <form className="crm-panel acc-form-grid" aria-label="Move stock" onSubmit={async (e) => { e.preventDefault(); if (await run(() => invAction(mv.action, body()), "Done.")) setMv({ ...mv, quantity: "", reason: "" }); }}>
           <label>Action<select value={mv.action} onChange={(e) => setMv({ ...mv, action: e.target.value })}><option value="receive">Receive stock</option><option value="issue">Issue stock</option><option value="count">Physical count</option><option value="transfer">Transfer</option><option value="reserve">Reserve</option><option value="release">Release reservation</option></select></label>
           <label>Item<select required value={mv.itemId} onChange={(e) => setMv({ ...mv, itemId: e.target.value })}><option value="">Choose…</option>{items.filter((i) => i.kind === "GOODS").map((i) => <option key={i.id} value={i.id}>{i.sku} {i.name}</option>)}</select></label>

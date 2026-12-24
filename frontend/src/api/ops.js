@@ -508,3 +508,7 @@ export const pfHealth = () => pf("get", "/health");
 export const pfPerformance = () => pf("get", "/performance");
 export const pfBenchmark = () => pf("post", "/benchmark", {});
 export const pfLimits = () => pf("get", "/limits");
+export const invPostingAccounts = () => client.get("/inventory/posting/accounts").then(unwrap);
+export const invSavePostingAccounts = (body) => client.put("/inventory/posting/accounts", body).then(unwrap);
+export const invPostingHistory = () => client.get("/inventory/posting").then(unwrap);
+export const invPostMonth = (month) => client.post("/inventory/posting/run", { month }).then(unwrap);
