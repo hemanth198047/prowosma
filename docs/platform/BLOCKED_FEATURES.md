@@ -21,3 +21,7 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 - HR-016: no geo/device capture, rotating rosters, half-day rules or payroll hand-off of absences. Stays PARTIAL.
 - HR-017: weekly days off configurable (API only). Still not built: encashment (needs payroll/statutory design), expiry of carried days, per-country policies, team calendar, notifications, scheduled carry-over job. PARTIAL.
 - HR-008 (settlement link needs payroll final-settlement rules, official source), HR-009 (contract templates/e-signature need certified provider), HR-010 (reminders need e-mail go-ahead), HR-013 (self-service request/approval flows need product design), HR-015 (SLA/e-mail need e-mail go-ahead), HR-018 (capacity rules need policy input), HR-019 (benefits/insurance need provider and policy data): left PARTIAL, nothing new built in this pass.
+
+## Batch 3 (HR-020..PAY-010)
+- Evidence refreshed (tests now exist): HR-021, HR-023, PAY-001, 002, 003, 008, 010. All remain PARTIAL because their stated gaps are unbuilt: salary grades/templates, pay-change approval, weekly/fortnightly calendars and cut-offs, attendance-to-overtime link, cohort/tenure attrition and trend charts, anonymous grievance reporting.
+- HR-020 (surveys/rewards: needs product design; rewards need budget/cost decisions), HR-022 (talent pools, notifications), HR-024 (employees have no country field; needs a data-model decision), PAY-009 (tax treatment needs official statutory source): not built this pass.

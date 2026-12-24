@@ -493,4 +493,32 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/payroll/claims/" + id2 + "/cancel"), null))).isEqualTo(200);
         assertThat(json(asMember(get(BASE + "/payroll/my-claims"), null))).hasSize(2);
     }
+
+    @Test void overtimeIsHoursTimesMultiplierTimesTheHourlyRateAndIsValidated() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, M, "32000.00", "[]");
+        String ot = "{\"month\":\"" + M + "\",\"hours\":\"10\",\"multiplier\":\"1.5\"}";
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/overtime"), ownerToken(), workspaceId, ot))).contains("OVERTIME_NOT_SET_UP");
+        owner(put(BASE + "/payroll/settings"), "{\"standardMonthlyHours\":\"160\"}", 200);
+        JsonNode r = owner(post(BASE + "/payroll/employees/" + a + "/overtime"), ot, 201);
+        assertThat(r.get("amount").decimalValue()).as("32,000 / 160 = 200 an hour; 10 h at 1.5x").isEqualByComparingTo("3000.00");
+        for (String bad : new String[]{"\"hours\":\"0\",\"multiplier\":\"1.5\"", "\"hours\":\"201\",\"multiplier\":\"1.5\"", "\"hours\":\"1.1\",\"multiplier\":\"1.5\"", "\"hours\":\"2\",\"multiplier\":\"0.5\"", "\"hours\":\"2\",\"multiplier\":\"6\""})
+            assertThat(status(call(post(BASE + "/payroll/employees/" + a + "/overtime"), ownerToken(), workspaceId, "{\"month\":\"" + M + "\"," + bad + "}"))).as(bad).isEqualTo(400);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/overtime"), ownerToken(), workspaceId, "{\"month\":\"2999-01\",\"hours\":\"1\",\"multiplier\":\"1.5\"}"))).contains("FUTURE_MONTH");
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + a + "/overtime"), ot))).isEqualTo(403);
+        calc(M);
+        eq(slips(M).get(a), "gross", "35000.00");                           // 32,000 + 3,000 overtime
+    }
+
+    @Test void thePayDateFollowsThePayDaySettingAndTheNextMonthSwitch() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, M, "10000.00", "[]");
+        calc(M);
+        owner(put(BASE + "/payroll/settings"), "{\"payDay\":0,\"paidInNextMonth\":true}", 200);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("paymentDate").asText()).isEqualTo("2025-04-30");
+        owner(put(BASE + "/payroll/settings"), "{\"payDay\":15,\"paidInNextMonth\":false}", 200);
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("paymentDate").asText()).isEqualTo("2025-03-15");
+        owner(put(BASE + "/payroll/settings"), "{\"payDay\":28,\"paidInNextMonth\":true}", 200);
+        assertThat(raw(call(put(BASE + "/payroll/settings"), ownerToken(), workspaceId, "{\"payDay\":31}"))).contains("INVALID_PAY_DAY");
+    }
 }
