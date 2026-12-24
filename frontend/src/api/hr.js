@@ -197,3 +197,11 @@ export const addSuccessor = (body) => client.post("/hr/succession", body).then(u
 export const removeSuccessor = (id) => client.delete(`/hr/succession/${id}`);
 export const getExpiringDocuments = (days = 60) => client.get("/hr/documents/expiring", { params: { days } }).then(unwrap);
 export const setDocumentExpiry = (docId, expiresOn) => client.put(`/hr/documents/${docId}/expiry`, { expiresOn }).then(unwrap);
+export const createDisciplinary = (body) => client.post("/hr/disciplinary", body).then(unwrap);
+export const getDisciplinary = (employeeId) => client.get("/hr/disciplinary", { params: employeeId ? { employeeId } : {} }).then(unwrap);
+export const getMyDisciplinary = () => client.get("/hr/disciplinary/mine").then(unwrap);
+export const issueDisciplinary = (id) => client.post(`/hr/disciplinary/${id}/issue`).then(unwrap);
+export const discardDisciplinary = (id) => client.delete(`/hr/disciplinary/${id}`).then(unwrap);
+export const acknowledgeDisciplinary = (id) => client.post(`/hr/disciplinary/${id}/acknowledge`).then(unwrap);
+export const appealDisciplinary = (id, statement) => client.post(`/hr/disciplinary/${id}/appeal`, { statement }).then(unwrap);
+export const decideDisciplinary = (id, decision, reason) => client.post(`/hr/disciplinary/${id}/decision`, { decision, reason }).then(unwrap);

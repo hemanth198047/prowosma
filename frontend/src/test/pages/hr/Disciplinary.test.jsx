@@ -1,0 +1,46 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+
+const api = vi.hoisted(() => ({
+  getMyDisciplinary: vi.fn(), getDisciplinary: vi.fn(), listEmployees: vi.fn(), createDisciplinary: vi.fn(), issueDisciplinary: vi.fn(),
+  discardDisciplinary: vi.fn(), acknowledgeDisciplinary: vi.fn(), appealDisciplinary: vi.fn(), decideDisciplinary: vi.fn(),
+}));
+vi.mock("../../../api/hr", () => api);
+vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
+import DisciplinarySection from "../../../pages/hr/DisciplinarySection";
+
+const REC = { id: "r1", type: "WRITTEN_WARNING", status: "ISSUED", incidentDate: "2026-12-01", summary: "Late deliveries", action: "Written warning", validUntil: "2027-12-01" };
+
+describe("DisciplinarySection", () => {
+  beforeEach(() => { vi.clearAllMocks(); api.getDisciplinary.mockResolvedValue([]); api.listEmployees.mockResolvedValue({ items: [] }); });
+  it("shows nothing to someone with no records who is not HR", async () => {
+    api.getMyDisciplinary.mockResolvedValue([]);
+    const { container } = render(<DisciplinarySection admin={false} />);
+    await waitFor(() => expect(api.getMyDisciplinary).toHaveBeenCalled());
+    expect(container.textContent).toBe("");
+  });
+  it("lets the employee acknowledge, saying plainly that it is not agreement", async () => {
+    api.getMyDisciplinary.mockResolvedValue([REC]);
+    api.acknowledgeDisciplinary.mockResolvedValue({});
+    render(<DisciplinarySection admin={false} />);
+    expect(await screen.findByText(/does not mean you agree/)).toBeTruthy();
+    fireEvent.click(screen.getByText("I have received this"));
+    await waitFor(() => expect(api.acknowledgeDisciplinary).toHaveBeenCalledWith("r1"));
+  });
+  it("lets HR save a draft and issue it", async () => {
+    api.getMyDisciplinary.mockResolvedValue([]);
+    api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }] });
+    api.getDisciplinary.mockResolvedValue([{ id: "r2", employeeName: "Asha Rao", type: "OTHER", status: "DRAFT", incidentDate: "2026-12-02" }]);
+    api.createDisciplinary.mockResolvedValue({});
+    api.issueDisciplinary.mockResolvedValue({});
+    render(<DisciplinarySection admin />);
+    fireEvent.change(await screen.findByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText("Incident date"), { target: { value: "2026-12-02" } });
+    fireEvent.change(screen.getByLabelText("What happened"), { target: { value: "Missed shift" } });
+    fireEvent.change(screen.getByLabelText("What was decided"), { target: { value: "Verbal warning" } });
+    fireEvent.click(screen.getByText("Save draft"));
+    await waitFor(() => expect(api.createDisciplinary).toHaveBeenCalledWith(expect.objectContaining({ employeeId: "e1", validUntil: null })));
+    fireEvent.click(await screen.findByText("Issue"));
+    await waitFor(() => expect(api.issueDisciplinary).toHaveBeenCalledWith("r2"));
+  });
+});
