@@ -35,3 +35,7 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 - Now tested, still PARTIAL: PAY-024/025 (previews only, not in settlement or posting; allocable surplus not modelled), PAY-027 (no returns/challans), REC-001 (no career page, resume parsing, candidate e-mail, background checks), DOC-010 (no content search/OCR, co-editing, watermarks, conversion).
 - PAY-023: needs an official slab rule source (RULE_MISSING until supplied). Waiting on user.
 - NOT TESTED this batch, no API test exists: COM-010 (chat extras), TIM-010 (schedule/timesheets/booking), AUT-010 (automation). INV-001 evidence unchanged. These need their own test passes.
+
+## Batch 6 (BI-010..BRD-010), in progress
+- Tested now, still PARTIAL: AI-010 (no prompt-injection guard, caching, routing), BI-010 (no designer, charts, scheduled reports), FRM-010 (no public upload, e-mail confirmations), BRD-010 (polling, no PNG export).
+- Not yet tested: SUP-010, MKT-010 (CrmMarketingTest exists, not mapped), CTR-010, PRF-010, LMS-010. EXP-010 and AST-010 already have tests.
