@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Leave types, holidays, balances and requests through the HTTP API with an embedded database (no real MongoDB). */
 class HrLeaveApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_holidays", "hr_leave_balances", "hr_leave_requests", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_holidays", "hr_leave_balances", "hr_leave_requests", "hr_leave_settings", "workspace_configs"};
     @Autowired ObjectMapper om;
     int year;
     LocalDate monday;           // a Monday in the next calendar year, so every date is in the future
@@ -72,6 +72,18 @@ class HrLeaveApiTest extends TwoWorkspaceTestBase {
         assertThat(b.get("used").decimalValue()).isEqualByComparingTo("3"); assertThat(b.get("pending").decimalValue()).isEqualByComparingTo("0"); assertThat(b.get("available").decimalValue()).isEqualByComparingTo("7");
         owner(post(BASE + "/leave/requests/" + id + "/approve"), "{}", 409);       // decided once
         owner(post(BASE + "/leave/requests/" + id + "/reject"), "{}", 409);
+    }
+
+    @Test void weeklyDaysOffAreConfigurableByHrOnly() throws Exception {
+        assertThat(owner(get(BASE + "/leave/settings"), null, 200).get("weekendDays").toString()).isEqualTo("[6,7]");
+        assertThat(status(asMember(put(BASE + "/leave/settings"), "{\"weekendDays\":[5,6]}"))).isEqualTo(403);
+        assertThat(raw(call(put(BASE + "/leave/settings"), ownerToken(), workspaceId, "{\"weekendDays\":[0]}"))).contains("INVALID_WEEKEND");
+        assertThat(raw(call(put(BASE + "/leave/settings"), ownerToken(), workspaceId, "{\"weekendDays\":[1,2,3,4,5,6,7]}"))).contains("INVALID_WEEKEND");
+        owner(put(BASE + "/leave/settings"), "{\"weekendDays\":[5,6]}", 200);           // Friday and Saturday off
+        // Friday to Monday: Sunday and Monday are now working days, Friday and Saturday are not
+        MvcResult r = asMember(post(BASE + "/leave/requests"), body(4, 7, null));
+        assertThat(json(r).get("days").decimalValue()).as(raw(r)).isEqualByComparingTo("2");
+        assertThat(call(get(BASE + "/leave/settings"), otherOwnerToken(), otherWorkspaceId, null).getResponse().getContentAsString()).contains("[6,7]");
     }
 
     @Test void weekendsAndHolidaysAreNotCharged() throws Exception {

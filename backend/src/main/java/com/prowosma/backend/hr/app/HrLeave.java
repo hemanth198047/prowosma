@@ -213,12 +213,38 @@ public class HrLeave {
     }
 
     // ───────────────────────── requests ─────────────────────────
+    /** Weekly days off for the workspace (ISO 1=Monday..7=Sunday); Saturday and Sunday unless HR changed it. */
+    public Set<Integer> weekend(String org) {
+        org.bson.Document d = mongo.findOne(Query.query(Criteria.where("organizationId").is(org)), org.bson.Document.class, "hr_leave_settings");
+        Set<Integer> out = new TreeSet<>();
+        if (d == null || !(d.get("weekendDays") instanceof List<?> l)) { out.add(6); out.add(7); return out; }
+        for (Object o : l) out.add(((Number) o).intValue());
+        return out;
+    }
+
+    public Map<String, Object> settings(HrContext.Ctx c) { return Map.of("weekendDays", weekend(c.org())); }
+
+    public Map<String, Object> saveSettings(HrContext.Ctx c, Map<String, Object> b) {
+        c.requireAdmin();
+        if (!(b.get("weekendDays") instanceof List<?> l) || l.size() > 6) throw HrException.invalid("INVALID_WEEKEND", "Choose between none and six weekly days off.");
+        Set<Integer> days = new TreeSet<>();
+        for (Object o : l) {
+            int v;
+            try { v = Integer.parseInt(String.valueOf(o)); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_WEEKEND", "Days are numbered 1 (Monday) to 7 (Sunday)."); }
+            if (v < 1 || v > 7) throw HrException.invalid("INVALID_WEEKEND", "Days are numbered 1 (Monday) to 7 (Sunday).");
+            days.add(v);
+        }
+        mongo.upsert(Query.query(Criteria.where("organizationId").is(c.org())), new Update().set("weekendDays", new ArrayList<>(days)).set("updatedAt", Instant.now()), "hr_leave_settings");
+        return Map.of("weekendDays", days);
+    }
+
     private long countDays(String org, LocalDate from, LocalDate to) {
+        Set<Integer> weekend = weekend(org);
         Set<String> off = new HashSet<>();
         for (HrHoliday h : mongo.find(Query.query(org(org).and("date").gte(from.toString()).lte(to.toString())), HrHoliday.class)) off.add(h.getDate());
         long n = 0;
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY || off.contains(d.toString())) continue;
+            if (weekend.contains(d.getDayOfWeek().getValue()) || off.contains(d.toString())) continue;
             n++;
         }
         return n;

@@ -1154,7 +1154,7 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrHelpdeskApiTest exists; policies/announcements tested earlier in HrApiTest. Not re-run in a browser.",
       "limitations": "Announcements and policies scoped to everyone, department, location, type or designation; acknowledgment per version. Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn it is, close; visible to the asker and HR only. No assignment to a named HR person, SLA, attachments or e-mail notification."
     },
     {
@@ -1184,8 +1184,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": null,
-      "limitations": "Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests with manager/HR approval, cancel, HR adjustments, capped year-end carry-over run by HR. Not built: encashment, expiry of carried days, per-country/department policies, configurable weekends, team calendar, notifications, requests across a year end, automatic scheduled carry-over. Monthly accrual is credited on read, not by a job, and pro-rates only by whole join months. Leave is not linked to Attendance or payroll. Weekends are fixed to Saturday and Sunday."
+      "evidence": " HrLeaveApiTest (11, incl. configurable weekend), HrLeaveAccrualApiTest (7), pass.",
+      "limitations": "Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests with manager/HR approval, cancel, HR adjustments, capped year-end carry-over run by HR. Not built: encashment, expiry of carried days, per-country/department policies, team calendar, notifications, requests across a year end, automatic scheduled carry-over. Monthly accrual is credited on read, not by a job, and pro-rates only by whole join months. Leave is not linked to Attendance or payroll. Weekends are fixed to Saturday and Sunday. Weekly days off now configurable by HR (GET/PUT /api/hr/leave/settings, API only, no screen; requests already made keep their counted days)."
     },
     {
       "id": "HR-018",

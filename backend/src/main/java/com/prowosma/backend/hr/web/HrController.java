@@ -94,6 +94,8 @@ public class HrController {
     @PostMapping("/leave-types") public ResponseEntity<Map<String, Object>> addLeaveType(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.saveType(ctx(a), null, b)); }
     @PutMapping("/leave-types/{id}") public Map<String, Object> editLeaveType(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return leave.saveType(ctx(a), id, b); }
 
+    @GetMapping("/leave/settings") public Map<String, Object> leaveSettings(Authentication a) { return leave.settings(ctx(a)); }
+    @PutMapping("/leave/settings") public Map<String, Object> saveLeaveSettings(Authentication a, @RequestBody Map<String, Object> b) { return leave.saveSettings(ctx(a), b); }
     @GetMapping("/holidays") public List<Map<String, Object>> holidays(Authentication a, @RequestParam(required = false) Integer year) { return leave.holidays(ctx(a), year == null ? java.time.LocalDate.now().getYear() : year); }
     @PostMapping("/holidays") public ResponseEntity<Map<String, Object>> addHoliday(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(leave.addHoliday(ctx(a), b)); }
     @DeleteMapping("/holidays/{id}") public Map<String, Object> removeHoliday(Authentication a, @PathVariable String id) { leave.removeHoliday(ctx(a), id); return Map.of("ok", true); }

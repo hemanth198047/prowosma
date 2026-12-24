@@ -156,3 +156,4 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint: partial-row pass, batch 2 (in progress)
 Tested this batch: HR-012 (HrPromotionsApiTest 2), HR-014 (HrSkillsApiTest 3, new expiring-certifications route and section), HR-016 (HrAttendanceApiTest 4). All stay PARTIAL with remaining gaps in BLOCKED_FEATURES.md. Remaining rows: HR-008, 009, 010, 013, 015, 017, 018, 019. No full suite run since batch 1.
+Batch 2 closed: HR-017 weekly days off configurable (HrLeaveApiTest 11 pass). Remaining batch-2 rows left PARTIAL with blockers recorded. PARTIAL count still 80. Next: batch 3 (HR-020.. onward). No full suite since batch 1.
