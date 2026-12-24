@@ -25,3 +25,8 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 ## Batch 3 (HR-020..PAY-010)
 - Evidence refreshed (tests now exist): HR-021, HR-023, PAY-001, 002, 003, 008, 010. All remain PARTIAL because their stated gaps are unbuilt: salary grades/templates, pay-change approval, weekly/fortnightly calendars and cut-offs, attendance-to-overtime link, cohort/tenure attrition and trend charts, anonymous grievance reporting.
 - HR-020 (surveys/rewards: needs product design; rewards need budget/cost decisions), HR-022 (talent pools, notifications), HR-024 (employees have no country field; needs a data-model decision), PAY-009 (tax treatment needs official statutory source): not built this pass.
+
+## Batch 4 (PAY-011..PAY-022)
+- PAY-017: now tested; stays PARTIAL (capture only, nothing in calculation reads declarations; income-tax calculation needs an official source; no proof upload).
+- PAY-011/012/013/015/016/018/019 evidence refreshed from existing tests. Remaining gaps are unchanged: loan interest, receipts/policy limits, notice-pay in FnF, bank-specific formats (NEFT/ACH/SEPA need bank specs), matching to real bank statements, payroll variance analysis.
+- PAY-020/021/022: stay PARTIAL; PAY-022 has no state slab data until an official state source is supplied; EPF/ESI gaps listed in the inventory row.

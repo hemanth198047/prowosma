@@ -1469,7 +1469,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollApiTest and HrPayrollPostingApiTest loan paths, pass; embedded in-memory database, no browser run",
       "limitations": "Interest-free advances and loans recovered in equal monthly instalments (remainder on the last), defer and cancel, recovery posted to its own account. No interest, no disbursement posting, no auto-recovery on exit (FnF)."
     },
     {
@@ -1484,7 +1484,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollApiTest claim tests (2), pass; embedded in-memory database, no browser run",
       "limitations": "Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage deductions; marked PAID when that month is approved. No receipts/attachments, no policy limits or categories, no tax treatment, no benefits (only reimbursements)."
     },
     {
@@ -1499,7 +1499,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollApiTest full-and-final test, pass; embedded in-memory database, no browser run",
       "limitations": "Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave types, capped at balance) and recovery of outstanding loan balance, added as one-offs to a chosen open month; the leaver is included in that month only for those items. Salary to the exit date comes from the normal exit-month run. No notice-period pay/recovery, gratuity, bonus or tax, no settlement letter/document, no undo (void the one-offs individually; leave days are not restored)."
     },
     {
@@ -1529,7 +1529,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollPostingApiTest bank-file paths (4 references), pass; embedded in-memory database, no browser run",
       "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action CSV only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. Bank details held by payroll (masked in views). No bank-specific formats (NEFT/ACH/SEPA)."
     },
     {
@@ -1544,7 +1544,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollPostingApiTest reconciliation paths, pass; embedded in-memory database, no browser run",
       "limitations": "Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements."
     },
     {
@@ -1559,8 +1559,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload. CODE ONLY, NOT TESTED."
+      "evidence": "HrPayrollApiTest declarations test, pass; embedded in-memory database, no browser run",
+      "limitations": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload."
     },
     {
       "id": "PAY-018",
@@ -1574,8 +1574,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default Statutory rules held as append-only data (kind, jurisdiction, effective month, numeric parameters, official source link, verified date and by whom); ruleFor() refuses with RULE_MISSING. No rules are seeded and no calculation consumes them yet. CODE ONLY, NOT TESTED."
+      "evidence": "StatutoryPayrollApiTest rule data and RULE_MISSING, pass; embedded in-memory database, no browser run",
+      "limitations": "Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-on date; a run that needs a missing rule must refuse (RULE_MISSING), never default Statutory rules held as append-only data (kind, jurisdiction, effective month, numeric parameters, official source link, verified date and by whom); ruleFor() refuses with RULE_MISSING. No rules are seeded and no calculation consumes them yet."
     },
     {
       "id": "PAY-019",
@@ -1589,7 +1589,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
+      "evidence": "HrPayrollApiTest analytics test, pass; embedded in-memory database, no browser run",
       "limitations": "Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or variance analysis, no export, no tax or statutory views."
     },
     {

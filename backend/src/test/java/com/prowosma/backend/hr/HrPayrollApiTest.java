@@ -521,4 +521,24 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/payroll/settings"), "{\"payDay\":28,\"paidInNextMonth\":true}", 200);
         assertThat(raw(call(put(BASE + "/payroll/settings"), ownerToken(), workspaceId, "{\"payDay\":31}"))).contains("INVALID_PAY_DAY");
     }
+
+    @Test void taxDeclarationsAreCapturedVerifiedByAnotherAdministratorAndNeverRead() throws Exception {
+        String body = "{\"yearLabel\":\"2026-27\",\"category\":\"Home loan interest\",\"declaredAmount\":\"150000.00\",\"note\":\"Self-occupied\"}";
+        assertThat(raw(asMember(post(BASE + "/payroll/declarations"), "{\"yearLabel\":\"26\",\"category\":\"x\",\"declaredAmount\":\"1\"}"))).contains("INVALID_YEAR");
+        assertThat(raw(asMember(post(BASE + "/payroll/declarations"), "{\"yearLabel\":\"2026\",\"category\":\" \",\"declaredAmount\":\"1\"}"))).contains("INVALID_CATEGORY");
+        assertThat(status(asMember(post(BASE + "/payroll/declarations"), "{\"yearLabel\":\"2026\",\"category\":\"x\",\"declaredAmount\":\"-5\"}"))).isEqualTo(400);
+        String id = json(asMember(post(BASE + "/payroll/declarations"), body)).get("id").asText();
+        assertThat(json(asMember(get(BASE + "/payroll/my-declarations"), null))).hasSize(1);
+        assertThat(status(asMember(get(BASE + "/payroll/declarations"), null))).as("administrators only").isEqualTo(403);
+        assertThat(owner(get(BASE + "/payroll/declarations?status=SUBMITTED"), null, 200)).hasSize(1);
+        assertThat(raw(call(post(BASE + "/payroll/declarations/" + id + "/reject"), ownerToken(), workspaceId, "{}"))).contains("INVALID_NOTE");
+        assertThat(status(asMember(post(BASE + "/payroll/declarations/" + id + "/verify"), "{}"))).isEqualTo(403);
+        JsonNode v = owner(post(BASE + "/payroll/declarations/" + id + "/verify"), "{\"verifiedAmount\":\"120000.00\",\"note\":\"Certificate shows 120,000\"}", 200);
+        assertThat(v.get("status").asText()).isEqualTo("VERIFIED");
+        assertThat(v.get("verifiedAmount").decimalValue()).isEqualByComparingTo("120000.00");
+        assertThat(raw(call(post(BASE + "/payroll/declarations/" + id + "/verify"), ownerToken(), workspaceId, "{}"))).contains("NOT_SUBMITTED");
+        assertThat(raw(asMember(post(BASE + "/payroll/declarations/" + id + "/cancel"), null))).contains("NOT_SUBMITTED");
+        // nobody decides their own
+        assertThat(json(call(get(BASE + "/payroll/declarations"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
+    }
 }
