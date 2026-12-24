@@ -33,10 +33,29 @@ public class TenantGate {
         cache.put(org, new long[]{v ? 1 : 0, now}); return v;
     }
 
+    private final ConcurrentHashMap<String, long[]> quotaCache = new ConcurrentHashMap<>();
+    /** A limit the platform owner set for this workspace (seatQuota, storageMb, aiCallsMonthly). 0 means no limit, and so does a workspace with no plan record. */
+    public static int quota(String org, String field) {
+        TenantGate g = instance; if (g == null || org == null) return 0;
+        String k = org + "|" + field; long now = System.currentTimeMillis(); long[] hit = g.quotaCache.get(k);
+        if (hit != null && now - hit[1] < 15_000) return (int) hit[0];
+        int v = 0;
+        try { org.bson.Document t = g.mongo.findOne(Query.query(Criteria.where("_id").is(org)), org.bson.Document.class, "platform_tenants"); if (t != null && t.get(field) instanceof Number n) v = Math.max(0, n.intValue()); }
+        catch (RuntimeException e) { return 0; }
+        if (g.quotaCache.size() > 10_000) g.quotaCache.clear();
+        g.quotaCache.put(k, new long[]{v, now}); return v;
+    }
+
     /** Forget what was cached for one workspace: used right after the platform owner changes its status. */
-    public void forget(String org) { if (org != null) cache.remove(org); }
+    public void forget(String org) { if (org != null) { cache.remove(org); quotaCache.keySet().removeIf(k -> k.startsWith(org + "|")); } }
 
     public static void forgetStatic(String org) { TenantGate g = instance; if (g != null) g.forget(org); }
+    /** People in a workspace for seat purposes: the larger of sign-in accounts and team-member records, so neither way of adding people escapes the limit. */
+    public static long peopleIn(String org) {
+        TenantGate g = instance; if (g == null) return 0;
+        Query q = Query.query(Criteria.where("organizationId").is(org));
+        return Math.max(g.mongo.count(q, com.prowosma.backend.model.User.class), g.mongo.count(q, com.prowosma.backend.model.TeamMember.class));
+    }
     public static boolean available() { return instance != null; }
     public static boolean isSuspended(String org) { TenantGate g = instance; return g != null && g.suspended(org); }
 

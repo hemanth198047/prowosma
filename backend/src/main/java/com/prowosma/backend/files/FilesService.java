@@ -235,7 +235,8 @@ public class FilesService {
 
     private FileItem.Ver storeVersion(OpsContext.Ctx c, MultipartFile file, String note) {
         if (file == null || file.isEmpty()) throw OpsException.invalid("EMPTY_FILE", "Choose a file with something in it.");
-        if (usedBytes(c) + file.getSize() > quotaMb * 1024 * 1024) throw OpsException.conflict("QUOTA_EXCEEDED", "This workspace is out of file storage.");
+        long planMb = com.prowosma.backend.config.TenantGate.quota(c.org(), "storageMb"); long effectiveMb = planMb > 0 ? Math.min(quotaMb, planMb) : quotaMb;
+        if (usedBytes(c) + file.getSize() > effectiveMb * 1024 * 1024) throw OpsException.conflict("QUOTA_EXCEEDED", "This workspace is out of file storage.");
         String n = str(note); if (n.length() > 300) throw OpsException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
         FileItem.Ver v = new FileItem.Ver();
         try (InputStream in = file.getInputStream()) {

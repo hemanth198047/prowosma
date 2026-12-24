@@ -61,9 +61,20 @@ public class AiGovernance {
         return total;
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> callCache = new java.util.concurrent.ConcurrentHashMap<>();
+    public long callsThisMonth(String org) {
+        long now = System.currentTimeMillis(); long[] c = callCache.get(org);
+        if (c != null && c[0] > now) return c[1];
+        long n = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("at").gte(monthStart()).and("ok").is(true)), "ai_usage");
+        callCache.put(org, new long[]{now + 30_000, n}); return n;
+    }
+
     /** Called before a call. Returns the text to send (masked if the workspace asked for that) or throws when the monthly cap is used up. */
     public String prepare(String org, String userText) {
         if (org == null) return userText;
+        int callCap = com.prowosma.backend.config.TenantGate.quota(org, "aiCallsMonthly");
+        if (callCap > 0 && callsThisMonth(org) >= callCap)
+            throw new LlmException(LlmException.Kind.RATE_LIMITED, "This workspace has used the AI calls included in its plan this month (" + callCap + "). It resets next month, or the Prowosma team can raise it.");
         AiLimits l = limits(org);
         if (l.getMonthlyTokenCap() > 0 && usedThisMonth(org) >= l.getMonthlyTokenCap())
             throw new LlmException(LlmException.Kind.RATE_LIMITED, "This workspace has used its monthly AI allowance (" + l.getMonthlyTokenCap() + " tokens). An admin can raise it under AI governance, or it resets next month.");

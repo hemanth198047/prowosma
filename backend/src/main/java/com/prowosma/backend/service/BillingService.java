@@ -134,9 +134,12 @@ public class BillingService {
     public void assertSeatAvailable(String workspaceId) {
         Subscription sub = getOrCreate(workspaceId);
         PlanCatalog.Plan plan = planFor(sub);
+        long used = countActiveMembers(workspaceId) + countPendingInvites(workspaceId);
+        int platformSeats = com.prowosma.backend.config.TenantGate.quota(workspaceId, "seatQuota");
+        if (platformSeats > 0 && Math.max(used, com.prowosma.backend.config.TenantGate.peopleIn(workspaceId) + countPendingInvites(workspaceId)) >= platformSeats)
+            throw new RuntimeException("This workspace has reached the seat limit set on its plan (" + platformSeats + " seats, " + used + " used). Ask the Prowosma team or your account owner to raise it.");
         if (plan.getSeatLimit() < 0) return; // unlimited (Enterprise)
 
-        long used = countActiveMembers(workspaceId) + countPendingInvites(workspaceId);
         if (used >= plan.getSeatLimit()) {
             throw new RuntimeException(
                     "Seat limit reached for the " + plan.getName() + " plan (" + plan.getSeatLimit() +
