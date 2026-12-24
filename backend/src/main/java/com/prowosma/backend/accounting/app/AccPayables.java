@@ -342,11 +342,15 @@ public class AccPayables {
         Map<String, long[]> byParty = new LinkedHashMap<>();   // current, 1-30, 31-60, 61-90, 90+
         Map<String, String> names = new HashMap<>();
         Map<String, Long> paidTo = new HashMap<>();
-        for (AccPayment r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccPayment.class)) paidTo.merge(r.getBillId(), r.getAmountMinor(), Long::sum);
+        Map<String, Long> carriedTo = new HashMap<>();
+        for (AccPayment r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccPayment.class)) {
+            paidTo.merge(r.getBillId(), r.getAmountMinor(), Long::sum);
+            if (r.getBaseCarried() != null) carriedTo.merge(r.getBillId(), r.getBaseCarried().movePointRight(d).longValueExact(), Long::sum);
+        }
         notes.notedTo(c, "PURCHASE", ao).forEach((k, v) -> paidTo.merge(k, v, Long::sum));
         for (AccBill i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccBill.class)) {
             long paid = paidTo.getOrDefault(i.getId(), 0L);
-            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - AccForeignCurrency.carriedMinor(i.getBaseTotalMinor(), i.getTotalMinor(), paid) : i.getTotalMinor() - paid;
+            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - carriedTo.getOrDefault(i.getId(), 0L) : i.getTotalMinor() - paid;
             if (i.getTotalMinor() - paid <= 0 || out <= 0) continue;
             long days = ChronoUnit.DAYS.between(LocalDate.parse(i.getDueDate()), asOf);
             int b = days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;

@@ -172,6 +172,60 @@ class AccountingForeignInvoiceApiTest extends TwoWorkspaceTestBase {
         assertThat(bal("4900")).isEqualByComparingTo("-600.00");
     }
 
+    @Test void clearingTheCurrencyOnAForeignDraftMakesItABaseCurrencyInvoiceAgain() throws Exception {
+        rate("USD", "2026-03-01", "80.00");
+        String c = customer();
+        String id = parse(owner(post(BASE + "/invoices"), "{\"partyId\":\"" + c + "\",\"issueDate\":\"2026-03-02\",\"currency\":\"USD\",\"lines\":[{\"description\":\"w\",\"quantity\":1,\"unitPrice\":10.00,\"accountId\":\"" + ids.get("4100") + "\"}]}", 201)).get("id").asText();
+        owner(put(BASE + "/invoices/" + id), "{\"partyId\":\"" + c + "\",\"issueDate\":\"2026-03-02\",\"currency\":\"INR\",\"lines\":[{\"description\":\"w\",\"quantity\":1,\"unitPrice\":10.00,\"accountId\":\"" + ids.get("4100") + "\"}]}", 200);
+        owner(post(BASE + "/invoices/" + id + "/issue"), null, 200);
+        assertThat(bal("1200")).isEqualByComparingTo("10.00");                                     // booked 1:1, not at 80
+        assertThat(parse(owner(get(BASE + "/invoices/" + id), null, 200)).get("invoice").get("currency").asText()).isEqualTo("INR");
+    }
+
+    @Test void aSecondRevaluationAfterSettlementStillReconcilesAndPartReceiptsInReverseOrderDoNotDrift() throws Exception {
+        rate("USD", "2026-03-01", "83.3333");
+        rate("USD", "2026-12-01", "90.00");
+        rate("USD", "2026-12-15", "91.00");
+        String c = customer();
+        String id = invoice(c, "2026-03-02", "100.00", "USD", 200);                                // 8,333.33 INR
+        owner(post(BASE + "/fx/revalue"), "{\"currency\":\"USD\",\"asOf\":\"2026-12-01\",\"unrealisedAccountId\":\"" + ids.get("4900") + "\"}", 200);
+        // Part receipts entered out of date order: the later one first.
+        owner(post(BASE + "/invoices/" + id + "/receipts"), receipt("2026-12-10", "50.00", "4500.00", true), 201);
+        owner(post(BASE + "/invoices/" + id + "/receipts"), receipt("2026-12-05", "50.00", "4400.00", true), 201);
+        JsonNode mid = parse(owner(get(BASE + "/reports/receivables-ageing?asOf=2026-12-07"), null, 200));
+        assertThat(mid.get("reconciled").asBoolean()).as(mid.toString()).isTrue();
+        owner(post(BASE + "/fx/revalue"), "{\"currency\":\"USD\",\"asOf\":\"2026-12-15\",\"unrealisedAccountId\":\"" + ids.get("4900") + "\"}", 200);
+        JsonNode end = parse(owner(get(BASE + "/reports/receivables-ageing?asOf=2026-12-31"), null, 200));
+        assertThat(end.get("reconciled").asBoolean()).as(end.toString()).isTrue();
+        assertThat(d(end.get("totals").get("total"))).isEqualByComparingTo("0");
+        assertThat(bal("1120")).isEqualByComparingTo("8900.00");
+    }
+
+    @Test void theTaxSummaryCountsAForeignInvoiceInTheBaseCurrency() throws Exception {
+        rate("USD", "2026-03-01", "80.00");
+        String c = customer();
+        String code = parse(owner(post(BASE + "/tax-codes"), "{\"name\":\"GST 10\",\"rate\":10,\"kind\":\"SALES\",\"accountId\":\"" + ids.get("2200") + "\"}", 201)).get("id").asText();
+        String id = parse(owner(post(BASE + "/invoices"), "{\"partyId\":\"" + c + "\",\"issueDate\":\"2026-03-02\",\"currency\":\"USD\",\"lines\":[{\"description\":\"w\",\"quantity\":1,\"unitPrice\":100.00,\"accountId\":\"" + ids.get("4100") + "\",\"taxCodeId\":\"" + code + "\"}]}", 201)).get("id").asText();
+        owner(post(BASE + "/invoices/" + id + "/issue"), null, 200);
+        JsonNode t = parse(owner(get(BASE + "/reports/tax-summary?from=2026-01-01&to=2026-12-31"), null, 200));
+        assertThat(d(t.get("rows").get(0).get("base"))).isEqualByComparingTo("8000");
+        assertThat(d(t.get("rows").get(0).get("tax"))).isEqualByComparingTo("800");                                 // 100 USD net and 10 USD tax at 80, not 100 and 10
+    }
+
+    @Test void aBillSettledBetweenTwoRevaluationsStillReconcilesInPayablesAgeing() throws Exception {
+        rate("USD", "2026-03-01", "80.00");
+        rate("USD", "2026-12-01", "90.00");
+        rate("USD", "2026-12-15", "91.00");
+        String v = vendor();
+        String id = bill(v, "2026-03-02", "100.00", "USD");
+        owner(post(BASE + "/fx/revalue"), "{\"currency\":\"USD\",\"asOf\":\"2026-12-01\",\"unrealisedAccountId\":\"" + ids.get("4900") + "\"}", 200);
+        owner(post(BASE + "/bills/" + id + "/payments"), "{\"date\":\"2026-12-05\",\"amount\":100.00,\"bankAccountId\":\"" + ids.get("1120") + "\",\"baseAmount\":9000.00,\"gainLossAccountId\":\"" + ids.get("4900") + "\"}", 201);
+        owner(post(BASE + "/fx/revalue"), "{\"currency\":\"USD\",\"asOf\":\"2026-12-15\",\"unrealisedAccountId\":\"" + ids.get("4900") + "\"}", 200);
+        JsonNode a = parse(owner(get(BASE + "/reports/payables-ageing?asOf=2026-12-31"), null, 200));
+        assertThat(a.get("reconciled").asBoolean()).as(a.toString()).isTrue();
+        assertThat(d(a.get("totals").get("total"))).isEqualByComparingTo("0");
+    }
+
     @Test void foreignDocumentsStayInsideTheirWorkspace() throws Exception {
         rate("USD", "2026-03-01", "80.00");
         String c = customer();

@@ -417,6 +417,30 @@ describe("receivables", () => {
     expect(body.lines[0]).toMatchObject({ accountId: "a2", quantity: "3", unitPrice: "100.10" });
   });
 
+  it("lets a foreign currency be typed one letter at a time and sends the resolved code, so clearing it means the base currency", async () => {
+    api.saveInvoice.mockResolvedValue({ id: "i1" });
+    app("/accounting/invoices");
+    fireEvent.click(await screen.findByText("New invoice"));
+    fireEvent.change(await screen.findByLabelText("Customer"), { target: { value: "c1" } });
+    fireEvent.change(screen.getByLabelText("Income account, line 1"), { target: { value: "a2" } });
+    fireEvent.change(screen.getByLabelText("Unit price, line 1"), { target: { value: "10" } });
+    const cur = screen.getByLabelText("Invoice currency");
+    for (const v of ["u", "us", "usd"]) fireEvent.change(cur, { target: { value: v } });     // partial codes must not break the form
+    expect(screen.getByLabelText("Invoice currency").value).toBe("USD");
+    fireEvent.click(screen.getByText("Save draft"));
+    await waitFor(() => expect(api.saveInvoice).toHaveBeenCalledTimes(1));
+    expect(api.saveInvoice.mock.calls[0][1].currency).toBe("USD");
+    fireEvent.click(await screen.findByText("New invoice"));                                // the form closes after saving; open a fresh one
+    fireEvent.change(await screen.findByLabelText("Customer"), { target: { value: "c1" } });
+    fireEvent.change(screen.getByLabelText("Income account, line 1"), { target: { value: "a2" } });
+    fireEvent.change(screen.getByLabelText("Unit price, line 1"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Invoice currency"), { target: { value: "eur" } });
+    fireEvent.change(screen.getByLabelText("Invoice currency"), { target: { value: "" } });
+    fireEvent.click(screen.getByText("Save draft"));
+    await waitFor(() => expect(api.saveInvoice).toHaveBeenCalledTimes(2));
+    expect(api.saveInvoice.mock.calls[1][1].currency).toBe("INR");                          // never null: null would keep a foreign draft foreign
+  });
+
   it("tells the user to choose the receivables account when none is set", async () => {
     api.getAccSettings.mockResolvedValue({ baseCurrency: "INR" });
     app("/accounting/invoices");

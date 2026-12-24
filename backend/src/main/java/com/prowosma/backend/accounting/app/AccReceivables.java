@@ -348,12 +348,16 @@ public class AccReceivables {
         Map<String, long[]> byParty = new LinkedHashMap<>();   // current, 1-30, 31-60, 61-90, 90+
         Map<String, String> names = new HashMap<>();
         Map<String, Long> receiptsTo = new HashMap<>();
-        for (AccReceipt r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccReceipt.class)) receiptsTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
+        Map<String, Long> carriedTo = new HashMap<>();   // foreign invoices: the base value actually taken off, as posted
+        for (AccReceipt r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccReceipt.class)) {
+            receiptsTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
+            if (r.getBaseCarried() != null) carriedTo.merge(r.getInvoiceId(), r.getBaseCarried().movePointRight(d).longValueExact(), Long::sum);
+        }
         notes.notedTo(c, "SALES", ao).forEach((k, v) -> receiptsTo.merge(k, v, Long::sum));
         for (AccInvoice i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccInvoice.class)) {
             long paid = receiptsTo.getOrDefault(i.getId(), 0L);
             // A foreign invoice ages at the base value it still carries in the ledger, not at today's rate.
-            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - AccForeignCurrency.carriedMinor(i.getBaseTotalMinor(), i.getTotalMinor(), paid) : i.getTotalMinor() - paid;
+            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - carriedTo.getOrDefault(i.getId(), 0L) : i.getTotalMinor() - paid;
             if (i.getTotalMinor() - paid <= 0 || out <= 0) continue;
             long days = ChronoUnit.DAYS.between(LocalDate.parse(i.getDueDate()), asOf);
             int b = days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;

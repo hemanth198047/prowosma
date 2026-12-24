@@ -84,7 +84,7 @@ function BillForm({ vendors, expense, taxes, currency: baseCurrency, initial, on
     if (!valid) return setError(`Quantities need at most 4 decimals and prices at most ${d}.`);
     setBusy(true);
     try {
-      const body = { partyId, supplierRef, issueDate, dueDate: dueDate || null, memo, currency: docCurrency ? currency : null, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId, taxCodeId: l.taxCodeId || null })) };
+      const body = { partyId, supplierRef, issueDate, dueDate: dueDate || null, memo, currency, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId, taxCodeId: l.taxCodeId || null })) };
       await onSaved(await saveBill(initial?.id, body));
     } catch (err) { setError(errText(err, "Couldn't save this bill.")); }
     finally { setBusy(false); }
@@ -304,7 +304,9 @@ export function PayablesAgeingView() {
             </tbody>
             <tfoot><tr><th>Total</th>{cols.map(([k]) => <th key={k} className="acc-num">{fmt(data.totals[k], d)}</th>)}</tr></tfoot>
           </table>
-          {data.note
+          {data.note && data.reconciled
+            ? <p role="status" className="acc-balance ok">{data.note} Ledger without revaluations: {fmt(data.ledgerBalance, d)}.</p>
+            : data.note
             ? <p role="alert" className="acc-balance bad">{data.note}</p>
             : <p role="status" className="acc-balance ok">Vendor balances match the payables account in the ledger ({fmt(data.ledgerBalance, d)}).</p>}
         </>

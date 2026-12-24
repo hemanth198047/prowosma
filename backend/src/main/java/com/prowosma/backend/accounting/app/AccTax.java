@@ -105,9 +105,9 @@ public class AccTax {
         java.util.function.BiConsumer<String, BigDecimal[]> add = (id, v) -> { BigDecimal[] a = acc.computeIfAbsent(id, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO}); a[0] = a[0].add(v[0]); a[1] = a[1].add(v[1]); };
         Criteria range = org(c).and("status").is("ISSUED");
         for (AccInvoice i : mongo.find(Query.query(range.and("issueDate").gte(f).lte(t)), AccInvoice.class))
-            for (AccInvoice.Line l : i.getLines()) if (l.getTaxCodeId() != null) add.accept(l.getTaxCodeId(), new BigDecimal[]{l.getAmount(), l.getTaxAmount()});
+            for (AccInvoice.Line l : i.getLines()) if (l.getTaxCodeId() != null) add.accept(l.getTaxCodeId(), new BigDecimal[]{inBase(l.getAmount(), i.getBaseCurrency(), i.getExchangeRate()), inBase(l.getTaxAmount(), i.getBaseCurrency(), i.getExchangeRate())});
         for (AccBill b : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").gte(f).lte(t)), AccBill.class))
-            for (AccBill.Line l : b.getLines()) if (l.getTaxCodeId() != null) add.accept(l.getTaxCodeId(), new BigDecimal[]{l.getAmount(), l.getTaxAmount()});
+            for (AccBill.Line l : b.getLines()) if (l.getTaxCodeId() != null) add.accept(l.getTaxCodeId(), new BigDecimal[]{inBase(l.getAmount(), b.getBaseCurrency(), b.getExchangeRate()), inBase(l.getTaxAmount(), b.getBaseCurrency(), b.getExchangeRate())});
         for (AccNote n : mongo.find(Query.query(org(c).and("date").gte(f).lte(t).and("taxCodeId").ne(null)), AccNote.class))
             add.accept(n.getTaxCodeId(), new BigDecimal[]{n.getAmount().subtract(n.getTaxAmount()).negate(), n.getTaxAmount().negate()});
         List<TaxRow> rows = new ArrayList<>();
@@ -120,5 +120,10 @@ public class AccTax {
         }
         rows.sort(Comparator.comparing(TaxRow::kind).thenComparing(TaxRow::name, String.CASE_INSENSITIVE_ORDER));
         return new Summary(f, t, cur, rows, AccMoney.fit(collected, cur), AccMoney.fit(paid, cur), AccMoney.fit(collected.subtract(paid), cur));
+    }
+
+    /** A foreign document's line amounts are in its own currency; the tax summary is in the base currency, at the rate the document was booked at (line by line, so it can differ from the ledger by a paisa of rounding). */
+    private static BigDecimal inBase(BigDecimal amount, String baseCurrency, BigDecimal rate) {
+        return baseCurrency == null || rate == null || amount == null ? amount : AccForeignCurrency.toBase(amount, rate, baseCurrency);
     }
 }

@@ -155,12 +155,13 @@ public class AccForeignCurrency {
     /** Ids of the unrealised revaluation entries up to a date. A reversal of one is recognised through {@code reversesId}. */
     public Set<String> revaluationIds(AccContext.Ctx c, String upTo) {
         Set<String> ids = new HashSet<>();
-        for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("REVALUATION").and("date").lte(upTo)), AccJournalEntry.class)) ids.add(e.getId());
+        for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").in("REVALUATION", "FX_REALISED").and("date").lte(upTo)), AccJournalEntry.class)) ids.add(e.getId());
         return ids;
     }
 
     public boolean isRevaluation(AccJournalEntry e, Set<String> revaluationIds) {
-        return "REVALUATION".equals(e.getKind()) || ("REVERSAL".equals(e.getKind()) && e.getReversesId() != null && revaluationIds.contains(e.getReversesId()));
+        // FX_REALISED on a control account only unwinds an earlier revaluation: foreign documents book their own realised difference when they are settled.
+        return "REVALUATION".equals(e.getKind()) || "FX_REALISED".equals(e.getKind()) || ("REVERSAL".equals(e.getKind()) && e.getReversesId() != null && revaluationIds.contains(e.getReversesId()));
     }
 
     /** The account that takes a realised exchange difference when a foreign document is settled: income or expense, postable, active. */
