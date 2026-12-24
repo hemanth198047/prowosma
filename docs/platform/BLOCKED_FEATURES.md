@@ -30,3 +30,8 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 - PAY-017: now tested; stays PARTIAL (capture only, nothing in calculation reads declarations; income-tax calculation needs an official source; no proof upload).
 - PAY-011/012/013/015/016/018/019 evidence refreshed from existing tests. Remaining gaps are unchanged: loan interest, receipts/policy limits, notice-pay in FnF, bank-specific formats (NEFT/ACH/SEPA need bank specs), matching to real bank statements, payroll variance analysis.
 - PAY-020/021/022: stay PARTIAL; PAY-022 has no state slab data until an official state source is supplied; EPF/ESI gaps listed in the inventory row.
+
+## Batch 5 (PAY-023..AUT-010)
+- Now tested, still PARTIAL: PAY-024/025 (previews only, not in settlement or posting; allocable surplus not modelled), PAY-027 (no returns/challans), REC-001 (no career page, resume parsing, candidate e-mail, background checks), DOC-010 (no content search/OCR, co-editing, watermarks, conversion).
+- PAY-023: needs an official slab rule source (RULE_MISSING until supplied). Waiting on user.
+- NOT TESTED this batch, no API test exists: COM-010 (chat extras), TIM-010 (schedule/timesheets/booking), AUT-010 (automation). INV-001 evidence unchanged. These need their own test passes.

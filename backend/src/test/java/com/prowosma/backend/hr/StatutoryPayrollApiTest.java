@@ -129,6 +129,14 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(s.get("employerLines").get(0).get("name").asText()).isEqualTo("Provident fund (employer)");
         MvcResult stored = call(get(BASE + "/payroll/statutory/report/" + M), ownerToken(), workspaceId, null);
         assertThat(raw(stored)).contains("EPF_CEILING").contains("https://www.labour.gov.in");
+        JsonNode rep = json(stored);
+        BigDecimal empTot = BigDecimal.ZERO, erTot = BigDecimal.ZERO;
+        for (JsonNode v : rep.get("employeeTotals")) empTot = empTot.add(v.decimalValue());
+        for (JsonNode v : rep.get("employerTotals")) erTot = erTot.add(v.decimalValue());
+        assertThat(empTot).as("report employee total equals the payslip deduction").isEqualByComparingTo("1800.00");
+        assertThat(erTot).as("report employer total equals the payslip employer line").isEqualByComparingTo("1800.00");
+        assertThat(rep.get("rows")).hasSize(1);
+        assertThat(status(asMember(get(BASE + "/payroll/statutory/report/" + M), null))).isEqualTo(403);
         // posting: salaries plus employer share debited, employee deductions plus employer share credited, and it still balances
         owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
         JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
@@ -263,5 +271,33 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         MvcResult odd = call(post(BASE + "/payroll/statutory-rules"), ownerToken(), workspaceId, body.replace("EPF_RATE", "EPF").replace("\"employeeRate\":\"12\"", "\"x\":\"1\""));
         assertThat(status(odd)).isEqualTo(400);                               // a name the engine never looks up
         assertThat(asMember(post(BASE + "/payroll/statutory/catalogue/epf-rate-2023-07/adopt"), "{\"confirmChecked\":true}").getResponse().getStatus()).isIn(403, 404);
+    }
+
+    @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {
+        String g = "{\"month\":\"2026-09\",\"lastMonthlyWage\":\"26000.00\",\"completedYears\":6,\"extraMonths\":7,\"reason\":\"RESIGNATION\"}";
+        assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 409).path("code").asText()).isEqualTo("RULE_MISSING");
+        String bn = "{\"month\":\"2026-09\",\"monthlyWage\":\"15000\",\"wageEarned\":\"180000\",\"daysWorked\":300,\"workingDays\":300,\"percent\":\"10\"}";
+        assertThat(owner(post(BASE + "/payroll/statutory/bonus-preview"), bn, 409).path("code").asText()).isEqualTo("RULE_MISSING");
+        adopt("gratuity-2025-12"); adopt("bonus-rate-2025-12"); adopt("bonus-ceiling-2026-08");
+        // 26,000 / 26 = 1,000 a day x 15 days x 7 years (6 completed + a part year over six months)
+        JsonNode r = owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 200);
+        assertThat(r.get("eligible").asBoolean()).isTrue(); assertThat(r.get("years").asInt()).isEqualTo(7);
+        eq(r, "amount", "105000.00"); assertThat(r.get("capped").asBoolean()).isFalse();
+        assertThat(r.get("rules").toString()).contains("GRATUITY");
+        JsonNode capped = owner(post(BASE + "/payroll/statutory/gratuity-preview"), g.replace("26000.00", "1000000.00").replace("\"completedYears\":6", "\"completedYears\":30"), 200);
+        assertThat(capped.get("capped").asBoolean()).isTrue(); eq(capped, "amount", "2000000.00");
+        JsonNode few = owner(post(BASE + "/payroll/statutory/gratuity-preview"), g.replace("\"completedYears\":6", "\"completedYears\":4"), 200);
+        assertThat(few.get("eligible").asBoolean()).isFalse(); eq(few, "amount", "0");
+        JsonNode death = owner(post(BASE + "/payroll/statutory/gratuity-preview"), g.replace("\"completedYears\":6", "\"completedYears\":1").replace("RESIGNATION", "DEATH"), 200);
+        assertThat(death.get("eligible").asBoolean()).isTrue();
+        assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g.replace("RESIGNATION", "BORED"), 400).path("code").asText()).isEqualTo("INVALID_REASON");
+        // bonus: 10% of 180,000 = 18,000, above the minimum amount
+        JsonNode b = owner(post(BASE + "/payroll/statutory/bonus-preview"), bn, 200);
+        assertThat(b.get("eligible").asBoolean()).isTrue(); eq(b, "amount", "18000.00");
+        assertThat(owner(post(BASE + "/payroll/statutory/bonus-preview"), bn.replace("15000", "25000"), 200).get("eligible").asBoolean()).as("above the wage ceiling").isFalse();
+        assertThat(owner(post(BASE + "/payroll/statutory/bonus-preview"), bn.replace("\"daysWorked\":300", "\"daysWorked\":20"), 200).get("eligible").asBoolean()).as("under the minimum days").isFalse();
+        assertThat(owner(post(BASE + "/payroll/statutory/bonus-preview"), bn.replace("\"10\"", "\"5\""), 409).path("code").asText()).isEqualTo("PERCENT_OUT_OF_RANGE");
+        assertThat(status(asMember(post(BASE + "/payroll/statutory/bonus-preview"), bn))).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/statutory/gratuity-preview"), g))).isEqualTo(403);
     }
 }

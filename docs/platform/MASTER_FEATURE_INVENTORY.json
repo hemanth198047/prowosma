@@ -1664,7 +1664,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic only (no API test of the gratuity preview); estimate from a GRATUITY rule; catalogue entry from Code on Social Security s.53 (divisor 26, read this session) with cap and fixed-term service from the Labour Ministry FAQ",
+      "evidence": "StatutoryPayrollApiTest gratuity preview (hand-worked 105,000; cap; eligibility; RULE_MISSING), pass; embedded in-memory database, no browser run",
       "limitations": "Preview only: not added to full-and-final settlement; the Rs 20 lakh cap comes from the FAQ, not the notification; must be adopted from the catalogue by an administrator"
     },
     {
@@ -1679,7 +1679,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested: StatutoryCalcTest arithmetic only (no API test of the bonus preview); Bonus estimate (eligibility ceiling, 30-day minimum, minimum and maximum percentage, minimum amount reduced for days not worked); catalogue rules from the Code on Wages and labour.gov.in FAQ",
+      "evidence": "StatutoryPayrollApiTest bonus preview (hand-worked 18,000; ceiling; minimum days; percent range; RULE_MISSING), pass; embedded in-memory database, no browser run",
       "limitations": "Preview only: no allocable-surplus calculation, no payment or posting, no bonus run"
     },
     {
@@ -1709,7 +1709,7 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "tested only incidentally: the monthly report is fetched once inside the EPF API test and checked for rule names and the source URL; totals are not asserted; Monthly statutory working paper (employee and employer totals per scheme, rules used per payslip)",
+      "evidence": "StatutoryPayrollApiTest: report totals equal payslip EPF lines (employee and employer), admin-only, pass; embedded in-memory database, no browser run",
       "limitations": "No returns, challans or payment files; nothing is sent to any authority"
     },
     {
@@ -1720,7 +1720,7 @@
       "name": "Requisitions, jobs, candidates, applications, interviews, scorecards, offers, convert to employee",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "HrRecruitmentApiTest (2): requisition approval by another admin, job, candidate, application, interview, panel-only scorecard, offer approval by another admin, conversion once, analytics, tenant isolation, pass; embedded in-memory database, no browser run",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
@@ -1762,7 +1762,7 @@
       "name": "File library: folders with sharing, versions, check-out, share links with expiry/password/limit, recycle bin, retention, legal hold, quota",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "FilesApiTest (4): versions and restore, check-in/out, bin, legal hold, retention, share links (expiry, password, download limit, revoke), private-file isolation, pass; embedded in-memory database, no browser run",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
