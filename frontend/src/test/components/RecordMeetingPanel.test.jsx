@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent, act, configure } from "@testing-library/react";
 import { axe } from "vitest-axe";
+
+// The recording flow has several chained timers; the default 1s wait failed now and then when the whole suite ran at once (KI-099).
+configure({ asyncUtilTimeout: 5000 });
 
 const { toastShow } = vi.hoisted(() => ({ toastShow: vi.fn() }));
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: toastShow }) }));
