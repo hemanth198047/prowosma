@@ -1394,8 +1394,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "On screen only; no PDF, no email delivery Payslips as data and on-screen; no PDF, no email delivery."
+      "evidence": "HrPayrollApiTest 17/17 (PDF text and access) and Payroll.test.jsx 24/24 passed 2026-12-24 against in-memory Mongo",
+      "limitations": "Payslip PDF added 2026-12-24 (PayslipPdf, GET /api/hr/payroll/payslips/{id}/pdf; same access as the screen; prints the stored figures; unsigned; built-in fonts so non-Latin-1 characters print as ?). No email delivery."
     },
     {
       "id": "PAY-007",

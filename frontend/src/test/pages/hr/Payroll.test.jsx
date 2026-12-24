@@ -4,12 +4,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(),
+  submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
 vi.mock("../../../api/accounting", () => acc);
 const show = vi.hoisted(() => vi.fn());
+const saved = vi.hoisted(() => vi.fn());
+vi.mock("../../../pages/crm/download", () => ({ saveBlob: saved }));
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show }) }));
 
 import HrLayout from "../../../pages/hr/HrLayout";
@@ -52,6 +54,17 @@ describe("Payroll", () => {
     app("/hr/payslips", { payroll: { enabled: false, admin: false } }); api.getMyPayslips.mockResolvedValue([]);
     await screen.findByRole("link", { name: "Directory" });
     expect(screen.queryByRole("link", { name: "My payslips" })).toBeNull();
+  });
+
+  it("downloads the payslip as a PDF, and says so when it can't", async () => {
+    app("/hr/payslips", {}); api.getMyPayslips.mockResolvedValue([SLIP]);
+    api.downloadPayslipPdf.mockResolvedValueOnce("blob");
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith("blob", expect.stringMatching(/^Payslip-.*\.pdf$/)));
+    expect(api.downloadPayslipPdf).toHaveBeenCalledWith("s1");
+    api.downloadPayslipPdf.mockRejectedValueOnce({ response: { data: { message: "nope" } } });
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(show).toHaveBeenCalledWith("nope", "error"));
   });
 
   it("shows my own payslip with how each line was worked out", async () => {

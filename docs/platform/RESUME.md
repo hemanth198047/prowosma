@@ -98,3 +98,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - ACC-011: GET /api/accounting/reports/receivables-by-currency and payables-by-currency (openByCurrency), panel OpenByCurrency under both ageing reports (only shown when a foreign document is open).
 - Tests run: AccountingForeignInvoiceApiTest 17/17, accounting frontend folder 87/87, vite build clean. Full suites not rerun.
 - Next: other PARTIAL rows needing no outside input; then the full backend and frontend runs; advisor; honest final report.
+
+## Checkpoint 2026-12-24 (payslip PDF)
+- PAY-006: payslip PDF (PayslipPdf; route /api/hr/payroll/payslips/{id}/pdf; Download PDF button on every payslip). Tests: HrPayrollApiTest 17/17, Payroll.test.jsx 24/24, vite build clean.
+- Still waiting on the user (not built, need outside input): CRM-032 provider credentials; HR-025 encryption key source; PAY-022/023/026 and EPF/ESI details need official sources; PAY-015 bank transmission is deliberately not built.
+- Next: full backend run, then full frontend run, advisor, honest final report.

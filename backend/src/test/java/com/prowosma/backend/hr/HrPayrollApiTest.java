@@ -164,6 +164,29 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/payroll/settings"), "{\"currency\":\"USD\"}", 409);
     }
 
+    @Test void aPayslipPdfPrintsTheStoredFiguresAndFollowsTheSameAccessAsTheScreen() throws Exception {
+        String boss = me;
+        String rep = hire("Report", "report@corp.test", "2020-01-05");
+        owner(put(BASE + "/employees/" + rep), "{\"managerId\":\"" + boss + "\"}", 200);
+        assign(boss, M, "50000.00", "[]"); assign(rep, M, "30000.00", "[]");
+        calc(M);
+        String bossSlip = slips(M).get(boss).get("id").asText(), repSlip = slips(M).get(rep).get("id").asText();
+        assertThat(status(asMember(get(BASE + "/payroll/payslips/" + bossSlip + "/pdf"), null))).as("not approved yet").isEqualTo(404);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        MvcResult mine = asMember(get(BASE + "/payroll/payslips/" + bossSlip + "/pdf"), null);
+        assertThat(status(mine)).isEqualTo(200);
+        assertThat(mine.getResponse().getContentType()).isEqualTo("application/pdf");
+        assertThat(mine.getResponse().getHeader("Content-Disposition")).contains("Payslip-" + M);
+        byte[] bytes = mine.getResponse().getContentAsByteArray();
+        try (org.apache.pdfbox.pdmodel.PDDocument d = org.apache.pdfbox.Loader.loadPDF(bytes)) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(d);
+            assertThat(text).contains("Payslip for " + M).contains("Basic").contains("50000.00").contains("Net pay").doesNotContain("30000");
+        }
+        assertThat(status(asMember(get(BASE + "/payroll/payslips/" + repSlip + "/pdf"), null))).as("a manager doesn't get a report's pay").isEqualTo(404);
+        assertThat(status(call(get(BASE + "/payroll/payslips/" + repSlip + "/pdf"), ownerToken(), workspaceId, null))).isEqualTo(200);
+    }
+
     @Test void salaryIsVisibleOnlyToPayrollAdminsAndToEmployeesForTheirOwnApprovedPayslips() throws Exception {
         String boss = me;
         String rep = hire("Report", "report@corp.test", "2020-01-05");

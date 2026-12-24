@@ -36,6 +36,7 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrChecklists lists;
     private final com.prowosma.backend.hr.app.HrDocuments docs;
     private final com.prowosma.backend.hr.payroll.HrPayroll pay;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.payroll.PayslipPdf payslipPdf;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
     public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrDisciplinaryRecords discipline, com.prowosma.backend.hr.app.HrHelpdesk helpdesk, com.prowosma.backend.hr.app.HrExitInterviews exits, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups, com.prowosma.backend.hr.app.HrWorkPlans plans, com.prowosma.backend.hr.app.HrSuccession succession) { this.succession = succession; this.plans = plans; this.groups = groups; this.skills = skills; this.cases = cases; this.discipline = discipline; this.helpdesk = helpdesk; this.exits = exits; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
@@ -262,6 +263,11 @@ public class HrController {
     @GetMapping("/payroll/statutory/report/{month}") public Map<String, Object> statReport(Authentication a, @PathVariable String month) { return pay.statutoryReport(ctx(a), month); }
     @GetMapping("/payroll/statutory/annual-statement/{employeeId}/{year}") public Map<String, Object> annualStatement(Authentication a, @PathVariable String employeeId, @PathVariable String year) { return pay.annualStatement(ctx(a), employeeId, year); }
     @GetMapping("/payroll/my-payslips") public List<Map<String, Object>> myPayslips(Authentication a) { return pay.mine(ctx(a)); }
+    @GetMapping("/payroll/payslips/{id}/pdf") public ResponseEntity<byte[]> payslipPdf(Authentication a, @PathVariable String id) {
+        Map<String, Object> v = pay.payslip(ctx(a), id);   // the same access check as the on-screen payslip
+        String name = ("Payslip-" + v.get("month") + "-" + (v.get("employeeNumber") == null ? "" : v.get("employeeNumber"))).replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf";
+        return ResponseEntity.ok().header("Content-Type", "application/pdf").header("Content-Disposition", "attachment; filename=\"" + name + "\"").body(payslipPdf.render(v));
+    }
     @GetMapping("/payroll/payslips/{id}") public Map<String, Object> payslip(Authentication a, @PathVariable String id) { return pay.payslip(ctx(a), id); }
 
     @ExceptionHandler(HrException.class)

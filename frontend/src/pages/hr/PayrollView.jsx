@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
+import { saveBlob } from "../crm/download";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const monthNow = () => new Date().toISOString().slice(0, 7);
 
 function Payslip({ slip }) {
+  const { show } = useToast();
+  async function pdf() {
+    try { saveBlob(await downloadPayslipPdf(slip.id), `Payslip-${slip.month}-${slip.employeeNumber || ""}.pdf`); }
+    catch (e) { show(errText(e, "The payslip PDF could not be made."), "error"); }
+  }
   return (
     <div className="crm-panel" aria-label={`Payslip ${slip.month}`}>
       <h4>{slip.employee ? `${slip.employee} · ` : ""}{slip.month}</h4>
+      <button type="button" className="btn-secondary" onClick={pdf}>Download PDF</button>
       <p className="muted">{slip.paymentDate ? `Pay date ${slip.paymentDate}. ` : ""}Payable {slip.payableDays} of {slip.daysInMonth} days{Number(slip.lopDays) > 0 ? `, ${slip.lopDays} unpaid leave` : ""}</p>
       <table className="crm-table"><thead><tr><th>Item</th><th>How it was worked out</th><th className="acc-num">Amount ({slip.currency})</th></tr></thead>
         <tbody>{slip.lines.map((l, i) => <tr key={i}><td>{l.name}{l.kind === "DEDUCTION" ? " (deduction)" : ""}</td><td className="muted">{l.basis}</td><td className="acc-num">{l.amount}</td></tr>)}</tbody>
