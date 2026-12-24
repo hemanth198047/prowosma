@@ -80,7 +80,7 @@ export default function ForeignCurrencyView() {
       )}
       {canRate && (
         <details>
-          <summary>Import rates from a file</summary>
+          <summary>Import several rates at once</summary>
           <form onSubmit={importRates} aria-label="Import exchange rates">
             <p className="crm-muted">One rate per line as currency,date,rate (for example USD,2026-03-01,83.25). A header line is fine. If any line is wrong, nothing is saved.</p>
             <label>Rates<textarea rows={6} value={imp.csv} onChange={(e) => setImp({ ...imp, csv: e.target.value })} required /></label>

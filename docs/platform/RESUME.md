@@ -106,3 +106,10 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint 2026-12-24 (full runs)
 - Full backend 1,597 tests 0 failures; full frontend 1,584 passed. See TEST_STATUS.md. No PR to main; main untouched.
+
+## Checkpoint 2026-12-24 (review fixes)
+- Payslip PDF now prints DRAFT - NOT APPROVED for an unapproved run (admins can fetch drafts) and prints stored amounts as stored. Reimbursement lines are inside gross (HrPayroll line 437), so they sit correctly under Earnings.
+- Grievance tests now insert a real case for a report and prove the manager (not HR), another workspace, and an HR admin on their own case are all refused. Lost-test check against 451d417e: one rename only (UmaApiTest scheduling test).
+- Rate-import label renamed (it is a paste box). Stale claims removed from PENDING_FEATURES, KNOWN_ISSUES and inventory.
+- Tests: HrGrievanceApiTest 4/4, HrPayrollApiTest 17/17 after these fixes. Full suites were green before them (backend 1,597, frontend 1,584).
+- Next batch (checkpoint, not done): modules that post nothing to accounting: PRC-001 goods receipt to draft supplier bill with 3-way match, EXP-010 claim to journal, AST-010 depreciation journals, SUB-010 charge to draft invoice.

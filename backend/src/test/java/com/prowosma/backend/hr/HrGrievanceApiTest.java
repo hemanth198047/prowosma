@@ -74,12 +74,33 @@ class HrGrievanceApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/grievances"), "{\"category\":\"C\",\"subject\":\"s\",\"description\":\"\"}"))).isEqualTo(400);
     }
 
-    @Test void aManagerWhoIsNotHrCannotReadSomeoneElsesCase() throws Exception {
-        String id = raise("Mine");
-        // Another workspace member with no HR role sees nothing of it.
+    private String insertCase(String raisedById, String subject) {
+        com.prowosma.backend.hr.model.HrGrievance g = new com.prowosma.backend.hr.model.HrGrievance();
+        g.setId(java.util.UUID.randomUUID().toString()); g.setOrganizationId(workspaceId); g.setRaisedById(raisedById);
+        g.setCategory("CONDUCT"); g.setSubject(subject); g.setDescription("Private."); g.setCreatedAt(java.time.Instant.now()); g.setUpdatedAt(java.time.Instant.now());
+        mongoTemplate.insert(g);
+        return g.getId();
+    }
+
+    @Test void theRaisersManagerCannotReadOrAddToTheCaseAndAnotherWorkspaceSeesNothing() throws Exception {
+        String id = insertCase(report, "About my manager");                     // `me` is the report's manager and is not an HR administrator
+        assertThat(status(asMember(get(BASE + "/grievances/" + id), null))).isEqualTo(404);
+        assertThat(status(asMember(post(BASE + "/grievances/" + id + "/notes"), "{\"text\":\"peek\"}"))).isEqualTo(404);
+        assertThat(status(asMember(post(BASE + "/grievances/" + id + "/status"), "{\"status\":\"RESOLVED\",\"resolution\":\"x\"}"))).isIn(403, 404);
+        assertThat(json(asMember(get(BASE + "/grievances?scope=mine"), null))).isEmpty();
+        assertThat(owner(get(BASE + "/grievances/" + id), null, 200).get("subject").asText()).isEqualTo("About my manager");
         MvcResult other = call(get(BASE + "/grievances/" + id), ownerToken(), otherWorkspaceId, null);
         assertThat(status(other)).isIn(403, 404);
-        assertThat(owner(get(BASE + "/grievances/" + id), null, 200).get("subject").asText()).isEqualTo("Mine");
+        assertThat(raw(other)).doesNotContain("About my manager");
+    }
+
+    @Test void anHrAdministratorCannotSeeOrHandleACaseTheyRaisedThemselves() throws Exception {
+        String hr = hire("Boss", ownerEmail, null);                             // the owner now has an employee record
+        String id = insertCase(hr, "HR's own case");
+        assertThat(owner(get(BASE + "/grievances?scope=all"), null, 200)).isEmpty();
+        assertThat(status(call(post(BASE + "/grievances/" + id + "/status"), ownerToken(), workspaceId, "{\"status\":\"RESOLVED\",\"resolution\":\"self\"}"))).isEqualTo(404);
+        assertThat(owner(get(BASE + "/grievances?scope=mine"), null, 200)).hasSize(1);       // they still see it as theirs
+        assertThat(status(call(get(BASE + "/grievances/" + id), ownerToken(), workspaceId, null))).isEqualTo(200);
     }
 
     @Test void resolvingNeedsAReasonAndAClosedCaseIsFinal() throws Exception {

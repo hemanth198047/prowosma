@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +29,8 @@ public class PayslipPdf {
             PDType1Font regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA), bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
             Cursor p = new Cursor(doc, regular, bold);
             String cur = str(s.get("currency"));
+            boolean fin = "APPROVED".equals(s.get("runStatus")) || "POSTED".equals(s.get("runStatus"));
+            if (!fin) p.line("DRAFT - NOT APPROVED. These figures can still change.", bold, 12);
             p.line("Payslip for " + str(s.get("month")), bold, 18);
             p.line(str(s.get("employee")) + (s.get("employeeNumber") == null ? "" : "  (" + s.get("employeeNumber") + ")"), regular, 12);
             p.line("Days in month " + str(s.get("daysInMonth")) + "   Employed " + str(s.get("employedDays")) + "   Unpaid leave " + plain(s.get("lopDays")) + "   Paid days " + plain(s.get("payableDays")), regular, 10);
@@ -48,7 +49,7 @@ public class PayslipPdf {
                 p.gap(); p.line("Employer contributions (paid by the employer, not taken from your pay)", bold, 10);
                 for (Map<String, Object> l : employer) p.row(regular, str(l.get("name")), money(l.get("amount")));
             }
-            p.gap(); p.line("Computer-generated from the approved payroll run. It is not signed.", regular, 9);
+            p.gap(); p.line(fin ? "Computer-generated from the approved payroll run. It is not signed." : "Computer-generated from a payroll run that has not been approved. It is not signed.", regular, 9);
             p.close();
             doc.save(out);
             return out.toByteArray();
@@ -57,7 +58,8 @@ public class PayslipPdf {
 
     private static String str(Object o) { return o == null ? "" : String.valueOf(o); }
     private static String plain(Object o) { return o instanceof BigDecimal b ? b.stripTrailingZeros().toPlainString() : str(o); }
-    private static String money(Object o) { return o instanceof BigDecimal b ? b.setScale(2, RoundingMode.HALF_UP).toPlainString() : str(o); }
+    /** The stored amount exactly as the screen shows it; the payroll run already rounded it for the currency. */
+    private static String money(Object o) { return o instanceof BigDecimal b ? b.toPlainString() : str(o); }
 
     private static final class Cursor {
         final PDDocument doc; final PDType1Font regular, bold; PDPageContentStream cs; float y;
