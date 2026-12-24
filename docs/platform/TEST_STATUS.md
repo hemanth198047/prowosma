@@ -142,3 +142,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 182 classes, 1,615 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer). In-memory Mongo only.
 - Frontend: 161 files, 1,605 tests, all passed.
 - NOT run: browser end-to-end, real MongoDB, load, security.
+
+## Full runs 2026-12-24 (after partial-row batches 1-7)
+- Backend: 206 classes, 1,710 tests, 0 failures, 2 skipped (in-memory MongoDB; includes the disabled contract-signing test KI-109).
+- Frontend: 165 files, 1,623 tests, 0 failures (jsdom; includes the new DataGrid tests).
+- Not run: browser end-to-end, real MongoDB, load, security.

@@ -167,3 +167,6 @@ Added HrLearnApiTest (4), HrPerformanceApiTest (3), CrmContractSigningIT (3 + 1 
 
 ## Checkpoint 2026-12-24 (batch 5 leftovers + batch 7)
 Added tests: AutomationHubApiTest, SchedulePlanApiTest, ChatExtrasApiTest, LowCodeApiTest, PlanningApiTest, DevQaApiTest, SecGovApiTest, FlowsCommandApiTest, FieldServiceApiTest (all pass in targeted runs, in-memory Mongo), DataGrid.test.jsx (11 pass). Fixes: PlanService, SecGovService. PARTIAL still 80/140. No full backend/frontend suite run since batch 1. Next: full suites (backend first), then remaining rows MOB-010, I18N-010, INT-010, SAAS-010, PERF-010; shop COM-010 untested.
+
+## Checkpoint 2026-12-24 (full suites)
+Full backend 1,710/0 failures/2 skipped; full frontend 1,623/0 failures. Remaining partial rows not yet reviewed: MOB-010, I18N-010, INT-010, SAAS-010, PERF-010 (all stated gaps are unbuilt features or need real devices/providers/load tests; SAAS has PlatformOwnersApiTest and PlatformSuspensionApiTest). PARTIAL still 80/140.
