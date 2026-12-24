@@ -1439,8 +1439,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "code only, not tested",
-      "limitations": "One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). No bulk import, no approval workflow, no tax treatment (taxable flag not stored)."
+      "evidence": "code only, not tested | HrPayrollApiTest import test and OneOffImport.test.jsx passed 2026-12-24 (in-memory Mongo; never viewed in a browser)",
+      "limitations": "One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). no approval workflow, no tax treatment (taxable flag not stored). Bulk CSV import added 2026-12-24 (employeeNumber,month,kind,name,amount[,note]; all or nothing; up to 500 rows; same checks as one at a time; duplicate rows in a file refused)."
     },
     {
       "id": "PAY-010",

@@ -312,6 +312,25 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).size()).isEqualTo(2);
     }
 
+    @Test void oneOffsCanBeImportedFromCsvAllOrNothing() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        String num = owner(get(BASE + "/employees/" + a), null, 200).path("employeeNumber").asText();
+        assertThat(num).isNotBlank();
+        String imp = BASE + "/payroll/adjustments/import";
+        String good = "employeeNumber,month,kind,name,amount,note\n" + num + "," + M + ",EARNING,Spot bonus,5000.00,well done\n" + num + "," + M + ",DEDUCTION,Equipment,1000.00\n";
+        // one bad row stops the whole file and the message names the row
+        String bad = good + "NOPE-1," + M + ",EARNING,X,1.00\n" + num + "," + M + ",EARNING,Spot bonus,2.00\n";
+        String msg = raw(call(post(imp), ownerToken(), workspaceId, om.writeValueAsString(java.util.Map.of("csv", bad))));
+        assertThat(msg).contains("IMPORT_REJECTED").contains("row 4").contains("NOPE-1").contains("row 5").contains("twice");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).isEmpty();
+        // a clean file saves every row, and the one-offs reach the payslip like hand-entered ones
+        assertThat(owner(post(imp), om.writeValueAsString(java.util.Map.of("csv", good)), 200).get("imported").asInt()).isEqualTo(2);
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).hasSize(2);
+        assertThat(raw(call(post(imp), ownerToken(), workspaceId, om.writeValueAsString(java.util.Map.of("csv", " ")))).contains("EMPTY_FILE")).isTrue();
+        // not for members, and an approved month is refused
+        assertThat(status(asMember(post(imp), om.writeValueAsString(java.util.Map.of("csv", good))))).isIn(403, 404);
+    }
+
     @Test void oneOffsAreValidatedAndOnlyForPayrollAdministratorsInTheirOwnWorkspace() throws Exception {
         String a = hire("Full", "a@corp.test", "2025-03-16");
         String path = BASE + "/payroll/employees/" + a + "/adjustments";

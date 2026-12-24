@@ -140,3 +140,6 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 ## Checkpoint 2026-12-24 (SUB-010 hardening after review)
 - Voiding a subscription invoice is refused (SENT_TO_ACCOUNTING) while its accounting draft exists; a discarded draft's dead link is cleared so it can be re-sent. Income-account list filtered to active INCOME accounts. Page-level test added.
 - Tests since the last full runs (backend 1,609 / frontend 1,597): SubsBillingApiTest 4, OpsModulesApiTest 4, OpsWorkflowApiTest 12, two frontend files (4 tests), vite build clean. No new full run.
+
+## Checkpoint 2026-12-24 (PAY-009 bulk import)
+- POST /api/hr/payroll/adjustments/import (CSV, all-or-nothing, 500 rows); OneOffImport.jsx in PayrollView. HrPayrollApiTest 18/18, 14 hr frontend files 91/91, vite build clean. No full run since.

@@ -213,3 +213,4 @@ export const closeHelpdesk = (id) => client.post(`/hr/helpdesk/${id}/close`).the
 export const getExitInterview = (id) => client.get(`/hr/employees/${id}/exit-interview`).then(unwrap);
 export const saveExitInterview = (id, body) => client.put(`/hr/employees/${id}/exit-interview`, body).then(unwrap);
 export const getExitSummary = () => client.get("/hr/exit-interviews/summary").then(unwrap);
+export const importPayAdjustments = (body) => client.post("/hr/payroll/adjustments/import", body).then(unwrap);

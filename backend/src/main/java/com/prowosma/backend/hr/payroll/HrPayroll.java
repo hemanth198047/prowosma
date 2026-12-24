@@ -1205,6 +1205,43 @@ public class HrPayroll {
 
     public Map<String, Object> addAdjustment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
         requireAdmin(c);
+        PayAdjustment a = buildAdjustment(c, employeeId, b);
+        mongo.insert(a);
+        return adjView(a);
+    }
+
+    /**
+     * Bulk one-offs from CSV: employeeNumber,month,kind,name,amount[,note]. All or nothing: every row is checked with the same rules as adding one by hand and
+     * nothing is saved if any row fails. Errors name the row. At most 500 rows.
+     */
+    public Map<String, Object> importAdjustments(HrContext.Ctx c, String csv) {
+        requireAdmin(c);
+        if (csv == null || csv.isBlank()) throw HrException.invalid("EMPTY_FILE", "Paste at least one row.");
+        List<PayAdjustment> ready = new ArrayList<>(); List<String> errors = new ArrayList<>(); java.util.Set<String> seen = new java.util.HashSet<>();
+        String[] lines = csv.split("\\r?\\n"); int rowNo = 0, data = 0;
+        for (String raw : lines) {
+            rowNo++;
+            if (raw.isBlank()) continue;
+            String[] f = raw.split(",", 6); for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
+            if (data == 0 && f[0].equalsIgnoreCase("employeeNumber")) continue;
+            if (++data > 500) throw HrException.invalid("TOO_MANY_ROWS", "Import at most 500 rows at a time.");
+            try {
+                if (f.length < 5) throw HrException.invalid("INVALID_ROW", "Expected employeeNumber,month,kind,name,amount[,note].");
+                HrEmployee e = mongo.findOne(Query.query(org(c.org()).and("employeeNumber").is(f[0])), HrEmployee.class);
+                if (e == null) throw HrException.invalid("UNKNOWN_EMPLOYEE", "No employee has the number '" + f[0] + "'.");
+                Map<String, Object> b = new LinkedHashMap<>(); b.put("month", f[1]); b.put("kind", f[2].toUpperCase()); b.put("name", f[3]); b.put("amount", f[4]); if (f.length > 5) b.put("note", f[5]);
+                PayAdjustment a = buildAdjustment(c, e.getId(), b);
+                if (!seen.add(e.getId() + "|" + a.getMonth() + "|" + a.getKind() + "|" + a.getName().toLowerCase())) throw HrException.invalid("DUPLICATE_ROW", "The same person, month, kind and name appear twice in this file.");
+                ready.add(a);
+            } catch (HrException ex) { errors.add("row " + rowNo + ": " + ex.getMessage()); }
+        }
+        if (data == 0) throw HrException.invalid("EMPTY_FILE", "Paste at least one row.");
+        if (!errors.isEmpty()) throw HrException.invalid("IMPORT_REJECTED", "Nothing was saved. " + String.join(" | ", errors.subList(0, Math.min(errors.size(), 10))) + (errors.size() > 10 ? " | and " + (errors.size() - 10) + " more" : ""));
+        mongo.insertAll(ready);
+        return Map.of("imported", ready.size());
+    }
+
+    private PayAdjustment buildAdjustment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
         String cur = currency(c.org());
         HrEmployee e = employee(c, employeeId);
         YearMonth ym = month(b.get("month"), "month");
@@ -1220,8 +1257,7 @@ public class HrPayroll {
         if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind(kind); a.setName(name);
         a.setAmount(money(b.get("amount"), "The amount", cur, false)); a.setNote(note == null || note.isEmpty() ? null : note); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-        mongo.insert(a);
-        return adjView(a);
+        return a;
     }
 
     public Map<String, Object> voidAdjustment(HrContext.Ctx c, String id) {
