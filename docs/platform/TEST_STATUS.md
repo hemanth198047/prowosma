@@ -123,3 +123,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 175 classes, 1,586 tests, 0 failures, 0 errors, 1 skipped (in-memory Mongo only).
 - Frontend: 152 files; 1,573 of 1,574 passed. CrmTools "merges the others into the record the person chooses to keep" failed once while the backend suite ran in parallel and passed alone (26/26). Cause suspected to be load-related timing (error text not captured); KI-107, not proven fixed.
 - Not run: browser end-to-end, real MongoDB, load, security.
+
+## 2026-12-24 full runs (after rate import, open balances by currency, payslip PDF, exit summary, grievance test)
+- Backend: 176 classes, 1,597 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer.serveUntilToldToStop). In-memory Mongo only.
+- Frontend: 153 files, 1,584 tests, all passed (run after the backend run finished, not alongside it). The CrmTools flake (KI-107) did not recur.
+- Not run: browser end-to-end, real MongoDB, load, security review. None of the new panels or the editor timer were viewed on screen.
