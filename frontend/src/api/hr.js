@@ -205,3 +205,7 @@ export const discardDisciplinary = (id) => client.delete(`/hr/disciplinary/${id}
 export const acknowledgeDisciplinary = (id) => client.post(`/hr/disciplinary/${id}/acknowledge`).then(unwrap);
 export const appealDisciplinary = (id, statement) => client.post(`/hr/disciplinary/${id}/appeal`, { statement }).then(unwrap);
 export const decideDisciplinary = (id, decision, reason) => client.post(`/hr/disciplinary/${id}/decision`, { decision, reason }).then(unwrap);
+export const raiseHelpdesk = (body) => client.post("/hr/helpdesk", body).then(unwrap);
+export const getHelpdesk = (scope, status) => client.get("/hr/helpdesk", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const replyHelpdesk = (id, message) => client.post(`/hr/helpdesk/${id}/reply`, { message }).then(unwrap);
+export const closeHelpdesk = (id) => client.post(`/hr/helpdesk/${id}/close`).then(unwrap);
