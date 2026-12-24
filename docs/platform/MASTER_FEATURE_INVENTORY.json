@@ -2042,11 +2042,11 @@
       "name": "Plans (flat, per user, tiered, volume, metered), add-ons, trials, coupons, idempotent billing runs, proration, pause/resume/cancel, usage, manual payments, dunning list, straight-line revenue view, MRR/ARR/churn/NRR/LTV report",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "SubsBillingApiTest (3) and InvoiceToAccounting.test.jsx (3) passed 2026-12-24 against in-memory Mongo; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; nothing posts to accounting; switching interval or currency refused; metrics only cover events since first use; usage billed in arrears"
+      "limitations": "No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; nothing posts to accounting; switching interval or currency refused; metrics only cover events since first use; usage billed in arrears Added 2026-12-24 (SubsBilling): an OPEN subscription invoice can be sent to Accounting as one DRAFT sales invoice (customer and income account chosen by the person; one draft per invoice; same total; an invoice with a discount or credit becomes one net line because Accounting cannot hold a negative price; refuses a currency other than the books'; nothing is posted). Payments recorded in Subscriptions are not copied to Accounting receipts."
     },
     {
       "id": "LCD-010",

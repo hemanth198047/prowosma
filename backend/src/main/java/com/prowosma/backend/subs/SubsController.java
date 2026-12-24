@@ -14,7 +14,8 @@ import java.util.Map;
 public class SubsController {
     private final OpsContext context;
     private final SubsService svc;
-    public SubsController(OpsContext context, SubsService svc) { this.context = context; this.svc = svc; }
+    private final SubsBilling billing;
+    public SubsController(OpsContext context, SubsService svc, SubsBilling billing) { this.context = context; this.svc = svc; this.billing = billing; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.SUBS); }
 
     @GetMapping("/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
@@ -34,6 +35,7 @@ public class SubsController {
     @PostMapping("/run-billing") public Map<String, Object> run(Authentication a, @RequestParam(required = false) String asOf) { return svc.runBilling(ctx(a), asOf); }
     @GetMapping("/invoices") public List<Map<String, Object>> invoices(Authentication a, @RequestParam(required = false) String status, @RequestParam(required = false) String subId) { return svc.invoices(ctx(a), status, subId); }
     @PostMapping("/invoices/{id}/pay") public Map<String, Object> pay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.pay(ctx(a), id, b); }
+    @PostMapping("/invoices/{id}/draft-sales-invoice") public Map<String, Object> draftSalesInvoice(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return billing.draftInvoice(ctx(a), id, b); }
     @PostMapping("/invoices/{id}/failed-attempt") public Map<String, Object> failed(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.failAttempt(ctx(a), id, b == null ? null : String.valueOf(b.get("reason"))); }
     @PostMapping("/invoices/{id}/void") public Map<String, Object> voidIt(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.voidInvoice(ctx(a), id, String.valueOf(b.get("reason"))); }
     @GetMapping("/dunning") public List<Map<String, Object>> dunning(Authentication a, @RequestParam(required = false) String asOf) { return svc.dunning(ctx(a), asOf, false); }

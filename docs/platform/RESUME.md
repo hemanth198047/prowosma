@@ -132,3 +132,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - PrcBilling + routes GET /orders/{id}/receipts, POST /receipts/{id}/draft-bill, GET /orders/{id}/match; PrcReceipt.billId; OrderBilling.jsx on ProcurementPage.
 - Tests: PrcBillingApiTest 2/2, OrderBilling.test.jsx 2/2, vite build clean.
 - Next: SUB-010 (subscription charge to a draft sales invoice), then full backend + frontend runs.
+
+## Checkpoint 2026-12-24 (SUB-010 invoices to accounting)
+- SubsBilling + POST /api/subscriptions/invoices/{id}/draft-sales-invoice; sb_invoices.accountingInvoiceId; InvoiceToAccounting.jsx on SubscriptionsPage.
+- Tests: SubsBillingApiTest 3/3, InvoiceToAccounting.test.jsx 3/3, vite build clean. Next: full backend then frontend runs.

@@ -2,12 +2,16 @@ import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import InvoiceToAccounting from "./InvoiceToAccounting";
+import { useToast } from "../components/ToastContext";
 
 const rows = (s) => (s || "").split("\n").map((x) => x.trim()).filter(Boolean);
 
 /** Subscriptions you sell to your customers. This is separate from Prowosma's own plan and billing. No payment provider is connected. */
 export default function SubscriptionsPage() {
   const [tab, setTab] = useState("subs");
+  const [toAcc, setToAcc] = useState(null);
+  const { show } = useToast();
   const [state, reload] = usePage(async () => ({ me: await api.sbMe(), plans: await api.sbPlans(), subs: await api.sbSubs(), invoices: await api.sbInvoices(), coupons: await api.sbCoupons() }));
   const [run, busy] = useRun(reload);
   return (
@@ -40,8 +44,10 @@ export default function SubscriptionsPage() {
         {tab === "invoices" && <Table rows={invoices} cols={[["number", "Invoice"], ["customerName", "Customer"], ["kind", "Kind"], ["periodStart", "From"], ["periodEnd", "To"], ["total", "Total"], ["paid", "Paid"], ["status", "Status"]]}
           actions={(i) => me.manager && i.status === "OPEN" && <>
             <button className="btn" type="button" disabled={busy} onClick={() => { const owed = Number(i.total) - Number(i.paid); const amount = window.prompt(`Amount received (owed ${owed})`, owed), reference = amount && window.prompt("Payment reference"); if (reference) run(() => api.sbInvoiceAct(i.id, "pay", { amount, reference }), "Payment recorded."); }}>Record payment</button>
+            <button className="btn btn-secondary" type="button" onClick={() => setToAcc(i)}>Send to accounting</button>
             <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.sbInvoiceAct(i.id, "failed-attempt", { reason: window.prompt("What happened?") || "" }), "Failed attempt recorded.")}>Payment failed</button>
             <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const reason = window.prompt("Why void it?"); if (reason) run(() => api.sbInvoiceAct(i.id, "void", { reason }), "Voided."); }}>Void</button></>} />}
+        {tab === "invoices" && toAcc && <InvoiceToAccounting invoice={toAcc} onClose={() => setToAcc(null)} onDone={(m) => { show(m, "success"); setToAcc(null); reload(); }} />}
         {tab === "dunning" && <Dunning manager={me.manager} />}
         {tab === "reports" && <Reports />}
       </div>
