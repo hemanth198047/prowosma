@@ -128,3 +128,7 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 176 classes, 1,597 tests, 0 failures, 0 errors, 1 skipped (BrowserE2EServer.serveUntilToldToStop). In-memory Mongo only.
 - Frontend: 153 files, 1,584 tests, all passed (run after the backend run finished, not alongside it). The CrmTools flake (KI-107) did not recur.
 - Not run: browser end-to-end, real MongoDB, load, security review. None of the new panels or the editor timer were viewed on screen.
+
+## 2026-12-24 second full runs (after review fixes and EXP-010)
+- Backend: 177 classes, 1,602 tests, 0 failures, 0 errors, 1 skipped. Frontend: 154 files, 1,586 tests. One full frontend run had 1 failure (RecordMeetingPanel, KI-099/KI-108, intermittent); the next full run passed.
+- Not run: browser end-to-end, real MongoDB, load, security review.

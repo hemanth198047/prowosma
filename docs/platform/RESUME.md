@@ -118,3 +118,7 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - EXP-010: ExpenseService.postToAccounting, route POST /api/expense/claims/{id}/post, policy "accounts" (+ optional category accountId), AccJournals refuses reversing EXPENSE entries, ExpensePage: Accounting accounts form and Post to accounting button.
 - Tests: ExpensePostingApiTest 4/4, ExpensePosting.test.jsx 2/2, vite build clean. Other expense tests not rerun yet. Full suites not rerun since the review fixes.
 - Next: PRC-001 (goods receipt to draft supplier bill), AST-010 (depreciation journals), SUB-010 (charge to draft invoice); then full backend then frontend run.
+
+## Checkpoint 2026-12-24 (end of this batch)
+- Full backend 1,602 tests 0 failures; full frontend 1,586 (one intermittent RecordMeetingPanel failure in one run, KI-108). main untouched at 2ed4904a. Branch pushed.
+- Still open: 82 PARTIAL rows (see PENDING_FEATURES). Next batch: PRC-001 goods receipt to draft supplier bill with 3-way match, AST-010 depreciation journals, SUB-010 charge to draft invoice.
