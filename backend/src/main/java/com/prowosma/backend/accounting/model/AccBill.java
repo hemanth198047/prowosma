@@ -28,7 +28,14 @@ public class AccBill {
     private String issueDate;
     private String dueDate;
     private String memo;
+    /** The document's currency. For a foreign bill this is that currency and every amount is in it. */
     private String currency;
+    /** Foreign bills only: the workspace's own currency, the rate the bill was booked at, and the base value it carries in the ledger. */
+    private String baseCurrency;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeRate;
+    private String rateDate;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseTotal;
+    private long baseTotalMinor;
     private List<Line> lines = new ArrayList<>();
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal subtotal = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxTotal = BigDecimal.ZERO;

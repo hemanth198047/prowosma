@@ -70,3 +70,11 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Journeys: CrmJourney, CrmJourneyEnrolment (collections crm_journeys, crm_journey_enrolments), CrmJourneys service, routes /api/crm/mkt/journeys/*, nightly job 03:50, JourneysTab. Reuses CrmAutomation.perform for the actions.
 - Tests: CrmJourneysTest 8, JourneysTab.test 4, LeadFormPage.test 2. Full suites not yet rerun for this item.
 - Next: ACC-011.
+
+## Checkpoint 2026-12-24 (CRM-011 and ACC-011)
+- Done and pushed to setup/project-memory: CRM-011 landing-page content and timed journeys (490106eb); ACC-011 foreign-currency invoices, bills, receipts and payments (this checkpoint). Both remain PARTIALLY_IMPLEMENTED, see inventory limitations.
+- ACC-011 files: AccForeignCurrency (convert, carriedMinor, gainLossAccount, revaluation helpers), AccReceivables, AccPayables, AccNotes (foreign guard), AccInvoice/AccBill/AccReceipt/AccPayment models, AccountingController bodies, ReceivablesView.jsx, PayablesView.jsx. No schema migration: new fields are optional and null for base-currency documents.
+- Tests run: AccountingForeignInvoiceApiTest 7, AccountingForeignCurrencyApiTest 9, whole accounting package 109 passed, frontend accounting tests 84 passed (+1 new), vite build clean. No full-suite run since these changes.
+- Not done: browser/real MongoDB/load/security run; nothing viewed on screen.
+- Last completed feature ID: ACC-011 (partial). Next: full suite run, advisor review, final report.
+

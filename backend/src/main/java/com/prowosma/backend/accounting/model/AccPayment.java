@@ -21,6 +21,10 @@ public class AccPayment {
     private String date;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     private long amountMinor;
+    /** Foreign bills only: what left the bank in the base currency, the base value taken off the bill, and the exchange gain (+) or loss (-). */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseAmount;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseCarried;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeDifference;
     private String bankAccountId;
     private String reference;
     private String idempotencyKey;

@@ -27,7 +27,7 @@ import java.util.*;
  * <li>Revaluation brings the base-currency value of foreign balance-sheet accounts to the closing rate. A balance that has been settled to zero in the foreign
  *     currency but still carries a base-currency amount is the realised gain or loss, booked as its own entry that is never reversed. The unrealised entry can be reversed automatically on a later date.</li>
  * </ul>
- * Not covered: invoices, bills, receipts and payments are still base-currency only.
+ * Invoices and bills can be raised in a foreign currency; settling them books the realised exchange difference. Credit and debit notes are base-currency only.
  */
 @Component
 public class AccForeignCurrency {
@@ -94,14 +94,14 @@ public class AccForeignCurrency {
         return foreignAmount.multiply(rate).setScale(AccMoney.digits(baseCurrency), RoundingMode.HALF_UP);
     }
 
-    /** Posts an entry typed in a foreign currency. Lines carry foreign amounts; the stored entry carries both. */
-    public AccJournalEntry post(AccContext.Ctx c, String currency, String date, String memo, String reference, String key, List<JournalRules.LineIn> lines) {
-        c.require(AccAction.POST_JOURNAL);
-        String cur = foreign(c, currency);
+    /** A foreign-currency entry converted to the base currency: the rate used, balanced base lines, each line's foreign amount, and any rounding moved onto a line. */
+    public record Conv(AccExchangeRate rate, List<JournalRules.LineIn> baseLines, List<BigDecimal[]> amounts, BigDecimal rounding) {}
+
+    /** Converts lines typed in a foreign currency line by line at the rate in force on the date. Refuses when there is no rate, or it is too old. */
+    public Conv convert(AccContext.Ctx c, String cur, String date, List<JournalRules.LineIn> lines) {
         String base = periods.settings(c).getBaseCurrency();
         JournalRules.Checked inForeign = JournalRules.check(lines, cur);           // balances in the foreign currency, at its scale
-        String d = PostingGate.parse(date, "date").toString();
-        AccExchangeRate rate = rateOn(c, cur, d);
+        AccExchangeRate rate = rateOn(c, cur, date);
         List<JournalRules.LineIn> in = inForeign.lines();
         List<BigDecimal[]> amounts = new ArrayList<>();
         BigDecimal[] bd = new BigDecimal[in.size()], bc = new BigDecimal[in.size()];
@@ -130,7 +130,46 @@ public class AccForeignCurrency {
         }
         List<JournalRules.LineIn> baseLines = new ArrayList<>();
         for (int i = 0; i < in.size(); i++) baseLines.add(new JournalRules.LineIn(in.get(i).accountId(), bd[i], bc[i], in.get(i).description()));
-        return journals.postForeign(c, "MANUAL", d, memo, reference, key, baseLines, new AccJournals.Foreign(cur, rate.getRate(), rate.getDate(), rounding, amounts));
+        return new Conv(rate, baseLines, amounts, rounding);
+    }
+
+    /** Posts an entry typed in a foreign currency. Lines carry foreign amounts; the stored entry carries both. */
+    public AccJournalEntry post(AccContext.Ctx c, String currency, String date, String memo, String reference, String key, List<JournalRules.LineIn> lines) {
+        c.require(AccAction.POST_JOURNAL);
+        String cur = foreign(c, currency);
+        String d = PostingGate.parse(date, "date").toString();
+        Conv cv = convert(c, cur, d, lines);
+        return journals.postForeign(c, "MANUAL", d, memo, reference, key, cv.baseLines(), new AccJournals.Foreign(cur, cv.rate().getRate(), cv.rate().getDate(), cv.rounding(), cv.amounts()));
+    }
+
+    /**
+     * How much of a foreign document's base-currency value has been carried out after {@code paidMinor} of {@code totalMinor} has been settled.
+     * Worked out from the paid amount alone (not stored), so two receipts at once can never carry out more than the invoice was booked at, and the last one takes the exact remainder.
+     */
+    public static long carriedMinor(long baseTotalMinor, long totalMinor, long paidMinor) {
+        if (paidMinor <= 0) return 0;
+        if (paidMinor >= totalMinor) return baseTotalMinor;
+        return BigDecimal.valueOf(baseTotalMinor).multiply(BigDecimal.valueOf(paidMinor)).divide(BigDecimal.valueOf(totalMinor), 0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /** Ids of the unrealised revaluation entries up to a date. A reversal of one is recognised through {@code reversesId}. */
+    public Set<String> revaluationIds(AccContext.Ctx c, String upTo) {
+        Set<String> ids = new HashSet<>();
+        for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("REVALUATION").and("date").lte(upTo)), AccJournalEntry.class)) ids.add(e.getId());
+        return ids;
+    }
+
+    public boolean isRevaluation(AccJournalEntry e, Set<String> revaluationIds) {
+        return "REVALUATION".equals(e.getKind()) || ("REVERSAL".equals(e.getKind()) && e.getReversesId() != null && revaluationIds.contains(e.getReversesId()));
+    }
+
+    /** The account that takes a realised exchange difference when a foreign document is settled: income or expense, postable, active. */
+    public AccAccount gainLossAccount(AccContext.Ctx c, String id) {
+        AccAccount g = id == null || id.isBlank() ? null : mongo.findOne(Query.query(org(c).and("_id").is(id)), AccAccount.class);
+        if (g == null) throw AccException.invalid("GAIN_LOSS_ACCOUNT", "Choose the account that takes the exchange gain or loss. The amount received differs from the amount the invoice was booked at.");
+        if (g.isGroup() || !g.isActive() || (!"INCOME".equals(g.getRootType()) && !"EXPENSE".equals(g.getRootType())))
+            throw AccException.invalid("GAIN_LOSS_ACCOUNT", "Exchange gains and losses go to an active income or expense account, not " + g.getCode() + " " + g.getName() + ".");
+        return g;
     }
 
     /** {@code unrealised} / {@code realised} are the entry posted by this call, or (when the books were already at the closing rate) the latest one posted for that day; {@code posted...} says which. */
@@ -161,6 +200,9 @@ public class AccForeignCurrency {
         for (AccJournalEntry e : mongo.find(Query.query(org(c).and("foreignCurrency").is(cur).and("date").lte(d)), AccJournalEntry.class)) {
             for (AccJournalEntry.Line l : e.getLines()) {
                 if (!"ASSET".equals(l.getRootType()) && !"LIABILITY".equals(l.getRootType())) continue;   // income and expense lines are not revalued
+                // The bank side of a foreign receipt or payment is a base-currency line with no foreign balance to revalue. Earlier revaluation entries
+                // carry no foreign amounts either, but they do move base values, so they still count.
+                if (l.getForeignDebit() == null && l.getForeignCredit() == null && !"REVALUATION".equals(e.getKind()) && !"FX_REALISED".equals(e.getKind()) && !"REVERSAL".equals(e.getKind())) continue;
                 BigDecimal fd = nz(l.getForeignDebit()).subtract(nz(l.getForeignCredit()));
                 BigDecimal bd = nz(l.getDebit()).subtract(nz(l.getCredit()));
                 foreignBal.merge(l.getAccountId(), fd, BigDecimal::add);

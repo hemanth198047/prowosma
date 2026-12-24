@@ -734,8 +734,8 @@
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "UNVERIFIED",
-      "evidence": "backend AccountingForeignCurrencyApiTest (7) passed 2026-12-23 against in-memory Mongo",
-      "limitations": "PARTIAL: dated sourced rates (refused when missing or over 31 days old), foreign-currency manual journals converted line by line with recorded rounding, revaluation of asset/liability accounts with scheduled reversal, realised difference on balances settled to zero. NOT done: invoices, bills, receipts and payments are still base-currency only; no per-party foreign balances; no UI; no rate import; base currency still fixed once an entry exists; reports show base amounts only."
+      "evidence": "backend AccountingForeignCurrencyApiTest (9) and AccountingForeignInvoiceApiTest (7) passed 2026-12-24 against in-memory Mongo (accounting package: 109 tests, 0 failures); frontend Accounting.test.jsx receipt case passed",
+      "limitations": "PARTIAL: dated sourced rates (refused when missing or over 31 days old); foreign-currency manual journals; foreign-currency invoices and bills booked at the dated rate; receipts and payments in the document currency with the amount that really reached/left the bank and the realised gain or loss posted to a chosen income/expense account (carry-out of the booked base value is proportional, last settlement takes the exact remainder); ageing at booked base value, still reconciled to the ledger with unrealised revaluations set aside; revaluation of asset/liability accounts with scheduled reversal. NOT done: credit and debit notes against foreign documents (refused), per-party foreign balance statements, rate import, reports in base currency only, base currency still fixed once an entry exists, payments cannot be spread over several foreign invoices at once, a foreign receipt cannot be voided on its own. Screens were never viewed in a browser."
     },
     {
       "id": "ACC-012",

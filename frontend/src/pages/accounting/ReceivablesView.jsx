@@ -58,7 +58,10 @@ export function CustomersView() {
 
 const blankLine = () => ({ description: "", quantity: "1", unitPrice: "", accountId: "", taxCodeId: "" });
 
-function InvoiceForm({ customers, income, taxes, currency, initial, onSaved, onCancel }) {
+function InvoiceForm({ customers, income, taxes, currency: baseCurrency, initial, onSaved, onCancel }) {
+  // Blank means the workspace's own currency; any other code makes a foreign-currency invoice, booked at the dated rate when it is issued.
+  const [docCurrency, setDocCurrency] = useState(initial?.baseCurrency ? initial.currency : "");
+  const currency = (docCurrency || baseCurrency).toUpperCase();
   const d = digits(currency);
   const [partyId, setPartyId] = useState(initial?.partyId || "");
   const [issueDate, setIssueDate] = useState(initial?.issueDate || today());
@@ -80,7 +83,7 @@ function InvoiceForm({ customers, income, taxes, currency, initial, onSaved, onC
     if (!valid) return setError(`Quantities need at most 4 decimals and prices at most ${d}.`);
     setBusy(true);
     try {
-      const body = { partyId, issueDate, dueDate: dueDate || null, memo, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId, taxCodeId: l.taxCodeId || null })) };
+      const body = { partyId, issueDate, dueDate: dueDate || null, memo, currency: docCurrency ? currency : null, lines: lines.map((l) => ({ description: l.description, quantity: l.quantity || "1", unitPrice: fromMinor(toMinor(l.unitPrice, d) ?? 0n, d), accountId: l.accountId, taxCodeId: l.taxCodeId || null })) };
       await onSaved(await saveInvoice(initial?.id, body));
     } catch (err) { setError(errText(err, "Couldn't save this invoice.")); }
     finally { setBusy(false); }
@@ -97,7 +100,11 @@ function InvoiceForm({ customers, income, taxes, currency, initial, onSaved, onC
         <label>Invoice date<input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required /></label>
         <label>Due date (blank uses the customer's terms)<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
         <label>Memo<input value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={500} /></label>
+        <label>Currency (blank: {baseCurrency})
+          <input aria-label="Invoice currency" value={docCurrency} maxLength={3} placeholder={baseCurrency} onChange={(e) => setDocCurrency(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
+        </label>
       </div>
+      {docCurrency && docCurrency !== baseCurrency && <p className="crm-muted">Issued at the {docCurrency} rate in force on the invoice date (from Foreign currency). It is refused if there is no rate within 31 days.</p>}
       <table className="crm-table acc-lines" style={{ marginTop: 10 }}>
         <thead><tr><th>Description</th><th>Income account</th><th className="acc-num">Qty</th><th className="acc-num">Unit price</th><th>Tax</th><th className="acc-num">Amount</th><th /></tr></thead>
         <tbody>
@@ -138,8 +145,12 @@ function InvoiceForm({ customers, income, taxes, currency, initial, onSaved, onC
   );
 }
 
-function ReceiptForm({ view, banks, currency, onDone }) {
+function ReceiptForm({ view, banks, currency: baseCurrency, gainLoss, onDone }) {
+  const foreign = Boolean(view.invoice.baseCurrency);
+  const currency = foreign ? view.invoice.currency : baseCurrency;
   const d = digits(currency);
+  const [baseAmount, setBaseAmount] = useState("");
+  const [gl, setGl] = useState("");
   const { show } = useToast();
   const [date, setDate] = useState(today());
   const [amount, setAmount] = useState(fromMinor(BigInt(view.outstandingMinor), d));
@@ -152,7 +163,7 @@ function ReceiptForm({ view, banks, currency, onDone }) {
     e.preventDefault(); setError("");
     if (!m || m <= 0n) return setError("Enter an amount above zero.");
     try {
-      await recordReceipt(view.invoice.id, { date, amount: fromMinor(m, d), bankAccountId: bank, reference }, key);
+      await recordReceipt(view.invoice.id, { date, amount: fromMinor(m, d), bankAccountId: bank, reference, ...(foreign && baseAmount ? { baseAmount } : {}), ...(foreign && gl ? { gainLossAccountId: gl } : {}) }, key);
       show("Receipt recorded.", "success"); setKey(newKey()); onDone();
     } catch (err) { setError(errText(err, "Couldn't record this receipt.")); }
   }
@@ -160,7 +171,14 @@ function ReceiptForm({ view, banks, currency, onDone }) {
     <form className="crm-panel" onSubmit={submit} aria-label="Record receipt">
       <div className="acc-form-grid">
         <label>Date<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
-        <label>Amount received<input className="acc-num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
+        <label>Amount received{foreign ? ` (${currency})` : ""}<input className="acc-num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
+        {foreign && <label>Reached the bank ({baseCurrency}; blank uses the dated rate)<input aria-label="Amount in base currency" className="acc-num" inputMode="decimal" value={baseAmount} onChange={(e) => setBaseAmount(e.target.value)} /></label>}
+        {foreign && <label>Exchange gain or loss account
+          <select aria-label="Exchange gain or loss account" value={gl} onChange={(e) => setGl(e.target.value)}>
+            <option value="">None (needed if the amounts differ)</option>
+            {gainLoss.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          </select>
+        </label>}
         <label>Paid into
           <select value={bank} onChange={(e) => setBank(e.target.value)} required>
             <option value="">Choose an account</option>
@@ -220,18 +238,18 @@ export function InvoicesView() {
       </div>
       {editing && <InvoiceForm key={editing.id || "new"} taxes={taxList} customers={customers} income={income} currency={currency} initial={editing} onSaved={() => { setEditing(null); show("Draft saved.", "success"); load(); }} onCancel={() => setEditing(null)} />}
       {noteFor && <NoteForm key={noteFor.invoice.id} sales={true} documentId={noteFor.invoice.id} label={noteFor.invoice.label} outstandingMinor={noteFor.outstandingMinor} accounts={income} currency={currency} taxes={taxList.filter((x) => x.active)} onDone={() => { setNoteFor(null); load(); }} onCancel={() => setNoteFor(null)} />}
-      {receiptFor && <ReceiptForm key={receiptFor.invoice.id} view={receiptFor} banks={banks} currency={currency} onDone={() => { setReceiptFor(null); load(); }} />}
+      {receiptFor && <ReceiptForm key={receiptFor.invoice.id} view={receiptFor} banks={banks} currency={currency} gainLoss={accounts.filter((a) => !a.group && a.active !== false && (a.rootType === "INCOME" || a.rootType === "EXPENSE"))} onDone={() => { setReceiptFor(null); load(); }} />}
       {error && <p role="alert" className="crm-error">Couldn't load invoices.</p>}
       <table className="crm-table" style={{ marginTop: 12 }}>
-        <thead><tr><th>No.</th><th>Customer</th><th>Date</th><th>Due</th><th className="acc-num">Total ({currency})</th><th className="acc-num">Outstanding</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>No.</th><th>Customer</th><th>Date</th><th>Due</th><th className="acc-num">Total</th><th className="acc-num">Outstanding</th><th>Status</th><th /></tr></thead>
         <tbody>
           {rows.map((v) => {
             const i = v.invoice;
             return (
               <tr key={i.id}>
                 <td>{i.label || "Draft"}</td><td>{i.partyName}</td><td>{i.issueDate}</td><td>{i.dueDate}</td>
-                <td className="acc-num">{fmt(i.total, d)}</td>
-                <td className="acc-num">{i.status === "ISSUED" ? fmt(v.outstanding, d) : ""}</td>
+                <td className="acc-num">{fmt(i.total, digits(i.currency))}{i.baseCurrency ? ` ${i.currency}` : ""}</td>
+                <td className="acc-num">{i.status === "ISSUED" ? fmt(v.outstanding, digits(i.currency)) : ""}</td>
                 <td><span className="acc-badge">{v.paid ? "Paid" : i.status === "ISSUED" ? "Issued" : i.status === "VOID" ? "Void" : "Draft"}</span></td>
                 <td>
                   {maker && i.status === "DRAFT" && <>
@@ -241,7 +259,7 @@ export function InvoicesView() {
                   </>}
                   {maker && i.status === "ISSUED" && <>
                     {!v.paid && <button className="btn" type="button" onClick={() => setReceiptFor(v)}>Record receipt</button>}
-                    {!v.paid && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Credit note</button>}
+                    {!v.paid && !i.baseCurrency && <button className="btn" type="button" onClick={() => setNoteFor(v)}>Credit note</button>}
                     {i.paidMinor === 0 && <button className="btn" type="button" onClick={() => window.confirm(`Void ${i.label}? This posts a reversing entry.`) && act(() => voidInvoice(i.id, today()), "Invoice voided.")}>Void</button>}
                   </>}
                 </td>

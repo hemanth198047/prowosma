@@ -26,7 +26,14 @@ public class AccInvoice {
     private String issueDate;
     private String dueDate;
     private String memo;
+    /** The document's currency. For a foreign invoice this is that currency and every amount below is in it. */
     private String currency;
+    /** Set only on a foreign-currency invoice: the workspace's own currency, the rate it was booked at (and that rate's date), and the base value it carries in the ledger. */
+    private String baseCurrency;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeRate;
+    private String rateDate;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseTotal;
+    private long baseTotalMinor;
     private List<Line> lines = new ArrayList<>();
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal subtotal = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxTotal = BigDecimal.ZERO;

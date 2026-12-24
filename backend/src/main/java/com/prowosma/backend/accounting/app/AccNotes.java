@@ -60,10 +60,12 @@ public class AccNotes {
         if (sales) {
             AccInvoice i = documentId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(documentId)), AccInvoice.class);
             if (i == null) throw AccException.notFound("invoice");
+            if (i.getBaseCurrency() != null) throw AccException.conflict("FOREIGN_DOCUMENT", "This invoice is in " + i.getCurrency() + ". Credit notes against foreign-currency invoices are not supported yet; void the invoice (if nothing is paid) and raise it again.");
             status = i.getStatus(); label = i.getLabel(); partyId = i.getPartyId(); issueDate = i.getIssueDate(); totalMinor = i.getTotalMinor();
         } else {
             AccBill b = documentId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(documentId)), AccBill.class);
             if (b == null) throw AccException.notFound("bill");
+            if (b.getBaseCurrency() != null) throw AccException.conflict("FOREIGN_DOCUMENT", "This bill is in " + b.getCurrency() + ". Debit notes against foreign-currency bills are not supported yet; void the bill (if nothing is paid) and enter it again.");
             status = b.getStatus(); label = b.getLabel(); partyId = b.getPartyId(); issueDate = b.getIssueDate(); totalMinor = b.getTotalMinor();
         }
         String what = sales ? "invoice" : "bill";

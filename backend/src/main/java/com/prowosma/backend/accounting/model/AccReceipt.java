@@ -21,6 +21,10 @@ public class AccReceipt {
     private String date;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     private long amountMinor;
+    /** Foreign-currency receipts only: what reached the bank in the base currency, the base value taken off the invoice, and the exchange gain (+) or loss (-) between them. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseAmount;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal baseCarried;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal exchangeDifference;
     private String bankAccountId;
     private String reference;
     private String idempotencyKey;

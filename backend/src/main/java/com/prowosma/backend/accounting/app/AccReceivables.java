@@ -110,21 +110,26 @@ public class AccReceivables {
         return new InvoiceView(i, out, BigDecimal.valueOf(out, d), "ISSUED".equals(i.getStatus()) && out == 0, receipts);
     }
 
-    public AccInvoice createDraft(AccContext.Ctx c, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    public AccInvoice createDraft(AccContext.Ctx c, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines) { return createDraft(c, partyId, issueDate, dueDate, memo, lines, null); }
+
+    /** {@code currency} blank means the workspace's own currency; any other code makes a foreign-currency invoice (booked at the dated rate when it is issued). */
+    public AccInvoice createDraft(AccContext.Ctx c, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines, String currency) {
         c.require(AccAction.POST_JOURNAL);
         AccInvoice i = new AccInvoice();
         i.setOrganizationId(c.org()); i.setCreatedBy(c.email()); i.setCreatedAt(Instant.now());
-        fill(c, i, partyId, issueDate, dueDate, memo, lines);
+        fill(c, i, partyId, issueDate, dueDate, memo, lines, currency);
         i = mongo.insert(i);
         audit.record(c, "INVOICE_DRAFTED", "INVOICE", i.getId(), Map.of());
         return i;
     }
 
-    public AccInvoice updateDraft(AccContext.Ctx c, String id, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    public AccInvoice updateDraft(AccContext.Ctx c, String id, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines) { return updateDraft(c, id, partyId, issueDate, dueDate, memo, lines, null); }
+
+    public AccInvoice updateDraft(AccContext.Ctx c, String id, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines, String currency) {
         c.require(AccAction.POST_JOURNAL);
         AccInvoice i = invoice(c, id);
         if (!"DRAFT".equals(i.getStatus())) throw AccException.conflict("INVOICE_LOCKED", "Only a draft invoice can be changed. An issued invoice is voided and re-raised instead.");
-        fill(c, i, partyId, issueDate, dueDate, memo, lines);
+        fill(c, i, partyId, issueDate, dueDate, memo, lines, currency);
         return save(i);
     }
 
@@ -136,10 +141,13 @@ public class AccReceivables {
         audit.record(c, "INVOICE_DISCARDED", "INVOICE", id, Map.of());
     }
 
-    private void fill(AccContext.Ctx c, AccInvoice i, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    private void fill(AccContext.Ctx c, AccInvoice i, String partyId, String issueDate, String dueDate, String memo, List<LineIn> lines, String currencyIn) {
         AccParty p = party(c, partyId);
         if (!p.isActive()) throw AccException.invalid("CUSTOMER_INACTIVE", p.getName() + " is archived. Restore the customer or choose another.");
-        String cur = periods.settings(c).getBaseCurrency();
+        String base = periods.settings(c).getBaseCurrency();
+        // blank keeps what the draft already had (a foreign draft stays foreign when edited without naming the currency)
+        String cur = currencyIn != null && !currencyIn.isBlank() ? currencyIn.trim().toUpperCase(Locale.ROOT) : i.getBaseCurrency() != null ? i.getCurrency() : base;
+        if (!AccMoney.validCurrency(cur)) throw AccException.invalid("CURRENCY", "Choose a three-letter currency code, for example USD.");
         int d = AccMoney.digits(cur);
         LocalDate issue = PostingGate.parse(issueDate, "invoice date");
         LocalDate due = dueDate == null || dueDate.isBlank() ? issue.plusDays(p.getTermsDays()) : PostingGate.parse(dueDate, "due date");
@@ -171,7 +179,7 @@ public class AccReceivables {
         if (total.signum() <= 0) throw AccException.invalid("TOTAL", "The invoice total must be above zero.");
         i.setPartyId(p.getId()); i.setPartyName(p.getName()); i.setIssueDate(issue.toString()); i.setDueDate(due.toString());
         i.setMemo(memo == null || memo.isBlank() ? null : memo.length() > 500 ? memo.substring(0, 500) : memo.trim());
-        i.setCurrency(cur); i.setLines(out); i.setSubtotal(net); i.setTaxTotal(taxSum); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
+        i.setCurrency(cur); i.setBaseCurrency(cur.equals(base) ? null : base); i.setLines(out); i.setSubtotal(net); i.setTaxTotal(taxSum); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
     }
 
     public InvoiceView issue(AccContext.Ctx c, String id) {
@@ -182,7 +190,8 @@ public class AccReceivables {
         AccSettings s = periods.settings(c);
         String ar = s.getReceivablesAccountId();
         if (ar == null) throw AccException.conflict("RECEIVABLES_NOT_SET", "Choose the receivables account in Setup before issuing invoices.");
-        if (!i.getCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency changed after this draft was written. Edit the draft and save it again.");
+        boolean foreign = i.getBaseCurrency() != null;
+        if (foreign ? !i.getBaseCurrency().equals(s.getBaseCurrency()) : !i.getCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency changed after this draft was written. Edit the draft and save it again.");
         if (i.getNumber() == null) { i.setNumber(nextNumber(c)); i.setLabel(String.format("INV-%06d", i.getNumber())); i = save(i); }   // kept on the draft so a retry reuses it
         List<JournalRules.LineIn> lines = new ArrayList<>();
         lines.add(new JournalRules.LineIn(ar, i.getTotal(), BigDecimal.ZERO, i.getLabel() + " " + i.getPartyName()));
@@ -190,7 +199,15 @@ public class AccReceivables {
         for (AccInvoice.Line l : i.getLines()) byAccount.merge(l.getAccountId(), l.getAmount(), BigDecimal::add);
         for (Map.Entry<String, BigDecimal> e : byAccount.entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), BigDecimal.ZERO, e.getValue(), i.getLabel()));
         for (Map.Entry<String, BigDecimal> e : taxByAccount(c, i.getLines()).entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), BigDecimal.ZERO, e.getValue(), i.getLabel() + " tax"));
-        AccJournalEntry e = journals.postSystem(c, "INVOICE", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "invoice:" + i.getId(), lines);
+        AccJournalEntry e;
+        if (foreign) {
+            // Booked at the rate in force on the invoice date; the base value it carries is fixed from here on.
+            AccForeignCurrency.Conv cv = fx.convert(c, i.getCurrency(), i.getIssueDate(), lines);
+            e = journals.postForeign(c, "INVOICE", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "invoice:" + i.getId(), cv.baseLines(),
+                    new AccJournals.Foreign(i.getCurrency(), cv.rate().getRate(), cv.rate().getDate(), cv.rounding(), cv.amounts()));
+            BigDecimal baseTotal = e.getLines().get(0).getDebit();
+            i.setExchangeRate(cv.rate().getRate()); i.setRateDate(cv.rate().getDate()); i.setBaseTotal(baseTotal); i.setBaseTotalMinor(baseTotal.movePointRight(AccMoney.digits(i.getBaseCurrency())).longValueExact());
+        } else e = journals.postSystem(c, "INVOICE", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "invoice:" + i.getId(), lines);
         i.setStatus("ISSUED"); i.setEntryId(e.getId());
         i = save(i);
         audit.record(c, "INVOICE_ISSUED", "INVOICE", i.getId(), Map.of("number", i.getLabel()));
@@ -220,6 +237,14 @@ public class AccReceivables {
 
     // ── receipts ──
     public InvoiceView receive(AccContext.Ctx c, String invoiceId, String date, BigDecimal amount, String bankAccountId, String reference, String idempotencyKey) {
+        return receive(c, invoiceId, date, amount, bankAccountId, reference, idempotencyKey, null, null);
+    }
+
+    /**
+     * {@code amount} is in the invoice's own currency. For a foreign invoice, {@code baseAmount} is what actually reached the bank in the base currency
+     * (blank: the dated rate is used) and {@code gainLossAccountId} takes the difference between that and the value the invoice was booked at.
+     */
+    public InvoiceView receive(AccContext.Ctx c, String invoiceId, String date, BigDecimal amount, String bankAccountId, String reference, String idempotencyKey, BigDecimal baseAmount, String gainLossAccountId) {
         c.require(AccAction.POST_JOURNAL);
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
         if (key != null && key.length() > 100) throw AccException.invalid("IDEMPOTENCY_KEY", "The idempotency key is limited to 100 characters.");
@@ -233,7 +258,10 @@ public class AccReceivables {
         AccInvoice inv = invoice(c, invoiceId);
         if (!"ISSUED".equals(inv.getStatus())) throw AccException.conflict("INVOICE_NOT_ISSUED", "Receipts can only be recorded against an issued invoice.");
         AccSettings s = periods.settings(c);
-        String cur = s.getBaseCurrency();
+        boolean foreign = inv.getBaseCurrency() != null;
+        if (foreign && !inv.getBaseCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency has changed since this invoice was issued.");
+        String cur = foreign ? inv.getCurrency() : s.getBaseCurrency();
+        String base = s.getBaseCurrency();
         int d = AccMoney.digits(cur);
         if (amount == null) throw AccException.invalid("AMOUNT", "Enter the amount received.");
         BigDecimal exact = AccMoney.exact(amount, cur);
@@ -246,6 +274,12 @@ public class AccReceivables {
         if (bank == null || bank.isGroup() || !bank.isActive() || !"ASSET".equals(bank.getRootType()) || bank.getId().equals(s.getReceivablesAccountId()))
             throw AccException.invalid("BANK_ACCOUNT", "Choose the bank or cash account the money went into.");
         if (reference != null && reference.length() > 100) throw AccException.invalid("REFERENCE", "The reference is limited to 100 characters.");
+        BigDecimal received = null;
+        if (foreign) {
+            if (baseAmount != null) { received = AccMoney.exact(baseAmount, base); if (received.signum() <= 0) throw AccException.invalid("BASE_AMOUNT", "The amount that reached the bank must be above zero."); }
+            else received = AccForeignCurrency.toBase(exact, fx.rateOn(c, cur, day).getRate(), base);   // refuses when there is no usable rate
+            if (received.signum() <= 0) throw AccException.invalid("BASE_AMOUNT", "That amount is too small to convert at the current rate. Enter the amount that reached the bank.");
+        } else if (baseAmount != null) throw AccException.invalid("BASE_AMOUNT", "This invoice is in " + base + ". Enter the amount received only.");
 
         // Reserve this amount: one conditional update that only succeeds while it still fits.
         AccInvoice reserved = mongo.findAndModify(Query.query(org(c).and("_id").is(invoiceId).and("status").is("ISSUED").and("paidMinor").lte(inv.getTotalMinor() - minor)),
@@ -258,7 +292,26 @@ public class AccReceivables {
         try {
             try { r = mongo.insert(r); }
             catch (DuplicateKeyException dup) { release(c, invoiceId, minor); return invoiceView(c, invoiceId); }   // the same key arrived twice at once
-            AccJournalEntry e = journals.postSystem(c, "RECEIPT", day, "Receipt " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "receipt:" + r.getId(),
+            AccJournalEntry e;
+            if (foreign) {
+                // The invoice gives up the base value it was booked at for the part paid; the bank gets what really arrived; the difference is the realised exchange gain or loss.
+                int bd = AccMoney.digits(base);
+                long after = reserved.getPaidMinor(), before = after - minor;
+                BigDecimal carry = BigDecimal.valueOf(AccForeignCurrency.carriedMinor(inv.getBaseTotalMinor(), inv.getTotalMinor(), after) - AccForeignCurrency.carriedMinor(inv.getBaseTotalMinor(), inv.getTotalMinor(), before), bd);
+                BigDecimal diff = received.subtract(carry);
+                List<JournalRules.LineIn> ls = new ArrayList<>();
+                List<BigDecimal[]> amts = new ArrayList<>();
+                ls.add(new JournalRules.LineIn(bank.getId(), received, BigDecimal.ZERO, inv.getLabel())); amts.add(new BigDecimal[]{null, null});
+                ls.add(new JournalRules.LineIn(s.getReceivablesAccountId(), BigDecimal.ZERO, carry, inv.getLabel())); amts.add(new BigDecimal[]{null, exact});
+                if (diff.signum() != 0) {
+                    AccAccount gl = fx.gainLossAccount(c, gainLossAccountId);
+                    ls.add(new JournalRules.LineIn(gl.getId(), diff.signum() < 0 ? diff.negate() : BigDecimal.ZERO, diff.signum() > 0 ? diff : BigDecimal.ZERO, "Exchange difference " + inv.getLabel())); amts.add(new BigDecimal[]{null, null});
+                }
+                BigDecimal effective = received.divide(exact, 8, RoundingMode.HALF_UP);
+                if (effective.signum() <= 0) throw AccException.invalid("BASE_AMOUNT", "The amount that reached the bank is too small for this receipt.");
+                e = journals.postForeign(c, "RECEIPT", day, "Receipt " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "receipt:" + r.getId(), ls, new AccJournals.Foreign(cur, effective, day, null, amts));
+                mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("baseAmount", received).set("baseCarried", carry).set("exchangeDifference", diff), AccReceipt.class);
+            } else e = journals.postSystem(c, "RECEIPT", day, "Receipt " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "receipt:" + r.getId(),
                     List.of(new JournalRules.LineIn(bank.getId(), exact, BigDecimal.ZERO, inv.getLabel()), new JournalRules.LineIn(s.getReceivablesAccountId(), BigDecimal.ZERO, exact, inv.getLabel())));
             mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("entryId", e.getId()), AccReceipt.class);
         } catch (RuntimeException ex) {
@@ -281,6 +334,8 @@ public class AccReceivables {
     private AccNotes notes;
     private AccTax tax;
     @org.springframework.beans.factory.annotation.Autowired public void setTax(AccTax tax) { this.tax = tax; }
+    private AccForeignCurrency fx;
+    @org.springframework.beans.factory.annotation.Autowired public void setFx(AccForeignCurrency fx) { this.fx = fx; }
     @org.springframework.beans.factory.annotation.Autowired public void setNotes(AccNotes notes) { this.notes = notes; }
 
     public Ageing ageing(AccContext.Ctx c, String asOfText) {
@@ -296,8 +351,10 @@ public class AccReceivables {
         for (AccReceipt r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccReceipt.class)) receiptsTo.merge(r.getInvoiceId(), r.getAmountMinor(), Long::sum);
         notes.notedTo(c, "SALES", ao).forEach((k, v) -> receiptsTo.merge(k, v, Long::sum));
         for (AccInvoice i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccInvoice.class)) {
-            long out = i.getTotalMinor() - receiptsTo.getOrDefault(i.getId(), 0L);
-            if (out <= 0) continue;
+            long paid = receiptsTo.getOrDefault(i.getId(), 0L);
+            // A foreign invoice ages at the base value it still carries in the ledger, not at today's rate.
+            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - AccForeignCurrency.carriedMinor(i.getBaseTotalMinor(), i.getTotalMinor(), paid) : i.getTotalMinor() - paid;
+            if (i.getTotalMinor() - paid <= 0 || out <= 0) continue;
             long days = ChronoUnit.DAYS.between(LocalDate.parse(i.getDueDate()), asOf);
             int b = days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;
             byParty.computeIfAbsent(i.getPartyId(), k -> new long[5])[b] += out;
@@ -311,14 +368,19 @@ public class AccReceivables {
         });
         AgeRow totals = row(null, "Total", all, d);
         BigDecimal ledger = BigDecimal.ZERO;
+        boolean revalued = false;
         String ar = s.getReceivablesAccountId();
         if (ar != null) {
-            for (AccJournalEntry e : mongo.find(Query.query(org(c).and("date").lte(ao).and("lines.accountId").is(ar)), AccJournalEntry.class))
+            Set<String> revals = fx.revaluationIds(c, ao);
+            for (AccJournalEntry e : mongo.find(Query.query(org(c).and("date").lte(ao).and("lines.accountId").is(ar)), AccJournalEntry.class)) {
+                if (fx.isRevaluation(e, revals)) { revalued = true; continue; }   // unrealised revaluations adjust the ledger but not what customers owe
                 for (AccJournalEntry.Line l : e.getLines()) if (ar.equals(l.getAccountId())) ledger = ledger.add(l.getDebit()).subtract(l.getCredit());
+            }
         }
         ledger = AccMoney.fit(ledger, cur);
         boolean ok = ar != null && ledger.compareTo(totals.total()) == 0;
         String note = ar == null ? "Choose the receivables account in Setup." : ok ? null : "Customer balances don't match the receivables account in the ledger. This should never happen; please report it.";
+        if (ok && revalued) note = "Customer balances are shown at the rate each foreign invoice was booked at. The ledger also holds unrealised exchange revaluations, which are left out of this comparison.";
         return new Ageing(ao, cur, rows, totals, ledger, ok || ar == null && totals.total().signum() == 0, note);
     }
 

@@ -110,21 +110,25 @@ public class AccPayables {
         return new BillView(i, out, BigDecimal.valueOf(out, d), "ISSUED".equals(i.getStatus()) && out == 0, payments);
     }
 
-    public AccBill createDraft(AccContext.Ctx c, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    public AccBill createDraft(AccContext.Ctx c, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines) { return createDraft(c, partyId, supplierRef, issueDate, dueDate, memo, lines, null); }
+
+    public AccBill createDraft(AccContext.Ctx c, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines, String currency) {
         c.require(AccAction.POST_JOURNAL);
         AccBill i = new AccBill();
         i.setOrganizationId(c.org()); i.setCreatedBy(c.email()); i.setCreatedAt(Instant.now());
-        fill(c, i, partyId, supplierRef, issueDate, dueDate, memo, lines);
+        fill(c, i, partyId, supplierRef, issueDate, dueDate, memo, lines, currency);
         i = mongo.insert(i);
         audit.record(c, "BILL_DRAFTED", "BILL", i.getId(), Map.of());
         return i;
     }
 
-    public AccBill updateDraft(AccContext.Ctx c, String id, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    public AccBill updateDraft(AccContext.Ctx c, String id, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines) { return updateDraft(c, id, partyId, supplierRef, issueDate, dueDate, memo, lines, null); }
+
+    public AccBill updateDraft(AccContext.Ctx c, String id, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines, String currency) {
         c.require(AccAction.POST_JOURNAL);
         AccBill i = bill(c, id);
         if (!"DRAFT".equals(i.getStatus())) throw AccException.conflict("BILL_LOCKED", "Only a draft bill can be changed. A posted bill is voided and re-entered instead.");
-        fill(c, i, partyId, supplierRef, issueDate, dueDate, memo, lines);
+        fill(c, i, partyId, supplierRef, issueDate, dueDate, memo, lines, currency);
         return save(i);
     }
 
@@ -136,10 +140,12 @@ public class AccPayables {
         audit.record(c, "BILL_DISCARDED", "BILL", id, Map.of());
     }
 
-    private void fill(AccContext.Ctx c, AccBill i, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines) {
+    private void fill(AccContext.Ctx c, AccBill i, String partyId, String supplierRef, String issueDate, String dueDate, String memo, List<LineIn> lines, String currencyIn) {
         AccVendor p = vendor(c, partyId);
         if (!p.isActive()) throw AccException.invalid("VENDOR_INACTIVE", p.getName() + " is archived. Restore the vendor or choose another.");
-        String cur = periods.settings(c).getBaseCurrency();
+        String base = periods.settings(c).getBaseCurrency();
+        String cur = currencyIn != null && !currencyIn.isBlank() ? currencyIn.trim().toUpperCase(Locale.ROOT) : i.getBaseCurrency() != null ? i.getCurrency() : base;
+        if (!AccMoney.validCurrency(cur)) throw AccException.invalid("CURRENCY", "Choose a three-letter currency code, for example USD.");
         int d = AccMoney.digits(cur);
         LocalDate issue = PostingGate.parse(issueDate, "bill date");
         LocalDate due = dueDate == null || dueDate.isBlank() ? issue.plusDays(p.getTermsDays()) : PostingGate.parse(dueDate, "due date");
@@ -173,7 +179,7 @@ public class AccPayables {
         i.setSupplierRef(supplierRef == null || supplierRef.isBlank() ? null : supplierRef.trim());
         i.setPartyId(p.getId()); i.setPartyName(p.getName()); i.setIssueDate(issue.toString()); i.setDueDate(due.toString());
         i.setMemo(memo == null || memo.isBlank() ? null : memo.length() > 500 ? memo.substring(0, 500) : memo.trim());
-        i.setCurrency(cur); i.setLines(out); i.setSubtotal(net); i.setTaxTotal(taxSum); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
+        i.setCurrency(cur); i.setBaseCurrency(cur.equals(base) ? null : base); i.setLines(out); i.setSubtotal(net); i.setTaxTotal(taxSum); i.setTotal(total); i.setTotalMinor(total.movePointRight(d).longValueExact());
     }
 
     public BillView issue(AccContext.Ctx c, String id) {
@@ -184,7 +190,8 @@ public class AccPayables {
         AccSettings s = periods.settings(c);
         String ar = s.getPayablesAccountId();
         if (ar == null) throw AccException.conflict("PAYABLES_NOT_SET", "Choose the payables account in Setup before posting bills.");
-        if (!i.getCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency changed after this draft was written. Edit the draft and save it again.");
+        boolean foreign = i.getBaseCurrency() != null;
+        if (foreign ? !i.getBaseCurrency().equals(s.getBaseCurrency()) : !i.getCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency changed after this draft was written. Edit the draft and save it again.");
         if (i.getNumber() == null) { i.setNumber(nextNumber(c)); i.setLabel(String.format("BILL-%06d", i.getNumber())); i = save(i); }   // kept on the draft so a retry reuses it
         List<JournalRules.LineIn> lines = new ArrayList<>();
         Map<String, BigDecimal> byAccount = new LinkedHashMap<>();
@@ -192,7 +199,14 @@ public class AccPayables {
         for (Map.Entry<String, BigDecimal> e : byAccount.entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), e.getValue(), BigDecimal.ZERO, i.getLabel()));
         for (Map.Entry<String, BigDecimal> e : taxByAccount(c, i.getLines()).entrySet()) lines.add(new JournalRules.LineIn(e.getKey(), e.getValue(), BigDecimal.ZERO, i.getLabel() + " tax"));
         lines.add(new JournalRules.LineIn(ar, BigDecimal.ZERO, i.getTotal(), i.getLabel() + " " + i.getPartyName()));
-        AccJournalEntry e = journals.postSystem(c, "BILL", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "bill:" + i.getId(), lines);
+        AccJournalEntry e;
+        if (foreign) {
+            AccForeignCurrency.Conv cv = fx.convert(c, i.getCurrency(), i.getIssueDate(), lines);
+            e = journals.postForeign(c, "BILL", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "bill:" + i.getId(), cv.baseLines(),
+                    new AccJournals.Foreign(i.getCurrency(), cv.rate().getRate(), cv.rate().getDate(), cv.rounding(), cv.amounts()));
+            BigDecimal baseTotal = e.getLines().get(e.getLines().size() - 1).getCredit();   // the payables line is last
+            i.setExchangeRate(cv.rate().getRate()); i.setRateDate(cv.rate().getDate()); i.setBaseTotal(baseTotal); i.setBaseTotalMinor(baseTotal.movePointRight(AccMoney.digits(i.getBaseCurrency())).longValueExact());
+        } else e = journals.postSystem(c, "BILL", i.getIssueDate(), i.getLabel() + " · " + i.getPartyName(), i.getLabel(), "bill:" + i.getId(), lines);
         i.setStatus("ISSUED"); i.setEntryId(e.getId());
         i = save(i);
         audit.record(c, "BILL_ISSUED", "BILL", i.getId(), Map.of("number", i.getLabel()));
@@ -222,6 +236,11 @@ public class AccPayables {
 
     // ── payments ──
     public BillView pay(AccContext.Ctx c, String billId, String date, BigDecimal amount, String bankAccountId, String reference, String idempotencyKey) {
+        return pay(c, billId, date, amount, bankAccountId, reference, idempotencyKey, null, null);
+    }
+
+    /** {@code amount} is in the bill's currency; for a foreign bill {@code baseAmount} is what actually left the bank in the base currency (blank: the dated rate). */
+    public BillView pay(AccContext.Ctx c, String billId, String date, BigDecimal amount, String bankAccountId, String reference, String idempotencyKey, BigDecimal baseAmount, String gainLossAccountId) {
         c.require(AccAction.POST_JOURNAL);
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
         if (key != null && key.length() > 100) throw AccException.invalid("IDEMPOTENCY_KEY", "The idempotency key is limited to 100 characters.");
@@ -235,7 +254,10 @@ public class AccPayables {
         AccBill inv = bill(c, billId);
         if (!"ISSUED".equals(inv.getStatus())) throw AccException.conflict("BILL_NOT_ISSUED", "Payments can only be recorded against a posted bill.");
         AccSettings s = periods.settings(c);
-        String cur = s.getBaseCurrency();
+        boolean foreign = inv.getBaseCurrency() != null;
+        if (foreign && !inv.getBaseCurrency().equals(s.getBaseCurrency())) throw AccException.conflict("CURRENCY_CHANGED", "The base currency has changed since this bill was posted.");
+        String base = s.getBaseCurrency();
+        String cur = foreign ? inv.getCurrency() : base;
         int d = AccMoney.digits(cur);
         if (amount == null) throw AccException.invalid("AMOUNT", "Enter the amount paid.");
         BigDecimal exact = AccMoney.exact(amount, cur);
@@ -248,6 +270,12 @@ public class AccPayables {
         if (bank == null || bank.isGroup() || !bank.isActive() || !"ASSET".equals(bank.getRootType()) || bank.getId().equals(s.getPayablesAccountId()))
             throw AccException.invalid("BANK_ACCOUNT", "Choose the bank or cash account the money came from.");
         if (reference != null && reference.length() > 100) throw AccException.invalid("REFERENCE", "The reference is limited to 100 characters.");
+        BigDecimal paidBase = null;
+        if (foreign) {
+            if (baseAmount != null) paidBase = AccMoney.exact(baseAmount, base);
+            else paidBase = AccForeignCurrency.toBase(exact, fx.rateOn(c, cur, day).getRate(), base);
+            if (paidBase.signum() <= 0) throw AccException.invalid("BASE_AMOUNT", "The amount that left the bank must be above zero.");
+        } else if (baseAmount != null) throw AccException.invalid("BASE_AMOUNT", "This bill is in " + base + ". Enter the amount paid only.");
 
         // Reserve this amount: one conditional update that only succeeds while it still fits.
         AccBill reserved = mongo.findAndModify(Query.query(org(c).and("_id").is(billId).and("status").is("ISSUED").and("paidMinor").lte(inv.getTotalMinor() - minor)),
@@ -260,7 +288,24 @@ public class AccPayables {
         try {
             try { r = mongo.insert(r); }
             catch (DuplicateKeyException dup) { release(c, billId, minor); return billView(c, billId); }   // the same key arrived twice at once
-            AccJournalEntry e = journals.postSystem(c, "PAYMENT", day, "Payment " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "payment:" + r.getId(),
+            AccJournalEntry e;
+            if (foreign) {
+                int bd = AccMoney.digits(base);
+                long after = reserved.getPaidMinor(), before = after - minor;
+                BigDecimal carry = BigDecimal.valueOf(AccForeignCurrency.carriedMinor(inv.getBaseTotalMinor(), inv.getTotalMinor(), after) - AccForeignCurrency.carriedMinor(inv.getBaseTotalMinor(), inv.getTotalMinor(), before), bd);
+                BigDecimal diff = carry.subtract(paidBase);   // owed carried at `carry`, paid `paidBase`: paying less is a gain
+                List<JournalRules.LineIn> ls = new ArrayList<>();
+                List<BigDecimal[]> amts = new ArrayList<>();
+                ls.add(new JournalRules.LineIn(s.getPayablesAccountId(), carry, BigDecimal.ZERO, inv.getLabel())); amts.add(new BigDecimal[]{exact, null});
+                ls.add(new JournalRules.LineIn(bank.getId(), BigDecimal.ZERO, paidBase, inv.getLabel())); amts.add(new BigDecimal[]{null, null});
+                if (diff.signum() != 0) {
+                    AccAccount gl = fx.gainLossAccount(c, gainLossAccountId);
+                    ls.add(new JournalRules.LineIn(gl.getId(), diff.signum() < 0 ? diff.negate() : BigDecimal.ZERO, diff.signum() > 0 ? diff : BigDecimal.ZERO, "Exchange difference " + inv.getLabel())); amts.add(new BigDecimal[]{null, null});
+                }
+                e = journals.postForeign(c, "PAYMENT", day, "Payment " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "payment:" + r.getId(), ls,
+                        new AccJournals.Foreign(cur, paidBase.divide(exact, 8, RoundingMode.HALF_UP), day, null, amts));
+                mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("baseAmount", paidBase).set("baseCarried", carry).set("exchangeDifference", diff), AccPayment.class);
+            } else e = journals.postSystem(c, "PAYMENT", day, "Payment " + inv.getLabel() + " · " + inv.getPartyName(), inv.getLabel(), "payment:" + r.getId(),
                     List.of(new JournalRules.LineIn(s.getPayablesAccountId(), exact, BigDecimal.ZERO, inv.getLabel()), new JournalRules.LineIn(bank.getId(), BigDecimal.ZERO, exact, inv.getLabel())));
             mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("entryId", e.getId()), AccPayment.class);
         } catch (RuntimeException ex) {
@@ -283,6 +328,8 @@ public class AccPayables {
     private AccNotes notes;
     private AccTax tax;
     @org.springframework.beans.factory.annotation.Autowired public void setTax(AccTax tax) { this.tax = tax; }
+    private AccForeignCurrency fx;
+    @org.springframework.beans.factory.annotation.Autowired public void setFx(AccForeignCurrency fx) { this.fx = fx; }
     @org.springframework.beans.factory.annotation.Autowired public void setNotes(AccNotes notes) { this.notes = notes; }
 
     public Ageing ageing(AccContext.Ctx c, String asOfText) {
@@ -298,8 +345,9 @@ public class AccPayables {
         for (AccPayment r : mongo.find(Query.query(org(c).and("date").lte(ao)), AccPayment.class)) paidTo.merge(r.getBillId(), r.getAmountMinor(), Long::sum);
         notes.notedTo(c, "PURCHASE", ao).forEach((k, v) -> paidTo.merge(k, v, Long::sum));
         for (AccBill i : mongo.find(Query.query(org(c).and("status").is("ISSUED").and("issueDate").lte(ao)), AccBill.class)) {
-            long out = i.getTotalMinor() - paidTo.getOrDefault(i.getId(), 0L);
-            if (out <= 0) continue;
+            long paid = paidTo.getOrDefault(i.getId(), 0L);
+            long out = i.getBaseCurrency() != null ? i.getBaseTotalMinor() - AccForeignCurrency.carriedMinor(i.getBaseTotalMinor(), i.getTotalMinor(), paid) : i.getTotalMinor() - paid;
+            if (i.getTotalMinor() - paid <= 0 || out <= 0) continue;
             long days = ChronoUnit.DAYS.between(LocalDate.parse(i.getDueDate()), asOf);
             int b = days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;
             byParty.computeIfAbsent(i.getPartyId(), k -> new long[5])[b] += out;
@@ -313,14 +361,19 @@ public class AccPayables {
         });
         AgeRow totals = row(null, "Total", all, d);
         BigDecimal ledger = BigDecimal.ZERO;
+        boolean revalued = false;
         String ar = s.getPayablesAccountId();
         if (ar != null) {
-            for (AccJournalEntry e : mongo.find(Query.query(org(c).and("date").lte(ao).and("lines.accountId").is(ar)), AccJournalEntry.class))
+            Set<String> revals = fx.revaluationIds(c, ao);
+            for (AccJournalEntry e : mongo.find(Query.query(org(c).and("date").lte(ao).and("lines.accountId").is(ar)), AccJournalEntry.class)) {
+                if (fx.isRevaluation(e, revals)) { revalued = true; continue; }
                 for (AccJournalEntry.Line l : e.getLines()) if (ar.equals(l.getAccountId())) ledger = ledger.add(l.getCredit()).subtract(l.getDebit());
+            }
         }
         ledger = AccMoney.fit(ledger, cur);
         boolean ok = ar != null && ledger.compareTo(totals.total()) == 0;
         String note = ar == null ? "Choose the payables account in Setup." : ok ? null : "Vendor balances don't match the payables account in the ledger. This should never happen; please report it.";
+        if (ok && revalued) note = "Vendor balances are shown at the rate each foreign bill was booked at. The ledger also holds unrealised exchange revaluations, which are left out of this comparison.";
         return new Ageing(ao, cur, rows, totals, ledger, ok || ar == null && totals.total().signum() == 0, note);
     }
 

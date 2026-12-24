@@ -456,6 +456,22 @@ describe("receivables", () => {
     expect(typeof key).toBe("string");
   });
 
+  it("records a foreign-currency receipt with the base amount and gain account, and offers no credit note", async () => {
+    api.listInvoices.mockResolvedValue([INV({ outstandingMinor: 10000, outstanding: "100.00", invoice: { currency: "USD", baseCurrency: "INR", total: "100.00", totalMinor: 10000 } })]);
+    api.recordReceipt.mockResolvedValue(INV());
+    app("/accounting/invoices");
+    await screen.findByText("INV-000001");
+    expect(screen.queryByRole("button", { name: "Credit note" })).toBeNull();            // not supported for foreign documents
+    fireEvent.click(screen.getByText("Record receipt"));
+    fireEvent.change(await screen.findByLabelText("Paid into"), { target: { value: "a1" } });
+    expect(screen.getByLabelText("Amount received (USD)").value).toBe("100.00");
+    fireEvent.change(screen.getByLabelText("Amount in base currency"), { target: { value: "8250.00" } });
+    fireEvent.change(screen.getByLabelText("Exchange gain or loss account"), { target: { value: "a2" } });
+    fireEvent.click(screen.getByText("Record receipt", { selector: "button[type=submit]" }));
+    await waitFor(() => expect(api.recordReceipt).toHaveBeenCalledTimes(1));
+    expect(api.recordReceipt.mock.calls[0][1]).toMatchObject({ amount: "100.00", baseAmount: "8250.00", gainLossAccountId: "a2", bankAccountId: "a1" });
+  });
+
   it("raises a credit note against an issued invoice with an income account", async () => {
     api.listInvoices.mockResolvedValue([INV()]);
     api.createCreditNote.mockResolvedValue({ id: "n1" });
