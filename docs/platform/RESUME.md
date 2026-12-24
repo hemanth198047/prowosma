@@ -146,3 +146,6 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 
 ## Checkpoint 2026-12-24 (INV-001 accounting posting)
 - inventory/InvPosting.java; /api/inventory/posting/{accounts,run} and GET /posting; kind INVENTORY (not reversible); StockPosting.jsx on InventoryPage (managers). InvPostingApiTest 2/2, StockPosting.test 3/3, smoke 450/450, vite build clean. No full run since.
+
+## Checkpoint 2026-12-24 (MFG-010 accounting)
+- mfg/MfgPosting.java, POST /api/manufacturing/orders/{id}/post, kind MANUFACTURING (not reversible); InvPosting routes production movements via WIP (accounts wipAccountId, conversionAccountId added to inv_settings). MfgPostingApiTest 2/2, InvPostingApiTest 2/2, ManufacturingApiTest 3/3; MfgPostCost + StockPosting frontend 5/5; smoke 450/450; vite build clean. Next: full backend + frontend runs.

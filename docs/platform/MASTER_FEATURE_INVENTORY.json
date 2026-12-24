@@ -1738,7 +1738,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "no batches, serials, barcodes scanning or valuation methods besides weighted average. Month-end posting to accounting added 2026-12-24 (InvPosting): one balanced INVENTORY journal per finished UTC month, once only: receipts Dr stock / Cr clearing, issues Dr cost of goods / Cr stock at the movement average cost, count differences against an adjustment account, transfers ignored. Four accounts chosen by the person. Supplier bills must be booked against the clearing account (not enforced). Not reversible from the journal list; posting is per month, not per movement; one stock account (no per-category or per-warehouse accounts); a posted month is not corrected if movements are later discovered wrong, post a manual entry instead."
+      "limitations": "no batches, serials, barcodes scanning or valuation methods besides weighted average. Month-end posting to accounting added 2026-12-24 (InvPosting): one balanced INVENTORY journal per finished UTC month, once only: receipts Dr stock / Cr clearing, issues Dr cost of goods / Cr stock at the movement average cost, count differences against an adjustment account, transfers ignored. Four accounts chosen by the person. Supplier bills must be booked against the clearing account (not enforced). Not reversible from the journal list; posting is per month, not per movement; one stock account (no per-category or per-warehouse accounts); a posted month is not corrected if movements are later discovered wrong, post a manual entry instead. Production movements go to a separate work-in-progress account (see MFG-010)."
     },
     {
       "id": "PRC-001",
@@ -1986,11 +1986,11 @@
       "name": "Work centres, multi-level BOM with loop check, MRP, production orders with held and used components, operations and scheduling with machine clash check, quality checks, scrap, rework, batch and serial, costing and variances, capacity, preventive maintenance, analytics",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "code only, not tested | MfgPostingApiTest (2) and MfgPostCost.test.jsx (2) passed 2026-12-24 (in-memory Mongo; never viewed in a browser)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Sub-assemblies are made by their own orders; rates are typed by an admin; no accounting posting; no shop-floor terminal; subcontracting is a cost entry only"
+      "limitations": "Sub-assemblies are made by their own orders; rates are typed by an admin; no shop-floor terminal; subcontracting is a cost entry only; accounting (added 2026-12-24, MfgPosting): a completed order's conversion cost (labour, machine, overhead, subcontract, other) is posted once as Dr work in progress / Cr production costs applied; materials and finished goods are posted by the monthly stock posting through the same WIP account (recognised only when the movement reference is a real production order number and the note starts \"Production\"). WIP is left with only the rounding of the unit cost; scrap is absorbed into the finished goods cost; the order must be posted by a manager after completion (not automatic); a month must be stock-posted for materials to reach WIP, so WIP is only right after both are done; one currency; no variance accounts."
     },
     {
       "id": "FSV-010",

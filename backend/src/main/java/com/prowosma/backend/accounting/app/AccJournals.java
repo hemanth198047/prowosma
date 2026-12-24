@@ -112,6 +112,7 @@ public class AccJournals {
         if ("PAYROLL".equals(orig.getKind())) throw AccException.conflict("PAYROLL_ENTRY", "This entry came from a payroll run. It can't be reversed from here.");
         if ("DEPRECIATION".equals(orig.getKind())) throw AccException.conflict("DEPRECIATION_ENTRY", "This entry came from asset depreciation. It can't be reversed from here.");
         if ("INVENTORY".equals(orig.getKind())) throw AccException.conflict("INVENTORY_ENTRY", "This entry came from stock movements. It can't be reversed from here.");
+        if ("MANUFACTURING".equals(orig.getKind())) throw AccException.conflict("MANUFACTURING_ENTRY", "This entry came from a production order. It can't be reversed from here.");
         if ("EXPENSE".equals(orig.getKind())) throw AccException.conflict("EXPENSE_ENTRY", "This entry came from an expense claim. It can't be reversed from here.");
         if ("CLOSING".equals(orig.getKind())) throw AccException.conflict("CLOSING_ENTRY", "A closing entry is undone by reopening the fiscal year, not by reversing it here.");
         return reverseEntry(c, orig, date, memo);

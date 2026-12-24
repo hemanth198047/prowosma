@@ -21,6 +21,7 @@ describe("Stock posting", () => {
     const [stock, clearing, cogs] = form.querySelectorAll("select");
     expect([...stock.options].map((o) => o.textContent)).toEqual(["Not chosen", "1400 Stock"]);
     expect([...clearing.options].map((o) => o.textContent)).toEqual(["Not chosen", "2300 Accrued"]);
+    expect(form.querySelectorAll("select").length).toBe(6);
     expect([...cogs.options].map((o) => o.textContent)).toEqual(["Not chosen", "5100 COGS"]);
   });
   it("posts a month and shows what went in; shows the refusal otherwise", async () => {

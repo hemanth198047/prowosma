@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { invPostMonth, invPostingAccounts, invPostingHistory, invSavePostingAccounts } from "../api/ops";
 import { getAccounts } from "../api/accounting";
 
-const FIELDS = [["stockAccountId", "Stock account (asset)", "ASSET"], ["clearingAccountId", "Stock clearing account (goods received, not yet billed)", "LIABILITY"],
-  ["cogsAccountId", "Cost of goods account (expense)", "EXPENSE"], ["adjustmentAccountId", "Stock count adjustment account (expense)", "EXPENSE"]];
+const FIELDS = [["stockAccountId", "Stock account (asset)", ["ASSET"]], ["clearingAccountId", "Stock clearing account (goods received, not yet billed)", ["LIABILITY"]],
+  ["cogsAccountId", "Cost of goods account (expense)", ["EXPENSE"]], ["adjustmentAccountId", "Stock count adjustment account (expense)", ["EXPENSE"]],
+  ["wipAccountId", "Work in progress account (asset, only if you make goods)", ["ASSET"]], ["conversionAccountId", "Production costs applied account (credited with labour and overhead)", ["EXPENSE", "LIABILITY"]]];
 const lastMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString().slice(0, 7); };
 const say = (x, f) => x?.response?.data?.message || f;
 
@@ -33,9 +34,9 @@ export default function StockPosting() {
     <details className="crm-panel">
       <summary>Post stock to accounting</summary>
       <form aria-label="Stock posting accounts" onSubmit={save}>
-        {FIELDS.map(([k, label, root]) => (
+        {FIELDS.map(([k, label, roots]) => (
           <label key={k}>{label}<select value={pick[k] || ""} onChange={(e) => setPick({ ...pick, [k]: e.target.value })}><option value="">Not chosen</option>
-            {state.accounts.filter((a) => a.rootType === root).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
+            {state.accounts.filter((a) => roots.includes(a.rootType)).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>
         ))}
         <button className="btn" type="submit">Save accounts</button>
       </form>

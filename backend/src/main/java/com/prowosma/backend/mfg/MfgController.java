@@ -14,8 +14,9 @@ import java.util.Map;
 public class MfgController {
     private final OpsContext context;
     private final MfgService svc;
+    private final MfgPosting posting;
 
-    public MfgController(OpsContext context, MfgService svc) { this.context = context; this.svc = svc; }
+    public MfgController(OpsContext context, MfgService svc, MfgPosting posting) { this.context = context; this.svc = svc; this.posting = posting; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.MFG); }
 
     @GetMapping("/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
@@ -31,6 +32,7 @@ public class MfgController {
     @GetMapping("/orders") public List<Map<String, Object>> orders(Authentication a, @RequestParam(required = false) String status) { return svc.orders(ctx(a), status); }
     @PostMapping("/orders") public ResponseEntity<Map<String, Object>> create(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.createOrder(ctx(a), b)); }
     @GetMapping("/orders/{id}") public Map<String, Object> get(Authentication a, @PathVariable String id) { return svc.getOrder(ctx(a), id); }
+    @PostMapping("/orders/{id}/post") public Map<String, Object> post(Authentication a, @PathVariable String id) { return posting.postConversion(ctx(a), id); }
     @PostMapping("/orders/{id}/release") public Map<String, Object> release(Authentication a, @PathVariable String id) { return svc.release(ctx(a), id); }
     @PostMapping("/orders/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id) { return svc.cancel(ctx(a), id); }
     @PostMapping("/orders/{id}/consume") public Map<String, Object> consume(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.consume(ctx(a), id, b); }

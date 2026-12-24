@@ -26,11 +26,13 @@ import java.util.*;
  * Receipts: stock account debited, a stock clearing account credited (the supplier bill should be booked against that clearing account).
  * Issues: cost-of-goods account debited, stock account credited, at the average cost recorded on each movement.
  * Count adjustments: stock account against an adjustment account. Transfers between warehouses move no value, so they are not posted.
+ * Movements made by a production order (consumption and finished goods) go to the work-in-progress account instead of cost of goods / clearing.
  * Months are UTC calendar months. Nothing is posted for a month that has not ended.
  */
 @Service
 public class InvPosting {
-    static final String SETTINGS = "inv_settings", POSTINGS = "inv_postings";
+    static final String SETTINGS = "inv_settings", POSTINGS = "inv_postings", MFG_ORDERS = "mf_orders";
+    static final List<String> KEYS = List.of("stockAccountId", "clearingAccountId", "cogsAccountId", "adjustmentAccountId", "wipAccountId", "conversionAccountId");
     private final MongoTemplate mongo;
     private final OpsStore store;
     private final AccContext accCtx;
@@ -43,7 +45,7 @@ public class InvPosting {
     public Map<String, Object> accounts(OpsContext.Ctx c) {
         Document d = mongo.findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
         Map<String, Object> m = new LinkedHashMap<>();
-        for (String k : List.of("stockAccountId", "clearingAccountId", "cogsAccountId", "adjustmentAccountId")) m.put(k, d == null ? null : d.getString(k));
+        for (String k : KEYS) m.put(k, d == null ? null : d.getString(k));
         return m;
     }
 
@@ -51,7 +53,7 @@ public class InvPosting {
         c.requireManager();
         Document d = new Document("_id", c.org()).append("organizationId", c.org()).append("updatedBy", c.email()).append("updatedAt", new Date());
         List<String> vals = new ArrayList<>();
-        for (String k : List.of("stockAccountId", "clearingAccountId", "cogsAccountId", "adjustmentAccountId")) {
+        for (String k : KEYS) {
             String v = str(b.get(k));
             if (v.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid.");
             d.put(k, v.isEmpty() ? null : v);
@@ -84,10 +86,20 @@ public class InvPosting {
         Document done = mongo.findOne(Query.query(Criteria.where("_id").is(recordId)), Document.class, POSTINGS);
         if (done != null) return Map.of("month", month.toString(), "posted", false, "alreadyPosted", true, "entryId", String.valueOf(done.getString("entryId")));
         Instant from = month.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC), to = month.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        String wip = (String) acc.get("wipAccountId");
+        java.util.Set<String> moNumbers = new HashSet<>();
+        for (Document o : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())), Document.class, MFG_ORDERS)) if (o.getString("number") != null) moNumbers.add(o.getString("number"));
+        BigDecimal wipIn = BigDecimal.ZERO, wipOut = BigDecimal.ZERO;
         BigDecimal received = BigDecimal.ZERO, issued = BigDecimal.ZERO, gain = BigDecimal.ZERO, loss = BigDecimal.ZERO; int count = 0;
         for (InvMovement m : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("at").gte(from).lt(to)), InvMovement.class)) {
             if (m.getQuantity() == null || m.getUnitCost() == null) continue;
             BigDecimal v = m.getQuantity().multiply(m.getUnitCost());
+            boolean production = m.getReference() != null && moNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Production");
+            if (production && ("RECEIPT".equals(m.getType()) || "ISSUE".equals(m.getType()))) {
+                if (wip == null) throw OpsException.conflict("WIP_ACCOUNT_MISSING", "Production movements exist in " + month + ". Choose the work-in-progress account first.");
+                if ("ISSUE".equals(m.getType())) wipIn = wipIn.add(v.negate()); else wipOut = wipOut.add(v);
+                count++; continue;
+            }
             switch (m.getType()) {
                 case "RECEIPT" -> { received = received.add(v); count++; }
                 case "ISSUE" -> { issued = issued.add(v.negate()); count++; }
@@ -101,16 +113,22 @@ public class InvPosting {
         BigDecimal z = BigDecimal.ZERO;
         if (received.signum() > 0) { lines.add(new JournalRules.LineIn(stock, received, z, "Goods received")); lines.add(new JournalRules.LineIn(clearing, z, received, "Goods received")); }
         if (issued.signum() > 0) { lines.add(new JournalRules.LineIn(cogs, issued, z, "Goods issued")); lines.add(new JournalRules.LineIn(stock, z, issued, "Goods issued")); }
+        wipIn = wipIn.setScale(2, RoundingMode.HALF_UP); wipOut = wipOut.setScale(2, RoundingMode.HALF_UP);
+        if (wipIn.signum() > 0) { lines.add(new JournalRules.LineIn(wip, wipIn, z, "Materials into production")); lines.add(new JournalRules.LineIn(stock, z, wipIn, "Materials into production")); }
+        if (wipOut.signum() > 0) { lines.add(new JournalRules.LineIn(stock, wipOut, z, "Finished goods from production")); lines.add(new JournalRules.LineIn(wip, z, wipOut, "Finished goods from production")); }
         if (gain.signum() > 0) { lines.add(new JournalRules.LineIn(stock, gain, z, "Count gain")); lines.add(new JournalRules.LineIn(adj, z, gain, "Count gain")); }
         if (loss.signum() > 0) { lines.add(new JournalRules.LineIn(adj, loss, z, "Count loss")); lines.add(new JournalRules.LineIn(stock, z, loss, "Count loss")); }
         if (lines.isEmpty()) throw OpsException.conflict("NOTHING_TO_POST", "No stock value moved in " + month + ".");
         try {
             var e = journals.postSystem(accCtx.of(c.email()), "INVENTORY", month.atEndOfMonth().toString(), label, month.toString(), "inv-post:" + recordId, lines);
             mongo.save(new Document("_id", recordId).append("organizationId", c.org()).append("month", month.toString()).append("received", received.toPlainString()).append("issued", issued.toPlainString())
-                    .append("countGain", gain.toPlainString()).append("countLoss", loss.toPlainString()).append("movements", count).append("entryId", e.getId()).append("entryLabel", e.getLabel())
+                    .append("wipIn", wipIn.toPlainString()).append("wipOut", wipOut.toPlainString()).append("countGain", gain.toPlainString()).append("countLoss", loss.toPlainString()).append("movements", count).append("entryId", e.getId()).append("entryLabel", e.getLabel())
                     .append("postedBy", c.email()).append("postedAt", new Date()), POSTINGS);
             store.audit(c, "inventory", "posting", month.toString(), "POSTED", count + " movement(s)");
-            return Map.of("month", month.toString(), "posted", true, "alreadyPosted", false, "entryId", e.getId(), "received", received, "issued", issued, "countGain", gain, "countLoss", loss, "movements", count);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("month", month.toString()); out.put("posted", true); out.put("alreadyPosted", false); out.put("entryId", e.getId()); out.put("received", received); out.put("issued", issued);
+            out.put("wipIn", wipIn); out.put("wipOut", wipOut); out.put("countGain", gain); out.put("countLoss", loss); out.put("movements", count);
+            return out;
         } catch (AccException ex) {
             throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage());
         }

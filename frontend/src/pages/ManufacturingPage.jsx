@@ -44,7 +44,7 @@ export default function ManufacturingPage() {
   );
 }
 
-function OrderDetail({ id, manager, close }) {
+export function OrderDetail({ id, manager, close }) {
   const [state, reload] = usePage(() => api.mfOrder(id), [id]);
   const [run, busy] = useRun(reload);
   const o = state.data;
@@ -56,6 +56,7 @@ function OrderDetail({ id, manager, close }) {
       <button className="btn btn-secondary" type="button" onClick={close}>Close</button>
       {manager && <p>
         {o.status === "DRAFT" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "release"), "Released. Components are held.")}>Release (hold components)</button>}
+        {o.status === "DONE" && (o.postedEntryId ? <span className="muted">Conversion cost posted: {o.postedEntryLabel}. </span> : <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "post"), "Conversion cost posted to accounting.")}>Post cost to accounting</button>)}
         {["DRAFT", "RELEASED"].includes(o.status) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "cancel"), "Cancelled.")}>Cancel</button>}
         {o.status === "IN_PROGRESS" && <button className="btn" type="button" disabled={busy} onClick={() => { let body = {}; if (o.trackSerials) { const s = window.prompt("Serial numbers, separated by commas"); if (!s) return; body = { serials: s.split(",").map((x) => x.trim()).filter(Boolean) }; } run(() => api.mfOrderAct(id, "complete", body), "Completed. Finished goods are in stock."); }}>Complete</button>}
       </p>}
