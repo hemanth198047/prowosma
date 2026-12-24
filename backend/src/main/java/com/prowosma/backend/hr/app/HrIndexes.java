@@ -78,6 +78,7 @@ public class HrIndexes {
             mongo.indexOps("hr_work_plans").ensureIndex(on(false, "organizationId", "date"));
             mongo.indexOps("hr_successors").ensureIndex(on(true, "organizationId", "designationId", "employeeId"));
             mongo.indexOps("hr_disciplinary").ensureIndex(on(false, "organizationId", "employeeId", "createdAt"));
+            mongo.indexOps("hr_exit_interviews").ensureIndex(on(true, "organizationId", "employeeId"));
             mongo.indexOps("hr_helpdesk").ensureIndex(on(false, "organizationId", "raisedById", "updatedAt"));
             mongo.indexOps("hr_helpdesk").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("hr_grievances").ensureIndex(on(false, "organizationId", "raisedById", "createdAt"));

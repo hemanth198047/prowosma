@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
 import DocumentsSection from "./DocumentsSection";
+import ExitInterviewSection from "./ExitInterviewSection";
 import PromotionsSection from "./PromotionsSection";
 import SkillsSection from "./SkillsSection";
 
@@ -126,6 +127,7 @@ export default function EmployeeView() {
       <PromotionsSection employeeId={id} admin={admin} onChanged={load} />
       <DocumentsSection employeeId={id} admin={admin} />
       <ChecklistsSection employeeId={id} admin={admin} />
+      <ExitInterviewSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       {history && (
         <section aria-label="Employment history">
           <h3>History</h3>

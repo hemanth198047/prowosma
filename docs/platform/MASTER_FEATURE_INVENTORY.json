@@ -898,7 +898,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": ""
+      "limitations": "RECONCILED 2026-12-24 (row was stale): bank statement import and reconciliation exist (AccStatements, AccReconciliations) with AccountingReconciliationApiTest. Not re-reviewed in depth."
     },
     {
       "id": "HR-001",
@@ -1050,7 +1050,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Exit record plus offboarding/clearance checklists. No exit interview forms, final settlement, asset tracking or automatic start on exit."
+      "limitations": "Exit record plus offboarding/clearance checklists. Exit interview added 2026-12-24: one per leaver, HR only, main reason, would recommend/return, comments; the anonymous summary stays hidden below 5 interviews (summary is API only, no screen yet). No final settlement link, asset tracking or automatic start on exit."
     },
     {
       "id": "HR-009",
@@ -1080,7 +1080,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Upload, list, download and remove with type allow-list, 10 MB limit, authorised download by document id. No versions, expiry dates, bulk upload, or employee upload."
+      "limitations": "Upload, list, download and remove with type allow-list, 10 MB limit, authorised download. Expiry dates added 2026-12-24: set on upload or later, cleared, and an HR list of documents expired or expiring within 30-365 days (leavers excluded). No reminders are sent, no versions, bulk upload or employee upload."
     },
     {
       "id": "HR-011",
@@ -1155,7 +1155,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "code only, not tested",
-      "limitations": "Announcements and policies scoped to everyone, department, location or employment type; policy acknowledgment per version with who-has-not list. No helpdesk tickets, no read receipts for announcements, no notifications. CODE ONLY, NOT TESTED."
+      "limitations": "Announcements and policies scoped to everyone, department, location, type or designation; acknowledgment per version. Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn it is, close; visible to the asker and HR only. No assignment to a named HR person, SLA, attachments or e-mail notification."
     },
     {
       "id": "HR-016",
@@ -1245,7 +1245,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "code only, not tested",
-      "limitations": "Confidential grievance cases visible only to the raiser and HR (HR cannot work their own); append-only notes; status flow with required resolution. No disciplinary records, no anonymous reporting, no SLA or escalation. CODE ONLY, NOT TESTED."
+      "limitations": "Confidential grievance cases visible only to the raiser and HR; append-only notes. Disciplinary records added 2026-12-24: HR drafts, issues; the person sees issued ones only, can acknowledge (not agreement) or appeal; HR upholds or withdraws with a written reason; issued records are never deleted; HR cannot handle records about themselves. No anonymous reporting, no single-approver separation (one HR admin can draft and issue), no linkage to payroll or termination. NOTE: the grievance code has no automated test."
     },
     {
       "id": "HR-022",

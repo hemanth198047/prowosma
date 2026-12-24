@@ -209,3 +209,6 @@ export const raiseHelpdesk = (body) => client.post("/hr/helpdesk", body).then(un
 export const getHelpdesk = (scope, status) => client.get("/hr/helpdesk", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
 export const replyHelpdesk = (id, message) => client.post(`/hr/helpdesk/${id}/reply`, { message }).then(unwrap);
 export const closeHelpdesk = (id) => client.post(`/hr/helpdesk/${id}/close`).then(unwrap);
+export const getExitInterview = (id) => client.get(`/hr/employees/${id}/exit-interview`).then(unwrap);
+export const saveExitInterview = (id, body) => client.put(`/hr/employees/${id}/exit-interview`, body).then(unwrap);
+export const getExitSummary = () => client.get("/hr/exit-interviews/summary").then(unwrap);

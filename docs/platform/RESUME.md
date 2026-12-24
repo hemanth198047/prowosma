@@ -78,3 +78,9 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Not done: browser/real MongoDB/load/security run; nothing viewed on screen.
 - Last completed feature ID: ACC-011 (partial). Next: full suite run, advisor review, final report.
 
+## Checkpoint 2026-12-24 (HR batch after ACC-011)
+- Added: HR-010 document expiry and expiring list; HR-021 disciplinary records; HR-015 HR helpdesk; HR-008 exit interviews. ACC-020 row reconciled (bank reconciliation already existed).
+- New tests: HrDocumentExpiryApiTest 3, HrDisciplinaryApiTest 4, HrHelpdeskApiTest 3, HrExitInterviewApiTest 3; frontend HR suite 79 passed; vite build clean. Full suites to be rerun at the end of this batch.
+- Files: hr/app (HrDocuments, HrDisciplinaryRecords, HrHelpdesk, HrExitInterviews, HrIndexes), hr/model (HrDisciplinary, HrHelpdeskTicket, HrExitInterview, HrDocument), HrController; frontend pages/hr (DocumentsSection, ExpiringDocumentsSection, DisciplinarySection, HelpdeskSection, ExitInterviewSection, CasesView, EmployeeView, WorkforceView), api/hr.js.
+- Next: full suites, advisor, then remaining PARTIAL rows (see PENDING_FEATURES.md).
+
