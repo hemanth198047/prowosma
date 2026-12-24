@@ -26,6 +26,8 @@ public class PlatformController {
     @GetMapping("/deletions") public List<Map<String, Object>> deletions(Authentication a) { return svc.deletions(a.getName()); }
     @PostMapping("/deletions/{id}/approve") public Map<String, Object> approve(Authentication a, @PathVariable String id) { return svc.decideDeletion(a.getName(), id, true); }
     @PostMapping("/deletions/{id}/reject") public Map<String, Object> reject(Authentication a, @PathVariable String id) { return svc.decideDeletion(a.getName(), id, false); }
+    @GetMapping("/deletions/{id}/preview") public Map<String, Object> preview(Authentication a, @PathVariable String id) { return svc.deletionPreview(a.getName(), id); }
+    @PostMapping("/deletions/{id}/execute") public Map<String, Object> execute(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.executeDeletion(a.getName(), id, s(b, "confirm")); }
     @GetMapping("/plans") public List<Map<String, Object>> plans(Authentication a) { return svc.plans(a.getName()); }
     @PostMapping("/plans") public Map<String, Object> savePlan(Authentication a, @RequestBody Map<String, Object> b) { return svc.savePlan(a.getName(), b); }
     @GetMapping("/rollouts") public List<Map<String, Object>> rollouts(Authentication a) { return svc.rollouts(a.getName()); }
