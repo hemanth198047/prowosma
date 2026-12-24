@@ -44,3 +44,9 @@ State professional-tax slabs; income-tax slabs, rebate and cess for tax year 202
 Tested this batch: BI-010 (2), AI-010 (4), FRM-010 (3), BRD-010 (5), LMS-010 (4), PRF-010 (3), CTR-010 (3 pass, 1 disabled). SUP-010 and MKT-010 have unit tests only. EXP-010 and AST-010 already had API tests. No row moved to IMPLEMENTED: each still lists missing features in its limitations (SCORM, e-mail delivery, provider-backed signatures, etc.).
 - CTR-010 blocker: signing success path is unverified. `CrmContractDocs.sign` does `updateFirst` with `signers.$.status` after an `elemMatch` query. The in-memory test server rejects it ("positional operator did not find the match"). It probably works on real MongoDB but that is not proven; needs a real-MongoDB run. Test `signersSignInOrder...` is @Disabled until then.
 - Not tested at API level: SUP-010 service desk, MKT-010 marketing.
+
+## Partial-row pass, batch 5 leftovers and batch 7 (2026-12-24)
+Tested now, still PARTIAL (every row's stated gaps remain unbuilt): COM-010 chat extras (5), TIM-010 (6), AUT-010 (3), LCD-010 (4), PLN-010 (4), DEV-010 (5), SEC-010 (5), CMD-010 + FLW-010 (5, shared), FSV-010 (3), UI-010 DataGrid (11, jsdom).
+- Not tested at API level: COM-010 shop/POS (`ShopService`); MFG-010 and SUB-010 only have their earlier tests (evidence unchanged).
+- UI-010: DataGrid filter and group-by have no test; nothing viewed on a display.
+- No row moved to IMPLEMENTED. PARTIAL count remains 80 of 140.

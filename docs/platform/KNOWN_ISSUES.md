@@ -157,3 +157,5 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-108 (2026-12-24): KI-099 recurred: RecordMeetingPanel "asks the browser for the meeting tab WITH audio..." failed in 2 of 5 runs (one full run, one run of the file alone) and passed in the others, with no code change in between. It is an intermittent test, not a proven product defect, and it is still not fixed. A later full run passed 154/154 files.
 
 - KI-109 (2026-12-24): contract signing (CrmContractDocs.sign) fails under the in-memory MongoDB (positional operator after elemMatch). Unknown whether real MongoDB is affected; the success-path test is disabled until run against a real database.
+
+- Fixed 2026-12-24 (found by new tests): PlanService refused zero monthly amounts and negative/zero sensitivity steps (default steps could never run); SecGovService.openPrivacy burned a PR number when the request was refused. Note: acknowledging an unpublished policy returns 409 NOT_PUBLISHED.
