@@ -95,7 +95,7 @@ public class PlanService {
                 x.append("driverA", a).append("driverB", bb.isEmpty() ? null : bb).append("growthPercent", dec(Optional.ofNullable(num(l.get("growthPercent"), "Growth %", 4, true, false)).orElse(BigDecimal.ZERO))).append("startMonth", Optional.ofNullable(num(l.get("startMonth"), "Start month", 0, true, false)).orElse(BigDecimal.ONE).intValue());
             } else {
                 List<Object> raw = l.get("monthly") instanceof List<?> li ? new ArrayList<>(li) : List.of(); if (raw.size() != 12) throw OpsException.invalid("INVALID_MONTHS", "Line \"" + x.getString("name") + "\" needs 12 monthly amounts.");
-                List<org.bson.types.Decimal128> m = new ArrayList<>(); for (Object o : raw) m.add(dec(num(o, "Amount", 2, false, false)));
+                List<org.bson.types.Decimal128> m = new ArrayList<>(); for (Object o : raw) m.add(dec(num(o, "Amount", 2, true, false)));
                 x.append("monthly", m);
             }
             if (x.getString("type").equals("HIRING")) x.append("headcount", Optional.ofNullable(num(l.get("headcount"), "Headcount", 0, true, false)).orElse(BigDecimal.ONE).intValue()).append("startMonth", Optional.ofNullable(num(l.get("startMonth"), "Start month", 0, true, false)).orElse(BigDecimal.ONE).intValue());
@@ -108,7 +108,7 @@ public class PlanService {
     public Map<String, Object> setBreakEven(OpsContext.Ctx c, String id, String scenario, Map<String, Object> b) {
         Document d = editable(c, id); Document s = scenario(d, scenario);
         BigDecimal pct = num(b.get("variableCostPercent"), "Variable cost %", 2, false, false); if (pct.compareTo(BigDecimal.ZERO) < 0 || pct.compareTo(new BigDecimal("100")) >= 0) throw OpsException.invalid("INVALID_PERCENT", "Variable cost is 0 up to under 100 percent of sales.");
-        s.put("breakEven", new Document("fixedCostsPerMonth", dec(num(b.get("fixedCostsPerMonth"), "Fixed costs", 2, false, false))).append("variableCostPercent", dec(pct)));
+        s.put("breakEven", new Document("fixedCostsPerMonth", dec(num(b.get("fixedCostsPerMonth"), "Fixed costs", 2, true, false))).append("variableCostPercent", dec(pct)));
         savePlan(c, d); return OpsStore.view(d);
     }
 
@@ -117,7 +117,7 @@ public class PlanService {
         c.requireManager();
         Document d = store.get(c, PLANS, id, "plan"); if (month < 1 || month > 12) throw OpsException.invalid("INVALID_MONTH", "Month is 1 to 12.");
         Document act = d.get("actuals") instanceof Document a ? a : new Document();
-        act.put(String.valueOf(month), new Document("revenue", dec(num(b.get("revenue"), "Revenue", 2, false, false))).append("expense", dec(num(b.get("expense"), "Expenses", 2, false, false))).append("by", c.email()));
+        act.put(String.valueOf(month), new Document("revenue", dec(num(b.get("revenue"), "Revenue", 2, true, false))).append("expense", dec(num(b.get("expense"), "Expenses", 2, true, false))).append("by", c.email()));
         d.put("actuals", act); savePlan(c, d); return OpsStore.view(d);
     }
 
@@ -175,7 +175,7 @@ public class PlanService {
         BigDecimal base = bd(((Document) s.get("drivers")).get(k)), baseNet = (BigDecimal) compute(p, s, Map.of(), false).get("net");
         List<Map<String, Object>> out = new ArrayList<>();
         for (String st : (steps == null || steps.isBlank() ? "-20,-10,0,10,20" : steps).split(",")) {
-            BigDecimal pct = num(st.trim(), "Step", 2, false, false); if (pct.abs().compareTo(new BigDecimal("500")) > 0) throw OpsException.invalid("INVALID_STEP", "Steps are within ±500%.");
+            BigDecimal pct; try { pct = new BigDecimal(st.trim()).setScale(2, RoundingMode.HALF_UP); } catch (NumberFormatException e) { throw OpsException.invalid("INVALID_STEP", "Steps are percentages such as -10 or 20."); } if (pct.abs().compareTo(new BigDecimal("500")) > 0) throw OpsException.invalid("INVALID_STEP", "Steps are within ±500%.");
             BigDecimal v = base.multiply(BigDecimal.ONE.add(pct.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP))); BigDecimal net = (BigDecimal) compute(p, s, Map.of(k, v), false).get("net");
             out.add(Map.of("changePercent", pct, "driverValue", v.setScale(4, RoundingMode.HALF_UP), "net", net, "difference", net.subtract(baseNet)));
         }
