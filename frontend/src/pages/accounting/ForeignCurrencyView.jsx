@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { getAccounts, listExchangeRates, postForeignJournal, revalueForeign, setExchangeRate } from "../../api/accounting";
+import { getAccounts, importExchangeRates, listExchangeRates, postForeignJournal, revalueForeign, setExchangeRate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const msg = (err, fallback) => err?.response?.data?.message || fallback;
@@ -17,6 +17,8 @@ export default function ForeignCurrencyView() {
   const [entry, setEntry] = useState({ currency: "", date: today(), memo: "", debitAccount: "", creditAccount: "", amount: "" });
   const [rev, setRev] = useState({ currency: "", asOf: today(), gainLoss: "", reverseOn: "" });
   const [result, setResult] = useState(null);
+  const [imp, setImp] = useState({ csv: "", source: "" });
+  const [impResult, setImpResult] = useState(null);
 
   const load = useCallback(async () => {
     try { setError(false); const [r, a] = await Promise.all([listExchangeRates(), getAccounts()]); setRates(r); setAccounts(a.filter((x) => !x.group)); }
@@ -28,6 +30,15 @@ export default function ForeignCurrencyView() {
     e.preventDefault();
     try { await setExchangeRate({ ...rate, currency: rate.currency.toUpperCase(), rate: rate.rate }); show("Rate saved.", "success"); setRate({ ...rate, rate: "", source: "" }); load(); }
     catch (err) { show(msg(err, "The rate wasn't saved."), "error"); }
+  }
+  async function importRates(e) {
+    e.preventDefault();
+    try {
+      const r = await importExchangeRates({ csv: imp.csv, source: imp.source });
+      setImpResult(r);
+      if (!r.errors?.length) { show(`${r.imported} rate(s) saved, ${r.unchanged} already there.`, "success"); setImp({ csv: "", source: imp.source }); load(); }
+      else show("Nothing was imported. Fix the lines below and try again.", "error");
+    } catch (err) { setImpResult(null); show(msg(err, "The rates weren't imported."), "error"); }
   }
   async function postEntry(e) {
     e.preventDefault();
@@ -55,7 +66,7 @@ export default function ForeignCurrencyView() {
   const canPost = can("POST_JOURNAL"), canRate = can("MANAGE_ACCOUNTS");
   return (
     <div>
-      <p className="crm-muted">Rates need a source and are never guessed: an entry dated before the first rate, or more than 31 days after the latest one, is refused. Invoices, bills and payments are still in the workspace currency.</p>
+      <p className="crm-muted">Rates need a source and are never guessed: an entry dated before the first rate, or more than 31 days after the latest one, is refused.</p>
       {error && <p role="alert" className="crm-error">Couldn't load exchange rates.</p>}
       <h3>Exchange rates</h3>
       {canRate && (
@@ -66,6 +77,18 @@ export default function ForeignCurrencyView() {
           <label>Source<input value={rate.source} onChange={(e) => setRate({ ...rate, source: e.target.value })} required /></label>
           <button className="btn-primary" type="submit">Save rate</button>
         </form>
+      )}
+      {canRate && (
+        <details>
+          <summary>Import rates from a file</summary>
+          <form onSubmit={importRates} aria-label="Import exchange rates">
+            <p className="crm-muted">One rate per line as currency,date,rate (for example USD,2026-03-01,83.25). A header line is fine. If any line is wrong, nothing is saved.</p>
+            <label>Rates<textarea rows={6} value={imp.csv} onChange={(e) => setImp({ ...imp, csv: e.target.value })} required /></label>
+            <label>Source of these rates<input value={imp.source} onChange={(e) => setImp({ ...imp, source: e.target.value })} required /></label>
+            <button className="btn-primary" type="submit">Import rates</button>
+          </form>
+          {impResult?.errors?.length > 0 && <ul role="alert" className="crm-error">{impResult.errors.map((x) => <li key={x}>{x}</li>)}</ul>}
+        </details>
       )}
       <table className="crm-table">
         <thead><tr><th>Currency</th><th>Date</th><th>Rate</th><th>Source</th></tr></thead>

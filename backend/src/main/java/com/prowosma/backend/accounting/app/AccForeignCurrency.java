@@ -73,6 +73,57 @@ public class AccForeignCurrency {
         return r;
     }
 
+    /** What an import did. {@code errors} holds problems as "row 3: ..."; when it is not empty nothing was saved. */
+    public record ImportResult(int imported, int unchanged, List<String> errors) {}
+
+    /**
+     * Imports rates from CSV text: one rate per line as {@code currency,date,rate} (a header line is allowed). Every line is checked first and nothing is saved unless all are fine.
+     * A line that matches a rate already stored is skipped; one that differs from a stored rate is applied only if no entry has used that rate. The source is required once for the whole file.
+     */
+    public ImportResult importRates(AccContext.Ctx c, String csv, String source) {
+        c.require(AccAction.MANAGE_ACCOUNTS);
+        String src = source == null ? "" : source.trim();
+        if (src.length() < 3 || src.length() > 200) throw AccException.invalid("RATE_SOURCE", "Say where these rates come from (3 to 200 characters), for example the bank or the published rate.");
+        if (csv == null || csv.isBlank()) throw AccException.invalid("CSV", "Paste the rates, one per line: currency,date,rate.");
+        String[] rows = csv.split("\\R");
+        if (rows.length > 500) throw AccException.invalid("CSV", "Import at most 500 lines at a time.");
+        List<String> errors = new ArrayList<>();
+        List<String[]> ok = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < rows.length; i++) {
+            String line = rows[i].trim();
+            if (line.isEmpty()) continue;
+            String[] f = line.split("[,;\\t]");
+            if (i == 0 && f.length >= 3 && f[0].trim().equalsIgnoreCase("currency")) continue;       // header
+            String where = "row " + (i + 1) + ": ";
+            if (f.length != 3) { errors.add(where + "expected currency,date,rate"); continue; }
+            try {
+                String cur = foreign(c, f[0].trim());
+                String d = PostingGate.parse(f[1].trim(), "date").toString();
+                BigDecimal r = new BigDecimal(f[2].trim());
+                if (r.signum() <= 0) throw AccException.invalid("RATE", "The rate must be greater than zero.");
+                if (r.stripTrailingZeros().scale() > 8) throw AccException.invalid("RATE", "A rate can have at most 8 decimals.");
+                if (!seen.add(cur + "|" + d)) { errors.add(where + cur + " appears twice for " + d); continue; }
+                AccExchangeRate old = mongo.findOne(Query.query(org(c).and("currency").is(cur).and("date").is(d)), AccExchangeRate.class);
+                if (old != null && old.getRate().compareTo(r) != 0 && mongo.exists(Query.query(org(c).and("foreignCurrency").is(cur).and("rateDate").is(d)), AccJournalEntry.class)) {
+                    errors.add(where + "entries already use the " + cur + " rate for " + d + ", so it can't be changed"); continue;
+                }
+                ok.add(new String[]{cur, d, r.toPlainString(), old != null && old.getRate().compareTo(r) == 0 ? "same" : "apply"});
+            } catch (AccException | NumberFormatException ex) { errors.add(where + (ex instanceof AccException ? ex.getMessage() : "the rate isn't a number")); }
+            if (errors.size() >= 20) break;
+        }
+        if (!errors.isEmpty()) return new ImportResult(0, 0, errors);
+        if (ok.isEmpty()) throw AccException.invalid("CSV", "No rates found. Use one per line: currency,date,rate.");
+        int imported = 0, unchanged = 0;
+        for (String[] r : ok) {
+            if ("same".equals(r[3])) { unchanged++; continue; }
+            setRate(c, r[0], r[1], new BigDecimal(r[2]), src);
+            imported++;
+        }
+        audit.record(c, "EXCHANGE_RATES_IMPORTED", "EXCHANGE_RATE", null, Map.of("imported", imported, "unchanged", unchanged, "source", src));
+        return new ImportResult(imported, unchanged, List.of());
+    }
+
     public List<AccExchangeRate> rates(AccContext.Ctx c, String currency) {
         c.require(AccAction.READ);
         Criteria cr = org(c);

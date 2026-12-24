@@ -84,3 +84,8 @@ Backend full 1,495 tests, 0 failures, 1 skipped (BrowserE2EServer helper). Front
 - Files: hr/app (HrDocuments, HrDisciplinaryRecords, HrHelpdesk, HrExitInterviews, HrIndexes), hr/model (HrDisciplinary, HrHelpdeskTicket, HrExitInterview, HrDocument), HrController; frontend pages/hr (DocumentsSection, ExpiringDocumentsSection, DisciplinarySection, HelpdeskSection, ExitInterviewSection, CasesView, EmployeeView, WorkforceView), api/hr.js.
 - Next: full suites, advisor, then remaining PARTIAL rows (see PENDING_FEATURES.md).
 
+
+## Checkpoint 2026-12-24 (rate import)
+- ACC-011: CSV exchange-rate import (AccForeignCurrency.importRates, POST /api/accounting/exchange-rates/import, form on the foreign currency page). All-or-nothing; rows reported; a used rate cannot be changed; duplicates in a file refused.
+- Tests run: AccountingForeignInvoiceApiTest 16/16 (I had accidentally deleted 5 tests in an edit and restored them from 26a00483 before this run), ForeignCurrency.test.jsx 6/6, vite build clean. Full suites not rerun.
+- Next: per-party open balances by currency; exit-interview summary panel; HrGrievances API test; other no-input PARTIAL rows; then one full backend and one full frontend run.

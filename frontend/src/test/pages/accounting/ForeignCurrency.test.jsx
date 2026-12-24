@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), listExchangeRates: vi.fn(), setExchangeRate: vi.fn(), postForeignJournal: vi.fn(), revalueForeign: vi.fn(),
+  accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), listExchangeRates: vi.fn(), setExchangeRate: vi.fn(), importExchangeRates: vi.fn(), postForeignJournal: vi.fn(), revalueForeign: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -45,6 +45,22 @@ describe("Foreign currency", () => {
     fireEvent.change(inputs[3], { target: { value: "Bank statement" } });
     fireEvent.submit(form);
     await waitFor(() => expect(api.setExchangeRate).toHaveBeenCalledWith(expect.objectContaining({ currency: "USD", rate: "83.5", source: "Bank statement" })));
+  });
+
+  it("imports rates and shows each bad row when the file is refused", async () => {
+    api.importExchangeRates.mockResolvedValueOnce({ imported: 0, unchanged: 0, errors: ["row 2: the rate isn't a number"] });
+    app();
+    const form = await screen.findByRole("form", { name: "Import exchange rates", hidden: true });
+    fireEvent.change(form.querySelector("textarea"), { target: { value: "USD,2026-03-01,abc" } });
+    fireEvent.change(form.querySelector("input"), { target: { value: "RBI" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.importExchangeRates).toHaveBeenCalledWith({ csv: "USD,2026-03-01,abc", source: "RBI" }));
+    expect(await screen.findByText("row 2: the rate isn't a number")).toBeTruthy();
+    api.importExchangeRates.mockResolvedValueOnce({ imported: 1, unchanged: 0, errors: [] });
+    fireEvent.change(form.querySelector("textarea"), { target: { value: "USD,2026-03-01,83" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.importExchangeRates).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("row 2: the rate isn't a number")).toBeNull());
   });
 
   it("only offers income and expense accounts for gains and losses", async () => {

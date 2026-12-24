@@ -124,6 +124,8 @@ public class AccountingController {
     @PostMapping("/exchange-rates") public ResponseEntity<com.prowosma.backend.accounting.model.AccExchangeRate> setRate(Authentication a, @RequestBody RateBody b) {
         return ResponseEntity.status(HttpStatus.CREATED).body(fx.setRate(ctx(a), b.currency(), b.date(), b.rate(), b.source()));
     }
+    public record RateImportBody(String csv, String source) {}
+    @PostMapping("/exchange-rates/import") public AccForeignCurrency.ImportResult importRates(Authentication a, @RequestBody RateImportBody b) { return fx.importRates(ctx(a), b.csv(), b.source()); }
     @PostMapping("/journals/foreign")
     public ResponseEntity<AccJournalEntry> postForeign(Authentication a, @RequestBody ForeignPostBody b, @RequestHeader(value = "Idempotency-Key", required = false) String headerKey) {
         List<JournalRules.LineIn> lines = new ArrayList<>();

@@ -89,6 +89,7 @@ export const removeStatementLine = (id) => client.delete(`/accounting/statements
 
 // Foreign currency (ACC-011, journal level)
 export const listExchangeRates = (currency) => client.get("/accounting/exchange-rates", { params: currency ? { currency } : undefined }).then(unwrap);
+export const importExchangeRates = (body) => client.post("/accounting/exchange-rates/import", body).then(unwrap);
 export const setExchangeRate = (body) => client.post("/accounting/exchange-rates", body).then(unwrap);
 export const postForeignJournal = (body) => client.post("/accounting/journals/foreign", body).then(unwrap);
 export const revalueForeign = (body) => client.post("/accounting/fx/revalue", body).then(unwrap);
