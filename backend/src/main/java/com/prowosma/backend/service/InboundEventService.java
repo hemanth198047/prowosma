@@ -59,6 +59,7 @@ public class InboundEventService {
                 .findByTypeAndInboundTokenHash(source.integrationType(), InboundTokens.hash(token))
                 .filter(Integration::isEnabled)
                 .orElseThrow(InboundEventService::notFound);
+        com.prowosma.backend.config.TenantGate.require(integration.getOrganizationId());
 
         if (body == null || body.length == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Empty request body");
         if (body.length > MAX_BODY_BYTES) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");

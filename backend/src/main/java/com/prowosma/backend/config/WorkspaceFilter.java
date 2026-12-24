@@ -134,6 +134,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
     /** Cached for 15 seconds so the check costs almost nothing per request. A suspension takes effect within that time. */
     private final java.util.concurrent.ConcurrentHashMap<String, long[]> suspendedCache = new java.util.concurrent.ConcurrentHashMap<>();
     private boolean isSuspended(String workspaceId) {
+        if (TenantGate.available()) return TenantGate.isSuspended(workspaceId);
         long now = System.currentTimeMillis(); long[] hit = suspendedCache.get(workspaceId);
         if (hit != null && now - hit[1] < 15_000) return hit[0] == 1;
         boolean v;

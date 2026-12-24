@@ -268,6 +268,7 @@ public class ScheduleService {
     private SchType publicType(String publicId) {
         SchType t = publicId == null ? null : mongo.findOne(Query.query(Criteria.where("publicId").is(publicId).and("active").is(true)), SchType.class);
         if (t == null) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking page isn't available.");
+        com.prowosma.backend.config.TenantGate.require(t.getOrganizationId());
         return t;
     }
 
@@ -330,6 +331,7 @@ public class ScheduleService {
     public Map<String, Object> publicBookingInfo(String cancelToken) {
         SchBooking b = mongo.findOne(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))), SchBooking.class);
         if (b == null) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
+        com.prowosma.backend.config.TenantGate.require(b.getOrganizationId());
         SchType t = mongo.findOne(Query.query(Criteria.where("_id").is(b.getTypeId())), SchType.class);
         return Map.of("name", t == null ? "Appointment" : t.getName(), "start", b.getStart(), "end", b.getEnd(), "status", b.getStatus(), "publicId", t == null ? "" : t.getPublicId());
     }
@@ -337,6 +339,7 @@ public class ScheduleService {
     public void publicCancel(String cancelToken, String reason) {
         SchBooking b = mongo.findOne(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))), SchBooking.class);
         if (b == null) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
+        com.prowosma.backend.config.TenantGate.require(b.getOrganizationId());
         cancelBooking(b, b.getInviteeEmail(), str(reason));
     }
 

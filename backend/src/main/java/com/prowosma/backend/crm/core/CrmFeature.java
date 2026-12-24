@@ -22,6 +22,7 @@ public class CrmFeature {
     }
 
     public void require(String workspaceId) {
+        com.prowosma.backend.config.TenantGate.require(workspaceId);
         if (!isOn(workspaceId)) throw new CrmException(HttpStatus.NOT_FOUND, "FEATURE_DISABLED", "The CRM isn't turned on for this workspace. An admin can turn it on under Admin Centre → Feature flags (" + FLAG + ").");
     }
 }

@@ -99,8 +99,9 @@ public class CrmMarketingPlus {
             String[] parts = token.split("\\.", 2);
             String[] oe = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8).split("\n", 2);
             if (oe.length != 2 || !MessageDigest.isEqual(mac(oe[0], parts[0]).getBytes(StandardCharsets.UTF_8), parts[1].getBytes(StandardCharsets.UTF_8))) throw new IllegalArgumentException();
+            com.prowosma.backend.config.TenantGate.require(oe[0]);
             return oe;
-        } catch (RuntimeException e) { throw CrmException.notFound("unsubscribe link"); }
+        } catch (com.prowosma.backend.ops.OpsException e) { throw e; } catch (RuntimeException e) { throw CrmException.notFound("unsubscribe link"); }
     }
 
     public Map<String, Object> unsubView(String token) {
@@ -259,6 +260,7 @@ public class CrmMarketingPlus {
     private CrmLeadForm publicForm(String key) {
         CrmLeadForm f = key == null || key.length() < 10 || key.length() > 40 ? null : store.mongo().findOne(Query.query(Criteria.where("_id").is(key).and("enabled").is(true)), CrmLeadForm.class);
         if (f == null) throw CrmException.notFound("form");
+        com.prowosma.backend.config.TenantGate.require(f.getOrganizationId());
         return f;
     }
 

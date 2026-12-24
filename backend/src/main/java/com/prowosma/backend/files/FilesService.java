@@ -503,6 +503,7 @@ public class FilesService {
         if (token == null || token.length() < 20 || token.length() > 100) throw gone();
         FileShare s = mongo.findOne(Query.query(Criteria.where("tokenHash").is(hash(token))), FileShare.class);
         if (s == null || s.isRevoked() || s.getExpiresAt().isBefore(Instant.now()) || s.getFailedAttempts() >= 10 || s.getMaxDownloads() != null && s.getDownloads() >= s.getMaxDownloads()) throw gone();
+        com.prowosma.backend.config.TenantGate.require(s.getOrganizationId());
         return s;
     }
 

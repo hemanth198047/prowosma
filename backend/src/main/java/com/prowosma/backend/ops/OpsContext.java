@@ -45,7 +45,7 @@ public class OpsContext {
     }
 
     public boolean isOn(String org, String module) {
-        if (!serverEnabled || org == null) return false;
+        if (!serverEnabled || org == null || com.prowosma.backend.config.TenantGate.isSuspended(org)) return false;
         try { Document t = mongo.findOne(Query.query(Criteria.where("_id").is(org)), Document.class, "platform_tenants"); if (t != null && t.get("entitledModules") instanceof java.util.List<?> em && !em.contains(module)) return false; } catch (RuntimeException ignored) { /* no plan records: no limit */ }
         return configs.findByWorkspaceId(org).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get(module))).orElse(true);
     }

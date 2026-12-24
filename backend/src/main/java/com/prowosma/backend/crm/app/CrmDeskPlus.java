@@ -247,6 +247,7 @@ public class CrmDeskPlus {
     private CrmTicket byToken(String tok) {
         CrmTicket t = tok == null || tok.length() < 20 || tok.length() > 80 ? null : store.mongo().findOne(Query.query(Criteria.where("csatTokenHash").is(SignatureRules.sha256(tok))), CrmTicket.class);
         if (t == null || t.getCsatExpiresAt() == null || t.getCsatExpiresAt().isBefore(Instant.now())) throw CrmException.notFound("feedback link");
+        com.prowosma.backend.config.TenantGate.require(t.getOrganizationId());
         return t;
     }
 
@@ -271,6 +272,7 @@ public class CrmDeskPlus {
     public Map<String, Object> webSubmit(String formKey, Map<String, Object> b, String ip) {
         CrmDeskConfig c = formKey == null || formKey.length() < 16 ? null : store.mongo().findOne(Query.query(Criteria.where("webFormKey").is(formKey).and("webFormEnabled").is(true)), CrmDeskConfig.class);
         if (c == null) throw CrmException.notFound("support form");
+        com.prowosma.backend.config.TenantGate.require(c.getId());
         if (!s(b.get("website")).isEmpty()) return Map.of("received", true); // hidden field only bots fill in
         String name = s(b.get("name")), email = s(b.get("email")).toLowerCase(Locale.ROOT), subject = s(b.get("subject")), msg = s(b.get("message"));
         if (!EMAIL.matcher(email).matches() || email.length() > 200) throw CrmException.invalid("Enter a valid email address so we can reply.");

@@ -106,7 +106,7 @@ public class PlatformService {
         String by = need(email); if (!Set.of("ACTIVE", "SUSPENDED").contains(status)) throw OpsException.invalid("INVALID_STATUS", "Active or suspended."); if (!mongo.exists(Query.query(Criteria.where("_id").is(id)), Workspace.class)) throw OpsException.notFound("workspace");
         if (status.equals("SUSPENDED") && reason.length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Give a reason for suspending (5+ characters).");
         mongo.upsert(Query.query(Criteria.where("_id").is(id)), new Update().set("status", status).set("statusReason", reason.isEmpty() ? null : reason).set("statusBy", by).set("statusAt", new Date()).setOnInsert("createdAt", new Date()), "platform_tenants");
-        audit(by, status.equals("SUSPENDED") ? "SUSPEND" : "REACTIVATE", id, reason); return Map.of("id", id, "status", status, "note", "Users of that workspace are blocked within about 15 seconds. The owner can still sign in to other workspaces.");
+        com.prowosma.backend.config.TenantGate.forgetStatic(id); audit(by, status.equals("SUSPENDED") ? "SUSPEND" : "REACTIVATE", id, reason); return Map.of("id", id, "status", status, "note", "Users of that workspace are blocked within about 15 seconds. The owner can still sign in to other workspaces.");
     }
     /** Records a deletion request. A different owner must approve, and nothing is deleted by this product yet. */
     public Map<String, Object> requestDeletion(String email, String id, String reason) {

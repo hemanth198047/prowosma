@@ -226,6 +226,7 @@ public class FormService {
         if (key == null || key.length() < 16 || key.length() > 60) throw OpsException.notFound("form");
         Document d = store.mongo().findOne(Query.query(Criteria.where("key").is(key).and("visibility").is("PUBLIC").and("status").is("PUBLISHED")), Document.class, FORMS);
         if (d == null) throw OpsException.notFound("form");
+        com.prowosma.backend.config.TenantGate.require(d.getString("organizationId"));
         return d;
     }
 
