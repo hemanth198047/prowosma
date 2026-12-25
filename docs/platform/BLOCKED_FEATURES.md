@@ -50,3 +50,8 @@ Tested now, still PARTIAL (every row's stated gaps remain unbuilt): COM-010 chat
 - Not tested at API level: COM-010 shop/POS (`ShopService`); MFG-010 and SUB-010 only have their earlier tests (evidence unchanged).
 - UI-010: DataGrid filter and group-by have no test; nothing viewed on a display.
 - No row moved to IMPLEMENTED. PARTIAL count remains 80 of 140.
+
+## Unbuilt-pieces pass (2026-12-25), SAAS-010
+Built: public-route suspension, plan seat/storage/AI-call limits (new additions only), module rollout percentages, owner data export, guarded deletion, and the screens for them.
+Still not built or needing a decision: charging/billing history (payment provider and prices), upgrade/downgrade flows (billing rules), support management, custom domains (DNS/certificates), data-residency routing (infrastructure). Deletion is switched off by default (`app.platform.deletion-enabled`); turning it on in production is the owner's decision.
+Not touched: MOB-010 (needs real devices), I18N-010 (needs native review), INT-010 (needs provider credentials and verification), PERF-010 (needs a load environment). Remaining untested pieces: AI-call limit, suspension on shop/CRM/files/inbound paths.

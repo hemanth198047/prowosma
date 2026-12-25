@@ -170,3 +170,6 @@ Added tests: AutomationHubApiTest, SchedulePlanApiTest, ChatExtrasApiTest, LowCo
 
 ## Checkpoint 2026-12-24 (full suites)
 Full backend 1,710/0 failures/2 skipped; full frontend 1,623/0 failures. Remaining partial rows not yet reviewed: MOB-010, I18N-010, INT-010, SAAS-010, PERF-010 (all stated gaps are unbuilt features or need real devices/providers/load tests; SAAS has PlatformOwnersApiTest and PlatformSuspensionApiTest). PARTIAL still 80/140.
+
+## Checkpoint 2026-12-25 (SAAS-010 pieces)
+New: config/TenantGate (suspension, quotas, rollouts), platform/TenantData + TenantDataController, rollout and deletion endpoints, PlatformPage Releases tab, Admin Centre export card. Tests: SuspensionPublicRoutesApiTest, PlanQuotasApiTest, RolloutApiTest, TenantDataApiTest, TenantDeletion*ApiTest, PlatformReleases.test.jsx. Full suites run after this checkpoint: see TEST_STATUS.md. PARTIAL stays 80/140 (SAAS-010 still has unbuilt gaps).

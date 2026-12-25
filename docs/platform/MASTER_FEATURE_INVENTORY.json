@@ -2168,11 +2168,11 @@
       "name": "Platform owner console (owners from server setting only): workspace list, suspend/reactivate (enforced for signed-in users within 15 s), plans with module entitlements (enforced for the newer modules), coupons, trials, estimated recurring revenue, notices banner, audit, two-owner deletion request record, health",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "PlatformOwnersApiTest and PlatformSuspensionApiTest exist and pass (2026-12-24 full run); other platform features untested.",
+      "evidence": "PlatformOwnersApiTest, PlatformSuspensionApiTest, SuspensionPublicRoutesApiTest (1), PlanQuotasApiTest (2), RolloutApiTest (2), TenantDataApiTest (3), TenantDeletionSwitchApiTest (1), TenantDeletionGraceApiTest (1) pass in targeted runs 2026-12-24/25 (in-memory Mongo); PlatformReleases.test.jsx (2) passes (jsdom). Not run on a real MongoDB or viewed on a display.",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Not built: charging and billing history, upgrade/downgrade flows beyond plan assignment, quota enforcement for seats, storage and AI, customer health scoring beyond simple flags, support management, feature rollout percentages, custom domains, data-residency routing, tenant data export and actual deletion. Suspension does not block public forms or shop pages."
+      "limitations": "Built 2026-12-25: suspension also closes public forms, booking, shop, CRM links, shared files and inbound events; seat, storage and AI-call limits stop NEW additions only; module release percentages; owner-only data export (credentials left out by field name); guarded deletion (off by default, approved request, grace period, suspended workspace, id typed back). Not built: charging and billing history, upgrade/downgrade beyond plan assignment, health scoring beyond flags, support management, custom domains, data-residency routing. Not tested: AI-call limit, shop/CRM/files/inbound suspension paths, export of file blobs, deletion on real MongoDB. Deletion and export skip files outside the file library and records with no workspace key. Deletion has never been run on real data."
     },
     {
       "id": "PERF-010",
