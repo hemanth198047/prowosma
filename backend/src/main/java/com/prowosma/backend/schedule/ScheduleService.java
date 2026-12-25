@@ -307,41 +307,62 @@ public class ScheduleService {
     }
 
     /** Books a start time the public page offered. Nothing is emailed: the confirmation page shows the time and a private cancel link. */
-    public Map<String, Object> publicBook(String publicId, String startIso, String name, String email, String note) {
+    public Map<String, Object> publicBook(String publicId, String startIso, String name, String email, String note) { return publicBook(publicId, startIso, name, email, note, 1); }
+
+    /** As above, repeating every week for up to 12 weeks (same host, same time of day in UTC). All weeks are booked or none: if any week is taken, nothing is kept. One private link cancels the whole series. */
+    public Map<String, Object> publicBook(String publicId, String startIso, String name, String email, String note, int repeatWeeks) {
+        if (repeatWeeks < 1 || repeatWeeks > 12) throw OpsException.invalid("INVALID_REPEAT", "A booking can repeat for 1 to 12 weeks.");
         SchType t = publicType(publicId);
         Instant start; try { start = Instant.parse(str(startIso)); } catch (RuntimeException e) { throw OpsException.invalid("INVALID_TIME", "Choose one of the times offered."); }
         String n = str(name), em = str(email).toLowerCase(Locale.ROOT), nt = str(note);
         if (n.isEmpty() || n.length() > 100) throw OpsException.invalid("INVALID_NAME", "Enter your name."); if (!em.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || em.length() > 254) throw OpsException.invalid("INVALID_EMAIL", "Enter a valid email."); if (nt.length() > 500) throw OpsException.invalid("INVALID_NOTE", "The note is at most 500 characters.");
-        if (mongo.count(Query.query(Criteria.where("organizationId").is(t.getOrganizationId()).and("typeId").is(t.getId()).and("inviteeEmail").is(em).and("status").is("CONFIRMED").and("start").gte(Instant.now())), SchBooking.class) >= 3) throw OpsException.conflict("TOO_MANY", "You already have 3 upcoming bookings for this.");
+        if (mongo.count(Query.query(Criteria.where("organizationId").is(t.getOrganizationId()).and("typeId").is(t.getId()).and("inviteeEmail").is(em).and("status").is("CONFIRMED").and("start").gte(Instant.now())), SchBooking.class) + repeatWeeks - 1 >= (repeatWeeks > 1 ? 24 : 3)) throw OpsException.conflict("TOO_MANY", repeatWeeks > 1 ? "That would be more than 24 upcoming bookings for this." : "You already have 3 upcoming bookings for this.");
         LocalDate day = start.atZone(ZoneOffset.UTC).toLocalDate();
         List<String> candidates = new ArrayList<>();
         for (String host : t.getHosts()) if (hostSlots(t, host, day.minusDays(1), day.plusDays(1)).contains(start)) candidates.add(host);
         candidates.sort(Comparator.comparingLong(h -> upcoming(t.getOrganizationId(), h)));
         String tok = token(24);
+        String series = UUID.randomUUID().toString();
         for (String host : candidates) {
-            SchBooking b = new SchBooking(); b.setId(UUID.randomUUID().toString()); b.setOrganizationId(t.getOrganizationId()); b.setKind("APPOINTMENT"); b.setSubject(host); b.setTypeId(t.getId()); b.setStart(start); b.setEnd(start.plus(t.getDurationMin(), ChronoUnit.MINUTES)); b.setInviteeName(n); b.setInviteeEmail(em); b.setNote(nt.isEmpty() ? null : nt); b.setCancelTokenHash(sha(tok)); b.setCreatedAt(Instant.now());
-            if (!claim(b, b.getEnd().plus(t.getBufferMin(), ChronoUnit.MINUTES))) continue;
-            try { mongo.insert(b); } catch (RuntimeException e) { mongo.remove(Query.query(Criteria.where("bookingId").is(b.getId())), SchLock.class); throw e; }
+            List<SchBooking> made = new ArrayList<>(); boolean ok = true;
+            for (int w = 0; w < repeatWeeks && ok; w++) {
+                Instant at = start.plus(7L * w, ChronoUnit.DAYS);
+                if (w > 0) { LocalDate d = at.atZone(ZoneOffset.UTC).toLocalDate(); if (!hostSlots(t, host, d.minusDays(1), d.plusDays(1)).contains(at)) { ok = false; break; } }
+                SchBooking b = new SchBooking(); b.setId(UUID.randomUUID().toString()); b.setOrganizationId(t.getOrganizationId()); b.setKind("APPOINTMENT"); b.setSubject(host); b.setTypeId(t.getId());
+                b.setStart(at); b.setEnd(at.plus(t.getDurationMin(), ChronoUnit.MINUTES)); b.setInviteeName(n); b.setInviteeEmail(em); b.setNote(nt.isEmpty() ? null : nt); b.setCancelTokenHash(sha(tok)); b.setCreatedAt(Instant.now());
+                if (repeatWeeks > 1) b.setSeriesId(series);
+                if (!claim(b, b.getEnd().plus(t.getBufferMin(), ChronoUnit.MINUTES))) { ok = false; break; }
+                try { mongo.insert(b); } catch (RuntimeException e) { mongo.remove(Query.query(Criteria.where("bookingId").is(b.getId())), SchLock.class); for (SchBooking m : made) undo(m); throw e; }
+                made.add(b);
+            }
+            if (!ok) { for (SchBooking m : made) undo(m); continue; }
+            SchBooking b = made.get(0);
             Map<String, Object> out = new LinkedHashMap<>(); out.put("start", b.getStart()); out.put("end", b.getEnd()); out.put("name", t.getName()); out.put("cancelPath", "/booking/cancel/" + tok); out.put("cancelToken", tok);
+            out.put("occurrences", made.stream().map(SchBooking::getStart).toList());
             return out;
         }
         throw OpsException.conflict("SLOT_TAKEN", "That time is no longer available. Please choose another.");
     }
 
     public Map<String, Object> publicBookingInfo(String cancelToken) {
-        SchBooking b = mongo.findOne(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))), SchBooking.class);
-        if (b == null) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
+        List<SchBooking> all = mongo.find(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))).with(Sort.by("start")), SchBooking.class);
+        if (all.isEmpty()) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
+        SchBooking b = all.get(0);
         com.prowosma.backend.config.TenantGate.require(b.getOrganizationId());
         SchType t = mongo.findOne(Query.query(Criteria.where("_id").is(b.getTypeId())), SchType.class);
-        return Map.of("name", t == null ? "Appointment" : t.getName(), "start", b.getStart(), "end", b.getEnd(), "status", b.getStatus(), "publicId", t == null ? "" : t.getPublicId());
+        List<Map<String, Object>> occ = new ArrayList<>(); for (SchBooking x : all) occ.add(Map.of("start", x.getStart(), "status", x.getStatus()));
+        String status = all.stream().anyMatch(x -> "CONFIRMED".equals(x.getStatus())) ? "CONFIRMED" : "CANCELLED";
+        return Map.of("name", t == null ? "Appointment" : t.getName(), "start", b.getStart(), "end", b.getEnd(), "status", status, "publicId", t == null ? "" : t.getPublicId(), "occurrences", occ);
     }
 
     public void publicCancel(String cancelToken, String reason) {
-        SchBooking b = mongo.findOne(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))), SchBooking.class);
-        if (b == null) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
-        com.prowosma.backend.config.TenantGate.require(b.getOrganizationId());
-        cancelBooking(b, b.getInviteeEmail(), str(reason));
+        List<SchBooking> all = mongo.find(Query.query(Criteria.where("cancelTokenHash").is(sha(str(cancelToken)))), SchBooking.class);
+        if (all.isEmpty()) throw new OpsException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "This booking isn't available.");
+        com.prowosma.backend.config.TenantGate.require(all.get(0).getOrganizationId());
+        for (SchBooking b : all) if (!b.getEnd().isBefore(Instant.now())) cancelBooking(b, b.getInviteeEmail(), str(reason));
     }
+
+    private void undo(SchBooking b) { mongo.remove(Query.query(Criteria.where("_id").is(b.getId())), SchBooking.class); mongo.remove(Query.query(Criteria.where("bookingId").is(b.getId())), SchLock.class); }
 
     private void cancelBooking(SchBooking b, String by, String reason) {
         if (mongo.findAndModify(Query.query(Criteria.where("_id").is(b.getId()).and("status").is("CONFIRMED")), new Update().set("status", "CANCELLED").set("cancelledBy", by).set("cancelReason", reason.isEmpty() ? null : reason.substring(0, Math.min(300, reason.length()))), SchBooking.class) == null) throw OpsException.conflict("ALREADY_CANCELLED", "That booking is already cancelled.");

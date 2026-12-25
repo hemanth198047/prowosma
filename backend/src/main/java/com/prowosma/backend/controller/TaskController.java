@@ -189,7 +189,10 @@ public class TaskController {
 
     // ── Time logs ─────────────────────────────────────────────
     @PostMapping("/{id}/timelogs")
-    public Task addTimeLog(@PathVariable String id, @RequestBody TimeLog timeLog) {
+    public Task addTimeLog(@PathVariable String id, @RequestBody TimeLog timeLog, Authentication auth) {
+        // time is always recorded for the person signing in, and a new entry can't claim to be invoiced already
+        if (auth != null) timeLog.setLoggedBy(auth.getName());
+        timeLog.setInvoiceId(null); timeLog.setCorrectedBy(null); timeLog.setCorrectionReason(null);
         return taskService.addTimeLog(id, timeLog);
     }
 

@@ -26,6 +26,8 @@ public class SchBooking {
     private String note;
     private String reservedBy;
     private String cancelTokenHash;
+    /** Set on every booking made by one repeating request. */
+    private String seriesId;
     private String cancelledBy;
     private String cancelReason;
     private Instant createdAt;

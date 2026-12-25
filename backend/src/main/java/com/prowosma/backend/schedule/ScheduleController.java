@@ -20,6 +20,7 @@ public class ScheduleController {
     public ScheduleController(OpsContext context, ScheduleService svc) { this.context = context; this.svc = svc; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), ScheduleService.MODULE); }
+    private static int repeat(Object v) { try { return Integer.parseInt(String.valueOf(v)); } catch (NumberFormatException e) { throw com.prowosma.backend.ops.OpsException.invalid("INVALID_REPEAT", "A booking can repeat for 1 to 12 weeks."); } }
     private static String s(Map<String, Object> b, String k) { return b == null || b.get(k) == null ? null : String.valueOf(b.get(k)); }
 
     @GetMapping("/api/schedule/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager(), "email", ctx(a).email()); }
@@ -54,7 +55,7 @@ public class ScheduleController {
 
     @GetMapping("/api/public/booking/{publicId}") public Map<String, Object> page(@PathVariable String publicId) { return svc.publicPage(publicId); }
     @GetMapping("/api/public/booking/{publicId}/slots") public List<String> slots(@PathVariable String publicId, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return svc.publicSlots(publicId, from, to); }
-    @PostMapping("/api/public/booking/{publicId}/book") public ResponseEntity<Map<String, Object>> book(@PathVariable String publicId, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.publicBook(publicId, s(b, "start"), s(b, "name"), s(b, "email"), s(b, "note"))); }
+    @PostMapping("/api/public/booking/{publicId}/book") public ResponseEntity<Map<String, Object>> book(@PathVariable String publicId, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.publicBook(publicId, s(b, "start"), s(b, "name"), s(b, "email"), s(b, "note"), b != null && b.get("repeatWeeks") != null ? repeat(b.get("repeatWeeks")) : 1)); }
     @GetMapping("/api/public/booking/cancel/{token}") public Map<String, Object> bookingInfo(@PathVariable String token) { return svc.publicBookingInfo(token); }
     @PostMapping("/api/public/booking/cancel/{token}") public ResponseEntity<Void> publicCancel(@PathVariable String token, @RequestBody(required = false) Map<String, Object> b) { svc.publicCancel(token, s(b, "reason")); return ResponseEntity.noContent().build(); }
 }

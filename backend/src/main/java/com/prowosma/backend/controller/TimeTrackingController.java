@@ -3,6 +3,7 @@ package com.prowosma.backend.controller;
 import com.prowosma.backend.config.WorkspaceContext;
 import com.prowosma.backend.model.*;
 import com.prowosma.backend.repository.*;
+import com.prowosma.backend.timeplan.InvoiceFromTime;
 import com.prowosma.backend.util.PagedResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -23,6 +24,7 @@ public class TimeTrackingController {
     private final TeamMemberRepository  teamMemberRepository;
     private final InvoiceRepository     invoiceRepository;
     private final WorkspaceContext      workspaceContext;
+    private final InvoiceFromTime       invoiceFromTime;
 
     // ── Workspace-wide time report ────────────────────────────
     @GetMapping("/report")
@@ -158,8 +160,7 @@ public class TimeTrackingController {
 
     @PutMapping("/invoices/{id}")
     public Invoice updateInvoice(@PathVariable String id, @RequestBody Invoice updated) {
-        Invoice existing = invoiceRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Invoice not found: " + id));
+        Invoice existing = invoiceFromTime.mine(workspaceContext.getWorkspaceId(), id);
         if (updated.getStatus()      != null) existing.setStatus(updated.getStatus());
         if (updated.getClientName()  != null) existing.setClientName(updated.getClientName());
         if (updated.getClientEmail() != null) existing.setClientEmail(updated.getClientEmail());
@@ -171,64 +172,13 @@ public class TimeTrackingController {
 
     @DeleteMapping("/invoices/{id}")
     public Map<String, String> deleteInvoice(@PathVariable String id) {
-        invoiceRepository.deleteById(id);
+        invoiceFromTime.delete(workspaceContext.getWorkspaceId(), id);
         return Map.of("message", "Invoice deleted");
     }
 
     // ── Generate invoice from time logs ───────────────────────
     @PostMapping("/invoices/generate")
     public Invoice generateFromTimeLogs(@RequestBody Map<String, Object> req, Authentication auth) {
-        String orgId     = workspaceContext.getWorkspaceId();
-        String projId    = (String) req.get("projectId");
-        double rate      = req.get("hourlyRate") != null ? ((Number) req.get("hourlyRate")).doubleValue() : 0;
-        String client    = (String) req.getOrDefault("clientName", "");
-        String clientEmail = (String) req.getOrDefault("clientEmail", "");
-        double taxRate   = req.get("taxRate") != null ? ((Number) req.get("taxRate")).doubleValue() : 0;
-
-        List<Task> tasks = projId != null
-                ? taskRepository.findByProjectId(projId)
-                : taskRepository.findByOrganizationId(orgId,
-                    org.springframework.data.domain.PageRequest.of(0, 2000)).getContent();
-
-        Project project = projId != null ? projectRepository.findById(projId).orElse(null) : null;
-
-        List<Invoice.InvoiceLineItem> lineItems = new ArrayList<>();
-        for (Task task : tasks) {
-            if (task.getTimeLogs() == null) continue;
-            int taskMins = task.getTimeLogs().stream()
-                    .filter(TimeLog::isBillable).mapToInt(TimeLog::getMinutes).sum();
-            if (taskMins == 0) continue;
-            double taskRate = rate > 0 ? rate :
-                    task.getTimeLogs().stream().filter(TimeLog::isBillable)
-                            .mapToDouble(TimeLog::getHourlyRate).average().orElse(0);
-            Invoice.InvoiceLineItem li = new Invoice.InvoiceLineItem();
-            li.setTaskTitle(task.getTitle());
-            li.setDescription("Time logged: " + task.getTitle());
-            li.setMinutes(taskMins);
-            li.setHours(Math.round(taskMins / 60.0 * 100.0) / 100.0);
-            li.setHourlyRate(taskRate);
-            li.setAmount(Math.round(li.getHours() * taskRate * 100.0) / 100.0);
-            lineItems.add(li);
-        }
-
-        Invoice invoice = new Invoice();
-        invoice.setOrganizationId(orgId);
-        invoice.setProjectId(projId);
-        invoice.setProjectName(project != null ? project.getName() : "All Projects");
-        invoice.setClientName(client);
-        invoice.setClientEmail(clientEmail);
-        invoice.setTaxRate(taxRate);
-        invoice.setLineItems(lineItems);
-        invoice.setCreatedBy(auth.getName());
-        invoice.setIssuedAt(LocalDateTime.now());
-        invoice.setDueAt(LocalDateTime.now().plusDays(30));
-        long count = invoiceRepository.countByOrganizationId(orgId);
-        invoice.setInvoiceNumber("INV-" + String.format("%04d", count + 1));
-        double subtotal = lineItems.stream().mapToDouble(Invoice.InvoiceLineItem::getAmount).sum();
-        double tax      = Math.round(subtotal * taxRate / 100.0 * 100.0) / 100.0;
-        invoice.setSubtotal(Math.round(subtotal * 100.0) / 100.0);
-        invoice.setTaxAmount(tax);
-        invoice.setTotal(Math.round((subtotal + tax) * 100.0) / 100.0);
-        return invoiceRepository.save(invoice);
+        return invoiceFromTime.generate(workspaceContext.getWorkspaceId(), auth.getName(), req);
     }
 }

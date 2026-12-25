@@ -339,7 +339,10 @@ public class TaskService {
     public Task deleteTimeLog(String id, String timeLogId) {
         Task task = getById(id);
         if (task.getTimeLogs() != null) task.getTimeLogs().stream().filter(t -> t.getId().equals(timeLogId)).findFirst()
-                .ifPresent(t -> timesheetGuard.requireOpen(task.getOrganizationId(), t.getLoggedBy(), t.getLoggedAt()));
+                .ifPresent(t -> {
+                    if (t.getInvoiceId() != null) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "This time is on an invoice and can't be deleted.");
+                    timesheetGuard.requireOpen(task.getOrganizationId(), t.getLoggedBy(), t.getLoggedAt());
+                });
         task.getTimeLogs().removeIf(t -> t.getId().equals(timeLogId));
         task.setUpdatedAt(LocalDateTime.now());
         return taskRepository.save(task);

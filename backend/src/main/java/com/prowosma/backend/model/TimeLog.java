@@ -15,4 +15,9 @@ public class TimeLog {
     private String  taskId;             // denormalised for reporting
     private String  projectId;          // denormalised for reporting
     private LocalDateTime loggedAt = LocalDateTime.now();
+    /** Set when the time has been put on an invoice. Invoiced time can no longer be changed or deleted. */
+    private String invoiceId;
+    /** Set when someone corrected this entry: who, when and why (the first original values are kept in time_corrections). */
+    private String correctedBy;
+    private String correctionReason;
 }
