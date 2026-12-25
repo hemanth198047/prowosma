@@ -31,6 +31,7 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrDisciplinaryRecords discipline;
     private final com.prowosma.backend.hr.app.HrHelpdesk helpdesk;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSelfService self;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrBenefits benefits;
     private final com.prowosma.backend.hr.app.HrExitInterviews exits;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
     private final com.prowosma.backend.hr.app.HrPeopleGroups groups;
@@ -151,6 +152,17 @@ public class HrController {
     @PostMapping("/helpdesk") public ResponseEntity<Map<String, Object>> raiseHelpdesk(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(helpdesk.raise(ctx(a), b)); }
     @GetMapping("/helpdesk") public List<Map<String, Object>> helpdeskTickets(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return helpdesk.list(ctx(a), scope, status); }
     @PostMapping("/helpdesk/{id}/reply") public Map<String, Object> helpdeskReply(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return helpdesk.reply(ctx(a), id, b.get("message") == null ? null : String.valueOf(b.get("message"))); }
+    @GetMapping("/benefits/plans") public List<Map<String, Object>> benefitPlans(Authentication a) { return benefits.plans(ctx(a)); }
+    @PostMapping("/benefits/plans") public ResponseEntity<Map<String, Object>> addBenefitPlan(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(benefits.savePlan(ctx(a), null, b)); }
+    @PutMapping("/benefits/plans/{id}") public Map<String, Object> editBenefitPlan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return benefits.savePlan(ctx(a), id, b); }
+    @PostMapping("/benefits/plans/{id}/enrol") public ResponseEntity<Map<String, Object>> enrolBenefit(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return ResponseEntity.status(201).body(benefits.enrol(ctx(a), id, b == null ? Map.of() : b)); }
+    @GetMapping("/benefits/plans/{id}/roster") public Map<String, Object> benefitRoster(Authentication a, @PathVariable String id) { return benefits.roster(ctx(a), id); }
+    @GetMapping("/benefits/enrolments") public List<Map<String, Object>> benefitEnrolments(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String planId) { return benefits.enrolments(ctx(a), scope, planId); }
+    @PostMapping("/benefits/enrolments/{id}/end") public Map<String, Object> endBenefit(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return benefits.end(ctx(a), id, b); }
+    @GetMapping("/benefits/renewals") public List<Map<String, Object>> benefitRenewals(Authentication a, @RequestParam(defaultValue = "60") int days) { return benefits.renewals(ctx(a), days); }
+    @PostMapping("/benefits/claims") public ResponseEntity<Map<String, Object>> fileBenefitClaim(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(benefits.fileClaim(ctx(a), b)); }
+    @GetMapping("/benefits/claims") public List<Map<String, Object>> benefitClaims(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return benefits.claims(ctx(a), scope, status); }
+    @PostMapping("/benefits/claims/{id}/status") public Map<String, Object> decideBenefitClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return benefits.decideClaim(ctx(a), id, b); }
     @GetMapping("/self/home") public Map<String, Object> selfHome(Authentication a) { return self.home(ctx(a)); }
     @GetMapping("/self/team") public Map<String, Object> selfTeam(Authentication a, @RequestParam(defaultValue = "all") String view) { return self.team(ctx(a), view); }
     @PostMapping("/self/change-requests") public ResponseEntity<Map<String, Object>> submitChange(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(self.submit(ctx(a), b)); }

@@ -223,3 +223,15 @@ export const getChangeRequests = (scope, status) => client.get("/hr/self/change-
 export const submitChangeRequest = (body) => client.post("/hr/self/change-requests", body).then(unwrap);
 export const cancelChangeRequest = (id) => client.post(`/hr/self/change-requests/${id}/cancel`).then(unwrap);
 export const decideChangeRequest = (id, approve, note) => client.post(`/hr/self/change-requests/${id}/${approve ? "approve" : "reject"}`, { note }).then(unwrap);
+
+// Benefits and insurance (HR-019)
+export const getBenefitPlans = () => client.get("/hr/benefits/plans").then(unwrap);
+export const saveBenefitPlan = (id, body) => (id ? client.put(`/hr/benefits/plans/${id}`, body) : client.post("/hr/benefits/plans", body)).then(unwrap);
+export const enrolBenefit = (planId, body) => client.post(`/hr/benefits/plans/${planId}/enrol`, body || {}).then(unwrap);
+export const endBenefit = (id, body) => client.post(`/hr/benefits/enrolments/${id}/end`, body || {}).then(unwrap);
+export const getBenefitEnrolments = (scope, planId) => client.get("/hr/benefits/enrolments", { params: { scope, ...(planId ? { planId } : {}) } }).then(unwrap);
+export const getBenefitRoster = (planId) => client.get(`/hr/benefits/plans/${planId}/roster`).then(unwrap);
+export const getBenefitRenewals = (days) => client.get("/hr/benefits/renewals", { params: { days } }).then(unwrap);
+export const fileBenefitClaim = (body) => client.post("/hr/benefits/claims", body).then(unwrap);
+export const getBenefitClaims = (scope, status) => client.get("/hr/benefits/claims", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const setBenefitClaimStatus = (id, body) => client.post(`/hr/benefits/claims/${id}/status`, body).then(unwrap);

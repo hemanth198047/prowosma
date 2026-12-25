@@ -1212,10 +1212,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-23 (row was stale): expense claims (expense module), payroll loans and claims exist. Not found: benefits and insurance."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Expense claims (expense module) and payroll loans/claims existed. Benefits and insurance added: plans with eligibility (employment type, service months), enrolment window, dependants, one active cover per person per plan, HR enrolment on behalf, end cover; insurer roster with covered lives and exact monthly cost (BigDecimal), CSV download; renewal list; insurance claim tracking with forward-only statuses, approved amount, rejection reason, self-decision refused. Endpoints /api/hr/benefits/*, screen /hr/benefits (BenefitsView). Tests: HrBenefitsApiTest 10 pass (in-memory Mongo), Benefits.test.jsx 8 pass (jsdom). No browser run, no display.",
+      "limitations": "Costs are informational: payroll does not deduct employee contributions or read employer costs, and nothing is sent to an insurer (roster is downloaded by HR). No premium invoices from insurers, no open-enrolment campaigns/life-event rules, no document uploads on claims, no notifications. Dependant dates of birth are visible to the employee and HR only. Loans and expenses live in their own modules."
     },
     {
       "id": "HR-020",
