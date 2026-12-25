@@ -161,3 +161,5 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 2026-12-25: frontend full run after review fixes: 171 files, 1,650 tests, 0 failures; vite build ok. offlineSync (7), regional (8), roadmap (3), boardTools (6) new. Tax.test.jsx failed once earlier under load, passed alone and in the later full run.
 
 2026-12-25 (TIM-010): backend full run 214 classes, 1,742 tests, 0 failures, 2 skipped; frontend full run 172 files, 1,655 tests, 0 failures; vite build ok. New: TimePlanApiTest (16), TimePlanning.test.jsx (5). In-memory Mongo/jsdom only; no browser, real MongoDB, load or security run.
+
+2026-12-25 (TIM-010 review pass): backend full run 214 classes, 1,749 tests, 0 failures, 2 skipped; frontend full run 172 files, 1,657 tests, 0 failures; vite build ok. TimePlanApiTest 23, TimePlanning.test.jsx 7. In-memory Mongo/jsdom only.

@@ -30,6 +30,7 @@ public class TimePlanController {
     @PutMapping("/budgets/{projectId}") public Map<String, Object> budget(Authentication a, @PathVariable String projectId, @RequestBody Map<String, Object> b) { return svc.saveBudget(ctx(a), projectId, b); }
 
     @GetMapping("/month") public Map<String, Object> month(Authentication a, @RequestParam String month, @RequestParam(required = false) String email) { return svc.month(ctx(a), month, email); }
+    @GetMapping("/entries") public List<Map<String, Object>> entries(Authentication a, @RequestParam String from, @RequestParam String to, @RequestParam(required = false) String email) { return svc.entries(ctx(a), from, to, email); }
     @GetMapping("/overtime") public Map<String, Object> overtime(Authentication a, @RequestParam(required = false) String week) { return svc.overtime(ctx(a), week); }
     @PutMapping("/tasks/{taskId}/logs/{logId}") public Map<String, Object> correct(Authentication a, @PathVariable String taskId, @PathVariable String logId, @RequestBody Map<String, Object> b) { return svc.correct(ctx(a), taskId, logId, b); }
 

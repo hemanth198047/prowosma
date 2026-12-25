@@ -185,7 +185,7 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Nothing on a display, no browser/real MongoDB/live Stripe/load/security run.
 
 ## Checkpoint 2026-12-25 (TIM-010 closed)
-- TIM-010 -> IMPLEMENTED (first row closed since batch 1). PARTIAL should now be 79 of 140.
+- TIM-010 -> IMPLEMENTED after a review pass (0ab1b7c1 marked it closed too early; reverted, then the review items were built and tested). PARTIAL should now be 79 of 140.
 - Backend: `timeplan/` (TimePlanService, controller, InvoiceFromTime, models), recurring bookings in ScheduleService, TimeLog.invoiceId. Frontend: `components/timeplan/TimePlanning.jsx` (Rates and costing, Capacity, Focus, My plan and trends tabs on the schedule page), booking page repeat option.
 - Tests: TimePlanApiTest 16, TimePlanning.test.jsx 5.
 - Defects fixed on the way: invoice generation (doubles, double billing, cross-workspace read/modify/delete), `loggedBy` spoofing.

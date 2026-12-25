@@ -32,7 +32,8 @@ public class ScheduleService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final MongoTemplate mongo;
-    public ScheduleService(MongoTemplate mongo) { this.mongo = mongo; }
+    private final com.prowosma.backend.timeplan.WorkCalendar calendar;
+    public ScheduleService(MongoTemplate mongo) { this.mongo = mongo; this.calendar = new com.prowosma.backend.timeplan.WorkCalendar(mongo); }
 
     private static Criteria org(OpsContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
     private static String str(Object v) { return v == null ? "" : String.valueOf(v).trim(); }
@@ -168,10 +169,10 @@ public class ScheduleService {
         LocalDate a = date(from, "From"), b = date(to, "To");
         if (b.isBefore(a) || ChronoUnit.DAYS.between(a, b) > 92) throw OpsException.invalid("INVALID_RANGE", "Pick a range of up to 93 days.");
         Map<String, double[]> by = new TreeMap<>(); // capacity minutes, logged, billable
+        var hol = calendar.holidays(c.org()); var leave = calendar.leave(c.org(), a, b);
         for (SchHours h : mongo.find(Query.query(org(c)), SchHours.class)) {
             if (!c.manager() && !h.getEmail().equals(c.email())) continue;
-            double cap = 0; Set<String> off = new HashSet<>(h.getDaysOff());
-            for (LocalDate d = a; !d.isAfter(b); d = d.plusDays(1)) { if (off.contains(d.toString())) continue; for (SchHours.Window w : h.getWeekly()) if (w.getDay() == d.getDayOfWeek().getValue()) cap += Duration.between(LocalTime.parse(w.getStart()), LocalTime.parse(w.getEnd())).toMinutes(); }
+            double cap = com.prowosma.backend.timeplan.WorkCalendar.workingMinutes(h, leave.getOrDefault(h.getEmail().toLowerCase(Locale.ROOT), Map.of()), a, b, hol, null);
             by.put(h.getEmail(), new double[]{cap, 0, 0});
         }
         var agg = Aggregation.newAggregation(Aggregation.match(org(c)), Aggregation.unwind("timeLogs"), Aggregation.match(Criteria.where("timeLogs.loggedAt").gte(a.atStartOfDay()).lt(b.plusDays(1).atStartOfDay())),
@@ -245,11 +246,11 @@ public class ScheduleService {
         SchHours h = mongo.findOne(Query.query(Criteria.where("organizationId").is(t.getOrganizationId()).and("email").is(host)), SchHours.class);
         if (h == null || h.getWeekly().isEmpty()) return List.of();
         ZoneId zone = ZoneId.of(h.getTimezone()); Instant earliest = Instant.now().plus(t.getMinNoticeHours(), ChronoUnit.HOURS), latest = Instant.now().plus(t.getMaxDaysAhead(), ChronoUnit.DAYS);
-        Set<String> off = new HashSet<>(h.getDaysOff());
+        var hol = calendar.holidays(t.getOrganizationId()); var leave = calendar.leave(t.getOrganizationId(), from, to).getOrDefault(host.toLowerCase(Locale.ROOT), Map.of());
         Set<String> busy = taken(t.getOrganizationId(), host, from.atStartOfDay(zone).toInstant(), to.plusDays(1).atStartOfDay(zone).toInstant());
         List<Instant> out = new ArrayList<>(); int step = Math.min(t.getDurationMin(), 30);
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (off.contains(d.toString())) continue;
+            if (com.prowosma.backend.timeplan.WorkCalendar.awayAllDay(h, leave, d, hol)) continue;
             for (SchHours.Window w : h.getWeekly()) {
                 if (w.getDay() != d.getDayOfWeek().getValue()) continue;
                 ZonedDateTime s = d.atTime(LocalTime.parse(w.getStart())).atZone(zone), e = d.atTime(LocalTime.parse(w.getEnd())).atZone(zone);
@@ -322,12 +323,14 @@ public class ScheduleService {
         for (String host : t.getHosts()) if (hostSlots(t, host, day.minusDays(1), day.plusDays(1)).contains(start)) candidates.add(host);
         candidates.sort(Comparator.comparingLong(h -> upcoming(t.getOrganizationId(), h)));
         String tok = token(24);
+        if (start.plus(7L * (repeatWeeks - 1), ChronoUnit.DAYS).isAfter(Instant.now().plus(t.getMaxDaysAhead(), ChronoUnit.DAYS))) throw OpsException.conflict("OUTSIDE_WINDOW", "This page only takes bookings up to " + t.getMaxDaysAhead() + " days ahead, so it can't repeat that many weeks. Choose fewer weeks.");
         String series = UUID.randomUUID().toString();
         for (String host : candidates) {
             List<SchBooking> made = new ArrayList<>(); boolean ok = true;
             for (int w = 0; w < repeatWeeks && ok; w++) {
                 Instant at = start.plus(7L * w, ChronoUnit.DAYS);
-                if (w > 0) { LocalDate d = at.atZone(ZoneOffset.UTC).toLocalDate(); if (!hostSlots(t, host, d.minusDays(1), d.plusDays(1)).contains(at)) { ok = false; break; } }
+                if (w > 0) {
+                    LocalDate d = at.atZone(ZoneOffset.UTC).toLocalDate(); if (!hostSlots(t, host, d.minusDays(1), d.plusDays(1)).contains(at)) { ok = false; break; } }
                 SchBooking b = new SchBooking(); b.setId(UUID.randomUUID().toString()); b.setOrganizationId(t.getOrganizationId()); b.setKind("APPOINTMENT"); b.setSubject(host); b.setTypeId(t.getId());
                 b.setStart(at); b.setEnd(at.plus(t.getDurationMin(), ChronoUnit.MINUTES)); b.setInviteeName(n); b.setInviteeEmail(em); b.setNote(nt.isEmpty() ? null : nt); b.setCancelTokenHash(sha(tok)); b.setCreatedAt(Instant.now());
                 if (repeatWeeks > 1) b.setSeriesId(series);

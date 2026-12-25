@@ -25,6 +25,15 @@ public class TimeTrackingController {
     private final InvoiceRepository     invoiceRepository;
     private final WorkspaceContext      workspaceContext;
     private final InvoiceFromTime       invoiceFromTime;
+    private final com.prowosma.backend.ops.OpsContext opsContext;
+
+    /** Invoices carry hourly rates and amounts: only people whose profile may see financials. */
+    private void requireMoney(Authentication auth) {
+        boolean ok;
+        try { ok = visibility.current().has(com.prowosma.backend.access.AccessConstants.CAP_VIEW_FINANCIALS) && opsContext.of(auth.getName(), com.prowosma.backend.schedule.ScheduleService.MODULE).manager(); }
+        catch (com.prowosma.backend.ops.OpsException e) { ok = false; }
+        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Invoices are for workspace admins and time managers.");
+    }
 
     // ── Workspace-wide time report ────────────────────────────
     @GetMapping("/report")
@@ -132,46 +141,27 @@ public class TimeTrackingController {
     @GetMapping("/invoices")
     public PagedResponse<Invoice> getInvoices(
             @RequestParam(defaultValue = "0")  int page,
-            @RequestParam(defaultValue = "50") int size) {
+            @RequestParam(defaultValue = "50") int size, Authentication auth) {
+        requireMoney(auth);
         var items = invoiceRepository.findByOrganizationId(workspaceContext.getWorkspaceId());
         return PagedResponse.ofList(items, page, Math.min(size, 200));
     }
 
     @PostMapping("/invoices")
     public Invoice createInvoice(@RequestBody Invoice invoice, Authentication auth) {
-        String orgId = workspaceContext.getWorkspaceId();
-        invoice.setOrganizationId(orgId);
-        invoice.setCreatedBy(auth.getName());
-        invoice.setIssuedAt(LocalDateTime.now());
-        // Auto-generate invoice number
-        long count = invoiceRepository.countByOrganizationId(orgId);
-        invoice.setInvoiceNumber("INV-" + String.format("%04d", count + 1));
-        // Compute totals
-        if (invoice.getLineItems() != null) {
-            double subtotal = invoice.getLineItems().stream()
-                    .mapToDouble(Invoice.InvoiceLineItem::getAmount).sum();
-            double tax = Math.round(subtotal * invoice.getTaxRate() / 100.0 * 100.0) / 100.0;
-            invoice.setSubtotal(Math.round(subtotal * 100.0) / 100.0);
-            invoice.setTaxAmount(tax);
-            invoice.setTotal(Math.round((subtotal + tax) * 100.0) / 100.0);
-        }
-        return invoiceRepository.save(invoice);
+        requireMoney(auth);
+        return invoiceFromTime.create(workspaceContext.getWorkspaceId(), auth.getName(), invoice);
     }
 
     @PutMapping("/invoices/{id}")
-    public Invoice updateInvoice(@PathVariable String id, @RequestBody Invoice updated) {
-        Invoice existing = invoiceFromTime.mine(workspaceContext.getWorkspaceId(), id);
-        if (updated.getStatus()      != null) existing.setStatus(updated.getStatus());
-        if (updated.getClientName()  != null) existing.setClientName(updated.getClientName());
-        if (updated.getClientEmail() != null) existing.setClientEmail(updated.getClientEmail());
-        if (updated.getNotes()       != null) existing.setNotes(updated.getNotes());
-        if (updated.getDueAt()       != null) existing.setDueAt(updated.getDueAt());
-        if ("PAID".equals(updated.getStatus())) existing.setPaidAt(LocalDateTime.now());
-        return invoiceRepository.save(existing);
+    public Invoice updateInvoice(@PathVariable String id, @RequestBody Invoice updated, Authentication auth) {
+        requireMoney(auth);
+        return invoiceFromTime.update(workspaceContext.getWorkspaceId(), id, updated);
     }
 
     @DeleteMapping("/invoices/{id}")
-    public Map<String, String> deleteInvoice(@PathVariable String id) {
+    public Map<String, String> deleteInvoice(@PathVariable String id, Authentication auth) {
+        requireMoney(auth);
         invoiceFromTime.delete(workspaceContext.getWorkspaceId(), id);
         return Map.of("message", "Invoice deleted");
     }
@@ -179,6 +169,7 @@ public class TimeTrackingController {
     // ── Generate invoice from time logs ───────────────────────
     @PostMapping("/invoices/generate")
     public Invoice generateFromTimeLogs(@RequestBody Map<String, Object> req, Authentication auth) {
+        requireMoney(auth);
         return invoiceFromTime.generate(workspaceContext.getWorkspaceId(), auth.getName(), req);
     }
 }

@@ -32,6 +32,9 @@ public class TenantData {
     /** Collections about the platform itself, never part of one workspace's data. */
     static boolean skip(String name) { return name.startsWith("system.") || name.startsWith("platform_"); }
 
+    /** Personal records that only the person may see (focus sessions, day plans): left out of the owner's export, but still removed when the workspace is erased. */
+    static boolean personal(String name) { return name.equals("time_focus") || name.equals("time_focus_goals") || name.equals("time_dayplans"); }
+
     private final MongoTemplate mongo;
     private final FileStorageService storage;
     public TenantData(MongoTemplate mongo, FileStorageService storage) { this.mongo = mongo; this.storage = storage; }
@@ -46,7 +49,7 @@ public class TenantData {
     public Map<String, Long> counts(String org) {
         Map<String, Long> out = new TreeMap<>();
         for (String name : mongo.getDb().listCollectionNames()) {
-            if (skip(name)) continue;
+            if (skip(name) || personal(name)) continue;
             long n = mongo.getCollection(name).countDocuments(name.equals("workspaces") ? new Document("_id", org) : filter(org));
             if (n > 0) out.put(name, n);
         }

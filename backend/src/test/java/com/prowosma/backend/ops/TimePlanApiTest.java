@@ -24,7 +24,7 @@ class TimePlanApiTest extends OpsApiTestBase {
     static final String OWNER = "owner@test.com", MEMBER = "member@test.com";
 
     @BeforeEach void clean() {
-        for (String c : new String[]{"time_policy", "time_rates", "time_alloc", "time_budgets", "time_focus", "time_focus_goals", "time_corrections", "time_invoice_locks", "sch_hours", "sch_types", "sch_bookings", "sch_locks", "sch_sheets", "attendance_requests", "invoices", "projects"}) mongoTemplate.remove(new Query(), c);
+        for (String c : new String[]{"time_policy", "time_rates", "time_alloc", "time_budgets", "time_focus", "time_focus_goals", "time_corrections", "time_invoice_locks", "sch_hours", "sch_types", "sch_bookings", "sch_locks", "sch_sheets", "attendance_requests", "invoices", "projects", "counters", "time_dayplans"}) mongoTemplate.remove(new Query(), c);
         mongoTemplate.getCollection("tasks").deleteMany(new Document());
         mongoTemplate.getCollection("projects").insertOne(new Document("_id", "p1").append("organizationId", workspaceId).append("name", "Alpha"));
         mongoTemplate.getCollection("projects").insertOne(new Document("_id", "pX").append("organizationId", otherWorkspaceId).append("name", "Other company"));
@@ -83,7 +83,7 @@ class TimePlanApiTest extends OpsApiTestBase {
         assertThat(b.get("percentOfHours").asDouble()).isEqualTo(83.3);
         assertThat(b.get("budgetStatus").asText()).isEqualTo("WARNING");
         assertThat(owner(put(T + "/budgets/p1"), "{\"budgetHours\":0.5}", 200).get("budgetStatus").asText()).isEqualTo("OVER");
-        assertThat(outsider(get(T + "/costing"), null, 200)).as("another workspace sees none of it").isEmpty();
+        for (JsonNode oc : outsider(get(T + "/costing"), null, 200)) assertThat(oc.get("projectId").asText()).as("another workspace sees none of ours").isNotEqualTo("p1");
     }
 
     @Test void invoicesFromTimeUseExactMoneyBillEachEntryOnceAndBelongToOneWorkspace() throws Exception {
@@ -310,5 +310,108 @@ class TimePlanApiTest extends OpsApiTestBase {
         assertThat(p.get("plannedMinutes").asInt()).isEqualTo(150);
         assertThat(p.get("loggedMinutes").asInt()).isEqualTo(90);
         assertThat(owner(get(T + "/day-plan?date=" + today), null, 200).get("items")).as("nobody else sees it").isEmpty();
+    }
+
+    @Test void oneInvoiceAtATimePerWorkspaceAndAStaleLockDoesNotBlockForever() throws Exception {
+        rate(MEMBER, "60", "0");
+        task("t1", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        mongoTemplate.getCollection("time_invoice_locks").insertOne(new Document("_id", workspaceId).append("at", new Date()));
+        assertThat(owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 409).toString()).contains("being created");
+        assertThat(owner(post("/api/time/invoices/generate"), "{}", 409).toString()).as("an all-projects invoice is blocked too").contains("being created");
+        mongoTemplate.getCollection("time_invoice_locks").updateOne(new Document("_id", workspaceId), new Document("$set", new Document("at", new Date(System.currentTimeMillis() - 10 * 60_000))));
+        owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+        assertThat(mongoTemplate.getCollection("time_invoice_locks").countDocuments()).isZero();
+    }
+
+    @Test void invoiceStatusOnlyMovesForwardNumbersNeverRepeatAndTheCurrencyIsKept() throws Exception {
+        rate(MEMBER, "60", "0");
+        task("t1", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        JsonNode a = owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\",\"currency\":\"inr\"}", 200);
+        assertThat(a.get("currency").asText()).isEqualTo("INR");
+        owner(post("/api/time/invoices/generate"), "{\"currency\":\"rupees\"}", 400);
+        String id = a.get("id").asText();
+        owner(put("/api/time/invoices/" + id), "{\"status\":\"PAID\"}", 409);
+        owner(put("/api/time/invoices/" + id), "{\"status\":\"SENT\"}", 200);
+        owner(put("/api/time/invoices/" + id), "{\"status\":\"DRAFT\"}", 409);
+        owner(delete("/api/time/invoices/" + id), null, 409);
+        assertThat(owner(put("/api/time/invoices/" + id), "{\"status\":\"PAID\"}", 200).get("paidAt").isNull()).isFalse();
+        owner(put("/api/time/invoices/" + id), "{\"status\":\"SENT\"}", 409);
+        // delete a draft and issue another: the number is new
+        task("t2", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        JsonNode b = owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+        owner(delete("/api/time/invoices/" + b.get("id").asText()), null, 200);
+        task("t3", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        JsonNode c = owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+        assertThat(c.get("invoiceNumber").asText()).isNotEqualTo(a.get("invoiceNumber").asText()).isNotEqualTo(b.get("invoiceNumber").asText());
+    }
+
+    @Test void aManualInvoiceCannotOverwriteAnotherWorkspacesInvoiceByQuotingItsId() throws Exception {
+        rate(MEMBER, "60", "0");
+        task("t1", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        JsonNode ours = owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+        JsonNode theirs = outsider(post("/api/time/invoices"), "{\"id\":\"" + ours.get("id").asText() + "\",\"clientName\":\"Hijack\",\"lineItems\":[{\"description\":\"x\",\"amount\":10.005}],\"taxRate\":10}", 200);
+        assertThat(theirs.get("id").asText()).isNotEqualTo(ours.get("id").asText());
+        assertThat(theirs.get("subtotal").decimalValue()).as("exact money").isEqualByComparingTo("10.01");
+        assertThat(theirs.get("total").decimalValue()).isEqualByComparingTo("11.01");
+        assertThat(owner(get("/api/time/invoices"), null, 200).get("data").get(0).get("clientName").asText()).as("ours is untouched").isNotEqualTo("Hijack");
+        outsider(post("/api/time/invoices"), "{\"lineItems\":[{\"description\":\"x\",\"amount\":-5}]}", 400);
+    }
+
+    @Test void invoicesAndTheirRatesAreHiddenFromPeopleWhoMaySeeNoFinancials() throws Exception {
+        rate(MEMBER, "60", "0");
+        task("t1", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+        int list = call(get("/api/time/invoices"), memberToken(), workspaceId, null).getResponse().getStatus();
+        int gen = call(post("/api/time/invoices/generate"), memberToken(), workspaceId, "{\"projectId\":\"p1\",\"hourlyRate\":5}").getResponse().getStatus();
+        assertThat(list).as("a plain member's invoice list (rates and amounts are for managers)").isEqualTo(403);
+        assertThat(gen).isEqualTo(403);
+    }
+
+    @Test void approvedLeaveAndCompanyHolidaysTakeAPersonOffBookingPagesAndOutOfUtilizationCapacity() throws Exception {
+        String host = owner(get("/api/schedule/me"), null, 200).get("email").asText();
+        owner(put("/api/schedule/hours"), "{\"timezone\":\"UTC\",\"weekly\":" + allDays() + "}", 200);
+        JsonNode type = owner(post("/api/schedule/types"), "{\"name\":\"Call\",\"durationMin\":30,\"minNoticeHours\":0,\"maxDaysAhead\":30,\"hosts\":[\"" + host + "\"]}", 201);
+        String pid = type.get("publicId").asText(); LocalDate leaveDay = LocalDate.now().plusDays(3), holiday = LocalDate.now().plusDays(4), normal = LocalDate.now().plusDays(5);
+        java.util.function.Function<LocalDate, Integer> slotsOn = d -> { try { int n = 0; for (JsonNode x : om.readTree(mvc.perform(get("/api/public/booking/" + pid + "/slots?from=" + d + "&to=" + d)).andReturn().getResponse().getContentAsString())) if (x.asText().startsWith(d.toString())) n++; return n; } catch (Exception e) { throw new RuntimeException(e); } };
+        assertThat(slotsOn.apply(leaveDay)).isGreaterThan(0); assertThat(slotsOn.apply(holiday)).isGreaterThan(0);
+        mongoTemplate.getCollection("attendance_requests").insertOne(new Document("_id", "lv").append("organizationId", workspaceId).append("kind", "LEAVE").append("status", "APPROVED").append("email", host).append("fromDate", leaveDay.toString()).append("toDate", leaveDay.toString()));
+        mongoTemplate.getCollection("workspaces").updateOne(new Document("_id", workspaceId), new Document("$set", new Document("holidays", List.of(new Document("name", "Closed").append("date", holiday.toString()).append("recurring", false).append("region", "ALL")))));
+        try {
+            assertThat(slotsOn.apply(leaveDay)).as("on approved leave").isZero();
+            assertThat(slotsOn.apply(holiday)).as("company holiday").isZero();
+            assertThat(slotsOn.apply(normal)).isGreaterThan(0);
+            JsonNode u = owner(get("/api/schedule/utilization?from=" + leaveDay + "&to=" + normal), null, 200);
+            long cap = 0; for (JsonNode r : u) if (r.get("email").asText().equals(host)) cap = r.get("capacityMinutes").asLong();
+            assertThat(cap).as("only the third day counts: 8 hours").isEqualTo(8 * 60);
+        } finally { mongoTemplate.getCollection("workspaces").updateOne(new Document("_id", workspaceId), new Document("$unset", new Document("holidays", ""))); }
+    }
+
+    @Test void aRepeatBeyondThePagesBookingWindowIsRefusedAndNothingIsKept() throws Exception {
+        String host = owner(get("/api/schedule/me"), null, 200).get("email").asText();
+        owner(put("/api/schedule/hours"), "{\"timezone\":\"UTC\",\"weekly\":" + allDays() + "}", 200);
+        JsonNode type = owner(post("/api/schedule/types"), "{\"name\":\"Short\",\"durationMin\":30,\"minNoticeHours\":0,\"maxDaysAhead\":10,\"hosts\":[\"" + host + "\"]}", 201);
+        String pid = type.get("publicId").asText(); LocalDate from = LocalDate.now().plusDays(2);
+        JsonNode slots = om.readTree(mvc.perform(get("/api/public/booking/" + pid + "/slots?from=" + from + "&to=" + from)).andReturn().getResponse().getContentAsString());
+        var r = mvc.perform(post("/api/public/booking/" + pid + "/book").contentType("application/json").content("{\"start\":\"" + slots.get(0).asText() + "\",\"name\":\"P\",\"email\":\"p@c.test\",\"repeatWeeks\":4}")).andReturn().getResponse();
+        assertThat(r.getStatus()).isEqualTo(409);
+        assertThat(om.readTree(r.getContentAsString()).get("code").asText()).isEqualTo("OUTSIDE_WINDOW");
+        assertThat(owner(get("/api/schedule/bookings"), null, 200)).isEmpty();
+    }
+
+    @Test void entriesListWhatBehindTheTotalsCostingListsProjectsWithNoTimeAndFocusDataStaysOutOfTheExport() throws Exception {
+        LocalDateTime when = LocalDateTime.now().minusHours(1);
+        task("t1", "p1", entry(MEMBER, 60, true, when), entry(OWNER, 30, true, when));
+        String d = LocalDate.now().toString();
+        assertThat(member(get(T + "/entries?from=" + d + "&to=" + d), null, 200)).as("a member sees only their own").hasSize(1);
+        assertThat(owner(get(T + "/entries?from=" + d + "&to=" + d), null, 200)).hasSize(2);
+        member(get(T + "/entries?from=" + d + "&to=" + d + "&email=" + OWNER), null, 403);
+        mongoTemplate.getCollection("projects").insertOne(new Document("_id", "pNew").append("organizationId", workspaceId).append("name", "Not started"));
+        boolean listed = false; for (JsonNode c : owner(get(T + "/costing"), null, 200)) if (c.get("projectId").asText().equals("pNew")) listed = true;
+        assertThat(listed).as("a budget can be set before any work starts").isTrue();
+        owner(put(T + "/budgets/pNew"), "{\"budgetHours\":40}", 200);
+        member(post(T + "/focus"), "{\"goal\":\"private\",\"plannedMin\":25}", 201);
+        member(put(T + "/day-plan?date=" + d), "{\"items\":[{\"text\":\"private\",\"plannedMin\":5}]}", 200);
+        JsonNode counts = owner(get("/api/workspace-data/export/preview"), null, 200);
+        assertThat(counts.toString()).doesNotContain("time_focus").doesNotContain("time_dayplans");
     }
 }

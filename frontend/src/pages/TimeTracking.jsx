@@ -17,7 +17,7 @@ function fmt(minutes) {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 function currency(amount, cur = "USD") {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: cur }).format(amount || 0);
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency: cur || "USD" }).format(amount || 0); } catch { return `${cur} ${Number(amount || 0).toFixed(2)}`; }
 }
 
 const STATUS_COLORS = { DRAFT:"var(--gray-400)", SENT:"var(--brand-500)", PAID:"var(--success)", OVERDUE:"var(--danger)" };
@@ -27,13 +27,13 @@ function GenerateModal({ projects, onGenerate, onClose }) {
   const { show: showToast } = useToast();
   const [form, setForm] = useState({
     projectId: "", clientName: "", clientEmail: "",
-    hourlyRate: 100, taxRate: 0, currency: "USD",
+    hourlyRate: "", taxRate: 0, currency: "USD", from: "", to: "",
   });
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     setSaving(true);
-    try { await onGenerate(form); onClose(); }
+    try { const { hourlyRate, from, to, ...rest } = form; await onGenerate({ ...rest, ...(hourlyRate !== "" ? { hourlyRate: Number(hourlyRate) } : {}), ...(from ? { from: `${from}T00:00:00` } : {}), ...(to ? { to: `${to}T00:00:00` } : {}) }); onClose(); }
     catch (e) { showToast(apiErrorMessage(e, "The invoice could not be created."), "error"); }
     finally { setSaving(false); }
   };
@@ -64,9 +64,21 @@ function GenerateModal({ projects, onGenerate, onClose }) {
               placeholder="billing@acme.com" type="email" id={"time-tracking-client-email"} />
           </div>
           <div className="form-group">
-            <label htmlFor={"time-tracking-hourly-rate"}>Hourly Rate ($)</label>
-            <input type="number" min="0" value={form.hourlyRate}
-              onChange={e => setForm(f => ({ ...f, hourlyRate: Number(e.target.value) }))} id={"time-tracking-hourly-rate"} />
+            <label htmlFor={"time-tracking-hourly-rate"}>Fallback hourly rate (only for time that has no rate)</label>
+            <input type="number" min="0" step="0.01" value={form.hourlyRate} placeholder="Leave blank to use each person's billing rate"
+              onChange={e => setForm(f => ({ ...f, hourlyRate: e.target.value }))} id={"time-tracking-hourly-rate"} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={"time-tracking-currency"}>Currency (three letters)</label>
+            <input value={form.currency} maxLength={3} onChange={e => setForm(f => ({ ...f, currency: e.target.value.toUpperCase() }))} id={"time-tracking-currency"} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={"time-tracking-from"}>Only time logged from (optional)</label>
+            <input type="date" value={form.from} onChange={e => setForm(f => ({ ...f, from: e.target.value }))} id={"time-tracking-from"} />
+          </div>
+          <div className="form-group">
+            <label htmlFor={"time-tracking-to"}>Only time logged before (optional)</label>
+            <input type="date" value={form.to} onChange={e => setForm(f => ({ ...f, to: e.target.value }))} id={"time-tracking-to"} />
           </div>
           <div className="form-group">
             <label htmlFor={"time-tracking-tax-rate"}>Tax Rate (%)</label>
@@ -121,21 +133,21 @@ function InvoiceModal({ invoice, onClose, onStatusChange }) {
             <div key={i} className="tt-invoice-row">
               <span>{li.description}</span>
               <span>{li.hours}h</span>
-              <span>{currency(li.hourlyRate)}</span>
-              <span style={{ fontWeight: 600 }}>{currency(li.amount)}</span>
+              <span>{currency(li.hourlyRate, invoice.currency)}</span>
+              <span style={{ fontWeight: 600 }}>{currency(li.amount, invoice.currency)}</span>
             </div>
           ))}
         </div>
 
         <div className="tt-invoice-totals">
-          <div className="tt-total-row"><span>Subtotal</span><span>{currency(invoice.subtotal)}</span></div>
+          <div className="tt-total-row"><span>Subtotal</span><span>{currency(invoice.subtotal, invoice.currency)}</span></div>
           {invoice.taxRate > 0 && (
             <div className="tt-total-row">
-              <span>Tax ({invoice.taxRate}%)</span><span>{currency(invoice.taxAmount)}</span>
+              <span>Tax ({invoice.taxRate}%)</span><span>{currency(invoice.taxAmount, invoice.currency)}</span>
             </div>
           )}
           <div className="tt-total-row tt-grand-total">
-            <span>Total</span><span>{currency(invoice.total)}</span>
+            <span>Total</span><span>{currency(invoice.total, invoice.currency)}</span>
           </div>
         </div>
 
@@ -176,7 +188,7 @@ export default function TimeTracking() {
       const params = {};
       if (filterProject) params.projectId = filterProject;
       const [rep, invRes, projRes] = await Promise.all([
-        getTimeReport(params), getInvoices(), getProjects(),
+        getTimeReport(params), getInvoices().catch(() => ({ data: [] })), getProjects(),
       ]);
       setReport(rep.data && typeof rep.data === "object" && !Array.isArray(rep.data) ? rep.data : null);
       setInvoices(unwrapList(invRes));

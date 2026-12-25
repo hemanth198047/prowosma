@@ -540,3 +540,6 @@ export const tpFocusGoal = (dailyGoalMin) => client.put("/timeplan/focus-goal", 
 export const tpTrends = (weeks, email) => client.get("/timeplan/trends", { params: { weeks, ...(email ? { email } : {}) } }).then(unwrap);
 export const tpDayPlan = (date) => client.get("/timeplan/day-plan", { params: date ? { date } : {} }).then(unwrap);
 export const tpSaveDayPlan = (date, items) => client.put("/timeplan/day-plan", { items }, { params: { date } }).then(unwrap);
+export const tpEntries = (from, to, email) => client.get("/timeplan/entries", { params: { from, to, ...(email ? { email } : {}) } }).then(unwrap);
+export const tpCorrect = (taskId, logId, b) => client.put(`/timeplan/tasks/${taskId}/logs/${logId}`, b).then(unwrap);
+export const tpEditAllocation = (id, b) => client.put(`/timeplan/allocations/${id}`, b).then(unwrap);

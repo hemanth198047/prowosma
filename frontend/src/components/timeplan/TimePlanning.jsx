@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { tpAddAllocation, tpAllocations, tpBalance, tpCosting, tpDeleteAllocation, tpFocus, tpFocusGoal, tpForecast, tpOvertime, tpPolicy, tpRates, tpSaveBudget, tpSavePolicy, tpSaveRate, tpStartFocus, tpStopFocus, tpTrends, tpDayPlan, tpSaveDayPlan } from "../../api/ops";
+import { unwrapList } from "../../api/client";
+import { getProjects } from "../../api/projects";
+import { getTasks } from "../../api/tasks";
+import { getTeamMembers } from "../../api/team";
+import { tpEntries, tpCorrect, tpEditAllocation, tpMonth, tpAddAllocation, tpAllocations, tpBalance, tpCosting, tpDeleteAllocation, tpFocus, tpFocusGoal, tpForecast, tpOvertime, tpPolicy, tpRates, tpSaveBudget, tpSavePolicy, tpSaveRate, tpStartFocus, tpStopFocus, tpTrends, tpDayPlan, tpSaveDayPlan } from "../../api/ops";
 
 const hm = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 const money = (v) => (v == null ? "" : Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -51,12 +55,26 @@ export function RatesAndCosting({ fail, show }) {
   );
 }
 
+/** Projects, people and tasks for the pickers, so nobody has to know an id. A failure to load leaves a picker empty rather than breaking the screen. */
+function usePickers(want = { projects: true, people: true, tasks: false }) {
+  const [p, setP] = useState({ projects: [], people: [], tasks: [] });
+  useEffect(() => {
+    let live = true;
+    Promise.all([want.projects ? getProjects().then(unwrapList).catch(() => []) : [], want.people ? getTeamMembers().then(unwrapList).catch(() => []) : [], want.tasks ? getTasks().then(unwrapList).catch(() => []) : []])
+      .then(([projects, people, tasks]) => { if (live) setP({ projects: Array.isArray(projects) ? projects : [], people: Array.isArray(people) ? people : [], tasks: Array.isArray(tasks) ? tasks : [] }); });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return p;
+}
+
 const nextMonday = () => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 
 /** Who has how many hours free each week, after days off and approved leave; what is planned; and suggestions for over-booked weeks. */
 export function Capacity({ me, fail, show }) {
   const [weeks, setWeeks] = useState(8), [data, setData] = useState(null), [plans, setPlans] = useState([]), [moves, setMoves] = useState(null);
-  const [f, setF] = useState({ projectId: "", email: "", hoursPerWeek: "", fromDate: nextMonday(), toDate: nextMonday() });
+  const pick = usePickers();
+  const blank = { projectId: "", email: "", hoursPerWeek: "", fromDate: nextMonday(), toDate: nextMonday() };
+  const [f, setF] = useState(blank), [editing, setEditing] = useState(null);
   const load = useCallback(() => Promise.all([tpForecast(null, weeks), tpAllocations()]).then(([d, p]) => { setData(d); setPlans(p); }).catch((e) => fail(e)), [weeks]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   if (!data) return <p role="status">Loading…</p>;
@@ -69,21 +87,21 @@ export function Capacity({ me, fail, show }) {
         <tbody>{data.people.map((p) => <tr key={p.email}><td>{p.email}{p.hasWorkingHours ? "" : " (no working hours set)"}</td>{p.weeks.map(cell)}</tr>)}</tbody></table>
       <h3>Planned work</h3>
       <table className="crm-table"><thead><tr><th>Project</th><th>Person</th><th className="acc-num">Hours a week</th><th>From</th><th>To</th><th /></tr></thead>
-        <tbody>{plans.map((a) => <tr key={a.id}><td>{a.projectId}</td><td>{a.email}</td><td className="acc-num">{a.hoursPerWeek}</td><td>{a.fromDate}</td><td>{a.toDate}</td>
-          <td>{me.manager && <button className="btn" type="button" onClick={() => tpDeleteAllocation(a.id).then(load).catch((x) => fail(x))}>Remove</button>}</td></tr>)}</tbody></table>
+        <tbody>{plans.map((a) => <tr key={a.id}><td>{pick.projects.find((x) => x.id === a.projectId)?.name || a.projectId}</td><td>{a.email}</td><td className="acc-num">{a.hoursPerWeek}</td><td>{a.fromDate}</td><td>{a.toDate}</td>
+          <td>{me.manager && <><button className="btn" type="button" onClick={() => { setEditing(a.id); setF({ projectId: a.projectId, email: a.email, hoursPerWeek: String(a.hoursPerWeek), fromDate: a.fromDate, toDate: a.toDate }); }}>Edit</button>{" "}<button className="btn" type="button" onClick={() => tpDeleteAllocation(a.id).then(load).catch((x) => fail(x))}>Remove</button></>}</td></tr>)}</tbody></table>
       {me.manager && <>
-        <form onSubmit={(e) => { e.preventDefault(); tpAddAllocation({ ...f, hoursPerWeek: f.hoursPerWeek }).then(() => { show("Plan added.", "success"); load(); }).catch((x) => fail(x)); }}>
-          <label>Project id<input required value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })} /></label>{" "}
-          <label>Person's email<input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>{" "}
+        <form onSubmit={(e) => { e.preventDefault(); (editing ? tpEditAllocation(editing, f) : tpAddAllocation(f)).then(() => { show(editing ? "Plan updated." : "Plan added.", "success"); setEditing(null); setF(blank); load(); }).catch((x) => fail(x)); }}>
+          <label>Project<select required value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">Choose…</option>{pick.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{" "}
+          <label>Person<select required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })}><option value="">Choose…</option>{pick.people.map((m) => <option key={m.email} value={m.email}>{m.name ? `${m.name} (${m.email})` : m.email}</option>)}</select></label>{" "}
           <label>Hours a week<input required type="number" min="0.5" step="0.5" value={f.hoursPerWeek} onChange={(e) => setF({ ...f, hoursPerWeek: e.target.value })} /></label>{" "}
           <label>From<input required type="date" value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value })} /></label>{" "}
           <label>To<input required type="date" value={f.toDate} onChange={(e) => setF({ ...f, toDate: e.target.value })} /></label>{" "}
-          <button className="btn" type="submit">Add plan</button>
+          <button className="btn" type="submit">{editing ? "Save changes" : "Add plan"}</button>{editing && <>{" "}<button className="btn" type="button" onClick={() => { setEditing(null); setF(blank); }}>Cancel</button></>}
         </form>
         <h3>Balancing</h3>
         <button className="btn" type="button" onClick={() => tpBalance(null, weeks).then(setMoves).catch((x) => fail(x))}>Suggest how to balance the load</button>
         {moves && (moves.length === 0 ? <p>Nobody is over-booked in this period.</p> : <ul>{moves.map((m, i) => <li key={i}>{m.type === "MOVE" ? `Week of ${m.weekStart}: move ${m.hours}h of project ${m.projectId} from ${m.from} to ${m.to}.` : `Week of ${m.weekStart}: ${m.from} is ${m.overByHours}h over and nobody has free hours.`}</li>)}</ul>)}
-        <p>These are suggestions only. Edit the plans above to act on them.</p>
+        <p>These are suggestions only. Use Edit on a plan above to act on them.</p>
       </>}
     </div>
   );
@@ -91,6 +109,7 @@ export function Capacity({ me, fail, show }) {
 
 /** A private timer for deep work. Only you see your sessions. */
 export function Focus({ fail, show }) {
+  const pick = usePickers({ projects: false, people: false, tasks: true });
   const [d, setD] = useState(null), [goal, setGoal] = useState(""), [planned, setPlanned] = useState(25), [taskId, setTaskId] = useState(""), [now, setNow] = useState(Date.now());
   const load = useCallback(() => tpFocus().then(setD).catch((e) => fail(e)), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
@@ -106,7 +125,7 @@ export function Focus({ fail, show }) {
         : <form onSubmit={(e) => { e.preventDefault(); tpStartFocus({ goal, plannedMin: Number(planned), ...(taskId ? { taskId } : {}) }).then(() => { setGoal(""); load(); }).catch((x) => fail(x)); }}>
           <label>What will you focus on?<input maxLength={200} value={goal} onChange={(e) => setGoal(e.target.value)} /></label>{" "}
           <label>Minutes<input type="number" min="5" max="240" value={planned} onChange={(e) => setPlanned(e.target.value)} /></label>{" "}
-          <label>Task id (to record the time on it)<input value={taskId} onChange={(e) => setTaskId(e.target.value)} /></label>{" "}
+          <label>Task (to record the time on it)<select value={taskId} onChange={(e) => setTaskId(e.target.value)}><option value="">None</option>{pick.tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>{" "}
           <button className="btn" type="submit">Start focus</button></form>}
       <label>Daily goal (minutes)<input type="number" min="0" max="960" defaultValue={d.dailyGoalMin} onBlur={(e) => tpFocusGoal(Number(e.target.value || 0)).then(load).catch((x) => fail(x))} /></label>
       <h3>Recent sessions</h3>
@@ -137,6 +156,38 @@ export function MyPlanAndTrends({ fail, show }) {
       <h3>Your last 8 weeks</h3>
       <table className="crm-table"><thead><tr><th>Week of</th><th className="acc-num">Logged</th><th className="acc-num">Billable</th><th className="acc-num">Days worked</th><th className="acc-num">Focus</th><th className="acc-num">Change</th></tr></thead>
         <tbody>{trends.weeks.map((w) => <tr key={w.weekStart}><td>{w.weekStart}</td><td className="acc-num">{hm(w.loggedMinutes)}</td><td className="acc-num">{w.billablePercent}%</td><td className="acc-num">{w.daysWorked}</td><td className="acc-num">{hm(w.focusMinutes)}</td><td className="acc-num">{w.changeFromPreviousWeek == null ? "" : `${w.changeFromPreviousWeek > 0 ? "+" : ""}${w.changeFromPreviousWeek} min`}</td></tr>)}</tbody></table>
+    </div>
+  );
+}
+
+const monthOf = (d) => d.toISOString().slice(0, 7);
+
+/** Your time entries with a way to correct one (a reason is required and the original is kept), and a month at a glance. */
+export function EntriesAndMonth({ me, fail, show }) {
+  const [month, setMonth] = useState(monthOf(new Date())), [email, setEmail] = useState(""), [m, setM] = useState(null), [rows, setRows] = useState([]);
+  const pick = usePickers({ projects: false, people: true, tasks: false });
+  const load = useCallback(() => {
+    const [y, mo] = month.split("-").map(Number), last = new Date(y, mo, 0).getDate();
+    return Promise.all([tpMonth(month, email || undefined), tpEntries(`${month}-01`, `${month}-${String(last).padStart(2, "0")}`, email || undefined)]).then(([a, b]) => { setM(a); setRows(b); }).catch((e) => fail(e));
+  }, [month, email]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [load]);
+  const correct = (r) => {
+    const mins = window.prompt("Corrected minutes", String(r.minutes)); if (mins == null) return;
+    const reason = window.prompt("Why is this being corrected?"); if (!reason) return;
+    tpCorrect(r.taskId, r.logId, { minutes: Number(mins), reason }).then(() => { show("Entry corrected. The original is kept in the audit trail.", "success"); load(); }).catch((x) => fail(x));
+  };
+  return (
+    <div>
+      <label>Month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>{" "}
+      {me.manager && <label>Person<select value={email} onChange={(e) => setEmail(e.target.value)}><option value="">Everyone</option>{pick.people.map((p) => <option key={p.email} value={p.email}>{p.name ? `${p.name} (${p.email})` : p.email}</option>)}</select></label>}
+      {m && <p>{m.person}: {hm(m.totalMinutes)} logged, {hm(m.billableMinutes)} billable ({hm(m.billableMinutesAfterRounding)} after the rounding rule).</p>}
+      {m && <table className="crm-table"><thead><tr><th>Day</th><th className="acc-num">Logged</th><th className="acc-num">Billable</th></tr></thead>
+        <tbody>{m.days.filter((d) => d.minutes > 0).map((d) => <tr key={d.date}><td>{d.date}</td><td className="acc-num">{hm(d.minutes)}</td><td className="acc-num">{hm(d.billableMinutes)}</td></tr>)}</tbody></table>}
+      <h3>Entries</h3>
+      <table className="crm-table"><thead><tr><th>When</th><th>Who</th><th>Task</th><th className="acc-num">Time</th><th>Billable</th><th>Note</th><th /></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.logId}><td>{new Date(r.loggedAt).toLocaleString()}</td><td>{r.loggedBy}</td><td>{r.taskTitle}</td><td className="acc-num">{hm(r.minutes)}</td><td>{r.billable ? "Yes" : "No"}</td>
+          <td>{r.description}{r.corrected ? ` (corrected: ${r.correctionReason})` : ""}{r.invoiced ? " (invoiced)" : ""}</td>
+          <td>{!r.invoiced && <button className="btn" type="button" onClick={() => correct(r)}>Correct</button>}</td></tr>)}</tbody></table>
     </div>
   );
 }

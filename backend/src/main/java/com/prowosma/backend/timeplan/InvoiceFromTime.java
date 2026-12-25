@@ -6,7 +6,10 @@ import com.prowosma.backend.model.TimeLog;
 import com.prowosma.backend.repository.InvoiceRepository;
 import com.prowosma.backend.repository.ProjectRepository;
 import com.prowosma.backend.repository.TaskRepository;
+import org.bson.Document;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -38,6 +41,7 @@ public class InvoiceFromTime {
     }
 
     private static ResponseStatusException bad(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
+    private static BigDecimal dec(double v, String what, BigDecimal max) { return dec((Object) BigDecimal.valueOf(v).toPlainString(), what, max); }
     private static BigDecimal dec(Object v, String what, BigDecimal max) {
         try { BigDecimal b = v == null || String.valueOf(v).isBlank() ? BigDecimal.ZERO : new BigDecimal(String.valueOf(v)); if (b.signum() < 0 || b.compareTo(max) > 0) throw new NumberFormatException(); return b; }
         catch (NumberFormatException e) { throw bad(HttpStatus.BAD_REQUEST, what + " must be a number of 0 or more."); }
@@ -46,17 +50,18 @@ public class InvoiceFromTime {
     public Invoice generate(String org, String by, Map<String, Object> req) {
         String projectId = req.get("projectId") == null || String.valueOf(req.get("projectId")).isBlank() ? null : String.valueOf(req.get("projectId"));
         var project = projectId == null ? null : projects.findById(projectId).filter(p -> org.equals(p.getOrganizationId())).orElseThrow(() -> bad(HttpStatus.NOT_FOUND, "That project doesn't exist."));
+        String cur = currency(req.get("currency"));
         BigDecimal typedRate = dec(req.get("hourlyRate"), "The hourly rate", new BigDecimal("1000000")).setScale(2, RoundingMode.HALF_UP);
         BigDecimal taxRate = dec(req.get("taxRate"), "The tax rate", new BigDecimal("100"));
         LocalDateTime from = req.get("from") == null ? null : LocalDateTime.parse(String.valueOf(req.get("from"))), to = req.get("to") == null ? null : LocalDateTime.parse(String.valueOf(req.get("to")));
         TimePolicy policy = plan.policy(org); Map<String, TimeRate> rates = plan.rates(org);
 
-        String lockId = org + ":" + (projectId == null ? "ALL" : projectId);
-        try { mongo.insert(new org.bson.Document("_id", lockId).append("at", new Date()), "time_invoice_locks"); }
+        String lockId = org;   // one lock per workspace: an all-projects invoice and a project invoice must not run together
+        try { mongo.insert(new Document("_id", lockId).append("at", new Date()), "time_invoice_locks"); }
         catch (DuplicateKeyException busy) {
             // a lock left behind by a crash must not block billing for good
-            if (mongo.remove(Query.query(Criteria.where("_id").is(lockId).and("at").lt(new Date(System.currentTimeMillis() - 120_000))), "time_invoice_locks").getDeletedCount() == 0) throw bad(HttpStatus.CONFLICT, "Another invoice for this project is being created. Try again in a moment.");
-            try { mongo.insert(new org.bson.Document("_id", lockId).append("at", new Date()), "time_invoice_locks"); } catch (DuplicateKeyException again) { throw bad(HttpStatus.CONFLICT, "Another invoice for this project is being created. Try again in a moment."); }
+            if (mongo.remove(Query.query(Criteria.where("_id").is(lockId).and("at").lt(new Date(System.currentTimeMillis() - 120_000))), "time_invoice_locks").getDeletedCount() == 0) throw bad(HttpStatus.CONFLICT, "Another invoice is being created for this workspace. Try again in a moment.");
+            try { mongo.insert(new Document("_id", lockId).append("at", new Date()), "time_invoice_locks"); } catch (DuplicateKeyException again) { throw bad(HttpStatus.CONFLICT, "Another invoice is being created for this workspace. Try again in a moment."); }
         }
         try {
             Criteria c = Criteria.where("organizationId").is(org).and("timeLogs").elemMatch(Criteria.where("billable").is(true).and("invoiceId").is(null));
@@ -87,7 +92,7 @@ public class InvoiceFromTime {
             Invoice inv = new Invoice(); inv.setOrganizationId(org); inv.setProjectId(projectId); inv.setProjectName(project == null ? "All Projects" : project.getName());
             inv.setClientName(String.valueOf(req.getOrDefault("clientName", ""))); inv.setClientEmail(String.valueOf(req.getOrDefault("clientEmail", "")));
             inv.setTaxRate(taxRate.doubleValue()); inv.setLineItems(items); inv.setCreatedBy(by); inv.setIssuedAt(LocalDateTime.now()); inv.setDueAt(LocalDateTime.now().plusDays(30));
-            inv.setInvoiceNumber("INV-" + String.format("%04d", invoices.countByOrganizationId(org) + 1));
+            inv.setInvoiceNumber(nextNumber(org)); inv.setCurrency(cur);
             inv.setSubtotal(subtotal.doubleValue()); inv.setTaxAmount(tax.doubleValue()); inv.setTotal(subtotal.add(tax).doubleValue());
             Invoice saved = invoices.save(inv);
             try {
@@ -96,6 +101,47 @@ public class InvoiceFromTime {
             } catch (RuntimeException e) { release(org, saved.getId()); invoices.deleteById(saved.getId()); throw e; }
             return saved;
         } finally { mongo.remove(Query.query(Criteria.where("_id").is(lockId)), "time_invoice_locks"); }
+    }
+
+    /** Numbers come from a counter, never from a count of existing invoices, so deleting a draft can't make a number repeat. */
+    public String nextNumber(String org) {
+        mongo.upsert(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().setOnInsert("seq", invoices.countByOrganizationId(org)), "counters");
+        Document d = mongo.findAndModify(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().inc("seq", 1),
+                FindAndModifyOptions.options().returnNew(true), Document.class, "counters");
+        return "INV-" + String.format("%04d", ((Number) d.get("seq")).longValue());
+    }
+
+    private static String currency(Object v) {
+        String c = v == null ? "USD" : String.valueOf(v).trim().toUpperCase(Locale.ROOT);
+        if (!c.matches("[A-Z]{3}")) throw bad(HttpStatus.BAD_REQUEST, "The currency must be a three-letter code like USD or INR.");
+        return c;
+    }
+
+    /** A manually entered invoice: always a new record in this workspace (any id sent is ignored), totals worked out here in exact money. */
+    public Invoice create(String org, String by, Invoice in) {
+        in.setId(null); in.setOrganizationId(org); in.setCreatedBy(by); in.setIssuedAt(LocalDateTime.now()); in.setStatus("DRAFT"); in.setPaidAt(null);
+        in.setInvoiceNumber(nextNumber(org)); in.setCurrency(currency(in.getCurrency()));
+        BigDecimal tax = dec(in.getTaxRate(), "The tax rate", new BigDecimal("100")), sub = BigDecimal.ZERO;
+        if (in.getLineItems() != null) for (Invoice.InvoiceLineItem li : in.getLineItems()) { if (li.getAmount() < 0 || li.getAmount() > 1e9) throw bad(HttpStatus.BAD_REQUEST, "Line amounts must be 0 or more."); sub = sub.add(BigDecimal.valueOf(li.getAmount()).setScale(2, RoundingMode.HALF_UP)); }
+        BigDecimal t = sub.multiply(tax).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        in.setSubtotal(sub.doubleValue()); in.setTaxAmount(t.doubleValue()); in.setTotal(sub.add(t).doubleValue());
+        return invoices.save(in);
+    }
+
+    private static final Map<String, Set<String>> NEXT = Map.of("DRAFT", Set.of("SENT"), "SENT", Set.of("PAID", "OVERDUE"), "OVERDUE", Set.of("PAID", "SENT"), "PAID", Set.of());
+
+    /** Status only moves forward: DRAFT to SENT to PAID (or OVERDUE). A sent invoice can't go back to a draft, so it can't be deleted by that route. */
+    public Invoice update(String org, String id, Invoice u) {
+        Invoice e = mine(org, id);
+        if (u.getStatus() != null && !u.getStatus().equals(e.getStatus())) {
+            if (!NEXT.getOrDefault(e.getStatus(), Set.of()).contains(u.getStatus())) throw bad(HttpStatus.CONFLICT, "An invoice can't go from " + e.getStatus().toLowerCase() + " to " + u.getStatus().toLowerCase() + ".");
+            e.setStatus(u.getStatus()); if ("PAID".equals(u.getStatus())) e.setPaidAt(LocalDateTime.now());
+        }
+        if (u.getClientName() != null) e.setClientName(u.getClientName());
+        if (u.getClientEmail() != null) e.setClientEmail(u.getClientEmail());
+        if (u.getNotes() != null) e.setNotes(u.getNotes());
+        if (u.getDueAt() != null) e.setDueAt(u.getDueAt());
+        return invoices.save(e);
     }
 
     private void release(String org, String invoiceId) {
