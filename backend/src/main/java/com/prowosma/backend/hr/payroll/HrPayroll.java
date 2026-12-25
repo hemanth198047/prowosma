@@ -752,8 +752,9 @@ public class HrPayroll {
         if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record.");
         HrEmployee e = employee(c, c.employeeId());
         if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left. Final pay-outs are done at settlement.");
-        HrLeaveType t = b.get("typeId") == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(String.valueOf(b.get("typeId")))), HrLeaveType.class);
-        if (t == null || !t.isActive()) throw HrException.invalid("TYPE_NOT_FOUND", "Choose a leave type from the list.");
+        HrLeaveType t0 = b.get("typeId") == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(String.valueOf(b.get("typeId")))), HrLeaveType.class);
+        if (t0 == null || !t0.isActive()) throw HrException.invalid("TYPE_NOT_FOUND", "Choose a leave type from the list.");
+        HrLeaveType t = leave.effective(e, t0);
         if (!t.isPaid() || t.getEncashMaxHalves() <= 0) throw HrException.invalid("TYPE_NOT_ENCASHABLE", t.getName() + " can't be paid out.");
         long halves = toHalvesStrict(b.get("days"));
         int year = LocalDate.now().getYear();
@@ -827,7 +828,8 @@ public class HrPayroll {
         requireOpenMonth(c, ym.toString());
         PayAssignment pa = latestAssignment(c.org(), e.getId(), ym.atDay(1).toString());
         if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up for that month.");
-        HrLeaveType t = mongo.findOne(Query.query(org(c.org()).and("_id").is(x.getTypeId())), HrLeaveType.class);
+        HrLeaveType t0 = mongo.findOne(Query.query(org(c.org()).and("_id").is(x.getTypeId())), HrLeaveType.class);
+        HrLeaveType t = t0 == null ? null : leave.effective(e, t0);
         if (t == null || !t.isPaid() || t.getEncashMaxHalves() <= 0) throw HrException.conflict("TYPE_NOT_ENCASHABLE", "This leave type can no longer be paid out.");
         if (leave.carriedForward(c.org(), e.getId(), x.getTypeId(), x.getYear())) throw HrException.conflict("ALREADY_CARRIED_FORWARD", "This request is for " + x.getYear() + ", and the days left in that year have already been carried into the next one. Reject it and ask for a new request.");
         long others = 0;

@@ -24,4 +24,17 @@ public class HrLeaveType {
     private int encashMaxHalves;
     /** Days that must be left after a pay-out, in half-days. */
     private int encashKeepHalves;
+
+    /** Different amounts for part of the workforce. A field left null follows the type. Most specific match wins: department, then location, then country, then employment type. */
+    private java.util.List<Override> overrides = new java.util.ArrayList<>();
+
+    @Data
+    public static class Override {
+        private String scope;   // DEPARTMENT, LOCATION, COUNTRY, EMPLOYMENT_TYPE
+        private String value;   // department id, location text, country text or employment type
+        private Integer daysPerYearHalves;
+        private Integer carryOverMaxHalves;
+        private Integer encashMaxHalves;
+        private Integer encashKeepHalves;
+    }
 }

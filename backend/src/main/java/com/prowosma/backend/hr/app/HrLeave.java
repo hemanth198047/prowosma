@@ -57,6 +57,14 @@ public class HrLeave {
     private Map<String, Object> typeView(HrLeaveType t) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive()); m.put("accrual", t.getAccrual()); m.put("carryOverMax", days(t.getCarryOverMaxHalves())); m.put("carryExpiryMonth", t.getCarryExpiryMonth()); m.put("encashMax", days(t.getEncashMaxHalves())); m.put("encashKeep", days(t.getEncashKeepHalves()));
+        List<Map<String, Object>> ov = new ArrayList<>();
+        for (HrLeaveType.Override o : t.getOverrides() == null ? List.<HrLeaveType.Override>of() : t.getOverrides()) {
+            Map<String, Object> x = new LinkedHashMap<>(); x.put("scope", o.getScope()); x.put("value", o.getValue());
+            x.put("daysPerYear", o.getDaysPerYearHalves() == null ? null : days(o.getDaysPerYearHalves())); x.put("carryOverMax", o.getCarryOverMaxHalves() == null ? null : days(o.getCarryOverMaxHalves()));
+            x.put("encashMax", o.getEncashMaxHalves() == null ? null : days(o.getEncashMaxHalves())); x.put("encashKeep", o.getEncashKeepHalves() == null ? null : days(o.getEncashKeepHalves()));
+            ov.add(x);
+        }
+        m.put("overrides", ov);
         return m;
     }
 
@@ -73,11 +81,74 @@ public class HrLeave {
         if (b.containsKey("carryExpiryMonth")) { int m; try { m = Integer.parseInt(String.valueOf(b.get("carryExpiryMonth")).trim()); } catch (NumberFormatException ex) { m = -1; } if (m < 0 || m > 12) throw HrException.invalid("INVALID_MONTH", "Choose a month from 1 to 12, or 0 if carried days never lapse."); t.setCarryExpiryMonth(m); }
         if (b.containsKey("encashMax")) { int h = toHalves(b.get("encashMax"), "Pay-out limit"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "The pay-out limit can't be negative."); t.setEncashMaxHalves(h); }
         if (b.containsKey("encashKeep")) { int h = toHalves(b.get("encashKeep"), "Days to keep"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "Days to keep can't be negative."); t.setEncashKeepHalves(h); }
+        if (b.containsKey("overrides")) t.setOverrides(parseOverrides(c.org(), b.get("overrides")));
         if (b.containsKey("paid")) t.setPaid(Boolean.parseBoolean(String.valueOf(b.get("paid"))));
         if (b.containsKey("active")) t.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        if (!t.isPaid() && t.getOverrides() != null && t.getOverrides().stream().anyMatch(o -> o.getEncashMaxHalves() != null && o.getEncashMaxHalves() > 0)) throw HrException.invalid("UNPAID_TYPE", "Only paid leave can be paid out.");
         if (!t.isPaid() && t.getEncashMaxHalves() > 0) throw HrException.invalid("UNPAID_TYPE", "Only paid leave can be paid out.");
         try { mongo.save(t); } catch (DuplicateKeyException e) { throw HrException.conflict("NAME_TAKEN", "A leave type with that name already exists."); }
         return typeView(t);
+    }
+
+    private static final Set<String> OVERRIDE_SCOPES = Set.of("DEPARTMENT", "LOCATION", "COUNTRY", "EMPLOYMENT_TYPE");
+    private static final List<String> PRECEDENCE = List.of("DEPARTMENT", "LOCATION", "COUNTRY", "EMPLOYMENT_TYPE");
+
+    private List<HrLeaveType.Override> parseOverrides(String org, Object raw) {
+        if (raw == null) return new ArrayList<>();
+        if (!(raw instanceof List<?> l)) throw HrException.invalid("INVALID_OVERRIDES", "Overrides must be a list.");
+        if (l.size() > 20) throw HrException.invalid("INVALID_OVERRIDES", "At most 20 overrides per leave type.");
+        List<HrLeaveType.Override> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        for (Object item : l) {
+            if (!(item instanceof Map<?, ?> m)) throw HrException.invalid("INVALID_OVERRIDES", "Each override must have a scope and a value.");
+            HrLeaveType.Override o = new HrLeaveType.Override();
+            String scope = m.get("scope") == null ? "" : String.valueOf(m.get("scope")).trim();
+            String value = m.get("value") == null ? "" : String.valueOf(m.get("value")).trim();
+            if (!OVERRIDE_SCOPES.contains(scope)) throw HrException.invalid("INVALID_SCOPE", "Choose department, location, country or employment type.");
+            if (value.isEmpty() || value.length() > 60) throw HrException.invalid("INVALID_VALUE", "Enter who it applies to, at most 60 characters.");
+            if ("DEPARTMENT".equals(scope) && !mongo.exists(Query.query(org(org).and("_id").is(value)), com.prowosma.backend.hr.model.HrDepartment.class)) throw HrException.invalid("DEPARTMENT_NOT_FOUND", "Choose a department from the list.");
+            if ("EMPLOYMENT_TYPE".equals(scope) && !Set.of("FULL_TIME", "PART_TIME", "CONTRACT", "INTERN").contains(value)) throw HrException.invalid("INVALID_VALUE", "Choose a valid employment type.");
+            if (!seen.add(scope + ":" + value.toLowerCase())) throw HrException.invalid("DUPLICATE_OVERRIDE", "There are two overrides for the same " + scope.toLowerCase().replace('_', ' ') + ".");
+            o.setScope(scope); o.setValue(value);
+            o.setDaysPerYearHalves(optHalves(m.get("daysPerYear"), "Days per year")); o.setCarryOverMaxHalves(optHalves(m.get("carryOverMax"), "Carry-over limit"));
+            o.setEncashMaxHalves(optHalves(m.get("encashMax"), "Pay-out limit")); o.setEncashKeepHalves(optHalves(m.get("encashKeep"), "Days to keep"));
+            if (o.getDaysPerYearHalves() == null && o.getCarryOverMaxHalves() == null && o.getEncashMaxHalves() == null && o.getEncashKeepHalves() == null) throw HrException.invalid("EMPTY_OVERRIDE", "An override must change at least one amount.");
+            out.add(o);
+        }
+        return out;
+    }
+
+    private Integer optHalves(Object v, String label) {
+        if (v == null || String.valueOf(v).trim().isEmpty()) return null;
+        int h = toHalves(v, label);
+        if (h < 0) throw HrException.invalid("INVALID_DAYS", label + " can't be negative.");
+        return h;
+    }
+
+    private static boolean matches(HrLeaveType.Override o, HrEmployee e) {
+        String v = o.getValue();
+        return switch (o.getScope()) {
+            case "DEPARTMENT" -> v.equals(e.getDepartmentId());
+            case "LOCATION" -> e.getLocation() != null && v.equalsIgnoreCase(e.getLocation().trim());
+            case "COUNTRY" -> e.getCountry() != null && v.equalsIgnoreCase(e.getCountry().trim());
+            case "EMPLOYMENT_TYPE" -> v.equals(e.getEmploymentType());
+            default -> false;
+        };
+    }
+
+    /** The type as it applies to this person: each amount comes from the most specific matching override, or from the type itself. The stored type is not changed. */
+    public HrLeaveType effective(HrEmployee e, HrLeaveType t) {
+        if (t.getOverrides() == null || t.getOverrides().isEmpty()) return t;
+        HrLeaveType r = new HrLeaveType();
+        org.springframework.beans.BeanUtils.copyProperties(t, r);
+        boolean d = false, c = false, em = false, ek = false;
+        for (String scope : PRECEDENCE) for (HrLeaveType.Override o : t.getOverrides()) {
+            if (!scope.equals(o.getScope()) || !matches(o, e)) continue;
+            if (!d && o.getDaysPerYearHalves() != null) { r.setDaysPerYearHalves(o.getDaysPerYearHalves()); d = true; }
+            if (!c && o.getCarryOverMaxHalves() != null) { r.setCarryOverMaxHalves(o.getCarryOverMaxHalves()); c = true; }
+            if (!em && o.getEncashMaxHalves() != null) { r.setEncashMaxHalves(o.getEncashMaxHalves()); em = true; }
+            if (!ek && o.getEncashKeepHalves() != null) { r.setEncashKeepHalves(o.getEncashKeepHalves()); ek = true; }
+        }
+        return r;
     }
 
     // ───────────────────────── holidays ─────────────────────────
@@ -129,7 +200,8 @@ public class HrLeave {
      * every time it is read: months are credited as floor(yearly * months / 12) half-days, so the total is exact at 12 months and a crediting step can be applied only once
      * (it is a conditional update on the number of months already credited). The id is deterministic, so a double create is harmless.
      */
-    private HrLeaveBalance balance(String org, HrEmployee e, HrLeaveType t, int year) {
+    private HrLeaveBalance balance(String org, HrEmployee e, HrLeaveType base, int year) {
+        HrLeaveType t = effective(e, base);
         String id = org + ":" + e.getId() + ":" + t.getId() + ":" + year;
         HrLeaveBalance b = mongo.findOne(Query.query(Criteria.where("_id").is(id)), HrLeaveBalance.class);
         if (b == null) {
@@ -197,14 +269,14 @@ public class HrLeave {
         if (year < 2001 || year > LocalDate.now().getYear()) throw HrException.invalid("INVALID_YEAR", "Carry-over goes into this year or an earlier one, once the year before it has ended.");
         long people = 0, halvesMoved = 0, skipped = 0;
         Set<String> touched = new HashSet<>();
-        List<HrLeaveType> types = mongo.find(Query.query(org(c.org()).and("active").is(true).and("carryOverMaxHalves").gt(0)), HrLeaveType.class);
+        List<HrLeaveType> types = mongo.find(Query.query(org(c.org()).and("active").is(true).orOperator(Criteria.where("carryOverMaxHalves").gt(0), Criteria.where("overrides.0").exists(true))), HrLeaveType.class);
         for (HrEmployee e : mongo.find(Query.query(org(c.org()).and("status").ne("TERMINATED")), HrEmployee.class)) {
             if (LocalDate.parse(e.getJoinDate()).getYear() > year - 1) continue;
             for (HrLeaveType t : types) {
                 HrLeaveBalance prev = balance(c.org(), e, t, year - 1);
                 HrLeaveBalance cur = balance(c.org(), e, t, year);
                 if (cur.isCarryDone()) { skipped++; continue; }
-                long amount = Math.max(0, Math.min(prev.getAvailableHalves(), t.getCarryOverMaxHalves()));
+                long amount = Math.max(0, Math.min(prev.getAvailableHalves(), effective(e, t).getCarryOverMaxHalves()));
                 HrLeaveBalance won = mongo.findAndModify(Query.query(Criteria.where("_id").is(cur.getId()).and("carryDone").is(false)),
                         new Update().set("carryDone", true).set("carriedHalves", amount).inc("entitledHalves", amount).inc("availableHalves", amount), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
                 if (won == null) { skipped++; continue; }

@@ -49,3 +49,4 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Status for these rows is IMPLEMENTED_UNVERIFIED, not IMPLEMENTED.
 - HR-024 re-opened: the requirement is configurable policies (rules) per country/branch/department/category; only the audience of announcements was built.
 - Pay-out is tied to its year: once the next year's carry-over is applied it can't be approved or reversed (it would count twice or lose days).
+- Leave rules by group (HR-024): overrides live on the leave type; precedence department > location > country > employment type, applied per amount; effective type is computed on read, the stored type is unchanged; existing balances are not recalculated.

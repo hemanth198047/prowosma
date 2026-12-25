@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { addHoliday, carryOverLeave, expireCarriedLeave, getHolidays, getLeaveSettings, saveLeaveSettings, getLeaveTypes, removeHoliday, saveLeaveType } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import LeaveOverridesSection from "./LeaveOverridesSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 
@@ -42,6 +43,7 @@ export default function LeaveSetupView() {
               <td><button className="btn" type="button" onClick={() => run(() => saveLeaveType(t.id, { active: !t.active }), t.active ? "Leave type deactivated." : "Leave type reactivated.")}>{t.active ? "Deactivate" : "Reactivate"}</button></td></tr>))}
           </tbody></table>
       </section>
+      <LeaveOverridesSection types={types} onSaved={load} />
       <section aria-label="Carry-over">
         <h3>Year-end carry-over</h3>
         <p className="muted">Moves each person's unused days from the year before into {new Date().getFullYear()}, up to each type's limit. Running it twice changes nothing the second time. People who joined later or have left are skipped.</p>

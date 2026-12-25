@@ -212,3 +212,10 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Open: invoice-workspace hotfix to main awaits user approval; no PR to main until all features are done. Intermittent RecordMeetingPanel test (KI-108); contract signing success path unverified (KI-109).
 - Next: remaining PARTIALLY_IMPLEMENTED rows (70); many wait on official sources or credentials (PAY-0xx statutory, INT-010, SAAS-010 charging); HR-008/009/010/015/016/021/022 remain with listed limitations.
 - Review fixes after advisor: pay-out refused (and reverse refused) once the next year's carry-over is applied; rollback voids the earning; limit rechecked at approval; pay earning can't be voided alone; screen uses the payroll-admin role; apply-due skips pay-bearing proposals for non-payroll HR admins; lapse test no longer date-dependent; local dates in calendar/month pickers; 'For:' line shows names. New tests: encashment class 13, proposals class 12.
+
+## Checkpoint 2026-12-25 evening (HR-024 closed properly)
+- Rows closed: 1 (HR-024, IMPLEMENTED_UNVERIFIED). PARTIAL now 70 of 140; IMPLEMENTED_UNVERIFIED 65.
+- Built: HrLeaveType.overrides (department, location, country, employee category; days per year, carry-over limit, pay-out limit, days to keep; most specific wins; empty follows the type) via HrLeave.effective(), used in balance creation/monthly accrual, carry-over, pay-out request and approval. Screen LeaveOverridesSection in Leave setup.
+- Tests: HrLeavePolicyScopeApiTest 6, LeaveOverrides.test.jsx 5. Full backend 223 classes / 1,842 tests / 0 failures / 2 skipped (pre-existing); frontend 183 files / 1,737 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only; no browser/real Mongo/Stripe/load/security run.
+- Not overridable: lapse month, accrual method, paid flag; attendance/work-plan/pay rules still one set per workspace; existing balances keep their entitlement.
+- Next: remaining PARTIAL rows; invoice hotfix to main still awaits approval.

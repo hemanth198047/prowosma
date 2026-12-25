@@ -171,3 +171,6 @@ Backend full: 215 classes, 1,764 tests, 0 failures, 2 skipped (pre-existing). Fr
 
 ## 2026-12-25 seven-row run (HR-023, HR-019, HR-020, HR-014, HR-017, HR-012, HR-018; HR-024 re-opened; in-memory Mongo and jsdom only)
 Backend full (re-run after review fixes): 222 classes, 1,836 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 182 files, 1,732 tests, 0 failures; vite build OK. New backend classes: HrWorkforceAnalyticsApiTest 3, HrBenefitsApiTest 10, HrSurveyRewardsApiTest 14, HrCompetencyApiTest 7, HrLeaveEncashmentApiTest 11, HrPolicyAudienceApiTest 8, HrPromotionProposalApiTest 11, HrWorkPlanLimitsApiTest 7. No browser, real MongoDB, concurrency test of the office-capacity lock, load or security run.
+
+## 2026-12-25 evening (HR-024 leave rules by group)
+Backend full: 223 classes, 1,842 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 183 files, 1,737 tests, 0 failures; vite build OK. New: HrLeavePolicyScopeApiTest 6, LeaveOverrides.test.jsx 5. In-memory Mongo and jsdom only.
