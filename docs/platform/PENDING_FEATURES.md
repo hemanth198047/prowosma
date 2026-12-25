@@ -38,7 +38,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | PAY-013 | Full and final settlement | 5 | 0 | Once per leaver: paid-out leave (days x monthly basic / days of the exit month, paid leave; the leaver is included in that month only for those items |
 | PAY-020 | EPF | 5 | 0 | Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file |
 | LCD-010 | Typed objects and fields, safe formula language (no server c | 5 | 0 | No drag-and-drop layout; roles limited to managers and members plus own-records |
-| HR-018 | Overtime, remote and hybrid work, timesheets | 6 | 0 | CORRECTED 2026-12-23: timesheet submit/approve/reject/lock/reopen already exists in the sc; Hybrid-day planning added (HrWorkPlans: own plan per day up to 90 days ahead |
 | PAY-009 | One-off earnings: incentives, bonuses, commissions | 6 | 0 | One-off earnings and deductions per person and month (voidable, locked after approval, sta; Bulk CSV import added 2026-12-24 (employeeNumber,month,kind,name,amount[,note] |
 | CRM-015 | Success plans, surveys, playbooks | 8 | 0 | CSAT/NPS surveys and account health existed; Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-2 |
 | EXP-010 | Expense claims with mileage and per-diem lines, receipt chec | 8 | 0 | Posting to accounting added 2026-12-24: a manager posts a PAID claim (POST /api/expense/cl; idempotent per claim |

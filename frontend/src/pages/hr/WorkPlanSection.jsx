@@ -43,7 +43,7 @@ export default function WorkPlanSection({ hasRecord }) {
                   <option value="">Not planned</option>{MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></td>
               )}
-              <td>{team[d]?.IN_OFFICE || 0}</td><td>{team[d]?.REMOTE || 0}</td><td>{team[d]?.ON_LOCATION || 0}</td>
+              <td>{team[d]?.IN_OFFICE || 0}{Number(team[d]?.officeCapacity) > 0 ? ` of ${team[d].officeCapacity}` : ""}</td><td>{team[d]?.REMOTE || 0}</td><td>{team[d]?.ON_LOCATION || 0}</td>
             </tr>
           ))}
         </tbody>

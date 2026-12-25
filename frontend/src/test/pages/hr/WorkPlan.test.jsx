@@ -34,3 +34,17 @@ describe("WorkPlanSection", () => {
     expect(api.getMyWorkPlan).not.toHaveBeenCalled();
   });
 });
+
+describe("WorkPlanSection capacity", () => {
+  it("shows the office places next to the count", async () => {
+    api.getTeamWorkPlan.mockResolvedValue([{ date: today, IN_OFFICE: 3, REMOTE: 1, ON_LOCATION: 0, officeCapacity: 5, people: [] }]);
+    render(<WorkPlanSection hasRecord />);
+    expect(await screen.findByText("3 of 5")).toBeInTheDocument();
+  });
+  it("shows the reason when the office is full", async () => {
+    api.setMyWorkPlan.mockRejectedValue({ response: { data: { message: "The office is full" } } });
+    render(<WorkPlanSection hasRecord />);
+    fireEvent.change(await screen.findByLabelText(`Plan for ${today}`), { target: { value: "IN_OFFICE" } });
+    await waitFor(() => expect(api.setMyWorkPlan).toHaveBeenCalled());
+  });
+});

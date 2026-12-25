@@ -273,3 +273,6 @@ export const withdrawPromotionProposal = (id) => client.post(`/hr/promotion-prop
 export const approvePromotionProposal = (id, body) => client.post(`/hr/promotion-proposals/${id}/approve`, body).then(unwrap);
 export const rejectPromotionProposal = (id, note) => client.post(`/hr/promotion-proposals/${id}/reject`, { note }).then(unwrap);
 export const applyDuePromotions = () => client.post("/hr/promotion-proposals/apply-due").then(unwrap);
+export const getWorkPlanSettings = () => client.get("/hr/work-plan/settings").then(unwrap);
+export const saveWorkPlanSettings = (body) => client.put("/hr/work-plan/settings", body).then(unwrap);
+export const getWorkPlanReport = (from, to) => client.get("/hr/work-plan/report", { params: { from, to } }).then(unwrap);

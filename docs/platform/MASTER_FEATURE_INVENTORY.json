@@ -1197,10 +1197,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrWorkPlanApiTest (4), WorkPlan.test.jsx (3). Timesheet tests exist in the schedule module.",
-      "limitations": "CORRECTED 2026-12-23: timesheet submit/approve/reject/lock/reopen already exists in the schedule module (SchSheet, /api/schedule/timesheets). Hybrid-day planning added (HrWorkPlans: own plan per day up to 90 days ahead; everyone sees counts; names only for people the viewer manages). Overtime and work modes exist in attendance. Not done: team or office capacity limits, required office days, plan-vs-actual report, timesheets are not shown inside the HR module."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Hybrid-day planning (HrWorkPlans) plus: office places per day (whole office and per department) enforced when someone chooses the office - the check and save run under one per-day lock, leavers' plans don't count, remote and on-location are never limited; required office days a week (0-5); plan-against-requirement-and-actual report by person and week (HrWorkPlans.report): requirement is capped by working days left after weekends, holidays and approved leave, and plans are compared with check-ins for days that have happened (planned but no check-in, checked in without a plan); HR sees everyone, a manager their reports, others themselves. Screens: WorkPlanReportSection (limits form for HR, report table) and 'x of N' places in the Work plan counts, in Attendance. Timesheets (separate schedule module) and overtime/work modes were already in place from earlier work. Tests: HrWorkPlanLimitsApiTest 7 and HrWorkPlanApiTest 5 pass; WorkPlanReport.test.jsx 5 and WorkPlan.test.jsx 5 pass (in-memory Mongo, jsdom).",
+      "limitations": "Attendance does not record where a person worked, so the report compares office against remote only as planned and compares check-ins only as present/absent. Capacity was tested one request at a time: the per-day lock was not exercised by a concurrent-request test. No waiting list, no desk booking, no notification when a day fills, limits are not per team or location (department only), no required days per department. Timesheets are still shown in the Schedule module, not inside HR. Not run in a browser or real MongoDB."
     },
     {
       "id": "HR-019",
