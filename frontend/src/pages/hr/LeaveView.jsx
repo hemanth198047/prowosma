@@ -2,13 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { cancelLeave, decideLeave, getLeaveBalances, getLeaveRequests, getLeaveTypes, requestLeave } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import LeaveCalendarSection from "./LeaveCalendarSection";
+import LeaveEncashmentSection from "./LeaveEncashmentSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const STATUS = { PENDING: "Waiting", APPROVED: "Approved", REJECTED: "Declined", CANCELLED: "Cancelled" };
 const range = (r) => (r.fromDate === r.toDate ? r.fromDate : `${r.fromDate} to ${r.toDate}`) + (r.halfDay ? " (half day)" : "");
 
 export default function LeaveView() {
-  const { myEmployeeId } = useOutletContext();
+  const { myEmployeeId, admin } = useOutletContext();
   const { show } = useToast();
   const year = new Date().getFullYear();
   const [balances, setBalances] = useState([]);
@@ -54,6 +56,8 @@ export default function LeaveView() {
             </tbody></table>
         </section>
       )}
+      <LeaveCalendarSection />
+      <LeaveEncashmentSection employee={myEmployeeId} admin={admin} />
       {!myEmployeeId && <div className="empty-state"><p>You don't have an employee record yet, so you can't request leave. Ask HR to add you.</p></div>}
       {myEmployeeId && <>
         <section aria-label="My balances">

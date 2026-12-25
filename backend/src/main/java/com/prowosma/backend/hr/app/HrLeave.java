@@ -56,7 +56,7 @@ public class HrLeave {
 
     private Map<String, Object> typeView(HrLeaveType t) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive()); m.put("accrual", t.getAccrual()); m.put("carryOverMax", days(t.getCarryOverMaxHalves()));
+        m.put("id", t.getId()); m.put("name", t.getName()); m.put("code", t.getCode()); m.put("daysPerYear", days(t.getDaysPerYearHalves())); m.put("paid", t.isPaid()); m.put("active", t.isActive()); m.put("accrual", t.getAccrual()); m.put("carryOverMax", days(t.getCarryOverMaxHalves())); m.put("carryExpiryMonth", t.getCarryExpiryMonth()); m.put("encashMax", days(t.getEncashMaxHalves())); m.put("encashKeep", days(t.getEncashKeepHalves()));
         return m;
     }
 
@@ -70,8 +70,12 @@ public class HrLeave {
         if (id == null || b.containsKey("daysPerYear")) { int h = toHalves(b.get("daysPerYear"), "Days per year"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "Days per year can't be negative."); t.setDaysPerYearHalves(h); }
         if (b.containsKey("accrual")) { String a = String.valueOf(b.get("accrual")); if (!a.equals("UPFRONT") && !a.equals("MONTHLY")) throw HrException.invalid("INVALID_ACCRUAL", "Accrual must be UPFRONT or MONTHLY."); t.setAccrual(a); }
         if (b.containsKey("carryOverMax")) { int h = toHalves(b.get("carryOverMax"), "Carry-over limit"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "The carry-over limit can't be negative."); t.setCarryOverMaxHalves(h); }
+        if (b.containsKey("carryExpiryMonth")) { int m; try { m = Integer.parseInt(String.valueOf(b.get("carryExpiryMonth")).trim()); } catch (NumberFormatException ex) { m = -1; } if (m < 0 || m > 12) throw HrException.invalid("INVALID_MONTH", "Choose a month from 1 to 12, or 0 if carried days never lapse."); t.setCarryExpiryMonth(m); }
+        if (b.containsKey("encashMax")) { int h = toHalves(b.get("encashMax"), "Pay-out limit"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "The pay-out limit can't be negative."); t.setEncashMaxHalves(h); }
+        if (b.containsKey("encashKeep")) { int h = toHalves(b.get("encashKeep"), "Days to keep"); if (h < 0) throw HrException.invalid("INVALID_DAYS", "Days to keep can't be negative."); t.setEncashKeepHalves(h); }
         if (b.containsKey("paid")) t.setPaid(Boolean.parseBoolean(String.valueOf(b.get("paid"))));
         if (b.containsKey("active")) t.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        if (!t.isPaid() && t.getEncashMaxHalves() > 0) throw HrException.invalid("UNPAID_TYPE", "Only paid leave can be paid out.");
         try { mongo.save(t); } catch (DuplicateKeyException e) { throw HrException.conflict("NAME_TAKEN", "A leave type with that name already exists."); }
         return typeView(t);
     }
@@ -209,6 +213,60 @@ public class HrLeave {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("year", year); out.put("people", people); out.put("daysCarried", days(halvesMoved)); out.put("alreadyDone", skipped);
+        return out;
+    }
+
+    /**
+     * Takes off days carried in from the year before that were not used by the end of each type's expiry month. Carried days are used first, so what lapses is
+     * whatever is left of the carried amount after this year's use, and never more than is available. HR runs it once the month has ended; running it again changes nothing.
+     */
+    public Map<String, Object> expireCarried(HrContext.Ctx c, int year) {
+        c.requireAdmin();
+        if (year < 2001 || year > LocalDate.now().getYear()) throw HrException.invalid("INVALID_YEAR", "Enter this year or an earlier one.");
+        long people = 0, halvesLapsed = 0, skipped = 0, notDue = 0;
+        Set<String> touched = new HashSet<>();
+        for (HrLeaveType t : mongo.find(Query.query(org(c.org()).and("carryExpiryMonth").gt(0)), HrLeaveType.class)) {
+            LocalDate due = java.time.YearMonth.of(year, t.getCarryExpiryMonth()).atEndOfMonth();
+            if (!LocalDate.now().isAfter(due)) { notDue++; continue; }
+            for (HrLeaveBalance b : mongo.find(Query.query(org(c.org()).and("typeId").is(t.getId()).and("year").is(year).and("carriedHalves").gt(0).and("carryExpired").is(false)), HrLeaveBalance.class)) {
+                long lapse = Math.max(0, Math.min(b.getAvailableHalves(), b.getCarriedHalves() - b.getUsedHalves() - b.getPendingHalves()));
+                HrLeaveBalance won = mongo.findAndModify(Query.query(Criteria.where("_id").is(b.getId()).and("carryExpired").is(false).and("availableHalves").gte(lapse).and("usedHalves").is(b.getUsedHalves()).and("pendingHalves").is(b.getPendingHalves())),
+                        new Update().set("carryExpired", true).set("expiredHalves", lapse).inc("availableHalves", -lapse).inc("entitledHalves", -lapse), FindAndModifyOptions.options().returnNew(true), HrLeaveBalance.class);
+                if (won == null) { skipped++; continue; }
+                halvesLapsed += lapse;
+                if (lapse > 0) {
+                    if (touched.add(b.getEmployeeId())) people++;
+                    HrEvent v = new HrEvent(); v.setOrganizationId(c.org()); v.setEmployeeId(b.getEmployeeId()); v.setType("LEAVE_LAPSED"); v.setEffectiveDate(LocalDate.now().toString());
+                    v.setFromValue(t.getName() + " " + year); v.setToValue(days(lapse) + " carried days lapsed"); v.setBy(c.email()); v.setAt(Instant.now());
+                    mongo.insert(v);
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("year", year); out.put("people", people); out.put("daysLapsed", days(halvesLapsed)); out.put("changedMeanwhile", skipped); out.put("typesNotYetDue", notDue);
+        return out;
+    }
+
+    /** Who is away between two dates: HR sees everyone, a manager their reports and themselves, anyone else only themselves. Holidays are included for everyone. */
+    public Map<String, Object> calendar(HrContext.Ctx c, String fromText, String toText) {
+        LocalDate from = day(fromText, "From date"), to = day(toText, "To date");
+        if (to.isBefore(from) || to.toEpochDay() - from.toEpochDay() > 93) throw HrException.invalid("INVALID_RANGE", "Choose a range of up to about three months.");
+        Map<String, HrEmployee> people = new HashMap<>(); Map<String, String> types = new HashMap<>();
+        List<Map<String, Object>> away = new ArrayList<>();
+        for (HrLeaveRequest r : mongo.find(Query.query(org(c.org()).and("status").in("APPROVED", "PENDING").and("fromDate").lte(to.toString()).and("toDate").gte(from.toString())).with(Sort.by("fromDate")).limit(2000), HrLeaveRequest.class)) {
+            HrEmployee e = people.computeIfAbsent(r.getEmployeeId(), k -> mongo.findOne(Query.query(org(c.org()).and("_id").is(k)), HrEmployee.class));
+            if (e == null || "TERMINATED".equals(e.getStatus())) continue;
+            boolean mine = e.getId().equals(c.employeeId());
+            if (!mine && !hr.canManage(c, e)) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("employeeId", e.getId()); m.put("employee", (e.getFirstName() + " " + e.getLastName()).trim()); m.put("fromDate", r.getFromDate()); m.put("toDate", r.getToDate()); m.put("halfDay", r.isHalfDay()); m.put("status", r.getStatus());
+            m.put("type", types.computeIfAbsent(r.getTypeId(), k -> { HrLeaveType t = mongo.findOne(Query.query(Criteria.where("_id").is(k)), HrLeaveType.class); return t == null ? "Leave" : t.getName(); }));
+            away.add(m);
+        }
+        List<Map<String, Object>> hol = new ArrayList<>();
+        for (HrHoliday h : mongo.find(Query.query(org(c.org()).and("date").gte(from.toString()).lte(to.toString())).with(Sort.by("date")), HrHoliday.class)) hol.add(Map.of("date", h.getDate(), "name", h.getName()));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", from.toString()); out.put("to", to.toString()); out.put("away", away); out.put("holidays", hol); out.put("weekendDays", weekend(c.org()));
         return out;
     }
 

@@ -18,4 +18,10 @@ public class HrLeaveType {
     private String accrual = "UPFRONT";
     /** The most unused leave that can be carried into the next year, in half-days. 0 = none. */
     private int carryOverMaxHalves;
+    /** Month (1-12) at the end of which days carried in from the year before lapse if still unused. 0 = they never lapse. */
+    private int carryExpiryMonth;
+    /** The most (in half-days) that can be paid out per person per year. 0 = this type cannot be paid out while employed. */
+    private int encashMaxHalves;
+    /** Days that must be left after a pay-out, in half-days. */
+    private int encashKeepHalves;
 }

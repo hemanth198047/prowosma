@@ -257,3 +257,13 @@ export const setRoleRequirement = (body) => client.put("/hr/competency/requireme
 export const removeRoleRequirement = (id) => client.delete(`/hr/competency/requirements/${id}`).then(unwrap);
 export const getCompetencySummary = () => client.get("/hr/competency/summary").then(unwrap);
 export const getCompetencyGaps = (employeeId) => client.get(`/hr/employees/${employeeId}/competency-gaps`).then(unwrap);
+export const getLeaveSettings = () => client.get("/hr/leave/settings").then(unwrap);
+export const saveLeaveSettings = (body) => client.put("/hr/leave/settings", body).then(unwrap);
+export const expireCarriedLeave = (year) => client.post("/hr/leave/expire-carried", { year }).then(unwrap);
+export const getLeaveCalendar = (from, to) => client.get("/hr/leave/calendar", { params: { from, to } }).then(unwrap);
+export const submitEncashment = (body) => client.post("/hr/payroll/leave-encashments", body).then(unwrap);
+export const getEncashments = (scope, status) => client.get("/hr/payroll/leave-encashments", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const cancelEncashment = (id) => client.post(`/hr/payroll/leave-encashments/${id}/cancel`).then(unwrap);
+export const approveEncashment = (id, month) => client.post(`/hr/payroll/leave-encashments/${id}/approve`, { month }).then(unwrap);
+export const rejectEncashment = (id, reason) => client.post(`/hr/payroll/leave-encashments/${id}/reject`, { reason }).then(unwrap);
+export const reverseEncashment = (id) => client.post(`/hr/payroll/leave-encashments/${id}/reverse`).then(unwrap);

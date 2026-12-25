@@ -1182,10 +1182,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": " HrLeaveApiTest (11, incl. configurable weekend), HrLeaveAccrualApiTest (7), pass.",
-      "limitations": "Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests with manager/HR approval, cancel, HR adjustments, capped year-end carry-over run by HR. Not built: encashment, expiry of carried days, per-country/department policies, team calendar, notifications, requests across a year end, automatic scheduled carry-over. Monthly accrual is credited on read, not by a job, and pro-rates only by whole join months. Leave is not linked to Attendance or payroll. Weekends are fixed to Saturday and Sunday. Weekly days off now configurable by HR (GET/PUT /api/hr/leave/settings, API only, no screen; requests already made keep their counted days)."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Leave types (upfront/monthly accrual, carry-over cap), holidays, balances in half-days, requests with manager/HR approval, HR adjustments, carry-over run, configurable weekly days off (now with a screen in Leave setup). Added: in-service leave pay-out (HrPayroll.submit/approve/reject/cancel/reverseEncashment, collection pay_leave_encashments; per-type yearly limit and days to keep; approval takes days off the balance in one conditional update and adds a one-off earning = monthly basic in force that month / days in month x days; month must be unlocked; failures roll back claim and balance; own pay-out can't be decided), lapse of carried days after a per-type month (HrLeave.expireCarried, idempotent, carried days used first), team leave calendar with holidays (HrLeave.calendar; HR all, manager reports, others self). Screens: LeaveEncashmentSection and LeaveCalendarSection in Leave, lapse button, days-off and new type fields in Leave setup. Tests: HrLeaveEncashmentApiTest 11, HrLeaveApiTest 11, HrLeaveAccrualApiTest 7, HrPayrollApiTest 21 pass; LeaveEncashment.test.jsx 9 and Leave.test.jsx 11 pass (in-memory Mongo, jsdom). Found and fixed while testing: rollback of a failed approval crashed on unsetting a Decimal128 field.",
+      "limitations": "Not built: per-country/department leave policies (employees have no country field), notifications, leave requests that cross a year end (still must be split in two), automatic scheduled carry-over/lapse (HR runs them), monthly accrual still credited on read and pro-rated by whole join months, leave not linked to Attendance. Pay-out amount uses basic / days in the month, not a configurable formula, and uses payroll's one-off earnings (no statutory treatment of leave pay-out tax is applied). Not run in a browser or real MongoDB."
     },
     {
       "id": "HR-018",

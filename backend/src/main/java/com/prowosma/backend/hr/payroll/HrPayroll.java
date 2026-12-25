@@ -702,6 +702,142 @@ public class HrPayroll {
         return adjView(a);
     }
 
+    // ───────────────────────── leave pay-out while employed ─────────────────────────
+    private Map<String, Object> encashView(PayLeaveEncashment x) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        HrEmployee who = mongo.findOne(Query.query(org(x.getOrganizationId()).and("_id").is(x.getEmployeeId())), HrEmployee.class);
+        m.put("id", x.getId()); m.put("employeeId", x.getEmployeeId()); m.put("employeeName", who == null ? null : (who.getFirstName() + " " + who.getLastName()).trim()); m.put("typeId", x.getTypeId()); m.put("type", x.getType()); m.put("year", x.getYear()); m.put("days", BigDecimal.valueOf(x.getHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString());
+        m.put("status", x.getStatus()); m.put("targetMonth", x.getTargetMonth()); m.put("amount", x.getAmount()); m.put("note", x.getNote()); m.put("decisionNote", x.getDecisionNote()); m.put("decidedBy", x.getDecidedBy());
+        return m;
+    }
+
+    private static long toHalvesStrict(Object o) {
+        BigDecimal d;
+        try { d = new BigDecimal(String.valueOf(o).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_DAYS", "Days must be a number."); }
+        if (d.signum() <= 0 || d.compareTo(BigDecimal.valueOf(366)) > 0 || d.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0) throw HrException.invalid("INVALID_DAYS", "Days must be more than zero, in whole or half days.");
+        return d.multiply(BigDecimal.valueOf(2)).longValueExact();
+    }
+
+    /** The person asks to be paid for some unused days of a leave type that HR has made payable. Nothing moves until HR approves. */
+    public Map<String, Object> submitEncashment(HrContext.Ctx c, Map<String, Object> b) {
+        requireOn(c);
+        if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record.");
+        HrEmployee e = employee(c, c.employeeId());
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left. Final pay-outs are done at settlement.");
+        HrLeaveType t = b.get("typeId") == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(String.valueOf(b.get("typeId")))), HrLeaveType.class);
+        if (t == null || !t.isActive()) throw HrException.invalid("TYPE_NOT_FOUND", "Choose a leave type from the list.");
+        if (!t.isPaid() || t.getEncashMaxHalves() <= 0) throw HrException.invalid("TYPE_NOT_ENCASHABLE", t.getName() + " can't be paid out.");
+        long halves = toHalvesStrict(b.get("days"));
+        int year = LocalDate.now().getYear();
+        String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
+        if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        if (note != null && note.isEmpty()) note = null;
+        long already = 0;
+        for (PayLeaveEncashment x : mongo.find(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("typeId").is(t.getId()).and("year").is(year).and("status").in("SUBMITTED", "APPROVED")), PayLeaveEncashment.class)) already += x.getHalves();
+        if (already + halves > t.getEncashMaxHalves()) throw HrException.conflict("OVER_LIMIT", "At most " + BigDecimal.valueOf(t.getEncashMaxHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + " days of " + t.getName() + " can be paid out per year, and " + BigDecimal.valueOf(already).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + " are already requested or paid.");
+        long have = leave.paidBalances(c.org(), e.getId(), year).stream().filter(m -> t.getId().equals(m.get("typeId"))).mapToLong(m -> ((Number) m.get("availableHalves")).longValue()).findFirst().orElse(0);
+        if (have - halves < t.getEncashKeepHalves()) throw HrException.conflict("BELOW_MINIMUM", "You must keep at least " + BigDecimal.valueOf(t.getEncashKeepHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + " days of " + t.getName() + ", and you have " + BigDecimal.valueOf(have).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + ".");
+        PayLeaveEncashment x = new PayLeaveEncashment(); x.setId(UUID.randomUUID().toString()); x.setOrganizationId(c.org()); x.setEmployeeId(e.getId()); x.setEmployeeEmail(c.email()); x.setTypeId(t.getId()); x.setType(t.getName());
+        x.setYear(year); x.setHalves(halves); x.setNote(note); x.setCreatedAt(Instant.now());
+        mongo.insert(x);
+        return encashView(x);
+    }
+
+    public List<Map<String, Object>> encashments(HrContext.Ctx c, String scope, String status) {
+        requireOn(c);
+        boolean all = "all".equals(scope);
+        if (all) requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!all && c.employeeId() == null) return out;
+        Criteria cr = org(c.org());
+        if (!all) cr = cr.and("employeeId").is(c.employeeId());
+        if (status != null && !status.isBlank()) cr = cr.and("status").is(status);
+        for (PayLeaveEncashment x : mongo.find(Query.query(cr).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(300), PayLeaveEncashment.class)) out.add(encashView(x));
+        return out;
+    }
+
+    private PayLeaveEncashment encashment(HrContext.Ctx c, String id) {
+        PayLeaveEncashment x = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayLeaveEncashment.class);
+        if (x == null) throw HrException.notFound("pay-out request");
+        return x;
+    }
+
+    public Map<String, Object> cancelEncashment(HrContext.Ctx c, String id) {
+        requireOn(c);
+        PayLeaveEncashment x = encashment(c, id);
+        if (!x.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("pay-out request");
+        PayLeaveEncashment won = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "CANCELLED").set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayLeaveEncashment.class);
+        if (won == null) throw HrException.conflict("NOT_SUBMITTED", "Only a request that is still waiting can be withdrawn.");
+        return encashView(won);
+    }
+
+    public Map<String, Object> rejectEncashment(HrContext.Ctx c, String id, String reason) {
+        requireAdmin(c);
+        PayLeaveEncashment x = encashment(c, id);
+        if (c.email().equalsIgnoreCase(x.getEmployeeEmail())) throw HrException.forbidden("You can't decide your own pay-out.");
+        String why = reason == null ? "" : reason.trim();
+        if (why.isEmpty() || why.length() > 300) throw HrException.invalid("INVALID_NOTE", "Say why, in at most 300 characters.");
+        PayLeaveEncashment won = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "REJECTED").set("decisionNote", why).set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayLeaveEncashment.class);
+        if (won == null) throw HrException.conflict("NOT_SUBMITTED", "This request has already been decided.");
+        return encashView(won);
+    }
+
+    /**
+     * Approves a pay-out into one payroll month. The days leave the balance in one conditional update, and the earning is the monthly basic in force that month divided by the days in that month, times the days.
+     * If anything fails after the request was claimed, the claim and the balance are put back.
+     */
+    public Map<String, Object> approveEncashment(HrContext.Ctx c, String id, Object monthText) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        PayLeaveEncashment x = encashment(c, id);
+        if (c.email().equalsIgnoreCase(x.getEmployeeEmail())) throw HrException.forbidden("You can't decide your own pay-out.");
+        HrEmployee e = employee(c, x.getEmployeeId());
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left. Pay out leave through settlement.");
+        YearMonth ym = month(monthText, "month");
+        if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        requireOpenMonth(c, ym.toString());
+        PayAssignment pa = latestAssignment(c.org(), e.getId(), ym.atDay(1).toString());
+        if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up for that month.");
+        HrLeaveType t = mongo.findOne(Query.query(org(c.org()).and("_id").is(x.getTypeId())), HrLeaveType.class);
+        if (t == null || !t.isPaid() || t.getEncashMaxHalves() <= 0) throw HrException.conflict("TYPE_NOT_ENCASHABLE", "This leave type can no longer be paid out.");
+        BigDecimal days = BigDecimal.valueOf(x.getHalves()).divide(BigDecimal.valueOf(2));
+        BigDecimal amount = round(dayRate(pa, ym, cur).multiply(days), cur);
+        if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
+        PayLeaveEncashment claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "APPROVED").set("targetMonth", ym.toString()).set("amount", amount).set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayLeaveEncashment.class);
+        if (claimed == null) throw HrException.conflict("NOT_SUBMITTED", "This request has already been decided.");
+        boolean taken = false;
+        try {
+            long keep = t.getEncashKeepHalves();
+            long have = leave.paidBalances(c.org(), e.getId(), x.getYear()).stream().filter(m -> t.getId().equals(m.get("typeId"))).mapToLong(m -> ((Number) m.get("availableHalves")).longValue()).findFirst().orElse(0);
+            if (have - x.getHalves() < keep) throw HrException.conflict("BELOW_MINIMUM", "That would leave less than the " + BigDecimal.valueOf(keep).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + " days that must be kept.");
+            leave.encash(c.org(), e.getId(), x.getTypeId(), x.getYear(), x.getHalves(), c.email()); taken = true;
+            PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(e.getId()); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setName("Leave pay-out: " + x.getType() + " " + days.stripTrailingZeros().toPlainString() + " days");
+            a.setAmount(amount); a.setNote("monthly basic " + pa.getMonthlyBasic().toPlainString() + " / " + ym.lengthOfMonth() + " days in the month"); a.setArrearsKey("encash:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+            mongo.insert(a);
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("adjustmentId", a.getId()), PayLeaveEncashment.class);
+        } catch (RuntimeException ex) {
+            if (taken) leave.unEncash(c.org(), e.getId(), x.getTypeId(), x.getYear(), x.getHalves());
+            // by collection name: unsetting the Decimal128 "amount" through the entity type fails to convert the unset marker
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "SUBMITTED").unset("targetMonth").unset("amount").unset("decidedBy").unset("decidedAt"), "pay_leave_encashments");
+            throw ex;
+        }
+        return encashView(encashment(c, id));
+    }
+
+    /** Takes an approved pay-out back out of a month that hasn't been approved yet: the earning is voided and the days return to the balance. */
+    public Map<String, Object> reverseEncashment(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayLeaveEncashment x = encashment(c, id);
+        if (!"APPROVED".equals(x.getStatus())) throw HrException.conflict("NOT_APPROVED", "Only an approved pay-out can be reversed (this one is " + x.getStatus() + ").");
+        requireOpenMonth(c, x.getTargetMonth());
+        PayLeaveEncashment won = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("APPROVED")), new Update().set("status", "REVERSED").set("decisionNote", "Reversed by " + c.email()), FindAndModifyOptions.options().returnNew(true), PayLeaveEncashment.class);
+        if (won == null) throw HrException.conflict("NOT_APPROVED", "This pay-out was just changed by someone else.");
+        mongo.updateFirst(Query.query(org(c.org()).and("arrearsKey").is("encash:" + id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
+        leave.unEncash(c.org(), x.getEmployeeId(), x.getTypeId(), x.getYear(), x.getHalves());
+        return encashView(won);
+    }
+
     // ───────────────────────── tax declarations (capture and verification only) ─────────────────────────
     private Map<String, Object> declView(PayDeclaration d) {
         Map<String, Object> m = new LinkedHashMap<>();

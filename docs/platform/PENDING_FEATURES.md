@@ -40,7 +40,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | LCD-010 | Typed objects and fields, safe formula language (no server c | 5 | 0 | No drag-and-drop layout; roles limited to managers and members plus own-records |
 | HR-018 | Overtime, remote and hybrid work, timesheets | 6 | 0 | CORRECTED 2026-12-23: timesheet submit/approve/reject/lock/reopen already exists in the sc; Hybrid-day planning added (HrWorkPlans: own plan per day up to 90 days ahead |
 | PAY-009 | One-off earnings: incentives, bonuses, commissions | 6 | 0 | One-off earnings and deductions per person and month (voidable, locked after approval, sta; Bulk CSV import added 2026-12-24 (employeeNumber,month,kind,name,amount[,note] |
-| HR-017 | Leave management, accrual, encashment, holiday calendars | 7 | 0 | Leave types (upfront or monthly accrual), holiday list, balances in half-days, requests wi; encashment, expiry of carried days, per-country/department policies, team calendar, notifi |
 | CRM-015 | Success plans, surveys, playbooks | 8 | 0 | CSAT/NPS surveys and account health existed; Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-2 |
 | EXP-010 | Expense claims with mileage and per-diem lines, receipt chec | 8 | 0 | Posting to accounting added 2026-12-24: a manager posts a PAID claim (POST /api/expense/cl; idempotent per claim |
 | HR-016 | Shifts and attendance | 9 | 0 | Attendance module exists separately and is not linked to HR records Shifts with time zone,; effective-dated assignment |

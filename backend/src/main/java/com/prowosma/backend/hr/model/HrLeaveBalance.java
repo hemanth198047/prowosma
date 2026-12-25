@@ -21,4 +21,7 @@ public class HrLeaveBalance {
     private long carriedHalves;
     /** Set once the carry-over for this year has been applied (even if it was nothing), so it can never be applied twice. */
     private boolean carryDone;
+    /** Set once lapsed carried days have been taken off, so the lapse can't be applied twice. */
+    private boolean carryExpired;
+    private long expiredHalves;
 }
