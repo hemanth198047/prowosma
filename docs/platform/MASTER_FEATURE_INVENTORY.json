@@ -1962,7 +1962,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Polling not live cursors, image elements are placeholders, no PNG export, no mind-map auto-layout"
+      "limitations": "Polling not live cursors, image elements are placeholders Added 2026-12-25: PNG export and a \"tidy as tree\" layout from a selected box (boardTools.test.js, 6 pass in jsdom; not viewed on a display, and the PNG draw path is only tested with stand-ins for Image and canvas)."
     },
     {
       "id": "COM-010",

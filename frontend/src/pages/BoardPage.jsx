@@ -1,3 +1,5 @@
+import { svgToPng } from "../utils/svgToPng";
+import { treeLayout } from "../utils/boardLayout";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Form, Gate, Table, usePage, useRun } from "../components/OpsKit";
@@ -112,6 +114,14 @@ function Canvas({ id, onBack }) {
   const patch = async (e, body) => { const r = await save(() => api.brdChange(id, e.id, { baseRev: e.rev, ...body })); if (r) merge([r]); };
   const remove = async (e) => { const r = await save(() => api.brdRemove(id, e.id)); if (r) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); setSel(null); } };
   const exportSvg = () => { const s = svg.current.cloneNode(true); s.setAttribute("xmlns", "http://www.w3.org/2000/svg"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.outerHTML], { type: "image/svg+xml" })); a.download = `${board.title}.svg`; a.click(); };
+  const exportPng = async () => { try { const blob = await svgToPng(svg.current); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${board.title}.png`; a.click(); } catch (e) { show(e?.message || "The picture could not be made.", "error"); } };
+  const tidy = async () => {
+    if (!selected || selected.type === "CONNECTOR") { show("Select the box to start from, then tidy.", "error"); return; }
+    const moves = treeLayout(els, selected.id);
+    if (!moves.length) { show("Nothing connected to this box needs moving.", "info"); return; }
+    for (const m of moves) { const cur = els[m.id]; const r = await save(() => api.brdChange(id, m.id, { baseRev: cur.rev, x: m.x, y: m.y })); if (r) merge([r]); }
+    show(`Arranged ${moves.length} boxes as a tree.`, "success");
+  };
   const exportJson = async () => { const d = await api.brdExport(id); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = `${board.title}.json`; a.click(); };
   const left = board?.timerEndsAt ? Math.max(0, Math.round((new Date(board.timerEndsAt).getTime() - now) / 1000)) : null;
   const v = board?.voting;
@@ -166,7 +176,7 @@ function Canvas({ id, onBack }) {
               <button className="btn btn-secondary" type="button" onClick={async () => setVersions(await api.brdVersions(id))}>Show versions</button>
               {versions.map((s) => <p key={s.id}>{s.label} ({s.count} items) {canEdit && <button className="btn btn-secondary" type="button" onClick={async () => { if (window.confirm("Restore this version? The present board is saved first.")) { const b = await save(() => api.brdRestore(id, s.id)); if (b) { setEls({}); merge(b.elements); revRef.current = b.rev; setRev(b.rev); } } }}>Restore</button>}</p>)}
               <h4>Export</h4>
-              <button className="btn btn-secondary" type="button" onClick={exportSvg}>Picture (SVG)</button> <button className="btn btn-secondary" type="button" onClick={exportJson}>Data (JSON)</button>
+              <button className="btn btn-secondary" type="button" onClick={exportSvg}>Picture (SVG)</button> <button className="btn btn-secondary" type="button" onClick={exportPng}>Picture (PNG)</button>{canEdit && <> <button className="btn btn-secondary" type="button" onClick={tidy}>Tidy as tree from selected</button></>} <button className="btn btn-secondary" type="button" onClick={exportJson}>Data (JSON)</button>
             </div>
           </aside>
         )}
