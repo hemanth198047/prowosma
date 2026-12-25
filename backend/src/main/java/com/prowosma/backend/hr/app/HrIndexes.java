@@ -83,6 +83,11 @@ public class HrIndexes {
             mongo.indexOps("hr_helpdesk").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("hr_change_requests").ensureIndex(on(false, "organizationId", "employeeId", "status"));
             mongo.indexOps("hr_benefit_plans").ensureIndex(on(false, "organizationId", "active"));
+            mongo.indexOps("hr_surveys").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("hr_survey_responses").ensureIndex(on(false, "organizationId", "surveyId"));
+            mongo.indexOps("hr_reward_items").ensureIndex(on(false, "organizationId", "active"));
+            mongo.indexOps("hr_reward_ledger").ensureIndex(on(false, "organizationId", "employeeId", "at"));
+            mongo.indexOps("hr_reward_redemptions").ensureIndex(on(false, "organizationId", "employeeId", "status"));
             mongo.indexOps("hr_benefit_enrolments").ensureIndex(on(false, "organizationId", "planId", "status"));
             mongo.indexOps("hr_benefit_enrolments").ensureIndex(on(false, "organizationId", "employeeId", "status"));
             mongo.indexOps("hr_benefit_claims").ensureIndex(on(false, "organizationId", "employeeId", "status"));

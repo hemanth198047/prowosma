@@ -20,6 +20,8 @@ import java.util.*;
 public class HrPeopleGroups {
     static final Set<String> BADGES = Set.of("THANKS", "TEAMWORK", "INNOVATION", "CUSTOMER_FIRST", "ABOVE_AND_BEYOND");
     private final MongoTemplate mongo;
+    @org.springframework.beans.factory.annotation.Autowired private HrRewards rewards;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HrPeopleGroups.class);
 
     public HrPeopleGroups(MongoTemplate mongo) { this.mongo = mongo; }
 
@@ -94,6 +96,7 @@ public class HrPeopleGroups {
         if (mongo.count(Query.query(org(c.org()).and("fromId").is(c.employeeId()).and("at").gte(dayStart)), HrRecognition.class) >= 20) throw HrException.conflict("LIMIT", "You have given 20 recognitions today. Try again tomorrow.");
         HrRecognition r = new HrRecognition(); r.setId(UUID.randomUUID().toString()); r.setOrganizationId(c.org()); r.setFromId(c.employeeId()); r.setToId(to); r.setBadge(badge); r.setMessage(msg); r.setAt(Instant.now());
         mongo.insert(r);
+        try { rewards.awardForRecognition(c.org(), to, r.getId()); } catch (RuntimeException e) { LOG.warn("Recognition {} was saved but its reward points could not be awarded", r.getId(), e); /* a points problem must never undo the recognition that was given */ }
         return recView(c, r);
     }
 

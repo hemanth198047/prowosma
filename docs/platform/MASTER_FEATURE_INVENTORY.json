@@ -1227,10 +1227,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "RECONCILED 2026-12-23 (row was stale): peer recognition exists (HrPeopleGroups). Not found: employee surveys in HR (the generic forms module exists), rewards."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Recognition existed (HrPeopleGroups). Surveys added: HR drafts (rating, eNPS, yes/no, choice, text), publishes (questions then frozen), closes; audience everyone or one department; employees answer once (guard record); anonymous answers stored without the person and only the date, results hidden until 5 people answered, text comments sorted alphabetically; eNPS score, averages, distributions, response rate. Rewards added: points from recognition (HR sets points and a monthly cap per person) or HR grant (not to oneself), catalogue with stock, redemption with atomic balance and stock checks, HR fulfil or reject (refund of points and stock), append-only ledger. Endpoints /api/hr/surveys/*, /api/hr/rewards/*; screen /hr/engagement (SurveysSection, RewardsSection). Tests: HrSurveyRewardsApiTest 14 pass (in-memory Mongo), Engagement.test.jsx 11 pass (jsdom). No browser run, no display.",
+      "limitations": "Survey results are aggregates only (no per-person view, no export, no trend across surveys or cross-tab by department, which would break anonymity for small groups); no reminders to non-respondents or notifications (needs the email go-ahead). Reward points have no cash value and payroll does not read them; no tiers or budgets per manager; the monthly recognition cap can be exceeded slightly by two recognitions at the same instant; spent points are not clawed back if a recognition is later removed (recognitions can't be removed today)."
     },
     {
       "id": "HR-021",

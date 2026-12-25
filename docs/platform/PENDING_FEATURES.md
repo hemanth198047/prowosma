@@ -13,7 +13,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | FRM-010 | Form builder with logic, calculations, quizzes, public forms | 1 | 0 | No public file upload, no auto-conversion on submit, structured builder not drag-and-drop, |
 | BRD-010 | Boards with sticky notes, shapes, connectors, freehand, fram | 1 | 0 | Polling not live cursors, image elements are placeholders, no PNG export, no mind-map auto |
 | DEV-010 | Projects, epics/stories/tasks/bugs with defect lifecycle, sp | 1 | 0 | No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand) |
-| HR-020 | Surveys, recognition, rewards | 2 | 0 | RECONCILED 2026-12-23 (row was stale): peer recognition exists (HrPeopleGroups); Not found: employee surveys in HR (the generic forms module exists), rewards. |
 | PAY-010 | Overtime | 2 | 0 | Attendance is not linked to payroll Overtime as a voidable one-off: hours x multiplier x m; No attendance link, no approval step, no per-rule overtime policies. |
 | PAY-011 | Salary advances and employee loans | 2 | 0 | Interest-free advances and loans recovered in equal monthly instalments (remainder on the ; No interest, no disbursement posting, no auto-recovery on exit (FnF). |
 | PAY-027 | Statutory reporting | 2 | 0 | No returns, challans or payment files; nothing is sent to any authority |

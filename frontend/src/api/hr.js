@@ -235,3 +235,20 @@ export const getBenefitRenewals = (days) => client.get("/hr/benefits/renewals", 
 export const fileBenefitClaim = (body) => client.post("/hr/benefits/claims", body).then(unwrap);
 export const getBenefitClaims = (scope, status) => client.get("/hr/benefits/claims", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
 export const setBenefitClaimStatus = (id, body) => client.post(`/hr/benefits/claims/${id}/status`, body).then(unwrap);
+
+// Surveys and rewards (HR-020)
+export const getSurveys = () => client.get("/hr/surveys").then(unwrap);
+export const saveSurvey = (id, body) => (id ? client.put(`/hr/surveys/${id}`, body) : client.post("/hr/surveys", body)).then(unwrap);
+export const publishSurvey = (id) => client.post(`/hr/surveys/${id}/publish`).then(unwrap);
+export const closeSurvey = (id) => client.post(`/hr/surveys/${id}/close`).then(unwrap);
+export const respondSurvey = (id, answers) => client.post(`/hr/surveys/${id}/respond`, { answers }).then(unwrap);
+export const getSurveyResults = (id) => client.get(`/hr/surveys/${id}/results`).then(unwrap);
+export const getRewardItems = () => client.get("/hr/rewards/items").then(unwrap);
+export const saveRewardItem = (id, body) => (id ? client.put(`/hr/rewards/items/${id}`, body) : client.post("/hr/rewards/items", body)).then(unwrap);
+export const getMyRewards = () => client.get("/hr/rewards/me").then(unwrap);
+export const grantRewardPoints = (body) => client.post("/hr/rewards/grant", body).then(unwrap);
+export const getRewardSettings = () => client.get("/hr/rewards/settings").then(unwrap);
+export const saveRewardSettings = (body) => client.put("/hr/rewards/settings", body).then(unwrap);
+export const redeemReward = (id) => client.post(`/hr/rewards/items/${id}/redeem`).then(unwrap);
+export const getRewardRedemptions = (scope) => client.get("/hr/rewards/redemptions", { params: { scope } }).then(unwrap);
+export const decideRedemption = (id, fulfil, note) => client.post(`/hr/rewards/redemptions/${id}/${fulfil ? "fulfil" : "reject"}`, fulfil ? {} : { note }).then(unwrap);

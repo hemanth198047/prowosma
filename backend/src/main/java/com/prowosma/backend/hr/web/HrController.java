@@ -32,6 +32,8 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrHelpdesk helpdesk;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSelfService self;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrBenefits benefits;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSurveys surveys;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrRewards rewards;
     private final com.prowosma.backend.hr.app.HrExitInterviews exits;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
     private final com.prowosma.backend.hr.app.HrPeopleGroups groups;
@@ -163,6 +165,24 @@ public class HrController {
     @PostMapping("/benefits/claims") public ResponseEntity<Map<String, Object>> fileBenefitClaim(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(benefits.fileClaim(ctx(a), b)); }
     @GetMapping("/benefits/claims") public List<Map<String, Object>> benefitClaims(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return benefits.claims(ctx(a), scope, status); }
     @PostMapping("/benefits/claims/{id}/status") public Map<String, Object> decideBenefitClaim(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return benefits.decideClaim(ctx(a), id, b); }
+    @GetMapping("/surveys") public List<Map<String, Object>> surveyList(Authentication a) { return surveys.list(ctx(a)); }
+    @PostMapping("/surveys") public ResponseEntity<Map<String, Object>> addSurvey(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(surveys.save(ctx(a), null, b)); }
+    @PutMapping("/surveys/{id}") public Map<String, Object> editSurvey(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return surveys.save(ctx(a), id, b); }
+    @PostMapping("/surveys/{id}/publish") public Map<String, Object> publishSurvey(Authentication a, @PathVariable String id) { return surveys.publish(ctx(a), id); }
+    @PostMapping("/surveys/{id}/close") public Map<String, Object> closeSurvey(Authentication a, @PathVariable String id) { return surveys.close(ctx(a), id); }
+    @PostMapping("/surveys/{id}/respond") public ResponseEntity<Map<String, Object>> respondSurvey(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(surveys.respond(ctx(a), id, b)); }
+    @GetMapping("/surveys/{id}/results") public Map<String, Object> surveyResults(Authentication a, @PathVariable String id) { return surveys.results(ctx(a), id); }
+    @GetMapping("/rewards/items") public List<Map<String, Object>> rewardItems(Authentication a) { return rewards.items(ctx(a)); }
+    @PostMapping("/rewards/items") public ResponseEntity<Map<String, Object>> addRewardItem(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(rewards.saveItem(ctx(a), null, b)); }
+    @PutMapping("/rewards/items/{id}") public Map<String, Object> editRewardItem(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return rewards.saveItem(ctx(a), id, b); }
+    @GetMapping("/rewards/me") public Map<String, Object> myRewards(Authentication a) { return rewards.mine(ctx(a)); }
+    @PostMapping("/rewards/grant") public Map<String, Object> grantPoints(Authentication a, @RequestBody Map<String, Object> b) { return rewards.grant(ctx(a), b); }
+    @GetMapping("/rewards/settings") public Map<String, Object> rewardSettings(Authentication a) { return rewards.getSettings(ctx(a)); }
+    @PutMapping("/rewards/settings") public Map<String, Object> saveRewardSettings(Authentication a, @RequestBody Map<String, Object> b) { return rewards.saveSettings(ctx(a), b); }
+    @PostMapping("/rewards/items/{id}/redeem") public ResponseEntity<Map<String, Object>> redeemReward(Authentication a, @PathVariable String id) { return ResponseEntity.status(201).body(rewards.redeem(ctx(a), id)); }
+    @GetMapping("/rewards/redemptions") public List<Map<String, Object>> rewardRedemptions(Authentication a, @RequestParam(defaultValue = "mine") String scope) { return rewards.redemptions(ctx(a), scope); }
+    @PostMapping("/rewards/redemptions/{id}/fulfil") public Map<String, Object> fulfilReward(Authentication a, @PathVariable String id) { return rewards.decide(ctx(a), id, true, null); }
+    @PostMapping("/rewards/redemptions/{id}/reject") public Map<String, Object> rejectReward(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return rewards.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @GetMapping("/self/home") public Map<String, Object> selfHome(Authentication a) { return self.home(ctx(a)); }
     @GetMapping("/self/team") public Map<String, Object> selfTeam(Authentication a, @RequestParam(defaultValue = "all") String view) { return self.team(ctx(a), view); }
     @PostMapping("/self/change-requests") public ResponseEntity<Map<String, Object>> submitChange(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(self.submit(ctx(a), b)); }
