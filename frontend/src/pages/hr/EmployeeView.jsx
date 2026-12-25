@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
 import DocumentsSection from "./DocumentsSection";
+import ContractsSection from "./ContractsSection";
 import ExitInterviewSection from "./ExitInterviewSection";
 import PromotionsSection from "./PromotionsSection";
 import SkillsSection from "./SkillsSection";
@@ -126,6 +127,7 @@ export default function EmployeeView() {
       )}
       <SkillsSection employeeId={id} admin={admin} canEdit={admin || id === myEmployeeId} />
       <PromotionsSection employeeId={id} admin={admin} own={id === myEmployeeId} onChanged={load} />
+      <ContractsSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       <DocumentsSection employeeId={id} admin={admin} own={own} />
       <ChecklistsSection employeeId={id} admin={admin} />
       <ExitInterviewSection key={id} employeeId={id} admin={admin} left={p.status === "TERMINATED"} />

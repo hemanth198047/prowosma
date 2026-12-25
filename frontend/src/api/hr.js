@@ -291,3 +291,7 @@ export const applyDuePromotions = () => client.post("/hr/promotion-proposals/app
 export const getWorkPlanSettings = () => client.get("/hr/work-plan/settings").then(unwrap);
 export const saveWorkPlanSettings = (body) => client.put("/hr/work-plan/settings", body).then(unwrap);
 export const getWorkPlanReport = (from, to) => client.get("/hr/work-plan/report", { params: { from, to } }).then(unwrap);
+
+export const getContracts = (employeeId) => client.get(`/hr/employees/${employeeId}/contracts`).then(unwrap);
+export const recordContract = (employeeId, body) => client.post(`/hr/employees/${employeeId}/contracts`, body).then(unwrap);
+export const getContractsEnding = (days = 60) => client.get("/hr/contracts/ending", { params: { days } }).then(unwrap);

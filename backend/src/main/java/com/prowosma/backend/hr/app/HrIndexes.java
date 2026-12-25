@@ -48,6 +48,8 @@ public class HrIndexes {
             mongo.indexOps("hr_checklists").ensureIndex(on(false, "organizationId", "employeeId"));
             mongo.indexOps("hr_checklist_tasks").ensureIndex(on(false, "organizationId", "checklistId", "position"));
             mongo.indexOps("hr_checklist_tasks").ensureIndex(on(false, "organizationId", "done", "dueDate"));
+            mongo.indexOps("hr_contracts").ensureIndex(on(false, "organizationId", "employeeId", "startDate"));
+            mongo.indexOps("hr_contracts").ensureIndex(on(false, "organizationId", "status", "endDate"));
             mongo.indexOps("hr_documents").ensureIndex(on(false, "organizationId", "employeeId", "uploadedAt"));
             mongo.indexOps("pay_components").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("pay_assignments").ensureIndex(on(false, "organizationId", "employeeId", "effectiveFrom"));

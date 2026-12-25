@@ -1062,10 +1062,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signature, versioning, expiry reminders or employee uploads. Contract terms (dates, pay) are not modelled. Since 2026-12-25 contracts (and all documents) can have new versions with full history (HR-010); still no templates or generated contracts, e-signature or amendments workflow."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Contract documents (HR-010: HR upload, versions, verification, expiry reminders). Contract terms with history (2026-12-26): type (permanent, fixed term, contractor, intern), start and end date (end required unless permanent), notice days, weekly hours, job title, optional link to the person's contract/offer-letter document; a change is a new record that supersedes the current one (reason required, must start after the current one), one current record per person enforced under a per-person lock; the person can read their own history; HR 'Contracts ending' panel (soon or ended without renewal, leavers excluded). Tests: HrContractsApiTest 5 (including two concurrent saves), Contracts.test.jsx 7 (in-memory Mongo, jsdom).",
+      "limitations": "No contract templates, clauses or generated contracts, no e-signature (the signed copy is uploaded as a document), no amendments approval workflow, no automatic reminder emails for contracts ending (HR reads the panel), pay terms live in payroll not on the contract, probation stays a date on the profile and is not tied to the contract, the contract is not enforced against leave or working-time rules; not run in a browser or real MongoDB. Earlier note: Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signature, versioning, expiry reminders or employee uploads. Contract terms (dates, pay) are not modelled. Since 2026-12-25 contracts (and all documents) can have new versions with full history (HR-010); still no templates or generated contracts, e-signature or amendments workflow."
     },
     {
       "id": "HR-010",

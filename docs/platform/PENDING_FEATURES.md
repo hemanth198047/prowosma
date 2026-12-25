@@ -65,7 +65,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | SAAS-010 | Platform owner console (owners from server setting only): wo | 8 | 1 | Built 2026-12-25: suspension also closes public forms, booking, shop, CRM links, shared fi; seat, storage and AI-call limits stop NEW additions only |
 | SUB-010 | Plans (flat, per user, tiered, volume, metered), add-ons, tr | 14 | 1 | dunning is a list, no e-mails; switching interval or currency refused |
 | PAY-016 | Payroll reconciliation | 0 | 2 |  |
-| HR-009 | Employment contracts | 1 | 2 | Contract terms (dates, pay) are not modelled. |
 | PAY-023 | Salary TDS | 1 | 2 | old regime, declarations, surcharge, previous-employer income not handled |
 | LMS-010 | Courses with text and linked-video lessons, server-graded qu | 1 | 2 | Path progress is not shown as a single bar. |
 | MOB-010 | Barcode/QR scan (browser BarcodeDetector) and speech input ( | 1 | 2 | Existing PWA, service worker and IndexedDB request queue were not reviewed or extended |
