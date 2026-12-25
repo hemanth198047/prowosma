@@ -230,11 +230,14 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Open: invoice hotfix to main awaits approval; KI-108, KI-109; KI-111 (office-capacity lock concurrency untested).
 - Next: remaining PARTIAL rows (68); HR-009, HR-008, HR-015, HR-016, HR-021 next in HR.
 
-## Checkpoint 2026-12-26 (HR-009 and HR-008 closed)
-- Rows closed this stretch: 2 (HR-009, HR-008), both IMPLEMENTED_UNVERIFIED. PARTIAL now 66 of 140; IMPLEMENTED_UNVERIFIED 69.
+## Checkpoint 2026-12-26 (HR-009, HR-008, HR-015 closed)
+- Rows closed this stretch: 3 (HR-009, HR-008, HR-015), all IMPLEMENTED_UNVERIFIED. PARTIAL now 65 of 140; IMPLEMENTED_UNVERIFIED 70.
 - HR-009: contract terms with history (HrContract, HrContracts; one ACTIVE per person, replacing needs a reason and a later start, per-person lock), contracts-ending panel. No templates, e-signature, amendment approval or automatic emails.
-- HR-008: asset register (HrAsset, HrAssets; issue/return/retire with history, atomic claims), items held by leavers listed, count shown in the settlement preview, optional OFFBOARDING checklist started with the exit (exit stands if it fails). Settlement does not block on unreturned items.
-- New files: hr/model/HrAsset.java, hr/app/HrAssets.java, EmployeeAssetsSection.jsx, AssetRegisterSection.jsx; HrController (assets endpoints, terminate returns checklist/checklistError), HrIndexes (hr_assets), HrPayroll (unreturnedAssets).
-- Tests: HrContractsApiTest 5, HrAssetsApiTest 4, HrChecklistApiTest +1, Assets.test.jsx 7, Contracts.test.jsx 7, Hr.test.jsx +1. Full backend: 227 classes, 1,864 tests, 2 failures (KI-112), 2 skipped. Full frontend: 186 files, 1,764 tests, 0 failures; vite build run.
-- Open: KI-112 (TimePlanApiTest fails between 00:00 and 05:30 IST when local and UTC dates differ), invoice hotfix to main awaits approval, KI-108, KI-109, KI-111.
-- Next: HR-015, HR-016, HR-021, then the other PARTIAL rows.
+- HR-008: asset register (HrAsset, HrAssets: issue/return/retire with history, atomic claims, lost items retired with a note, stale returns refused), items held by leavers listed, settlement preview shows unreturned items and open clearance tasks, a leaver's page shows settled or not (payroll admins), optional OFFBOARDING checklist started with the exit (exit stands if it fails). No resignation step exists in HR. Settlement does not block on open items.
+- HR-015: tickets can be assigned to a named HR person, first-reply targets per category with overdue flag (HR only), up to 5 attachments per ticket, email notices without ticket text (asker told on HR reply, assignee told on assignment or asker reply). Unassigned tickets notify nobody; no reminders.
+- Advisor review caught that the first HR-008 closure had dropped the settlement-link gap from the text instead of building it; fixed and re-closed.
+- New: hr/model/HrAsset, HrHelpdeskSla; hr/app/HrAssets; HrContext.isAdminEmail; EmployeeAssetsSection, AssetRegisterSection, SettlementStatusSection; HelpdeskSection (assign, targets, files).
+- Tests: HrAssetsApiTest 7, HrHelpdeskAssignmentApiTest 5, HrContractsApiTest 5, HrChecklistApiTest +1; frontend Assets 14, Helpdesk 8, Contracts 7. Full backend 228 classes / 1,873 tests / 0 failures / 2 skipped (pre-existing). Full frontend 186 files / 1,775 tests / 0 failures. vite build run. Mail mocked everywhere; nothing sent.
+- KI-112: the two TimePlanApiTest failures were tests that assumed the hour of day (after 00:30), not a time-zone bug; the tests are now clock-independent but have not been re-run inside the 00:00 to 00:30 window. Earlier note to the user that it was a time-zone issue was wrong.
+- Open: invoice hotfix to main awaits approval; KI-108, KI-109, KI-111.
+- Next: HR-016 (shifts/attendance), HR-021, then the other PARTIAL rows.

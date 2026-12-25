@@ -57,3 +57,5 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Contracts: exactly one ACTIVE contract per person, enforced by a conditional update under a per-person lock; replacing needs a reason and a later start date; history is never edited.
 - Assets: an item is issued to one person at a time by a conditional update on its state; a leaver cannot be issued items but can still return them; unreturned items are shown, not enforced, at settlement.
 - Exit checklist: chosen on the exit form; a checklist that can't start never undoes the recorded exit, the reason is returned instead.
+- Lost assets: an issued item can be retired with a required note, and the log keeps the holder; nothing needs a false "returned" entry.
+- Helpdesk: assignee must be a workspace owner, admin or HR administrator; reply targets measure the first HR reply only; emails never contain ticket text; a failed email never fails a reply.
