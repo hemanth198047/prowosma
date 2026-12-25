@@ -28,7 +28,7 @@ import java.util.zip.ZipOutputStream;
 public class TenantData {
     static final List<String> KEYS = List.of("organizationId", "workspaceId", "orgId", "tenantId");
     /** Names of fields that are never exported: passwords, secrets, API keys, tokens and their hashes, TOTP and salts. */
-    static final Pattern SENSITIVE = Pattern.compile("(?i)(password|secret|apikey|privatekey|credential|passcode|totp|salt|signingkey)|(token|tokenhash)$");
+    static final Pattern SENSITIVE = Pattern.compile("(?i)(password|passcode|secret|api[_-]?key|private[_-]?key|credential|totp|salt|signing[_-]?key|recovery|verifier|webhook|emailotp|^otp|^(key|fullkey|clientkey|secretkey|openkey|activekey)$)|(?-i:(Enc|Token|token|TokenHash|KeyHash|KeyPrefix)$)");
     /** Collections about the platform itself, never part of one workspace's data. */
     static boolean skip(String name) { return name.startsWith("system.") || name.startsWith("platform_"); }
 
@@ -38,6 +38,7 @@ public class TenantData {
 
     static Document filter(String org) {
         List<Document> or = new ArrayList<>(); for (String k : KEYS) or.add(new Document(k, org));
+        or.add(new Document("_id", org));   // records that use the workspace id as their own id (for example the service-desk settings)
         return new Document("$or", or);
     }
 
@@ -87,17 +88,36 @@ public class TenantData {
         }
     }
 
+    /** Reasons a deletion must not go ahead yet. Empty when none. */
+    public List<String> blockers(String org) {
+        List<String> b = new ArrayList<>();
+        if (mongo.getCollection("file_items").countDocuments(new Document("organizationId", org).append("legalHold", true)) > 0) b.add("LEGAL_HOLD");
+        Document sub = mongo.getCollection("subscriptions").find(new Document("workspaceId", org)).first();
+        if (sub != null && sub.getString("stripeSubscriptionId") != null && Set.of("active", "trialing", "past_due").contains(String.valueOf(sub.getString("status")))) b.add("ACTIVE_SUBSCRIPTION");
+        return b;
+    }
+
     /** Removes the workspace's records and stored library files. Returns what was removed. The caller has already checked every guard. */
     public Map<String, Object> erase(String org) {
         Map<String, Long> removed = new TreeMap<>(); long blobs = 0, blobFails = 0;
         try (MongoCursor<Document> cur = mongo.getCollection("file_items").find(filter(org)).iterator()) {
             while (cur.hasNext()) { Object vs = cur.next().get("versions"); if (vs instanceof List<?> l) for (Object o : l) if (o instanceof Document v && v.getString("storedName") != null) { try { storage.delete(v.getString("storedName")); blobs++; } catch (IOException | RuntimeException e) { blobFails++; } } }
         }
+        // A person whose sign-in belongs to this workspace but who is also a member or owner of another one keeps their account and is moved to that other workspace.
+        long kept = 0;
+        for (Document u : mongo.getCollection("users").find(new Document("organizationId", org))) {
+            String email = u.getString("email"); if (email == null) continue;
+            String other = null;
+            Document tm = mongo.getCollection("team_members").find(new Document("email", email).append("organizationId", new Document("$ne", org))).first();
+            if (tm != null) other = tm.getString("organizationId");
+            if (other == null) { Document w = mongo.getCollection("workspaces").find(new Document("ownerEmail", email).append("_id", new Document("$ne", org))).first(); if (w != null) other = w.getString("_id"); }
+            if (other != null) { mongo.getCollection("users").updateOne(new Document("_id", u.get("_id")), new Document("$set", new Document("organizationId", other))); kept++; }
+        }
         for (String name : mongo.getDb().listCollectionNames()) {
             if (skip(name)) continue;
             long n = mongo.getCollection(name).deleteMany(name.equals("workspaces") ? new Document("_id", org) : filter(org)).getDeletedCount();
             if (n > 0) removed.put(name, n);
         }
-        Map<String, Object> r = new LinkedHashMap<>(); r.put("removed", removed); r.put("filesRemoved", blobs); r.put("filesNotRemoved", blobFails); return r;
+        Map<String, Object> r = new LinkedHashMap<>(); r.put("removed", removed); r.put("filesRemoved", blobs); r.put("filesNotRemoved", blobFails); r.put("peopleKeptInOtherWorkspaces", kept); return r;
     }
 }

@@ -987,43 +987,17 @@ function IpAllowlist() {
   );
 }
 
-// ── Data Residency ────────────────────────────────────────────
+// ── Data residency and export ────────────────────────────────
+// The region itself is chosen under Workspace settings, which checks it against what this deployment can really back.
+// This screen used to show its own region cards whose "Save" only showed a success message and stored nothing; they are gone.
 function DataResidency() {
-  const [region, setRegion] = useState("US");
-  const [saved,  setSaved]  = useState(false);
-  const { show:toast } = useToast();
-
-  const REGIONS = [
-    { id:"US",    flag:"", name:"United States",  desc:"AWS us-east-1 (N. Virginia)" },
-    { id:"EU",    flag:"", name:"Europe (GDPR)",  desc:"AWS eu-west-1 (Ireland)" },
-    { id:"APAC",  flag:<IcGlobe size={16} strokeWidth={1.5} aria-hidden="true" />, name:"Asia Pacific",   desc:"AWS ap-south-1 (Mumbai)" },
-    { id:"AU",    flag:"", name:"Australia",      desc:"AWS ap-southeast-2 (Sydney)" },
-  ];
-
   return (
-    <div className="admin-section">
+    <div>
       <div className="admin-card">
-        <div className="admin-card-title">Data Residency</div>
-        <div className="admin-field-help" style={{marginBottom:"14px"}}>
-          Choose where your workspace data is stored. Changes take effect at next billing cycle.
-          GDPR-compliant EU storage available on Business plan and above.
+        <div className="admin-card-title">Data residency</div>
+        <div className="admin-field-help">
+          Your workspace's data region is set under Workspace settings. A region can only be chosen when this deployment really has storage configured there, and the page tells you whether your choice is enforced or only recorded.
         </div>
-        <div className="admin-plans-grid">
-          {REGIONS.map(r=>(
-            <button key={r.id} type="button" className={`admin-plan-card${region===r.id?" current":""}`}
-              style={{cursor:"pointer", textAlign:"left", font:"inherit", color:"inherit", background:"none", width:"100%"}}
-              aria-pressed={region===r.id} onClick={()=>setRegion(r.id)}>
-              <div style={{fontSize:"24px",marginBottom:"6px"}}>{r.flag}</div>
-              <div className="admin-plan-name">{r.name}</div>
-              <div className="admin-field-help">{r.desc}</div>
-              {region===r.id && <div className="admin-plan-current-badge">✓ Selected</div>}
-            </button>
-          ))}
-        </div>
-        <button className="btn-primary" style={{marginTop:"16px"}}
-          onClick={()=>{ setSaved(true); toast("Data residency preference saved","success"); setTimeout(()=>setSaved(false),2000); }}>
-          {saved?"Saved!":"Save Preference"}
-        </button>
       </div>
       <ExportMyData />
     </div>

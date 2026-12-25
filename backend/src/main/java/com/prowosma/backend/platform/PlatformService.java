@@ -82,6 +82,8 @@ public class PlatformService {
         mongo.remove(Query.query(Criteria.where("_id").is(t)), "platform_owners");
         audit(by, "REMOVE_OWNER", t, "");
     }
+    public String requireOwner(String email) { return need(email); }
+    public void record(String by, String action, String target, String note) { audit(by, action, target, note); }
     private String need(String email) { if (!isOwner(email)) throw OpsException.forbidden("Platform administration is limited to the platform owners."); return email.trim().toLowerCase(Locale.ROOT); }
     private static String s(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
     private static Map<String, Object> view(Document d) { Map<String, Object> m = new LinkedHashMap<>(); for (var e : d.entrySet()) { Object v = e.getValue(); m.put(e.getKey().equals("_id") ? "id" : e.getKey(), v instanceof Decimal128 x ? x.bigDecimalValue() : v); } return m; }
@@ -117,7 +119,7 @@ public class PlatformService {
         String by = need(email); Document d = mongo.findOne(Query.query(Criteria.where("_id").is(reqId)), Document.class, "platform_deletions"); if (d == null) throw OpsException.notFound("request");
         if (by.equals(d.getString("requestedBy"))) throw OpsException.conflict("OWN_REQUEST", "A different platform owner must decide.");
         if (mongo.updateFirst(Query.query(Criteria.where("_id").is(reqId).and("status").is("REQUESTED")), new Update().set("status", approve ? "APPROVED_NOT_EXECUTED" : "REJECTED").set("decidedBy", by).set("decidedAt", new Date()), "platform_deletions").getModifiedCount() != 1) throw OpsException.conflict("NOT_PENDING", "Already decided.");
-        audit(by, approve ? "DELETION_APPROVED" : "DELETION_REJECTED", d.getString("workspaceId"), null); return Map.of("status", approve ? "APPROVED_NOT_EXECUTED" : "REJECTED", "note", "No data was deleted. Executing a deletion is not built and must be done as a reviewed operation.");
+        audit(by, approve ? "DELETION_APPROVED" : "DELETION_REJECTED", d.getString("workspaceId"), null); return Map.of("status", approve ? "APPROVED_NOT_EXECUTED" : "REJECTED", "note", "No data was deleted. Run the deletion separately, after previewing it.");
     }
     @org.springframework.beans.factory.annotation.Autowired(required = false) private TenantData tenantData;
     @Value("${app.platform.deletion-enabled:false}") private boolean deletionEnabled;
@@ -125,7 +127,7 @@ public class PlatformService {
 
     private Document approvedDeletion(String reqId) {
         Document d = mongo.findOne(Query.query(Criteria.where("_id").is(reqId)), Document.class, "platform_deletions"); if (d == null) throw OpsException.notFound("request");
-        if (!"APPROVED_NOT_EXECUTED".equals(d.getString("status"))) throw OpsException.conflict("NOT_APPROVED", "Only an approved request that has not been carried out can be previewed or executed.");
+        if (!Set.of("APPROVED_NOT_EXECUTED", "FAILED_RETRYABLE").contains(String.valueOf(d.getString("status")))) throw OpsException.conflict("NOT_APPROVED", "Only an approved request that has not been carried out can be previewed or executed.");
         return d;
     }
     /** What a deletion would remove, and whether each safeguard is met. Changes nothing. */
@@ -134,7 +136,7 @@ public class PlatformService {
         Date decided = d.getDate("decidedAt"); Date eligible = new Date(decided.getTime() + graceDays * 86_400_000L);
         Document t = mongo.findOne(Query.query(Criteria.where("_id").is(ws)), Document.class, "platform_tenants");
         Map<String, Object> m = new LinkedHashMap<>(); m.put("workspaceId", ws); m.put("records", tenantData.counts(ws));
-        m.put("deletionEnabled", deletionEnabled); m.put("graceDays", graceDays); m.put("eligibleFrom", eligible); m.put("graceOver", !new Date().before(eligible)); m.put("suspended", t != null && "SUSPENDED".equals(t.getString("status")));
+        m.put("deletionEnabled", deletionEnabled); m.put("graceDays", graceDays); m.put("eligibleFrom", eligible); m.put("graceOver", !new Date().before(eligible)); m.put("suspended", t != null && "SUSPENDED".equals(t.getString("status"))); m.put("blockers", tenantData.blockers(ws));
         m.put("note", "Nothing was deleted. Files outside the file library (task attachments, meeting recordings) are not removed by this."); return m;
     }
     /** Irreversible. Needs: the feature switched on in configuration, an approved request, the grace period over, the workspace suspended, and the workspace id typed back. */
@@ -148,9 +150,13 @@ public class PlatformService {
         Document t = mongo.findOne(Query.query(Criteria.where("_id").is(ws)), Document.class, "platform_tenants");
         if (t == null || !"SUSPENDED".equals(t.getString("status"))) throw OpsException.conflict("NOT_SUSPENDED", "Suspend the workspace first so nobody is writing to it while it is removed.");
         if (!ws.equals(confirm)) throw OpsException.invalid("CONFIRM_MISMATCH", "Type the workspace id exactly to confirm.");
-        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(reqId).and("status").is("APPROVED_NOT_EXECUTED")), new Update().set("status", "EXECUTING").set("executedBy", by), "platform_deletions").getModifiedCount() != 1) throw OpsException.conflict("NOT_APPROVED", "Already being carried out.");
+        List<String> blockers = tenantData.blockers(ws);
+        if (!blockers.isEmpty()) throw OpsException.conflict(blockers.get(0), blockers.contains("LEGAL_HOLD") ? "Files in this workspace are under legal hold. Release the hold first." : "A paid subscription is still active. Cancel it first.").with("blockers", blockers);
+        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(reqId).and("status").in("APPROVED_NOT_EXECUTED", "FAILED_RETRYABLE")), new Update().set("status", "EXECUTING").set("executedBy", by), "platform_deletions").getModifiedCount() != 1) throw OpsException.conflict("NOT_APPROVED", "Already being carried out.");
         audit(by, "DELETION_STARTED", ws, null);
-        Map<String, Object> r = tenantData.erase(ws);
+        Map<String, Object> r;
+        try { r = tenantData.erase(ws); }
+        catch (RuntimeException e) { mongo.updateFirst(Query.query(Criteria.where("_id").is(reqId)), new Update().set("status", "FAILED_RETRYABLE").set("failure", String.valueOf(e.getMessage())), "platform_deletions"); audit(by, "DELETION_FAILED", ws, String.valueOf(e.getMessage())); throw OpsException.conflict("DELETION_FAILED", "Removal stopped part-way. Nothing is lost by running it again: it picks up where it stopped."); }
         mongo.updateFirst(Query.query(Criteria.where("_id").is(reqId)), new Update().set("status", "EXECUTED").set("executedAt", new Date()).set("result", new Document(r)), "platform_deletions");
         mongo.upsert(Query.query(Criteria.where("_id").is(ws)), new Update().set("status", "DELETED").set("statusAt", new Date()), "platform_tenants");
         com.prowosma.backend.config.TenantGate.forgetStatic(ws); audit(by, "DELETION_EXECUTED", ws, String.valueOf(r.get("removed")));

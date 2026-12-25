@@ -1,6 +1,5 @@
 package com.prowosma.backend.config;
 
-import com.prowosma.backend.ops.OpsException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -79,6 +78,6 @@ public class TenantGate {
 
     /** For public routes. Says nothing about the workspace beyond "not available", so a stranger learns nothing about it. */
     public static void require(String org) {
-        if (isSuspended(org)) throw new OpsException(HttpStatus.LOCKED, "UNAVAILABLE", "This page is not available right now.");
+        if (isSuspended(org)) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.LOCKED, "This page is not available right now.");
     }
 }

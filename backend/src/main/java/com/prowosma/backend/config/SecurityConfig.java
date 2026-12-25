@@ -85,6 +85,7 @@ public class SecurityConfig {
         "/api/public/files/**",
         // The public booking pages. The booking page id (or a booking's private cancel token) is the only credential.
         "/api/public/forms/**",
+        "/api/public/domain-lookup",
         "/api/public/shop/**",
         "/api/public/booking/**",
         // Same shape as /api/auth/**: /providers and /metadata/{id} are

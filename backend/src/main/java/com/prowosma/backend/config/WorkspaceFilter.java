@@ -82,7 +82,8 @@ public class WorkspaceFilter extends OncePerRequestFilter {
             "/api/public/crm/contract-sign/",
             "/api/public/files/",
             "/api/public/booking/",
-            "/api/public/forms/"
+            "/api/public/forms/",
+            "/api/public/domain-lookup"
     );
 
     @Override
@@ -119,7 +120,9 @@ public class WorkspaceFilter extends OncePerRequestFilter {
             }
 
             // A workspace the platform owner has suspended is closed to its own users. Platform and sign-in paths stay open so the owner can reactivate it.
-            if (authenticated && !path.contains("/api/platform/") && isSuspended(workspaceId)) {
+            boolean billingOrSupport = path.startsWith("/api/billing") || path.startsWith("/api/support");
+            // The workspace owner can still reach billing and support while suspended (for example after a missed payment), and nothing else.
+            if (authenticated && !path.contains("/api/platform/") && isSuspended(workspaceId) && !(billingOrSupport && isWorkspaceOwner(auth.getName(), workspaceId))) {
                 response.setStatus(423);
                 response.setContentType("application/json");
                 response.getWriter().write(objectMapper.writeValueAsString(Map.of("error", "WORKSPACE_SUSPENDED", "message", "This workspace is suspended. Contact the Prowosma team or your account owner.")));
@@ -142,6 +145,10 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         catch (RuntimeException e) { return false; }
         if (suspendedCache.size() > 10_000) suspendedCache.clear();
         suspendedCache.put(workspaceId, new long[]{v ? 1 : 0, now}); return v;
+    }
+
+    private boolean isWorkspaceOwner(String email, String workspaceId) {
+        return workspaceRepository.findById(workspaceId).map(ws -> email.equalsIgnoreCase(ws.getOwnerEmail())).orElse(false);
     }
 
     /** Same "owner OR TeamMember" definition RoleGuardFilter.resolveRole uses for OWNER — reused, not reinvented, so the two checks can't drift apart. */

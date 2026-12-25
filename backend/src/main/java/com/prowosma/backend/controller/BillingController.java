@@ -77,6 +77,13 @@ public class BillingController {
         }
     }
 
+    @GetMapping("/change-preview")
+    @Operation(summary = "What moving to another plan would mean, without changing anything")
+    public ResponseEntity<?> changePreview(@RequestParam String planId) {
+        try { return ResponseEntity.ok(billingService.previewChange(requireWorkspace(), planId)); }
+        catch (IllegalArgumentException e) { return ResponseEntity.badRequest().body(Map.of("error", e.getMessage())); }
+    }
+
     @PostMapping("/portal")
     @Operation(summary = "Open the real Stripe Billing Portal for this workspace")
     public ResponseEntity<?> portal() {

@@ -51,6 +51,7 @@ public class BillingService {
     private final InvitationRepository invitationRepository;
     private final StripeService stripeService;
     private final PlanCatalog planCatalog;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private org.springframework.data.mongodb.core.MongoTemplate mongo;
 
     @Value("${app.frontend.url}")
     private String frontendUrl;
@@ -145,6 +146,30 @@ public class BillingService {
                     "Seat limit reached for the " + plan.getName() + " plan (" + plan.getSeatLimit() +
                     " seats, " + used + " used). Upgrade your plan to invite more people.");
         }
+    }
+
+    /**
+     * What moving to another plan would mean for this workspace, before anything changes. Nothing is removed by a change of plan: people and data stay,
+     * and anything above the new plan's limits only stops NEW additions. How and when the change is billed is decided by the Stripe billing portal settings.
+     */
+    public Map<String, Object> previewChange(String workspaceId, String targetPlanId) {
+        PlanCatalog.Plan to = planCatalog.byId(targetPlanId).orElseThrow(() -> new IllegalArgumentException("Unknown plan."));
+        Subscription sub = getOrCreate(workspaceId); PlanCatalog.Plan from = planFor(sub);
+        long people = Math.max(countActiveMembers(workspaceId), com.prowosma.backend.config.TenantGate.peopleIn(workspaceId)) + countPendingInvites(workspaceId);
+        java.util.List<String> over = new java.util.ArrayList<>(), losing = new java.util.ArrayList<>();
+        if (to.getSeatLimit() >= 0 && people > to.getSeatLimit()) over.add("Seats: " + people + " in use, " + to.getSeatLimit() + " on " + to.getName() + ". Nobody is removed; no one new can be added until you are under the limit.");
+        if (from.isSsoEnabled() && !to.isSsoEnabled()) losing.add("Single sign-on");
+        if (from.isScimEnabled() && !to.isScimEnabled()) losing.add("Automatic user provisioning (SCIM)");
+        if (from.isWhiteLabelEnabled() && !to.isWhiteLabelEnabled()) losing.add("White labelling");
+        if (from.isApiAccessEnabled() && !to.isApiAccessEnabled()) losing.add("API access");
+        if (from.isPrioritySupport() && !to.isPrioritySupport()) losing.add("Priority support");
+        String direction = to.getId().equals(from.getId()) ? "SAME" : to.getDisplayPriceCentsPerSeat() > from.getDisplayPriceCentsPerSeat() || (to.getSeatLimit() < 0 && from.getSeatLimit() >= 0) ? "UPGRADE" : "DOWNGRADE";
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("from", from.getId()); m.put("to", to.getId()); m.put("direction", direction); m.put("selfServe", to.isSelfServe());
+        m.put("limitsExceeded", over); m.put("featuresLost", losing);
+        m.put("dataRemoved", false);
+        m.put("note", "Prices shown in the app are for display; the charge comes from Stripe. Nothing changes until you confirm in the billing portal or checkout.");
+        return m;
     }
 
     /** feature ∈ {"sso","scim","whiteLabel","apiAccess"} */
@@ -283,6 +308,11 @@ public class BillingService {
             throw new RuntimeException("Invalid signature");
         }
 
+        // Stripe delivers an event more than once if our answer was slow or failed. The first delivery of an id is processed; repeats are acknowledged and ignored.
+        if (mongo != null && event.getId() != null) {
+            try { mongo.insert(new org.bson.Document("_id", event.getId()).append("type", event.getType()).append("at", new java.util.Date()), "stripe_events_seen"); }
+            catch (org.springframework.dao.DuplicateKeyException dup) { log.info("Ignoring repeated Stripe event {}", event.getId()); return; }
+        }
         log.info("Stripe webhook received: {}", event.getType());
 
         switch (event.getType()) {
