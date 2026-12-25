@@ -38,4 +38,27 @@ describe("HR teams", () => {
     expect(screen.queryByRole("form", { name: "New team" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
   });
+
+  it("saves a department budget with its currency, and shows pay only when the server sent it", async () => {
+    api.getHeadcountPlans.mockResolvedValue([
+      { departmentId: "d1", department: "Eng", planned: 4, actual: 3, gap: 1, annualBudget: null, budgetCurrency: null, basicRunRate: 360000, runRateCurrency: "INR", unpricedPeople: 1 },
+      { departmentId: "d2", department: "Ops", planned: null, actual: 1, gap: null },
+    ]);
+    api.setHeadcountPlan.mockResolvedValue({});
+    render(<PeopleView />);
+    expect(await screen.findByText(/360000 INR \(1 without pay set up\)/)).toBeTruthy();
+    // no currency yet: nothing is sent
+    fireEvent.change(screen.getByLabelText("Budget for Eng"), { target: { value: "1000000" } });
+    fireEvent.blur(screen.getByLabelText("Budget for Eng"));
+    expect(api.setHeadcountPlan).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Budget currency"), { target: { value: "inr" } });
+    fireEvent.change(screen.getByLabelText("Budget for Eng"), { target: { value: "1000000" } });
+    fireEvent.blur(screen.getByLabelText("Budget for Eng"));
+    await waitFor(() => expect(api.setHeadcountPlan).toHaveBeenCalledWith({ departmentId: "d1", year: new Date().getFullYear(), plannedHeads: 4, annualBudget: "1000000", budgetCurrency: "INR" }));
+    // a department with no plan yet must get its headcount first
+    api.setHeadcountPlan.mockClear();
+    fireEvent.change(screen.getByLabelText("Budget for Ops"), { target: { value: "5" } });
+    fireEvent.blur(screen.getByLabelText("Budget for Ops"));
+    expect(api.setHeadcountPlan).not.toHaveBeenCalled();
+  });
 });

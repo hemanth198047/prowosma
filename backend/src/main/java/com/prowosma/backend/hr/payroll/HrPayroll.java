@@ -875,6 +875,23 @@ public class HrPayroll {
         return encashView(won);
     }
 
+    /**
+     * Yearly basic pay (12 x the monthly basic in force today) of the given people, for headcount budgeting. Basic only: allowances, bonuses, employer costs and one-offs are not included.
+     * Null unless payroll is on and the caller is a payroll administrator, so HR administrators without payroll access never see amounts through it.
+     */
+    public Map<String, Object> annualBasic(HrContext.Ctx c, Collection<String> employeeIds) {
+        if (!feature.payrollOn(c.org()) || !isPayrollAdmin(c)) return null;
+        BigDecimal total = BigDecimal.ZERO; int unpriced = 0;
+        String today = LocalDate.now().toString();
+        for (String id : employeeIds) {
+            PayAssignment pa = latestAssignment(c.org(), id, today);
+            if (pa == null) unpriced++; else total = total.add(pa.getMonthlyBasic().multiply(BigDecimal.valueOf(12)));
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("amount", total); m.put("currency", currency(c.org())); m.put("unpriced", unpriced);
+        return m;
+    }
+
     // ───────────────────────── tax declarations (capture and verification only) ─────────────────────────
     private Map<String, Object> declView(PayDeclaration d) {
         Map<String, Object> m = new LinkedHashMap<>();

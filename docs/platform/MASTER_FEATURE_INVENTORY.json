@@ -1257,10 +1257,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrSuccessionApiTest (5), Succession.test.jsx (4).",
-      "limitations": "Headcount plans exist (HrHeadcountPlan). Succession planning added 2026-12-23 (HrSuccession): HR-admin-only named successors per role with readiness, gaps flagged for roles with one holder and nobody named. Not done: talent pools or 9-box grids, skills-based successor suggestions, notifying anyone, succession for named positions rather than designations."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrSuccessionApiTest (5), Succession.test.jsx (4). Added: successor suggestions from skills (people ranked by how many of the role's skill requirements from HR-014 they meet, leavers and current holders excluded, top 10, with what each still needs); talent pools (up to 20 named pools of up to 100 people, notes, HR-only, leavers drop out of the view, the size limit is inside the conditional update); headcount budgeting: optional yearly budget with currency per department and year, kept when only the heads change, and for payroll administrators only the yearly basic-pay run rate (12 x monthly basic today), people without pay set up, and budget left. Screens: Workforce > Succession ('Suggest from skills'), Workforce > Talent pools, People > Headcount plan (budget and pay columns). Tests: HrSuccessionPlanningApiTest 5, SuccessionPlanning.test.jsx 5, Teams.test.jsx 3 (in-memory Mongo, jsdom).",
+      "limitations": "No 9-box grid (needs a potential rating the performance module does not record); suggestions use recorded skills only, not performance or willingness; no notifications; succession is by role (designation), not named positions; no talent-pool criteria or automatic membership; workforce planning is headcount plan against actual plus attrition, with no hiring-forecast or scenario modelling; the budget is compared with basic pay only (no allowances, bonuses, employer costs or planned hires) and the run rate is shown for the current or a future year only; budget amounts are visible to every HR administrator; not run in a browser or real MongoDB."
     },
     {
       "id": "HR-023",

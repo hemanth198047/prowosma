@@ -55,7 +55,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | MKT-010 | Marketing lists and segments with consent checks, suppressio | 1 | 1 | Nothing is sent |
 | CRM-013 | Business-hours SLA, escalations, customer portal, e-mail-to- | 2 | 1 | RECONCILED 2026-12-23 (row was stale): ticket SLA targets, support hours (SupportHoursView; Not found: customer portal with sign-in |
 | CRM-026 | Any AI action that changes or sends something | 2 | 1 | RECONCILED 2026-12-23: AI drafts exist (CrmAssistant, drafts only, nothing applied or sent; AI actions that change data or send are deliberately not built |
-| HR-022 | Succession and workforce planning, headcount budgets | 2 | 1 | Headcount plans exist (HrHeadcountPlan); Succession planning added 2026-12-23 (HrSuccession): HR-admin-only named successors per ro |
 | CTR-010 | Contract documents: clause library, templates with variables | 2 | 1 | Signature level is BASIC_ELECTRONIC only (typed name, consent, time, address, fingerprint); Risk flags are fixed word checks, not legal review. |
 | PAY-003 | Payroll calendars | 3 | 1 | Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting |
 | PAY-018 | Country-specific payroll rules framework | 3 | 1 | Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-o; ruleFor() refuses with RULE_MISSING |

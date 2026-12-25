@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { addSuccessor, getHrDesignations, getSuccessionPlan, listEmployees, removeSuccessor } from "../../api/hr";
+import { addSuccessor, getSuccessorSuggestions, getHrDesignations, getSuccessionPlan, listEmployees, removeSuccessor } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const READINESS = [["READY_NOW", "Ready now"], ["WITHIN_1_YEAR", "Within 1 year"], ["WITHIN_2_YEARS", "Within 2 years"], ["LATER", "Later"]];
@@ -13,6 +13,7 @@ export default function SuccessionSection() {
   const [people, setPeople] = useState([]);
   const [f, setF] = useState({ designationId: "", employeeId: "", readiness: "READY_NOW", notes: "" });
   const [state, setState] = useState("loading");
+  const [sugg, setSugg] = useState(null);
 
   const load = useCallback(async () => {
     try { setPlan(await getSuccessionPlan()); setState("ok"); }
@@ -31,6 +32,12 @@ export default function SuccessionSection() {
   };
   const remove = async (id) => { try { await removeSuccessor(id); await load(); } catch { show("The successor could not be removed.", "error"); } };
 
+  const suggest = async () => {
+    try { setSugg(await getSuccessorSuggestions(f.designationId)); }
+    catch (err) { setSugg(null); show(err?.response?.data?.message || "Couldn't get suggestions.", "error"); }
+  };
+  const nameSuggested = (id) => setF({ ...f, employeeId: id });
+
   return (
     <section aria-label="Succession planning">
       <h3>Succession planning</h3>
@@ -48,7 +55,15 @@ export default function SuccessionSection() {
         <label>Readiness<select value={f.readiness} onChange={(e) => setF({ ...f, readiness: e.target.value })}>{READINESS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Notes<input maxLength={500} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
         <button className="btn" type="submit">Save successor</button>
+        <button className="btn-secondary" type="button" disabled={!f.designationId} onClick={suggest}>Suggest from skills</button>
       </form>
+      {sugg && <div aria-label="Suggestions from skills">
+        <h4>Suggestions for {sugg.title}</h4>
+        {sugg.message ? <p className="muted">{sugg.message}</p> : sugg.suggestions.length === 0 ? <p className="muted">Nobody meets any of this role's {sugg.required} skill requirement(s) yet.</p> : (
+          <ul>{sugg.suggestions.map((x) => <li key={x.employeeId}>{x.name}: meets {x.met} of {x.required} ({x.coveragePercent}%){x.stillNeeds.length ? `. Still needs ${x.stillNeeds.join(", ")}` : ""}{x.alreadyNamed ? " (already named)" : <> <button type="button" className="btn-secondary" aria-label={`Choose ${x.name}`} onClick={() => nameSuggested(x.employeeId)}>Choose</button></>}</li>)}</ul>
+        )}
+        <p className="muted">Based on recorded skills only. It says nothing about performance, potential or whether the person wants the role.</p>
+      </div>}
     </section>
   );
 }

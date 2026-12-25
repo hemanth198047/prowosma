@@ -21,6 +21,7 @@ public class HrPeopleGroups {
     static final Set<String> BADGES = Set.of("THANKS", "TEAMWORK", "INNOVATION", "CUSTOMER_FIRST", "ABOVE_AND_BEYOND");
     private final MongoTemplate mongo;
     @org.springframework.beans.factory.annotation.Autowired private HrRewards rewards;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private com.prowosma.backend.hr.payroll.HrPayroll pay;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HrPeopleGroups.class);
 
     public HrPeopleGroups(MongoTemplate mongo) { this.mongo = mongo; }
@@ -122,6 +123,14 @@ public class HrPeopleGroups {
             long actual = mongo.count(Query.query(org(c.org()).and("departmentId").is(d.getId()).and("joinDate").lte(asOf).orOperator(Criteria.where("exitDate").is(null), Criteria.where("exitDate").gt(asOf))), HrEmployee.class);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("departmentId", d.getId()); m.put("department", d.getName()); m.put("year", year); m.put("planned", p == null ? null : p.getPlannedHeads()); m.put("actual", actual); m.put("gap", p == null ? null : p.getPlannedHeads() - actual); m.put("note", p == null ? null : p.getNote());
+            m.put("annualBudget", p == null ? null : p.getAnnualBudget()); m.put("budgetCurrency", p == null ? null : p.getBudgetCurrency());
+            List<String> heads = new ArrayList<>();
+            for (HrEmployee e : mongo.find(Query.query(org(c.org()).and("departmentId").is(d.getId()).and("joinDate").lte(asOf).orOperator(Criteria.where("exitDate").is(null), Criteria.where("exitDate").gt(asOf))), HrEmployee.class)) if (!"TERMINATED".equals(e.getStatus()) || year < LocalDate.now().getYear()) heads.add(e.getId());
+            Map<String, Object> cost = year >= LocalDate.now().getYear() ? pay.annualBasic(c, heads) : null;
+            if (cost != null) {
+                m.put("basicRunRate", cost.get("amount")); m.put("runRateCurrency", cost.get("currency")); m.put("unpricedPeople", cost.get("unpriced"));
+                if (p != null && p.getAnnualBudget() != null && String.valueOf(cost.get("currency")).equals(p.getBudgetCurrency())) m.put("budgetLeftAfterBasic", p.getAnnualBudget().subtract((java.math.BigDecimal) cost.get("amount")));
+            }
             out.add(m);
         }
         return out;
@@ -136,8 +145,21 @@ public class HrPeopleGroups {
         if (!mongo.exists(Query.query(org(c.org()).and("_id").is(dep)), HrDepartment.class)) throw HrException.invalid("INVALID_DEPARTMENT", "Choose a department.");
         String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
         if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
+        Update u = new Update();
+        if (b.containsKey("annualBudget")) {
+            Object raw = b.get("annualBudget");
+            if (raw == null || String.valueOf(raw).trim().isEmpty()) { u.set("annualBudget", null).set("budgetCurrency", null); }
+            else {
+                java.math.BigDecimal amt;
+                try { amt = new java.math.BigDecimal(String.valueOf(raw).trim()); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_BUDGET", "Enter the budget as a number."); }
+                if (amt.signum() < 0 || amt.compareTo(new java.math.BigDecimal("1000000000000")) > 0 || amt.scale() > 2) throw HrException.invalid("INVALID_BUDGET", "The budget must be zero or more, with at most two decimals.");
+                String cur = b.get("budgetCurrency") == null ? "" : String.valueOf(b.get("budgetCurrency")).trim().toUpperCase();
+                if (!cur.matches("[A-Z]{3}")) throw HrException.invalid("INVALID_CURRENCY", "Give the currency as three letters, for example INR.");
+                u.set("annualBudget", amt).set("budgetCurrency", cur);
+            }
+        }
         mongo.findAndModify(Query.query(org(c.org()).and("departmentId").is(dep).and("year").is(year)),
-                new Update().set("plannedHeads", heads).set("note", note == null || note.isEmpty() ? null : note).set("updatedBy", c.email()).set("updatedAt", Instant.now()).setOnInsert("organizationId", c.org()).setOnInsert("departmentId", dep).setOnInsert("year", year),
+                u.set("plannedHeads", heads).set("note", note == null || note.isEmpty() ? null : note).set("updatedBy", c.email()).set("updatedAt", Instant.now()).setOnInsert("organizationId", c.org()).setOnInsert("departmentId", dep).setOnInsert("year", year),
                 FindAndModifyOptions.options().upsert(true), HrHeadcountPlan.class);
         return plans(c, year).stream().filter(m -> dep.equals(m.get("departmentId"))).findFirst().orElse(Map.of());
     }

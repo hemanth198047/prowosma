@@ -16,6 +16,7 @@ export default function PeopleView() {
   const [people, setPeople] = useState([]);
   const [plans, setPlans] = useState([]);
   const [year, setYear] = useState(new Date().getFullYear());
+  const [cur, setCur] = useState("");
   const [tf, setTf] = useState({ name: "", description: "" });
   const [rf, setRf] = useState({ toId: "", badge: "THANKS", message: "" });
   const [pick, setPick] = useState({});
@@ -61,10 +62,15 @@ export default function PeopleView() {
       {admin && <section>
         <h3>Headcount plan</h3>
         <label>Year<input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} /></label>
-        <table className="crm-table"><thead><tr><th>Department</th><th className="acc-num">Planned</th><th className="acc-num">Actual</th><th className="acc-num">Gap</th></tr></thead>
+        <label>Budget currency<input aria-label="Budget currency" maxLength={3} value={cur} onChange={(e) => setCur(e.target.value.toUpperCase())} placeholder="INR" /></label>
+        <table className="crm-table"><thead><tr><th>Department</th><th className="acc-num">Planned</th><th className="acc-num">Actual</th><th className="acc-num">Gap</th><th className="acc-num">Yearly budget</th>{plans.some((p) => p.basicRunRate !== undefined) && <th className="acc-num">Basic pay now (yearly)</th>}{plans.some((p) => p.budgetLeftAfterBasic !== undefined) && <th className="acc-num">Budget left</th>}</tr></thead>
           <tbody>{plans.map((p) => <tr key={p.departmentId}><td>{p.department}</td>
             <td className="acc-num"><input aria-label={`Planned for ${p.department}`} type="number" min={0} defaultValue={p.planned ?? ""} key={`${p.departmentId}-${year}-${p.planned}`} onBlur={(e) => { if (e.target.value !== "" && Number(e.target.value) !== p.planned) run(() => setHeadcountPlan({ departmentId: p.departmentId, year, plannedHeads: e.target.value }), "Plan saved."); }} /></td>
-            <td className="acc-num">{p.actual}</td><td className="acc-num">{p.gap ?? ""}</td></tr>)}</tbody></table>
+            <td className="acc-num">{p.actual}</td><td className="acc-num">{p.gap ?? ""}</td>
+            <td className="acc-num"><input aria-label={`Budget for ${p.department}`} inputMode="decimal" defaultValue={p.annualBudget ?? ""} key={`b-${p.departmentId}-${year}-${p.annualBudget}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== String(p.annualBudget ?? "")) { if (p.planned == null) { show("Set the planned number of people first.", "error"); return; } if (v !== "" && !p.budgetCurrency && !/^[A-Z]{3}$/.test(cur)) { show("Enter the budget currency (three letters) first.", "error"); return; } run(() => setHeadcountPlan({ departmentId: p.departmentId, year, plannedHeads: p.planned ?? 0, annualBudget: v === "" ? null : v, budgetCurrency: p.budgetCurrency || cur }), "Budget saved."); } }} />{p.budgetCurrency ? ` ${p.budgetCurrency}` : ""}</td>
+            {plans.some((x) => x.basicRunRate !== undefined) && <td className="acc-num">{p.basicRunRate !== undefined ? `${p.basicRunRate} ${p.runRateCurrency}${p.unpricedPeople ? ` (${p.unpricedPeople} without pay set up)` : ""}` : ""}</td>}
+            {plans.some((x) => x.budgetLeftAfterBasic !== undefined) && <td className="acc-num">{p.budgetLeftAfterBasic ?? ""}</td>}</tr>)}</tbody></table>
+        <p className="muted">Basic pay is 12 times today's monthly basic and leaves out allowances, bonuses and employer costs. Only payroll administrators see it.</p>
       </section>}
     </div>
   );

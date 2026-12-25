@@ -196,6 +196,12 @@ export const getTeamWorkPlan = (from, to) => client.get("/hr/work-plan/team", { 
 export const getSuccessionPlan = () => client.get("/hr/succession").then(unwrap);
 export const addSuccessor = (body) => client.post("/hr/succession", body).then(unwrap);
 export const removeSuccessor = (id) => client.delete(`/hr/succession/${id}`);
+export const getSuccessorSuggestions = (designationId) => client.get("/hr/succession/suggestions", { params: { designationId } }).then(unwrap);
+export const getTalentPools = () => client.get("/hr/talent-pools").then(unwrap);
+export const createTalentPool = (body) => client.post("/hr/talent-pools", body).then(unwrap);
+export const deleteTalentPool = (id) => client.delete(`/hr/talent-pools/${id}`);
+export const addToTalentPool = (id, body) => client.put(`/hr/talent-pools/${id}/members`, body).then(unwrap);
+export const removeFromTalentPool = (id, employeeId) => client.delete(`/hr/talent-pools/${id}/members/${employeeId}`).then(unwrap);
 export const getExpiringDocuments = (days = 60) => client.get("/hr/documents/expiring", { params: { days } }).then(unwrap);
 export const setDocumentExpiry = (docId, expiresOn) => client.put(`/hr/documents/${docId}/expiry`, { expiresOn }).then(unwrap);
 export const createDisciplinary = (body) => client.post("/hr/disciplinary", body).then(unwrap);

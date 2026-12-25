@@ -69,7 +69,7 @@ public class HrCompetency {
     }
 
     /** MET, BELOW (has it, level too low), MISSING (not recorded), or EXPIRED (a certification that has lapsed). */
-    static String statusOf(HrEmployeeSkill have, int required, String today) {
+    public static String statusOf(HrEmployeeSkill have, int required, String today) {
         if (have == null) return "MISSING";
         if (have.getExpiresOn() != null && have.getExpiresOn().compareTo(today) < 0) return "EXPIRED";
         return have.getLevel() >= required ? "MET" : "BELOW";

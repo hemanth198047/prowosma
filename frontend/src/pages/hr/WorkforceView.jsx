@@ -3,6 +3,7 @@ import { getWorkforce } from "../../api/hr";
 import AttritionBreakdown from "./AttritionBreakdown";
 import CompetencySection from "./CompetencySection";
 import SuccessionSection from "./SuccessionSection";
+import TalentPoolsSection from "./TalentPoolsSection";
 import ExpiringDocumentsSection from "./ExpiringDocumentsSection";
 import ExpiringCertificationsSection from "./ExpiringCertificationsSection";
 import ExitSummarySection from "./ExitSummarySection";
@@ -26,6 +27,7 @@ export default function WorkforceView() {
       <AttritionBreakdown data={data} />
       <CompetencySection />
       <SuccessionSection />
+      <TalentPoolsSection />
       <ExpiringDocumentsSection />
       <ExpiringCertificationsSection />
       <ExitSummarySection />

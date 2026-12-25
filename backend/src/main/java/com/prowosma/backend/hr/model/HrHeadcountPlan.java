@@ -13,6 +13,9 @@ public class HrHeadcountPlan {
     private int year;
     private int plannedHeads;
     private String note;
+    /** Optional yearly people-cost budget for the department, in budgetCurrency. */
+    @org.springframework.data.mongodb.core.mapping.Field(targetType = org.springframework.data.mongodb.core.mapping.FieldType.DECIMAL128) private java.math.BigDecimal annualBudget;
+    private String budgetCurrency;
     private String updatedBy;
     private java.time.Instant updatedAt;
 }
