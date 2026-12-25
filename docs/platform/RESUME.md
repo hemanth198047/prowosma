@@ -219,3 +219,13 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests: HrLeavePolicyScopeApiTest 6, LeaveOverrides.test.jsx 5. Full backend 223 classes / 1,842 tests / 0 failures / 2 skipped (pre-existing); frontend 183 files / 1,737 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only; no browser/real Mongo/Stripe/load/security run.
 - Not overridable: lapse month, accrual method, paid flag; attendance/work-plan/pay rules still one set per workspace; existing balances keep their entitlement.
 - Next: remaining PARTIAL rows; invoice hotfix to main still awaits approval.
+
+## Checkpoint 2026-12-25 night (HR-022 and HR-010 closed; review fixes)
+- Rows closed this stretch: 2 (HR-022, HR-010), both IMPLEMENTED_UNVERIFIED. PARTIAL now 68 of 140; IMPLEMENTED_UNVERIFIED 67.
+- HR-022: successor suggestions from skills (HrSuccession.suggest), talent pools (HrTalentPool, up to 20 x 100, leavers pruned on add), headcount budgets (annualBudget + currency on HrHeadcountPlan; payroll admins also see the 12 x basic run rate via HrPayroll.annualBasic, null when no pay currency). Not built: 9-box (no potential rating exists in performance), notifications, positions, hiring-forecast scenarios. A second API-only succession record exists in the performance module (/api/hr/perf/succession).
+- HR-010: document versions with history and per-version download, employee uploads (unverified until HR verifies), HR-triggered expiry reminder emails (14-day gap per document). Contracts (HR-009) share the versions but stay PARTIAL.
+- Review fixes: headcount plans crashed when payroll currency was unset (fixed, tested); the pay-out screen only offered types payable at type level (new GET /payroll/leave-encashments/options returns the person's effective types); suggestion 'Choose' for people outside the first 100; budget save no longer wipes the plan note; HR-017 payroll-admin screen test added. The rollback that voids a pay-out earning has NO automated test.
+- Recorded gap: holidays and weekly days off are one calendar per workspace (HR-024 limitation).
+- Tests: HrSuccessionPlanningApiTest 7, HrDocumentVersionsApiTest 5, HrLeavePolicyScopeApiTest 7; frontend SuccessionPlanning 3+, LeaveOverrides 5, Documents 7, ExpiringDocuments 3, Leave +2. Full backend 225 classes / 1,855 tests / 0 failures / 2 skipped (pre-existing); frontend 184 files / 1,749 tests / 0 failures; vite build OK. In-memory Mongo, jsdom, mocked mail only. No browser/real Mongo/Stripe/load/security run; no screen viewed on a display.
+- Open: invoice hotfix to main awaits approval; KI-108, KI-109; KI-111 (office-capacity lock concurrency untested).
+- Next: remaining PARTIAL rows (68); HR-009, HR-008, HR-015, HR-016, HR-021 next in HR.

@@ -1065,7 +1065,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": null,
-      "limitations": "Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signature, versioning, expiry reminders or employee uploads. Contract terms (dates, pay) are not modelled."
+      "limitations": "Documents (contract, offer letter, ID proof, certificate, other) stored via the platform file storage, visible only to HR and the employee, uploaded by HR. No templates or generated contracts, e-signature, versioning, expiry reminders or employee uploads. Contract terms (dates, pay) are not modelled. Since 2026-12-25 contracts (and all documents) can have new versions with full history (HR-010); still no templates or generated contracts, e-signature or amendments workflow."
     },
     {
       "id": "HR-010",
@@ -1077,10 +1077,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": null,
-      "limitations": "Upload, list, download and remove with type allow-list, 10 MB limit, authorised download. Expiry dates added 2026-12-24: set on upload or later, cleared, and an HR list of documents expired or expiring within 30-365 days (leavers excluded). No reminders are sent, no versions, bulk upload or employee upload."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Earlier: Upload, list, download and remove with type allow-list, 10 MB limit, authorised download. Expiry dates added 2026-12-24: set on upload or later, cleared, and an HR list of documents expired or expiring within 30-365 days (leavers excluded). Added 2026-12-25: new versions (HR replaces the file; every earlier file kept, listed newest first, any version downloadable by HR and the person; the replace is a conditional update on the version number so two people can't both win); employees add their own ID proof, certificate or other paper (up to 30, never contracts or offer letters), shown as 'added by the employee, not yet verified' until HR verifies (HR can't verify their own), and the employee can take back an unverified one; HR 'Email reminders' button for documents expired or expiring within the chosen window, one email per document to the person's work email, at most once per 14 days per document, claimed with a conditional update first and undone if the mail could not be handed off. Tests: HrDocumentVersionsApiTest 5 (mail mocked, nothing sent), HrDocumentApiTest 5, HrDocumentExpiryApiTest 4, Documents.test.jsx 7, ExpiringDocuments.test.jsx 3 (in-memory Mongo, jsdom).",
+      "limitations": "No scheduled reminders (HR presses the button); reminders are email only and go only to the person, not to HR or the manager; no bulk upload; employees can't replace a file with a new version themselves (they take back and re-add while unverified); no virus scanning, OCR or document templates; versions are never pruned until the document is removed; the real mail server and file storage were not exercised (mail mocked, local storage); not run in a browser or real MongoDB."
     },
     {
       "id": "HR-011",

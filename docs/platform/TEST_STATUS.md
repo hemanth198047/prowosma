@@ -174,3 +174,6 @@ Backend full (re-run after review fixes): 222 classes, 1,836 tests, 0 failures, 
 
 ## 2026-12-25 evening (HR-024 leave rules by group)
 Backend full: 223 classes, 1,842 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 183 files, 1,737 tests, 0 failures; vite build OK. New: HrLeavePolicyScopeApiTest 6, LeaveOverrides.test.jsx 5. In-memory Mongo and jsdom only.
+
+## 2026-12-25 night (HR-022, HR-010, review fixes)
+Backend full: 225 classes, 1,855 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 184 files, 1,749 tests, 0 failures; vite build OK. Mail mocked in HrDocumentVersionsApiTest (nothing sent). In-memory Mongo and jsdom only.
