@@ -80,5 +80,4 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | PRC-001 | Suppliers, purchase orders with separate approver, goods rec | 5 | 2 | nothing is posted; The match reads the bills' lines by their "SKU - name" description, so a renamed line show |
 | ACC-011 | Multi-currency entries with exchange rates and revaluation | 10 | 2 | PARTIAL: open balances per party and currency (own currency and booked base value) under b; dated sourced rates (refused when missing or over 31 days old), also importable from CSV l |
 | CRM-009 | Price books, multi-level approvals, e-signature, PDF quotes | 11 | 2 | PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed |
-| HR-014 | Skills inventory, competencies, certifications | 3 | 3 | HR search by skill and level; Backend API tested |
 | INT-010 | Catalogue of 25 providers with adapter status, workspace con | 3 | 3 | the rest are NOT_BUILT; Setup URLs are from general knowledge and not verified |

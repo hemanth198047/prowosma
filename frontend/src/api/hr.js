@@ -252,3 +252,8 @@ export const saveRewardSettings = (body) => client.put("/hr/rewards/settings", b
 export const redeemReward = (id) => client.post(`/hr/rewards/items/${id}/redeem`).then(unwrap);
 export const getRewardRedemptions = (scope) => client.get("/hr/rewards/redemptions", { params: { scope } }).then(unwrap);
 export const decideRedemption = (id, fulfil, note) => client.post(`/hr/rewards/redemptions/${id}/${fulfil ? "fulfil" : "reject"}`, fulfil ? {} : { note }).then(unwrap);
+export const getRoleRequirements = (designationId) => client.get("/hr/competency/requirements", { params: { designationId } }).then(unwrap);
+export const setRoleRequirement = (body) => client.put("/hr/competency/requirements", body).then(unwrap);
+export const removeRoleRequirement = (id) => client.delete(`/hr/competency/requirements/${id}`).then(unwrap);
+export const getCompetencySummary = () => client.get("/hr/competency/summary").then(unwrap);
+export const getCompetencyGaps = (employeeId) => client.get(`/hr/employees/${employeeId}/competency-gaps`).then(unwrap);

@@ -33,6 +33,7 @@ public class HrController {
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSelfService self;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrBenefits benefits;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSurveys surveys;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrCompetency competency;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrRewards rewards;
     private final com.prowosma.backend.hr.app.HrExitInterviews exits;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
@@ -183,6 +184,11 @@ public class HrController {
     @GetMapping("/rewards/redemptions") public List<Map<String, Object>> rewardRedemptions(Authentication a, @RequestParam(defaultValue = "mine") String scope) { return rewards.redemptions(ctx(a), scope); }
     @PostMapping("/rewards/redemptions/{id}/fulfil") public Map<String, Object> fulfilReward(Authentication a, @PathVariable String id) { return rewards.decide(ctx(a), id, true, null); }
     @PostMapping("/rewards/redemptions/{id}/reject") public Map<String, Object> rejectReward(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return rewards.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @GetMapping("/competency/requirements") public List<Map<String, Object>> roleRequirements(Authentication a, @RequestParam(required = false) String designationId) { return competency.requirements(ctx(a), designationId); }
+    @PutMapping("/competency/requirements") public Map<String, Object> setRoleRequirement(Authentication a, @RequestBody Map<String, Object> b) { return competency.setRequirement(ctx(a), b); }
+    @DeleteMapping("/competency/requirements/{id}") public ResponseEntity<Void> removeRoleRequirement(Authentication a, @PathVariable String id) { competency.removeRequirement(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @GetMapping("/competency/summary") public Map<String, Object> competencySummary(Authentication a) { return competency.summary(ctx(a)); }
+    @GetMapping("/employees/{id}/competency-gaps") public Map<String, Object> competencyGaps(Authentication a, @PathVariable String id) { return competency.gapsFor(ctx(a), id); }
     @GetMapping("/self/home") public Map<String, Object> selfHome(Authentication a) { return self.home(ctx(a)); }
     @GetMapping("/self/team") public Map<String, Object> selfTeam(Authentication a, @RequestParam(defaultValue = "all") String view) { return self.team(ctx(a), view); }
     @PostMapping("/self/change-requests") public ResponseEntity<Map<String, Object>> submitChange(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(self.submit(ctx(a), b)); }

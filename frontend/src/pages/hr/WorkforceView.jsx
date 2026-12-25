@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getWorkforce } from "../../api/hr";
 import AttritionBreakdown from "./AttritionBreakdown";
+import CompetencySection from "./CompetencySection";
 import SuccessionSection from "./SuccessionSection";
 import ExpiringDocumentsSection from "./ExpiringDocumentsSection";
 import ExpiringCertificationsSection from "./ExpiringCertificationsSection";
@@ -23,6 +24,7 @@ export default function WorkforceView() {
       <h3>Why people left in this period</h3>
       {Object.keys(data.exitReasons).length === 0 ? <p className="muted">Nobody left.</p> : <ul>{Object.entries(data.exitReasons).map(([k, v]) => <li key={k}>{k}: {v}</li>)}</ul>}
       <AttritionBreakdown data={data} />
+      <CompetencySection />
       <SuccessionSection />
       <ExpiringDocumentsSection />
       <ExpiringCertificationsSection />

@@ -1137,10 +1137,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrSkillsApiTest (3 tests, pass); ExpiringCertifications.test (2, pass)",
-      "limitations": "Skills exist on TeamMember (separate, older feature) Skills and certifications catalogue; per-person level 1 to 5, certification issue and expiry; HR search by skill and level. No competency frameworks, no gap analysis, expiring certifications listed for HR (GET /api/hr/skills/expiring) but no notifications sent. Backend API tested; no browser run."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrCompetency + HrRoleRequirement: HR sets required level (1-5) per role and skill/certification (one row per pair, only active catalogue entries); per-person gap list MET/BELOW/MISSING/EXPIRED (a lapsed certificate never counts) with coverage %, visible to the person, their manager chain and HR; HR company summary per role/skill with biggest shortfalls (leavers excluded). Screens: Workforce tab section CompetencySection (requirements editor, counts, shortfalls) and per-person gap list in SkillsSection. Tests: HrCompetencyApiTest 7 pass, Competency.test.jsx 7 pass (in-memory Mongo, jsdom).",
+      "limitations": "No notifications for expiring certificates or gaps (HR list of expiring certificates exists); requirements are per role only (no proficiency frameworks, weights or learning-path links); no training suggestions from gaps; not run on a real browser or MongoDB."
     },
     {
       "id": "HR-015",
