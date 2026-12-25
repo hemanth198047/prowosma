@@ -152,3 +152,8 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 212 classes, 1,720 tests, 0 failures, 2 skipped (in-memory MongoDB).
 - Frontend: 166 files, 1,625 tests, 0 failures (jsdom).
 - Not run: browser end-to-end, real MongoDB, load, security.
+
+## Full runs 2026-12-25 (after support, domains, deletion fixes)
+- Backend: 213 classes, 1,726 tests, 0 failures, 2 skipped (in-memory MongoDB).
+- Frontend: 167 files, 1,627 tests, 0 failures (jsdom).
+- Not run: browser end-to-end, real MongoDB, live Stripe, load, security.

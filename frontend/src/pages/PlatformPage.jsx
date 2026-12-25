@@ -3,6 +3,7 @@ import PageHeader from "../components/PageHeader";
 import DataGrid from "../components/DataGrid";
 import { Form, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import * as saas from "../api/saas";
 
 /** Platform owner console. Separate from each customer's own admin screens. Shows workspace names, owners, member counts, plans and status, and never customers' business records. */
 export default function PlatformPage() {
@@ -13,13 +14,14 @@ export default function PlatformPage() {
   return (
     <div className="acc-page">
       <PageHeader title="Platform administration" description="Workspaces, plans, notices and system health for the platform owners. Plans and revenue figures are records and estimates: nothing is charged by this product." />
-      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["owners", "Platform owners"], ["rollouts", "Releases"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["owners", "Platform owners"], ["support", "Support"], ["rollouts", "Releases"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
       {tab === "tenants" && <Tenants />}
       {tab === "plans" && <Plans />}
       {tab === "metrics" && <Metrics />}
       {tab === "notices" && <Notices />}
       {tab === "health" && <Health />}
       {tab === "owners" && <Owners />}
+      {tab === "support" && <SupportDesk />}
       {tab === "rollouts" && <Rollouts />}
       {tab === "audit" && <AuditTab />}
       {tab === "limits" && <LimitsTab />}
@@ -37,7 +39,7 @@ function Tenants() {
         rowActions={(w) => <>
           {w.status === "SUSPENDED" ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(() => api.pfStatus(w.id, "ACTIVE", ""), "Reactivated.")}>Reactivate</button> : <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const r = window.prompt("Reason for suspending"); if (r && window.confirm(`Suspend ${w.name}? Its users are blocked within about 15 seconds.`)) run(() => api.pfStatus(w.id, "SUSPENDED", r), "Suspended."); }}>Suspend</button>}
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const planKey = window.prompt(`Plan key (${d.p.map((x) => x.id).join(", ")})`); if (!planKey) return; const trialDays = window.prompt("Trial days (0 for none)", "0"); const coupon = window.prompt("Coupon code (optional)") || ""; run(() => api.pfAssign(w.id, { planKey, trialDays, coupon }), "Plan assigned."); }}>Plan</button>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const r = window.prompt("Reason for requesting deletion (a second owner must approve; nothing is deleted)"); if (r) run(() => api.pfDeletionRequest(w.id, r), "Requested."); }}>Request deletion</button></>} />
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const r = window.prompt("Reason for requesting deletion (a second owner must approve; nothing is deleted until a separate, guarded step)"); if (r) run(() => api.pfDeletionRequest(w.id, r), "Requested."); }}>Request deletion</button></>} />
       <Table title="Deletion requests (records only)" rows={d.d} cols={[["workspaceId", "Workspace"], ["reason", "Reason"], ["requestedBy", "By"], ["status", "Status"]]} actions={(r) => r.status === "REQUESTED" ? <><button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "approve"), "Approved. Nothing was deleted.")}>Approve</button> <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "reject"), "Rejected.")}>Reject</button></> : r.status === "APPROVED_NOT_EXECUTED" ? <><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => { const p = await api.pfDeletionPreview(r.id); window.alert(`Would remove: ${Object.entries(p.records).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing"}\nSwitched on: ${p.deletionEnabled ? "yes" : "no"}. Grace period over: ${p.graceOver ? "yes" : `no, from ${p.eligibleFrom}`}. Workspace suspended: ${p.suspended ? "yes" : "no"}.\nNothing has been deleted.`); }, "")}>Preview</button> <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const c = window.prompt("This permanently deletes the workspace's records. Type the workspace id to confirm."); if (c) run(() => api.pfDeletionExecute(r.id, c), "Deleted."); }}>Delete permanently…</button></> : null} />
     </div>
   );
@@ -109,6 +111,30 @@ function Owners() {
     </div>
   );
 }
+function SupportDesk() {
+  const [s, reload] = usePage(() => saas.pfSupportList());
+  const [run, busy] = useRun(reload);
+  const [open, setOpen] = useState(null);
+  return (
+    <div>
+      <p>Every workspace's tickets. Internal notes are never shown to the workspace. Nothing is sent by e-mail, and nobody can act inside a workspace from here.</p>
+      <Table rows={s.data || []} cols={[["number", "Ticket"], ["workspaceName", "Workspace"], ["subject", "Subject"], ["priority", "Priority"], ["status", "Status"], ["assignee", "Assigned to"]]}
+        actions={(t) => <>
+          <button type="button" className="btn btn-secondary" onClick={async () => setOpen(await saas.pfSupportGet(t.id))}>Open</button>{" "}
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const v = window.prompt("Priority: LOW, NORMAL, HIGH or URGENT", t.priority); if (v) run(() => saas.pfSupportPriority(t.id, v), "Saved."); }}>Priority</button>{" "}
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const v = window.prompt("Assign to (a platform owner's email, empty to unassign)", t.assignee || ""); if (v !== null) run(() => saas.pfSupportAssign(t.id, v), "Saved."); }}>Assign</button>{" "}
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(() => saas.pfSupportStatus(t.id, "CLOSED"), "Closed.")}>Close</button>
+        </>} />
+      {open && <div>
+        <h4>{open.number}: {open.subject} ({open.workspaceName})</h4>
+        {open.messages.map((m, i) => <p key={i}>{m.internal ? "[internal note] " : ""}<em>{m.role === "STAFF" ? m.by : `${m.by} (customer)`}:</em> {m.text}</p>)}
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const v = window.prompt("Reply to the customer"); if (v) run(async () => setOpen(await saas.pfSupportReply(open.id, v, false)), "Sent."); }}>Reply to customer</button>{" "}
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const v = window.prompt("Internal note (the customer cannot see this)"); if (v) run(async () => setOpen(await saas.pfSupportReply(open.id, v, true)), "Noted."); }}>Add internal note</button>
+      </div>}
+    </div>
+  );
+}
+
 function Rollouts() {
   const [s, reload] = usePage(() => api.pfRollouts());
   const [run, busy] = useRun(reload);

@@ -11,6 +11,7 @@ import { getTeamMembers, updateTeamMember, deleteTeamMember } from "../api/team"
 import { getPendingInvites, sendInvitation, cancelInvitation, resendInvitation } from "../api/invitations";
 import { getProjects } from "../api/projects";
 import { workspaceExportDownload } from "../api/ops";
+import * as saas from "../api/saas";
 import { useRole } from "../hooks/useRole";
 import { apiErrorMessage } from "../utils/apiError";
 import { statusText } from "../utils/statusText";
@@ -1000,6 +1001,77 @@ function DataResidency() {
         </div>
       </div>
       <ExportMyData />
+      <DomainsCard />
+      <SupportCard />
+    </div>
+  );
+}
+
+// ── Custom domains (workspace owner) ─────────────────────────────
+function DomainsCard() {
+  const { show:toast } = useToast();
+  const [rows, setRows] = useState(null); const [domain, setDomain] = useState(""); const [busy, setBusy] = useState(false);
+  const load = useCallback(() => saas.domainsList().then(setRows).catch(() => setRows([])), []);
+  useEffect(() => { load(); }, [load]);
+  const act = async (fn, okMsg) => { setBusy(true); try { await fn(); if (okMsg) toast(okMsg, "success"); await load(); } catch (e) { toast(e?.response?.data?.message || "That did not work.", "error"); } finally { setBusy(false); } };
+  return (
+    <div className="admin-card">
+      <div className="admin-card-title">Custom domains</div>
+      <div className="admin-field-help" style={{marginBottom:"14px"}}>
+        Show one of your public pages (a public form or a booking page) on your own domain. Add the DNS record we show you, then check it. A verified domain still needs a certificate and a proxy, which this deployment does not set up yet, so it is not live.
+      </div>
+      <div style={{display:"flex", gap:8, marginBottom:12}}>
+        <input aria-label="Domain" placeholder="help.example.com" value={domain} onChange={(e)=>setDomain(e.target.value)} />
+        <button className="btn-primary" disabled={busy || !domain.trim()} onClick={()=>act(async()=>{ await saas.domainClaim(domain.trim()); setDomain(""); }, "Domain added. Add the DNS record, then check it.")}>Add domain</button>
+      </div>
+      {rows && rows.length === 0 && <div className="admin-field-help">No domains yet.</div>}
+      {(rows || []).map((d) => (
+        <div key={d.domain} style={{borderTop:"1px solid var(--border, #ddd)", padding:"10px 0"}}>
+          <strong>{d.domain}</strong> — {d.status === "VERIFIED" ? "verified, certificate pending" : "waiting for the DNS record"}
+          {d.status !== "VERIFIED" && <div className="admin-field-help">Add a TXT record named <code>{d.dnsRecordName}</code> with the value <code>{d.dnsRecordValue}</code>.</div>}
+          <div style={{display:"flex", gap:8, marginTop:6}}>
+            <button className="btn-secondary" disabled={busy} onClick={()=>act(()=>saas.domainVerify(d.domain), "Checked.")}>Check now</button>
+            {d.status === "VERIFIED" && <button className="btn-secondary" disabled={busy} onClick={()=>{ const k = window.prompt("Public form key to show on this domain (leave empty to clear)"); if (k !== null) act(()=>saas.domainLanding(d.domain, k ? "form" : "", k || ""), "Saved."); }}>Choose page</button>}
+            <button className="btn-secondary" disabled={busy} onClick={()=>act(()=>saas.domainRemove(d.domain), "Removed.")}>Remove</button>
+          </div>
+          {d.landing && <div className="admin-field-help">Shows: {d.landing.kind} {d.landing.key}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Support (talk to the Prowosma team) ──────────────────────────
+function SupportCard() {
+  const { show:toast } = useToast();
+  const [rows, setRows] = useState(null); const [open, setOpen] = useState(null); const [subject, setSubject] = useState(""); const [message, setMessage] = useState(""); const [reply, setReply] = useState(""); const [busy, setBusy] = useState(false);
+  const load = useCallback(() => saas.supportList().then(setRows).catch(() => setRows([])), []);
+  useEffect(() => { load(); }, [load]);
+  const act = async (fn, okMsg) => { setBusy(true); try { await fn(); if (okMsg) toast(okMsg, "success"); await load(); } catch (e) { toast(e?.response?.data?.message || "That did not work.", "error"); } finally { setBusy(false); } };
+  const show = async (id) => { setOpen(await saas.supportGet(id)); };
+  return (
+    <div className="admin-card">
+      <div className="admin-card-title">Support</div>
+      <div className="admin-field-help" style={{marginBottom:"14px"}}>Ask the Prowosma team for help. You see your own tickets; the workspace owner sees all of the workspace's tickets. Replies appear here: nothing is sent by e-mail.</div>
+      <input aria-label="Ticket subject" placeholder="Subject" value={subject} onChange={(e)=>setSubject(e.target.value)} style={{display:"block", width:"100%", marginBottom:8}} />
+      <textarea aria-label="Ticket message" placeholder="What do you need help with?" value={message} onChange={(e)=>setMessage(e.target.value)} rows={3} style={{display:"block", width:"100%", marginBottom:8}} />
+      <button className="btn-primary" disabled={busy || subject.trim().length < 5 || message.trim().length < 5} onClick={()=>act(async()=>{ await saas.supportRaise({ subject, message }); setSubject(""); setMessage(""); }, "Ticket raised.")}>Raise a ticket</button>
+      {(rows || []).map((t) => (
+        <div key={t.id} style={{borderTop:"1px solid var(--border, #ddd)", padding:"8px 0"}}>
+          <button className="btn-secondary" onClick={()=>show(t.id)}>{t.number}</button> {t.subject} — {t.status.replaceAll("_"," ").toLowerCase()}
+        </div>
+      ))}
+      {open && (
+        <div style={{marginTop:12}}>
+          <strong>{open.number}: {open.subject}</strong>
+          {open.messages.map((m, i) => <p key={i}><em>{m.role === "STAFF" ? "Prowosma team" : m.by}:</em> {m.text}</p>)}
+          {open.status !== "CLOSED" && <>
+            <textarea aria-label="Your reply" value={reply} onChange={(e)=>setReply(e.target.value)} rows={2} style={{display:"block", width:"100%"}} />
+            <button className="btn-secondary" disabled={busy || reply.trim().length < 2} onClick={()=>act(async()=>{ setOpen(await saas.supportReply(open.id, reply)); setReply(""); }, "Sent.")}>Reply</button>
+            <button className="btn-secondary" disabled={busy} onClick={()=>act(async()=>{ setOpen(await saas.supportClose(open.id)); }, "Closed.")}>Close ticket</button>
+          </>}
+        </div>
+      )}
     </div>
   );
 }
@@ -1974,7 +2046,7 @@ const TABS = [
   { id:"ip",         label:"IP allowlist",        icon: Globe,         group:"Security" },
   { id:"dlp",        label:"Data loss prevention", icon: ShieldAlert,  group:"Security" },
   { id:"retention",  label:"Retention",           icon: Archive,       group:"Compliance & data" },
-  { id:"residency",  label:"Data residency",      icon: MapPin,        group:"Compliance & data" },
+  { id:"residency",  label:"Data, domains, support", icon: MapPin,        group:"Compliance & data" },
   { id:"soc2",       label:"SOC 2",               icon: BadgeCheck,    group:"Compliance & data" },
   { id:"email",      label:"Email",               icon: Mail,          group:"Workspace" },
   { id:"features",   label:"Feature flags",       icon: Flag,          group:"Workspace" },

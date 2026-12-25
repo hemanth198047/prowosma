@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @TestPropertySource(properties = {"app.platform.owners=owner@test.com,other-owner@test.com", "app.platform.deletion-enabled=true", "app.platform.deletion-grace-days=0"})
 class TenantDataApiTest extends OpsApiTestBase {
     @Autowired TenantData data;
-    @AfterEach void reset() { mongoTemplate.remove(new Query(), "platform_tenants"); mongoTemplate.remove(new Query(), "platform_deletions"); mongoTemplate.remove(new Query(), "seed_things"); }
+    @AfterEach void reset() { mongoTemplate.remove(new Query(), "platform_tenants"); mongoTemplate.remove(new Query(), "platform_deletions"); mongoTemplate.remove(new Query(), "seed_things"); mongoTemplate.remove(new Query(), "file_items"); }
 
     void seed() {
         mongoTemplate.getCollection("seed_things").insertOne(new Document("_id", "mine").append("organizationId", workspaceId).append("title", "Mine").append("apiKey", "k-123").append("nested", new Document("accessToken", "t-1").append("visible", "yes")));
@@ -89,4 +89,40 @@ class TenantDataApiTest extends OpsApiTestBase {
     }
 
     JsonNode outsiderAsPlatformOwner(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder b, String body, int expect) throws Exception { return as(otherOwnerToken(), otherWorkspaceId, b, body, expect); }
+
+    String approvedRequest(String target) throws Exception {
+        String req = owner(post("/api/platform/tenants/" + target + "/deletion-request"), "{\"reason\":\"Customer asked us to close the account\"}", 200).get("id").asText();
+        outsiderAsPlatformOwner(post("/api/platform/deletions/" + req + "/approve"), null, 200);
+        owner(post("/api/platform/tenants/" + target + "/status"), "{\"status\":\"SUSPENDED\",\"reason\":\"Closing the account\"}", 200);
+        return req;
+    }
+
+    @Test void aPersonWhoAlsoBelongsToAnotherWorkspaceKeepsTheirAccountAndRecordsKeyedByIdAreRemoved() throws Exception {
+        String target = otherWorkspaceId;
+        mongoTemplate.getCollection("seed_things").insertOne(new Document("_id", target).append("title", "Settings keyed by workspace id"));
+        Document sharedUser = mongoTemplate.getCollection("users").find(new Document("email", memberEmail)).first();   // signed in under the target workspace, still a team member of the first one
+        mongoTemplate.getCollection("users").updateOne(new Document("_id", sharedUser.get("_id")), new Document("$set", new Document("organizationId", target)));
+        mongoTemplate.getCollection("users").insertOne(new Document("_id", "only-here").append("email", "only-here@test.com").append("organizationId", target).append("name", "Only"));
+        String req = approvedRequest(target);
+        outsiderAsPlatformOwner(post("/api/platform/deletions/" + req + "/execute"), "{\"confirm\":\"" + target + "\"}", 200);
+        Document kept = mongoTemplate.getCollection("users").find(new Document("_id", sharedUser.get("_id"))).first();
+        assertThat(kept).as("their account survives").isNotNull();
+        assertThat(kept.getString("organizationId")).as("and now belongs to the workspace they are still a member of").isEqualTo(workspaceId);
+        assertThat(mongoTemplate.getCollection("users").countDocuments(new Document("_id", "only-here"))).isZero();
+        assertThat(mongoTemplate.getCollection("seed_things").countDocuments(new Document("_id", target))).isZero();
+    }
+
+    @Test void legalHoldBlocksDeletionAndTheExportListsNoSecretLookingFields() throws Exception {
+        String target = otherWorkspaceId;
+        mongoTemplate.getCollection("file_items").insertOne(new Document("_id", "held").append("organizationId", target).append("name", "contract.pdf").append("legalHold", true).append("versions", new java.util.ArrayList<>()));
+        String req = approvedRequest(target);
+        assertThat(code(outsiderAsPlatformOwner(post("/api/platform/deletions/" + req + "/execute"), "{\"confirm\":\"" + target + "\"}", 409))).isEqualTo("LEGAL_HOLD");
+        assertThat(mongoTemplate.getCollection("workspaces").countDocuments(new Document("_id", target))).isEqualTo(1);
+        assertThat(outsiderAsPlatformOwner(get("/api/platform/deletions/" + req + "/preview"), null, 200).get("blockers").toString()).contains("LEGAL_HOLD");
+        mongoTemplate.getCollection("file_items").deleteOne(new Document("_id", "held"));
+        mongoTemplate.getCollection("seed_things").insertOne(new Document("_id", "secrets").append("organizationId", workspaceId).append("keyHash", "h1").append("refreshTokenEnc", "e1").append("clientKey", "c1").append("recoveryCodes", java.util.List.of("r1")).append("webhookUrl", "https://x/hook").append("totpSecret", "t1").append("fine", "ok"));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(); data.export(workspaceId, bytes);
+        String things = unzip(bytes.toByteArray()).get("data/seed_things.jsonl");
+        assertThat(things).contains("\"fine\"").doesNotContain("keyHash").doesNotContain("refreshTokenEnc").doesNotContain("clientKey").doesNotContain("recoveryCodes").doesNotContain("webhookUrl").doesNotContain("totpSecret");
+    }
 }

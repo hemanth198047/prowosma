@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Platform owner console, kept apart from each customer's own administration.
  * Who the platform owners are comes only from the server setting app.platform.owners (a comma separated list of sign-in emails). Empty means nobody.
  * This service reads workspace names, owners, member counts, plan and status. It never reads a customer's business records.
- * Not built: charging customers, quota enforcement (quotas are recorded), tenant data export and deletion execution, custom domains, regional data routing.
+ * Still not built: certificates and proxy for custom domains, usage-based and per-module pricing, churn analytics, white-label beyond what exists elsewhere.
  */
 @Service
 public class PlatformService {
@@ -173,7 +173,7 @@ public class PlatformService {
         mongo.save(d, "platform_plans"); audit(by, "PLAN_SAVED", key, null); return view(d);
     }
     public List<Map<String, Object>> plans(String email) { need(email); List<Map<String, Object>> o = new ArrayList<>(); for (Document d : mongo.findAll(Document.class, "platform_plans")) o.add(view(d)); return o; }
-    /** Assigning a plan copies its module list onto the tenant. Ops modules are then limited to that list. Seat, storage and AI quotas are recorded but not enforced. */
+    /** Assigning a plan copies its module list onto the tenant. Ops modules are then limited to that list. Seat, storage and AI-call quotas then stop new additions. */
     public Map<String, Object> assignPlan(String email, String workspaceId, String planKey, Integer trialDays, String coupon) {
         String by = need(email); Document p = mongo.findOne(Query.query(Criteria.where("_id").is(planKey).and("active").is(true)), Document.class, "platform_plans"); if (p == null) throw OpsException.notFound("plan"); if (!mongo.exists(Query.query(Criteria.where("_id").is(workspaceId)), Workspace.class)) throw OpsException.notFound("workspace");
         String code = coupon == null ? "" : coupon.trim().toUpperCase(Locale.ROOT); if (!code.isEmpty()) { Document c = mongo.findOne(Query.query(Criteria.where("_id").is(code).and("active").is(true)), Document.class, "platform_coupons"); if (c == null || (c.getString("validUntil") != null && c.getString("validUntil").compareTo(LocalDate.now().toString()) < 0)) throw OpsException.invalid("COUPON_INVALID", "That coupon isn't valid."); }
@@ -181,7 +181,7 @@ public class PlatformService {
         Update u = new Update().set("planKey", planKey).set("entitledModules", p.get("modules")).set("seatQuota", p.getInteger("seatQuota")).set("storageMb", p.getInteger("storageMb")).set("aiCallsMonthly", p.getInteger("aiCallsMonthly")).set("couponCode", code.isEmpty() ? null : code).set("trialEndsOn", trialDays == null || trialDays == 0 ? null : LocalDate.now().plusDays(trialDays).toString()).set("planAt", new Date()).setOnInsert("status", "ACTIVE").setOnInsert("createdAt", new Date());
         Document prev = mongo.findOne(Query.query(Criteria.where("_id").is(workspaceId)), Document.class, "platform_tenants"); mongo.upsert(Query.query(Criteria.where("_id").is(workspaceId)), u, "platform_tenants");
         mongo.insert(new Document("_id", UUID.randomUUID().toString()).append("workspaceId", workspaceId).append("kind", prev == null || prev.getString("planKey") == null ? "NEW_PLAN" : "PLAN_CHANGE").append("from", prev == null ? null : prev.getString("planKey")).append("to", planKey).append("at", new Date()), "platform_events");
-        com.prowosma.backend.config.TenantGate.forgetStatic(workspaceId); audit(by, "PLAN_ASSIGNED", workspaceId, planKey); return Map.of("workspaceId", workspaceId, "planKey", planKey, "limitedToModules", p.get("modules") == null ? "all" : p.get("modules"), "note", "Module limits apply to the newer modules. Seat, storage and AI quotas are recorded but not enforced.");
+        com.prowosma.backend.config.TenantGate.forgetStatic(workspaceId); audit(by, "PLAN_ASSIGNED", workspaceId, planKey); return Map.of("workspaceId", workspaceId, "planKey", planKey, "limitedToModules", p.get("modules") == null ? "all" : p.get("modules"), "note", "Module limits apply to the newer modules. Seat, storage and AI-call quotas then stop new additions.");
     }
     public Map<String, Object> saveCoupon(String email, Map<String, Object> b) {
         String by = need(email); String code = s(b.get("code")).toUpperCase(Locale.ROOT); if (!code.matches("[A-Z0-9_-]{3,20}")) throw OpsException.invalid("INVALID_CODE", "Code: 3 to 20 letters or digits.");
@@ -248,6 +248,13 @@ public class PlatformService {
         return Map.of("samples", ms.length, "minMs", ms[0], "medianMs", ms[ms.length / 2], "p95Ms", ms[(int) Math.floor(ms.length * 0.95) - 1], "maxMs", ms[ms.length - 1], "what", "Primary-key lookups on the workspaces collection from this server, one run.", "note", "One run on one instance with whatever data is present. It says nothing about thousands of users or millions of records; no load test has been done.");
     }
     public List<Map<String, String>> limits() {
-        return List.of(Map.of("item", "Charging customers", "note", "Not built. Plans and prices are records; no payment is taken."), Map.of("item", "Quota enforcement", "note", "Module entitlements are enforced for the newer modules. Seat, storage and AI quotas are recorded only."), Map.of("item", "Tenant data export and deletion", "note", "Deletion is a two-owner request record. Nothing is exported or deleted."), Map.of("item", "Custom domains and regional routing", "note", "Not built. Data region on a workspace is a recorded statement only."), Map.of("item", "Scalability", "note", "No load test has been run, so no capacity claim is made."), Map.of("item", "Suspension", "note", "Blocks signed-in users through the workspace filter within about 15 seconds. Public pages of that workspace (forms, shop) are not blocked."));
+        return List.of(
+                Map.of("item", "Charging customers", "note", "Done through Stripe checkout, billing portal and signed webhooks (repeat events are ignored). Never run against live Stripe keys from here. Plans on this console are records: a customer's real plan comes from Stripe."),
+                Map.of("item", "Quotas", "note", "Seat, storage and AI-call limits on a plan stop NEW additions only; nobody is removed. 0 means no limit from the plan."),
+                Map.of("item", "Data export and deletion", "note", "The workspace owner can export their own data. Deletion needs two owners, a grace period, a suspended workspace and the id typed back, is off unless configured, and has never been run on real data."),
+                Map.of("item", "Custom domains", "note", "Ownership is checked by a DNS record. Certificates and the proxy that would serve a domain are not built, so a verified domain is not live."),
+                Map.of("item", "Regional data", "note", "A region can be declared only where the deployment has storage configured for it; see Workspace settings for what is enforced."),
+                Map.of("item", "Scalability", "note", "No load test has been run, so no capacity claim is made."),
+                Map.of("item", "Suspension", "note", "Blocks signed-in users within about 15 seconds, and also public forms, booking, shop, CRM links, shared files and inbound events. The workspace owner can still reach billing and support."));
     }
 }

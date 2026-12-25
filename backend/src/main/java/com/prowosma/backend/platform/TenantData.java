@@ -28,7 +28,7 @@ import java.util.zip.ZipOutputStream;
 public class TenantData {
     static final List<String> KEYS = List.of("organizationId", "workspaceId", "orgId", "tenantId");
     /** Names of fields that are never exported: passwords, secrets, API keys, tokens and their hashes, TOTP and salts. */
-    static final Pattern SENSITIVE = Pattern.compile("(?i)(password|passcode|secret|api[_-]?key|private[_-]?key|credential|totp|salt|signing[_-]?key|recovery|verifier|webhook|emailotp|^otp|^(key|fullkey|clientkey|secretkey|openkey|activekey)$)|(?-i:(Enc|Token|token|TokenHash|KeyHash|KeyPrefix)$)");
+    static final Pattern SENSITIVE = Pattern.compile("(?i)(password|passcode|secret|api[_-]?key|private[_-]?key|credential|totp|salt|signing[_-]?key|recovery|verifier|webhook|emailotp|^otp|^(key|fullkey|clientkey|secretkey|openkey|activekey)$|(token|tokenhash|keyhash|keyprefix)$)|(?-i:Enc$)");
     /** Collections about the platform itself, never part of one workspace's data. */
     static boolean skip(String name) { return name.startsWith("system.") || name.startsWith("platform_"); }
 

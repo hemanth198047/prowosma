@@ -17,3 +17,11 @@ Tax codes are a single percentage (0-100, at most 4 decimals) with a SALES or PU
 
 ## D-009 Statutory payroll (2026-12-23)
 Rates and ceilings stay data, never code. Rules gained an end month so a superseded figure can't apply to later months. Sourced figures ship as a catalogue that an administrator checks and adopts (the rule is then in their name); nothing is active until adopted. Statutory deductions are off by default so existing payroll is unchanged. Statutory wage uses the Code on Wages add-back test; every earning needs a wage class. Employer contributions are shown apart from deductions and credited to the deductions payable account on posting. Where an official source was not read (state PT, TDS slabs for 2026-27, gratuity divisor, Form 16 format) the calculation refuses with RULE_MISSING instead of using a remembered number.
+
+## 2026-12-25: which plan system is the source of truth (SAAS-010)
+- **Customer billing** (what a workspace pays and its self-serve seat limit): `Subscription` + `PlanCatalog` + Stripe (checkout, portal, signed webhooks). It is the source of truth for the customer's plan and invoices.
+- **Platform records** (`platform_plans`, `platform_tenants`): the operator's own entitlements and overrides: module list, extra quotas (seats, storage MB, AI calls per month), coupons, trial dates, suspension. They never charge anyone.
+- Where both speak, the stricter limit applies (seats: the lower of the two). No third plan system is to be added.
+- Suspension is checked in one place (`TenantGate`); public routes call `TenantGate.require` right after they find their workspace.
+- Deletion is off unless `app.platform.deletion-enabled=true`; a person who belongs to another workspace is moved there, never deleted.
+- Custom domains identify only a public page (a public form or booking page); a domain never selects the workspace for a signed-in request.
