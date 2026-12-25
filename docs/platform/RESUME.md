@@ -176,3 +176,10 @@ New: config/TenantGate (suspension, quotas, rollouts), platform/TenantData + Ten
 
 ## Checkpoint 2026-12-25 (SAAS-010 second pass)
 Fixed after review: deletion keeps people who belong to other workspaces, matches records keyed by workspace id, can be retried, refuses legal hold and active Stripe subscription; export filter widened; public suspension returns 423 everywhere (ResponseStatusException) and unsubscribe still works. Removed the fake data-residency cards in Admin Centre. Built: owner billing/support access while suspended, Stripe webhook de-duplication, plan-change preview (API), support tickets (tenant and platform sides), custom domains (DNS TXT ownership; not live), screens. Decision recorded in DECISIONS.md. Full suites: backend 1,726 / frontend 1,627, 0 failures. SAAS-010 stays PARTIAL. Next: MOB-010 (offline queue safety, conflict UI), I18N-010 (address/phone formats, RTL), PERF-010 (streaming exports), then review PENDING_FEATURES.md triage. PARTIAL still 80/140.
+
+## Checkpoint 2026-12-25 (rows with no external gaps)
+- Added: board PNG export + tree layout (BRD-010), DevQA roadmap tab (DEV-010), offline edit queue rewritten safely and cleared on sign-out (MOB-010), per-country phone/postal checks and address order (I18N-010; phone hint on people card only).
+- No row moved to IMPLEMENTED; PARTIAL remains 80 of 140. Backend unchanged since last full run (213 classes, 1,726 tests, 0 failures).
+- Frontend full run: 1,650 tests, 1 real failure (lint rule on the new queue, fixed) and 1 flaky (Tax.test passes alone). After the fix `src/test/utils` passes (240). Not re-run in full after the fix.
+- Not built: screens that call the offline queue, a conflicts view, screens that use address formatting, RTL review, TIM-010/BRD-010 remaining items, plan-change preview screen.
+- Nothing on a display, no browser/real MongoDB/live Stripe/load/security run.

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiErrorMessage } from "./apiError";
 
 /**
  * Offline edit queue.
@@ -63,7 +64,7 @@ export async function replayQueue(who, client) {
     } catch (e) {
       const status = e?.response?.status;
       if (!status || status >= 500 || status === 429 || status === 423) { stopped = true; break; }   // no answer, or the server is struggling: try again later, in order
-      await getStore().put({ ...item, status: "REJECTED", rejectedAt: Date.now(), reason: e?.response?.data?.message || e?.response?.data?.error || `The server refused it (${status}).`, httpStatus: status }); rejected++;
+      await getStore().put({ ...item, status: "REJECTED", rejectedAt: Date.now(), reason: apiErrorMessage(e, `The server refused it (${status}).`), httpStatus: status }); rejected++;
     }
   }
   return { replayed, rejected, stopped };

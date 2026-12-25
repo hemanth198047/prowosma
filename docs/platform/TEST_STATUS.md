@@ -157,3 +157,5 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Backend: 213 classes, 1,726 tests, 0 failures, 2 skipped (in-memory MongoDB).
 - Frontend: 167 files, 1,627 tests, 0 failures (jsdom).
 - Not run: browser end-to-end, real MongoDB, live Stripe, load, security.
+
+2026-12-25: frontend full run 1,650 tests; offlineSync (7), regional (8), roadmap (3), boardTools (6) new and passing. Tax.test.jsx failed once under load, passes alone (flaky). Not re-run in full after the apiErrorMessage fix.
