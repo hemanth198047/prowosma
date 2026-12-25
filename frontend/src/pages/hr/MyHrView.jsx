@@ -21,11 +21,13 @@ export default function MyHrView() {
   const [state, setState] = useState("loading");
   const [f, setF] = useState({ firstName: "", lastName: "", dateOfBirth: "", nationalId: "", reason: "" });
 
+  const [queueFailed, setQueueFailed] = useState(false);
   const load = useCallback(async () => {
+    // the HR queue is independent of whether this person has an employee record of their own (an owner often doesn't)
+    if (admin) { try { setQueue(await getChangeRequests("all", "PENDING")); setQueueFailed(false); } catch { setQueueFailed(true); } }
     try {
       setHome(await getSelfHome());
       setMine(await getChangeRequests("mine"));
-      if (admin) setQueue(await getChangeRequests("all", "PENDING"));
       setState("ready");
     } catch (e) { setState(e?.response?.status === 404 ? "norecord" : "error"); }
   }, [admin]);
@@ -34,8 +36,8 @@ export default function MyHrView() {
   async function run(fn, ok) { try { await fn(); if (ok) show(ok, "success"); await load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } }
 
   if (state === "loading") return <div className="crm-page" role="status">Loading…</div>;
-  if (state === "norecord") return <div className="crm-page"><div className="empty-state"><p>You don't have an employee record yet, so there is nothing to show here. Ask HR to add you.</p></div>{admin && <PendingQueue queue={queue} run={run} />}</div>;
-  if (state === "error") return <div className="crm-page"><div role="alert" className="empty-state"><p>Couldn't load your HR page.</p><button className="btn" type="button" onClick={load}>Retry</button></div></div>;
+  if (state === "norecord") return <div className="crm-page"><div className="empty-state"><p>You don't have an employee record yet, so there is nothing to show here. Ask HR to add you.</p></div>{admin && <PendingQueue queue={queue} run={run} failed={queueFailed} retry={load} />}</div>;
+  if (state === "error") return <div className="crm-page"><div role="alert" className="empty-state"><p>Couldn't load your HR page.</p><button className="btn" type="button" onClick={load}>Retry</button></div>{admin && <PendingQueue queue={queue} run={run} failed={queueFailed} retry={load} />}</div>;
 
   const hasPending = mine.some((r) => r.status === "PENDING");
   function submit(e) {
@@ -51,7 +53,7 @@ export default function MyHrView() {
       <section aria-label="About me" className="crm-panel">
         <h3>{home.name}</h3>
         <p className="muted">{home.employeeNumber} · joined {home.joinDate}{home.manager ? ` · reports to ${home.manager}` : ""}{home.probationEndDate ? ` · probation ends ${home.probationEndDate}` : ""}</p>
-        <ul className="crm-stats" aria-label="Waiting for you">
+        <ul aria-label="Waiting for you">
           <li><Link to="/hr/tasks">{home.openTasks} task{home.openTasks === 1 ? "" : "s"} for you</Link></li>
           <li><Link to="/hr/news">{home.policiesToAcknowledge} polic{home.policiesToAcknowledge === 1 ? "y" : "ies"} to acknowledge</Link></li>
           <li><Link to="/hr/leave">{home.pendingLeave} leave request{home.pendingLeave === 1 ? "" : "s"} awaiting a decision</Link></li>
@@ -99,16 +101,16 @@ export default function MyHrView() {
         ))}
       </section>
 
-      {admin && <PendingQueue queue={queue} run={run} />}
+      {admin && <PendingQueue queue={queue} run={run} failed={queueFailed} retry={load} />}
     </div>
   );
 }
 
-function PendingQueue({ queue, run }) {
+function PendingQueue({ queue, run, failed, retry }) {
   return (
     <section aria-label="Change requests for HR" className="crm-panel">
       <h4>Change requests waiting for HR</h4>
-      {queue.length === 0 ? <p className="muted">Nothing waiting.</p> : queue.map((r) => (
+      {failed ? <p role="alert">Couldn't load the requests. <button className="btn" type="button" onClick={retry}>Retry</button></p> : queue.length === 0 ? <p className="muted">Nothing waiting.</p> : queue.map((r) => (
         <article key={r.id} className="crm-panel">
           <p><strong>{r.employee}</strong> asks: <em>{r.reason}</em></p>
           <Changes r={r} />

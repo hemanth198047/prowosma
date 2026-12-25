@@ -17,7 +17,7 @@ import java.util.*;
  * <ul>
  *   <li>{@link #home}: one page for the signed-in person: their own balances, requests, tasks, policies waiting, helpdesk, documents that expire.</li>
  *   <li>{@link #team}: for a manager, the people below them: who is away, what waits for their decision, probation ending, work anniversaries, overdue tasks.
- *       Built only from records the manager may already open elsewhere; it shows no pay and no personal-tier data.</li>
+ *       It shows only what a manager may already see of their reports (names, dates of joining and probation); no pay, no date of birth, no national id, no leave reasons.</li>
  *   <li>change requests: a person asks for a change to a protected detail of their own record (name, date of birth, national id); HR decides. Nothing changes until approved,
  *       and HR cannot decide its own request.</li>
  * </ul>
@@ -30,9 +30,10 @@ public class HrSelfService {
     private final HrService hr;
     private final HrLeave leave;
     private final HrAnnouncements announcements;
+    private final HrChecklists checklists;
 
-    public HrSelfService(MongoTemplate mongo, HrService hr, HrLeave leave, HrAnnouncements announcements) {
-        this.mongo = mongo; this.hr = hr; this.leave = leave; this.announcements = announcements;
+    public HrSelfService(MongoTemplate mongo, HrService hr, HrLeave leave, HrAnnouncements announcements, HrChecklists checklists) {
+        this.mongo = mongo; this.hr = hr; this.leave = leave; this.announcements = announcements; this.checklists = checklists;
     }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
@@ -61,9 +62,9 @@ public class HrSelfService {
         m.put("leaveBalances", leave.balances(c, null, LocalDate.now().getYear()));
         List<Map<String, Object>> myLeave = leave.list(c, "mine", null);
         m.put("pendingLeave", myLeave.stream().filter(r -> "PENDING".equals(r.get("status"))).count());
-        m.put("upcomingLeave", myLeave.stream().filter(r -> "APPROVED".equals(r.get("status")) && String.valueOf(r.get("toDate")).compareTo(today) >= 0).limit(5).toList());
+        m.put("upcomingLeave", myLeave.stream().filter(r -> "APPROVED".equals(r.get("status")) && String.valueOf(r.get("toDate")).compareTo(today) >= 0).sorted(Comparator.comparing(r -> String.valueOf(r.get("fromDate")))).limit(5).toList());
 
-        m.put("openTasks", mongo.count(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("done").is(false).and("assignee").is("EMPLOYEE")), HrChecklistTask.class));
+        m.put("openTasks", checklists.myTasks(c).size());   // the same list the My tasks page shows
         m.put("policiesToAcknowledge", announcements.list(c, false).stream().filter(a -> "POLICY".equals(a.get("kind")) && Boolean.FALSE.equals(a.get("acknowledged"))).count());
         m.put("openHelpdesk", mongo.count(Query.query(org(c.org()).and("raisedById").is(e.getId()).and("status").ne("CLOSED")), HrHelpdeskTicket.class));
         m.put("pendingAttendanceFixes", mongo.count(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("status").is("PENDING")), HrAttendanceFix.class));
@@ -118,17 +119,18 @@ public class HrSelfService {
 
         // who is away today or in the next 14 days (approved leave only; the reason is never shown)
         List<Map<String, Object>> away = new ArrayList<>();
-        int awayToday = 0, pendingLeave = 0;
-        for (HrLeaveRequest r : mongo.find(Query.query(org(c.org()).and("employeeId").in(ids).and("status").in("APPROVED", "PENDING").and("toDate").gte(t).and("fromDate").lte(today.plusDays(14).toString())).with(Sort.by("fromDate")).limit(1000), HrLeaveRequest.class)) {
+        int awayToday = 0;
+        for (HrLeaveRequest r : mongo.find(Query.query(org(c.org()).and("employeeId").in(ids).and("status").is("APPROVED").and("toDate").gte(t).and("fromDate").lte(today.plusDays(14).toString())).with(Sort.by("fromDate")).limit(1000), HrLeaveRequest.class)) {
             HrEmployee e = byId.get(r.getEmployeeId());
             if (e == null) continue;
-            if ("PENDING".equals(r.getStatus())) { pendingLeave++; continue; }
+            if ("PENDING".equals(r.getStatus())) continue;
             boolean now = r.getFromDate().compareTo(t) <= 0;
             if (now) awayToday++;
             away.add(Map.of("employeeId", e.getId(), "employee", name(e), "fromDate", r.getFromDate(), "toDate", r.getToDate(), "halfDay", r.isHalfDay(), "awayToday", now));
         }
         m.put("awayToday", awayToday); m.put("away", away);
-        m.put("pendingLeave", pendingLeave);
+        // everything waiting for a decision, whenever it starts (not only the next two weeks)
+        m.put("pendingLeave", mongo.count(Query.query(org(c.org()).and("employeeId").in(ids).and("status").is("PENDING")), HrLeaveRequest.class));
         m.put("pendingAttendanceFixes", mongo.count(Query.query(org(c.org()).and("employeeId").in(ids).and("status").is("PENDING")), HrAttendanceFix.class));
 
         List<Map<String, Object>> probation = new ArrayList<>(), anniversaries = new ArrayList<>(), newJoiners = new ArrayList<>();
@@ -138,12 +140,10 @@ public class HrSelfService {
             try {
                 LocalDate j = LocalDate.parse(e.getJoinDate());
                 if (j.isAfter(today.minusDays(31)) && !j.isAfter(today)) newJoiners.add(Map.of("employeeId", e.getId(), "employee", name(e), "joinDate", e.getJoinDate()));
-                int years = today.getYear() - j.getYear();
-                if (years >= 1) {
-                    LocalDate next = j.withYear(today.getYear());
-                    if (next.isBefore(today)) { next = next.plusYears(1); years++; }
-                    if (!next.isAfter(today.plusDays(30))) anniversaries.add(Map.of("employeeId", e.getId(), "employee", name(e), "date", next.toString(), "years", years));
-                }
+                LocalDate next = j.withYear(today.getYear());
+                if (next.isBefore(today)) next = next.plusYears(1);
+                int years = next.getYear() - j.getYear();   // counted from the next anniversary date, so one that falls after New Year is still found
+                if (years >= 1 && !next.isAfter(today.plusDays(30))) anniversaries.add(Map.of("employeeId", e.getId(), "employee", name(e), "date", next.toString(), "years", years));
             } catch (RuntimeException ignored) { /* a bad join date just leaves the person off this list */ }
         }
         probation.sort(Comparator.comparing(x -> String.valueOf(x.get("probationEndDate"))));
@@ -152,9 +152,11 @@ public class HrSelfService {
 
         // onboarding/offboarding steps for people on this team that are overdue (steps assigned to managers are listed first)
         List<Map<String, Object>> overdue = new ArrayList<>();
+        Set<String> cancelled = new HashSet<>();
+        for (HrChecklist cl : mongo.find(Query.query(org(c.org()).and("cancelled").is(true)), HrChecklist.class)) cancelled.add(cl.getId());
         for (HrChecklistTask k : mongo.find(Query.query(org(c.org()).and("employeeId").in(ids).and("done").is(false).and("dueDate").lt(t)).with(Sort.by("dueDate")).limit(200), HrChecklistTask.class)) {
             HrEmployee e = byId.get(k.getEmployeeId());
-            if (e != null) overdue.add(Map.of("employeeId", e.getId(), "employee", name(e), "title", k.getTitle() == null ? "" : k.getTitle(), "dueDate", k.getDueDate(), "assignee", k.getAssignee() == null ? "" : k.getAssignee()));
+            if (e != null && !cancelled.contains(k.getChecklistId())) overdue.add(Map.of("employeeId", e.getId(), "employee", name(e), "title", k.getTitle() == null ? "" : k.getTitle(), "dueDate", k.getDueDate(), "assignee", k.getAssignee() == null ? "" : k.getAssignee()));
         }
         m.put("overdueTasks", overdue.stream().limit(25).toList());
 
@@ -246,10 +248,21 @@ public class HrSelfService {
         HrChangeRequest r = load(c, id);
         if (!r.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("change request");
         if (!claim(r, "CANCELLED", c.email(), null)) throw HrException.conflict("ALREADY_DECIDED", "That request has already been decided.");
+        maskIdentifiers(r);
         return view(c, load(c, id), mine(c));
     }
 
     /** Moves PENDING to the new status in one conditional write, so two people deciding at once cannot both win. */
+    /** A decided request no longer needs the identifier itself; keep only the last four characters so the history doesn't hold a second copy. */
+    private void maskIdentifiers(HrChangeRequest r) {
+        if (r.getRequested() == null || !r.getRequested().containsKey("nationalId")) return;
+        org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update();
+        u.set("requested.nationalId", mask(r.getRequested().get("nationalId")));
+        if (r.getCurrent() != null && r.getCurrent().get("nationalId") != null) u.set("current.nationalId", mask(r.getCurrent().get("nationalId")));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId()).and("organizationId").is(r.getOrganizationId())), u, HrChangeRequest.class);
+    }
+    private static String mask(String v) { return v == null || v.isEmpty() ? "" : (v.length() <= 4 ? "****" : "****" + v.substring(v.length() - 4)); }
+
     private boolean claim(HrChangeRequest r, String status, String by, String note) {
         org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update().set("status", status).set("decidedBy", by).set("decidedAt", Instant.now());
         if (note != null) u.set("decisionNote", note);
@@ -285,6 +298,7 @@ public class HrSelfService {
                 throw ex;
             }
         }
+        maskIdentifiers(r);
         return view(c, load(c, id), e);
     }
 }

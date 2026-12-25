@@ -192,8 +192,8 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Next candidates: rows whose limitations are all buildable; read the requirement line by line before claiming.
 
 ## Checkpoint 2026-12-25 (HR-013 closed)
-- Rows closed since batch 1: 2 (TIM-010, HR-013). PARTIALLY_IMPLEMENTED now 78.
+- Rows closed since batch 1: 2 (TIM-010, HR-013). PARTIALLY_IMPLEMENTED now 78 (both rows are IMPLEMENTED_UNVERIFIED, the vocabulary's term for built but tested only in memory).
 - HR-013: `HrSelfService` + `HrChangeRequest` (hr_change_requests, indexed), endpoints `/api/hr/self/{home,team,change-requests...}`; screens `pages/hr/MyHrView.jsx` (/hr/me) and `MyTeamView.jsx` (/hr/my-team), tabs in HrLayout.
-- Tests: HrSelfServiceApiTest 10, SelfService.test.jsx 10. Full: backend 215 classes / 1,762 tests / 0 failures / 2 skipped; frontend 174 files / 1,670 tests / 0 failures; vite build OK. No browser, real MongoDB or display run.
+- Tests: HrSelfServiceApiTest 12, SelfService.test.jsx 12 (after advisor review fixes). Full: backend 215 classes / 1,764 tests / 0 failures / 2 skipped; frontend 174 files / 1,672 tests / 0 failures; vite build OK. No browser, real MongoDB or display run.
 - Open: hotfix to main for invoice workspace checks awaits user approval; no PR to main until all features done.
 - Next: pick one more row (one at a time, line by line).

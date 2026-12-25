@@ -35,6 +35,7 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Weekly repeating bookings are all-or-nothing and share one cancel link.
 
 ## 2026-12-25 HR-013 self-service decisions
-- Self-service lives in `HrSelfService` (`/api/hr/self/*`). The "My team" dashboard is built only from data a manager can already open (no pay, no personal tier, leave reasons never shown); HR administrators see everyone.
-- Protected details (first and last name, date of birth, national id) change only through a change request that another HR administrator approves; HR cannot decide its own request. The decision is one conditional write (PENDING to APPROVED/REJECTED), and approval is refused if the record moved on since the request was made. If applying the change fails, the request goes back to PENDING.
+- Self-service lives in `HrSelfService` (`/api/hr/self/*`). The "My team" dashboard is built only from data a manager can already open (only what a manager may already see of reports: names and join/probation dates; no pay, date of birth, national id or leave reasons); HR administrators see everyone.
+- An employee changes protected details (first and last name, date of birth, national id) only through a change request that another HR administrator approves (HR administrators can still edit them directly on the record); HR cannot decide its own request. The decision is one conditional write (PENDING to APPROVED/REJECTED), and approval is refused if the record moved on since the request was made. If applying the change fails, the request goes back to PENDING.
 - One pending request per person at a time; a reason is required; rejection needs a reason.
+- After a request is decided or cancelled, the national id in it is cut to the last four characters so the history holds no second copy. Status for HR-013 and TIM-010 is IMPLEMENTED_UNVERIFIED (the vocabulary's own term for built and tested only in memory), not IMPLEMENTED.

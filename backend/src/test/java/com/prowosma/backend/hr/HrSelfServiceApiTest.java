@@ -89,7 +89,7 @@ class HrSelfServiceApiTest extends TwoWorkspaceTestBase {
         String ann = today.minusYears(2).plusDays(5).toString();
         report = owner(post(BASE + "/employees"), "{\"firstName\":\"Rita\",\"lastName\":\"R\",\"workEmail\":\"report@corp.test\",\"joinDate\":\"" + ann + "\",\"managerId\":\"" + me + "\",\"probationEndDate\":\"" + today.plusDays(10) + "\"}", 201).get("id").asText();
         String stranger = hire("Stranger", "stranger@corp.test", "\"probationEndDate\":\"" + today.plusDays(3) + "\"");
-        String grand = owner(post(BASE + "/employees"), "{\"firstName\":\"Gus\",\"lastName\":\"G\",\"workEmail\":\"gus@corp.test\",\"joinDate\":\"2026-01-05\",\"managerId\":\"" + report + "\"}", 201).get("id").asText();
+        String grand = owner(post(BASE + "/employees"), "{\"firstName\":\"Gus\",\"lastName\":\"G\",\"workEmail\":\"gus@corp.test\",\"joinDate\":\"" + today.minusYears(1).plusDays(11) + "\",\"managerId\":\"" + report + "\"}", 201).get("id").asText();
 
         JsonNode t = member(get(BASE + "/self/team"), null, 200);
         assertThat(t.get("manages").asBoolean()).isTrue();
@@ -97,8 +97,10 @@ class HrSelfServiceApiTest extends TwoWorkspaceTestBase {
         assertThat(t.toString()).doesNotContain("Stranger").doesNotContain("stranger@corp.test");
         assertThat(t.get("probationEnding")).hasSize(1);
         assertThat(t.get("probationEnding").get(0).get("employee").asText()).isEqualTo("Rita R");
-        assertThat(t.get("anniversaries")).hasSize(1);
+        // Rita's second anniversary and Gus's first, which can fall after New Year, are both found
+        assertThat(t.get("anniversaries")).hasSize(2);
         assertThat(t.get("anniversaries").get(0).get("years").asInt()).isEqualTo(2);
+        assertThat(t.get("anniversaries").get(1).get("years").asInt()).isEqualTo(1);
         assertThat(t.toString()).doesNotContain("salary").doesNotContain("nationalId").doesNotContain("dateOfBirth");
         assertThat(member(get(BASE + "/self/team?view=direct"), null, 200).get("people").asInt()).isEqualTo(1);
         // HR sees everyone
@@ -121,8 +123,39 @@ class HrSelfServiceApiTest extends TwoWorkspaceTestBase {
         JsonNode t = member(get(BASE + "/self/team"), null, 200);
         assertThat(t.get("awayToday").asInt()).isEqualTo(1);
         assertThat(t.get("pendingLeave").asInt()).isEqualTo(1);
+        mongoTemplate.save(leave(report, "PENDING", LocalDate.now().plusDays(40).toString(), LocalDate.now().plusDays(41).toString(), "Later"));
+        mongoTemplate.save(leave(report, "PENDING", LocalDate.now().minusDays(20).toString(), LocalDate.now().minusDays(19).toString(), "Earlier"));
+        assertThat(member(get(BASE + "/self/team"), null, 200).get("pendingLeave").asInt()).isEqualTo(3);   // not limited to the next two weeks
         assertThat(t.get("away")).hasSize(1);
         assertThat(t.toString()).doesNotContain("Private surgery");
+    }
+
+    @Test void homeCountsOnlyTasksOnMyTasksPageAndListsNearestLeaveFirst() throws Exception {
+        com.prowosma.backend.hr.model.HrChecklist cl = new com.prowosma.backend.hr.model.HrChecklist();
+        cl.setOrganizationId(workspaceId); cl.setEmployeeId(me); cl.setName("Onboarding"); cl.setKind("ONBOARDING"); cl.setStartDate("2026-01-05");
+        cl = mongoTemplate.save(cl);
+        com.prowosma.backend.hr.model.HrChecklistTask k = new com.prowosma.backend.hr.model.HrChecklistTask();
+        k.setOrganizationId(workspaceId); k.setChecklistId(cl.getId()); k.setEmployeeId(me); k.setTitle("Sign handbook"); k.setAssignee("EMPLOYEE"); k.setDueDate("2026-02-01");
+        mongoTemplate.save(k);
+        assertThat(member(get(BASE + "/self/home"), null, 200).get("openTasks").asInt()).isEqualTo(1);
+        cl.setCancelled(true); mongoTemplate.save(cl);
+        assertThat(member(get(BASE + "/self/home"), null, 200).get("openTasks").asInt()).isZero();
+        assertThat(member(get(BASE + "/tasks"), null, 200)).isEmpty();   // the page agrees with the number
+
+        for (int d : new int[]{50, 10, 30, 20, 40, 60, 5}) mongoTemplate.save(leave(me, "APPROVED", LocalDate.now().plusDays(d).toString(), LocalDate.now().plusDays(d).toString(), "x"));
+        JsonNode up = member(get(BASE + "/self/home"), null, 200).get("upcomingLeave");
+        assertThat(up).hasSize(5);
+        assertThat(up.get(0).get("fromDate").asText()).isEqualTo(LocalDate.now().plusDays(5).toString());
+        assertThat(up.get(4).get("fromDate").asText()).isEqualTo(LocalDate.now().plusDays(40).toString());
+    }
+
+    @Test void aDecidedRequestKeepsOnlyTheLastFourOfANationalId() throws Exception {
+        String id = ask("{\"nationalId\":\"ABCDE1234F\"}");
+        owner(post(BASE + "/self/change-requests/" + id + "/approve"), "{}", 200);
+        com.prowosma.backend.hr.model.HrChangeRequest saved = mongoTemplate.findById(id, com.prowosma.backend.hr.model.HrChangeRequest.class);
+        assertThat(saved.getRequested().get("nationalId")).isEqualTo("****234F");
+        // the record itself still holds the real value
+        assertThat(mongoTemplate.findById(me, com.prowosma.backend.hr.model.HrEmployee.class).getNationalId()).isEqualTo("ABCDE1234F");
     }
 
     com.prowosma.backend.hr.model.HrLeaveRequest leave(String emp, String st, String from, String to, String reason) {

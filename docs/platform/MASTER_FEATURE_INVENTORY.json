@@ -639,7 +639,7 @@
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
       "evidence": "backend AccountingCoreTest+AccountingApiTest passed 2026-12-17 against in-memory Mongo (not real mongod); frontend vitest src/test/pages/accounting",
-      "limitations": "Reversal is immediate; Zoho-style scheduled/auto reversal not built"
+      "limitations": "Scheduled/automatic reversal is built as ACC-010 (reverse-on date on a manual journal, hourly job); this row covers the immediate linked reversal."
     },
     {
       "id": "ACC-007",
@@ -1122,10 +1122,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "Employee: 'My HR' page (GET /api/hr/self/home; screen /hr/me) with own balances, upcoming leave, tasks, policies to acknowledge, open helpdesk, pending corrections, expiring documents; own contact fields editable on profile (existing). Change requests for name, date of birth and national id (POST/GET /api/hr/self/change-requests, cancel; screen My HR): reason required, one pending at a time, applied only when another HR administrator approves (approve/reject, rejection needs a reason, atomic decision, stale-record check). Manager: 'My team' (GET /api/hr/self/team, screen /hr/my-team): people below me (or direct only), away in 14 days (reasons never shown), pending leave and attendance corrections, probation ending, overdue steps, anniversaries, new joiners; HR sees everyone; no pay or personal-tier data. Tests: HrSelfServiceApiTest 10 pass (in-memory Mongo), SelfService.test.jsx 10 pass (jsdom). Not run: real MongoDB, a browser, a display.",
-      "limitations": "Change requests cover only name, date of birth and national id (other fields are self-editable or HR-only); no document proof upload on a request; no notifications to approvers (in-app list only); team dashboard counts approved leave only and has no calendar view; leave and attendance approvals are done on their existing screens, linked from the dashboard."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Employee: 'My HR' page (GET /api/hr/self/home; screen /hr/me) with own balances, upcoming leave, tasks, policies to acknowledge, open helpdesk, pending corrections, expiring documents; own contact fields editable on profile (existing). Change requests for name, date of birth and national id (POST/GET /api/hr/self/change-requests, cancel; screen My HR): reason required, one pending at a time, applied only when another HR administrator approves (approve/reject, rejection needs a reason, atomic decision, stale-record check). Manager: 'My team' (GET /api/hr/self/team, screen /hr/my-team): people below me (or direct only), away in 14 days (reasons never shown), pending leave and attendance corrections, probation ending, overdue steps, anniversaries, new joiners; HR sees everyone; only what a manager may already see of their reports (names, join and probation dates); no pay, date of birth, national id or leave reasons. Tests: HrSelfServiceApiTest 12 pass (in-memory Mongo), SelfService.test.jsx 12 pass (jsdom). Not run: real MongoDB, a browser, a display.",
+      "limitations": "Change requests cover only name, date of birth and national id (other fields are self-editable or HR-only); no document proof upload on a request; no notifications to approvers (in-app list only); team dashboard counts approved leave only and has no calendar view; leave and attendance approvals are done on their existing screens, linked from the dashboard.; HR administrators can still edit protected details directly on the employee record (the request route is for employees); probation can only be confirmed by HR, so the team view tells managers to ask HR."
     },
     {
       "id": "HR-014",
@@ -1788,8 +1788,8 @@
       "master_part": 24,
       "category": null,
       "name": "Working hours, weekly timesheets with approval/locking/reopen (enforced when logging time), utilization, booking pages with round-robin, room and equipment reservations, ICS export",
-      "status": "IMPLEMENTED",
-      "verification": "N/A",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
       "evidence": "SchedulePlanApiTest (6) and TimePlanApiTest (26) passed 2026-12-25 (in-memory Mongo); frontend TimePlanning.test.jsx (7), TimeTrackingInvoices.test.jsx (3). Part 24 walked line by line (endpoint + screen): start/stop timer and manual entry (task TimeTracker component, posts an entry; errors now shown and the minutes kept; the editor clock is display-only and is not the timer); manual, daily, weekly (Timesheet tab), monthly entries (Entries and month tab); billable/non-billable; approvals, locking (Approvals tab); corrections (Entries and month: reason required, original kept in time_corrections, refused if invoiced or week submitted); rounding and overtime (Rates and costing); billing and cost rates (managers only); employee capacity and availability (working hours, days off, company holidays, approved leave, shared by booking pages, utilization and capacity); allocation (Capacity tab, add/edit/remove with pickers); demand and forecast (Capacity); utilization; workload balancing suggestions; productivity trends and personal day plan (My plan and trends); project costing and time budgets (Rates and costing, budgets can be set before work starts); invoice generation (existing invoice screen); focus sessions (Focus tab, private). Defects found and fixed: invoice generation used doubles and could bill the same time twice, one workspace lock now covers all invoice runs, invoice status only moves forward, manual invoice create ignores a supplied id, invoice update/delete checked no workspace, numbers came from a count and could repeat, currency ignored, invoices open to any member (now managers), time entries accepted any loggedBy. Review pass also: invoices limited to owners/admins/financial profiles independent of the Schedule switch; invoice numbers continue from the highest existing; entries stamped by targeted update with rollback; the Time report amounts now use the same billing rates and rounding as invoices and costing; costing shows minutes with no cost rate.",
       "source": null,
       "authors_status": null,

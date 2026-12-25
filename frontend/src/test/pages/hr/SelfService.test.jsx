@@ -71,6 +71,28 @@ describe("MyHrView", () => {
     await waitFor(() => expect(api.decideChangeRequest).toHaveBeenCalledWith("q1", true, ""));
   });
 
+  it("still shows HR's queue to an administrator who has no employee record of their own", async () => {
+    outlet.admin = true;
+    api.getSelfHome.mockRejectedValue({ response: { status: 404 } });
+    api.getChangeRequests.mockResolvedValue([R({ id: "q9", employee: "Ravi K" })]);
+    api.decideChangeRequest.mockResolvedValue({});
+    wrap(<MyHrView />);
+    expect(await screen.findByText(/don't have an employee record/)).toBeTruthy();
+    expect(await screen.findByText("Ravi K")).toBeTruthy();
+    expect(screen.queryByText("Nothing waiting.")).toBeNull();
+    fireEvent.click(screen.getByText("Approve"));
+    await waitFor(() => expect(api.decideChangeRequest).toHaveBeenCalledWith("q9", true, ""));
+  });
+
+  it("says the queue failed to load instead of saying nothing is waiting", async () => {
+    outlet.admin = true;
+    api.getSelfHome.mockResolvedValue(HOME);
+    api.getChangeRequests.mockImplementation(async (scope) => { if (scope === "all") throw new Error("down"); return []; });
+    wrap(<MyHrView />);
+    expect(await screen.findByText(/Couldn't load the requests/)).toBeTruthy();
+    expect(screen.queryByText("Nothing waiting.")).toBeNull();
+  });
+
   it("says when there is no employee record and when loading fails", async () => {
     api.getSelfHome.mockRejectedValueOnce({ response: { status: 404 } });
     const { unmount } = wrap(<MyHrView />);
@@ -91,7 +113,7 @@ describe("MyTeamView", () => {
     expect(await screen.findByText("3 people")).toBeTruthy();
     expect(screen.getByText("1 away today")).toBeTruthy();
     expect(screen.getByText(/2 leave requests waiting/)).toBeTruthy();
-    expect(screen.getByText(/past due, decide now/)).toBeTruthy();
+    expect(screen.getByText(/past due, ask HR to confirm/)).toBeTruthy();
     expect(screen.getByText(/2 years on 2026-12-30/)).toBeTruthy();
   });
 
