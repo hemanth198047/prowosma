@@ -1287,10 +1287,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "backend HrApiTest (15) passed 2026-12-23",
-      "limitations": "Policies and announcements can be aimed at everyone, a department, a location (used as branch), an employment type or a designation (added 2026-12-23; backend HrApiTest passed). Not done: country (employees have no country field), organization-level or category beyond these, and combining several scopes on one policy."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrAnnouncements: audience by country (new employee country field, edited on the profile and in the directory view), location/branch, department, designation, employment type, or several conditions combined with ALL/ANY (up to 5, department and designation checked to exist); category label with a filter; acknowledgment audience and who-must-acknowledge follow the same rules; the single-scope form still works. Screens: NewsView condition builder (department/designation pickers), category filter, 'For:' line for HR; EmployeeView country field. Tests: HrPolicyAudienceApiTest 8 pass; NewsAudience.test.jsx 5 pass (in-memory Mongo, jsdom).",
+      "limitations": "No country list or validation (free text up to 60 characters, matched ignoring case, so 'India' and 'IN' differ); no per-country legal templates or translations; no organisation hierarchy beyond the one workspace (organisation-level = everyone); categories are free text with no managed list; no e-mail notification of new policies; not run in a browser or real MongoDB."
     },
     {
       "id": "HR-025",

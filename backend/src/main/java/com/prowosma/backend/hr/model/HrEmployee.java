@@ -29,6 +29,8 @@ public class HrEmployee {
     /** PROBATION, ACTIVE or TERMINATED. */
     private String status = "ACTIVE";
     private String location;
+    /** Country the person works in, as typed by HR (for example India). Used to aim policies at a country. */
+    private String country;
     private String joinDate;
     private String probationEndDate;
     private String confirmedOn;

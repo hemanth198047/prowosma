@@ -21,21 +21,33 @@ import java.util.*;
  */
 @Service
 public class HrAnnouncements {
-    private static final Set<String> SCOPES = Set.of("ALL", "DEPARTMENT", "LOCATION", "EMPLOYMENT_TYPE", "DESIGNATION");
+    private static final Set<String> SCOPES = Set.of("ALL", "DEPARTMENT", "LOCATION", "COUNTRY", "EMPLOYMENT_TYPE", "DESIGNATION");
     private final MongoTemplate mongo;
 
     public HrAnnouncements(MongoTemplate mongo) { this.mongo = mongo; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
-    private static boolean applies(HrAnnouncement a, HrEmployee e) {
-        return switch (a.getScope()) {
-            case "DEPARTMENT" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getDepartmentId());
-            case "LOCATION" -> a.getScopeValue() != null && a.getScopeValue().equalsIgnoreCase(e.getLocation() == null ? "" : e.getLocation());
-            case "EMPLOYMENT_TYPE" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getEmploymentType());
-            case "DESIGNATION" -> a.getScopeValue() != null && a.getScopeValue().equals(e.getDesignationId());
+    private static boolean one(String scope, String value, HrEmployee e) {
+        return switch (scope) {
+            case "DEPARTMENT" -> value != null && value.equals(e.getDepartmentId());
+            case "LOCATION" -> value != null && value.equalsIgnoreCase(e.getLocation() == null ? "" : e.getLocation());
+            case "COUNTRY" -> value != null && value.equalsIgnoreCase(e.getCountry() == null ? "" : e.getCountry());
+            case "EMPLOYMENT_TYPE" -> value != null && value.equals(e.getEmploymentType());
+            case "DESIGNATION" -> value != null && value.equals(e.getDesignationId());
             default -> true;
         };
+    }
+
+    private static boolean applies(HrAnnouncement a, HrEmployee e) {
+        if (a.getRules() == null || a.getRules().isEmpty()) return one(a.getScope(), a.getScopeValue(), e);
+        boolean any = "ANY".equals(a.getMatch());
+        for (HrAnnouncement.Rule r : a.getRules()) {
+            boolean ok = one(r.getScope(), r.getValue(), e);
+            if (any && ok) return true;
+            if (!any && !ok) return false;
+        }
+        return !any;
     }
 
     private static String ackId(String id, int version, String emp) { return id + ":" + version + ":" + emp; }
@@ -43,6 +55,7 @@ public class HrAnnouncements {
     private Map<String, Object> view(HrAnnouncement a, boolean acknowledged) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", a.getId()); m.put("kind", a.getKind()); m.put("title", a.getTitle()); m.put("body", a.getBody()); m.put("scope", a.getScope()); m.put("scopeValue", a.getScopeValue()); m.put("version", a.getVersion());
+        m.put("category", a.getCategory()); m.put("match", a.getMatch()); m.put("rules", a.getRules() == null ? List.of() : a.getRules().stream().map(r -> Map.of("scope", r.getScope(), "value", r.getValue())).toList());
         m.put("archived", a.isArchived()); m.put("createdAt", a.getCreatedAt() == null ? null : a.getCreatedAt().toString());
         if ("POLICY".equals(a.getKind())) m.put("acknowledged", acknowledged);
         return m;
@@ -59,6 +72,27 @@ public class HrAnnouncements {
         if (!SCOPES.contains(scope)) throw HrException.invalid("INVALID_SCOPE", "Who sees it is one of " + new TreeSet<>(SCOPES) + ".");
         if (!"ALL".equals(scope) && (sv == null || sv.isEmpty())) throw HrException.invalid("INVALID_SCOPE", "Say which department, location or employment type it is for.");
         if ("ALL".equals(scope)) sv = null;
+        String category = b.get("category") == null ? null : String.valueOf(b.get("category")).trim();
+        if (category != null && category.length() > 40) throw HrException.invalid("INVALID_CATEGORY", "A category is at most 40 characters.");
+        if (category != null && category.isEmpty()) category = null;
+        List<HrAnnouncement.Rule> rules = new ArrayList<>();
+        String match = b.get("match") == null ? "ALL" : String.valueOf(b.get("match"));
+        if (!match.equals("ALL") && !match.equals("ANY")) throw HrException.invalid("INVALID_MATCH", "Match is ALL (every condition) or ANY (one of them).");
+        if (b.get("rules") instanceof List<?> raw && !raw.isEmpty()) {
+            if (raw.size() > 5) throw HrException.invalid("INVALID_SCOPE", "Use at most 5 conditions.");
+            Set<String> seen = new HashSet<>();
+            for (Object o : raw) {
+                if (!(o instanceof Map<?, ?> m)) throw HrException.invalid("INVALID_SCOPE", "Each condition needs a kind and a value.");
+                String rs = String.valueOf(m.get("scope")), rv = m.get("value") == null ? "" : String.valueOf(m.get("value")).trim();
+                if (!SCOPES.contains(rs) || "ALL".equals(rs)) throw HrException.invalid("INVALID_SCOPE", "A condition is one of " + new TreeSet<>(SCOPES.stream().filter(x -> !x.equals("ALL")).toList()) + ".");
+                if (rv.isEmpty() || rv.length() > 120) throw HrException.invalid("INVALID_SCOPE", "Give each condition a value.");
+                if ("DEPARTMENT".equals(rs) && !mongo.exists(Query.query(org(c.org()).and("_id").is(rv)), com.prowosma.backend.hr.model.HrDepartment.class)) throw HrException.invalid("INVALID_SCOPE", "That department doesn't exist.");
+                if ("DESIGNATION".equals(rs) && !mongo.exists(Query.query(org(c.org()).and("_id").is(rv)), com.prowosma.backend.hr.model.HrDesignation.class)) throw HrException.invalid("INVALID_SCOPE", "That designation doesn't exist.");
+                if (!seen.add(rs + ":" + rv.toLowerCase())) continue;
+                HrAnnouncement.Rule r = new HrAnnouncement.Rule(); r.setScope(rs); r.setValue(rv); rules.add(r);
+            }
+            scope = rules.get(0).getScope(); sv = rules.get(0).getValue();
+        }
         if (id == null) {
             String kind = b.get("kind") == null ? "ANNOUNCEMENT" : String.valueOf(b.get("kind"));
             if (!kind.equals("ANNOUNCEMENT") && !kind.equals("POLICY")) throw HrException.invalid("INVALID_KIND", "It is an ANNOUNCEMENT or a POLICY.");
@@ -67,7 +101,7 @@ public class HrAnnouncements {
             if (a.isArchived()) throw HrException.conflict("ARCHIVED", "It is archived and can't be edited.");
             if ("POLICY".equals(a.getKind()) && !a.getBody().equals(body)) a.setVersion(a.getVersion() + 1);
         }
-        a.setTitle(title); a.setBody(body); a.setScope(scope); a.setScopeValue(sv);
+        a.setTitle(title); a.setBody(body); a.setScope(scope); a.setScopeValue(sv); a.setCategory(category); a.setRules(rules); a.setMatch(match);
         mongo.save(a);
         return view(a, false);
     }

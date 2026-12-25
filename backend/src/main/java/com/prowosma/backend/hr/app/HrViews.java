@@ -39,6 +39,7 @@ public final class HrViews {
         m.put("employmentType", e.getEmploymentType());
         m.put("status", e.getStatus());
         m.put("location", e.getLocation());
+        m.put("country", e.getCountry());
         m.put("joinDate", e.getJoinDate());
         m.put("tier", tier.name());
         if (tier.atLeast(Tier.PERSONAL)) {

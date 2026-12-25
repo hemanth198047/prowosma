@@ -20,4 +20,16 @@ public class HrAnnouncement {
     private boolean archived;
     private String createdBy;
     private java.time.Instant createdAt;
+    /** A short label HR chooses, such as Conduct or Safety, so people can filter. */
+    private String category;
+    /** Several audience conditions. Empty means the single scope above applies. */
+    private java.util.List<Rule> rules = new java.util.ArrayList<>();
+    /** ALL: a person must satisfy every rule. ANY: one rule is enough. */
+    private String match = "ALL";
+
+    @Data
+    public static class Rule {
+        private String scope;
+        private String value;
+    }
 }

@@ -230,6 +230,7 @@ public class HrService {
         if (!TYPES.contains(type)) throw HrException.invalid("INVALID_EMPLOYMENTTYPE", "Employment type must be one of " + new TreeSet<>(TYPES) + ".");
         e.setEmploymentType(type);
         e.setLocation(text(b.get("location"), "location", 120, false));
+        e.setCountry(text(b.get("country"), "country", 60, false));
         e.setDepartmentId(text(b.get("departmentId"), "departmentId", 64, false));
         e.setDesignationId(text(b.get("designationId"), "designationId", 64, false));
         e.setManagerId(text(b.get("managerId"), "managerId", 64, false));
@@ -290,6 +291,7 @@ public class HrService {
             if (b.containsKey("firstName")) e.setFirstName(text(b.get("firstName"), "firstName", 80, true));
             if (b.containsKey("lastName")) e.setLastName(text(b.get("lastName"), "lastName", 80, true));
             if (b.containsKey("location")) e.setLocation(text(b.get("location"), "location", 120, false));
+            if (b.containsKey("country")) e.setCountry(text(b.get("country"), "country", 60, false));
             if (b.containsKey("workEmail")) {
                 String email = text(b.get("workEmail"), "workEmail", 254, true).toLowerCase(Locale.ROOT);
                 if (!EMAIL.matcher(email).matches()) throw HrException.invalid("INVALID_WORKEMAIL", "Enter a valid work email.");

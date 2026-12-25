@@ -39,7 +39,7 @@ export default function EmployeeView() {
 
   async function startEdit() {
     setFormError("");
-    setForm(Object.fromEntries([...PERSONAL_FIELDS.map(([k]) => [k, p[k] || ""]), ["nationalId", p.nationalId || ""], ["firstName", p.firstName], ["lastName", p.lastName], ["location", p.location || ""], ["workEmail", p.workEmail],
+    setForm(Object.fromEntries([...PERSONAL_FIELDS.map(([k]) => [k, p[k] || ""]), ["nationalId", p.nationalId || ""], ["firstName", p.firstName], ["lastName", p.lastName], ["location", p.location || ""], ["country", p.country || ""], ["workEmail", p.workEmail],
       ["employmentType", p.employmentType], ["departmentId", p.departmentId || ""], ["designationId", p.designationId || ""], ["managerId", p.managerId || ""]]));
     if (admin) {
       try { const [departments, designations, people] = await Promise.all([getHrDepartments(), getHrDesignations(), listEmployees({ size: 100 })]); setLists({ departments, designations, people: people.items.filter((x) => x.id !== id) }); }
@@ -82,7 +82,7 @@ export default function EmployeeView() {
       <dl className="crm-panel">
         {row("Status", statusLabel(p.status))}{row("Designation", p.designation)}{row("Department", p.department)}
         {row("Manager", p.manager && <Link to={`/hr/employees/${p.managerId}`}>{p.manager}</Link>)}
-        {row("Work email", p.workEmail)}{row("Employment type", TYPES[p.employmentType])}{row("Location", p.location)}{row("Joined", p.joinDate)}
+        {row("Work email", p.workEmail)}{row("Employment type", TYPES[p.employmentType])}{row("Location", p.location)}{row("Country", p.country)}{row("Joined", p.joinDate)}
         {row("Probation ends", p.probationEndDate)}{row("Confirmed on", p.confirmedOn)}{row("Left on", p.exitDate)}{row("Reason for leaving", p.exitReason)}
         {p.dateOfBirth !== undefined && <>
           {row("Date of birth", p.dateOfBirth)}{row("Personal phone", p.personalPhone)}{row("Address", p.address)}
@@ -102,6 +102,7 @@ export default function EmployeeView() {
             <label>Last name<input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></label>
             <label>Work email<input required type="email" value={form.workEmail} onChange={(e) => setForm({ ...form, workEmail: e.target.value })} /></label>
             <label>Location<input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></label>
+            <label>Country<input maxLength={60} value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} /></label>
             <label>Employment type<select value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>{Object.entries(TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             <label>Department<select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}><option value="">—</option>{lists.departments.filter((d) => d.active || d.id === p.departmentId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
             <label>Designation<select value={form.designationId} onChange={(e) => setForm({ ...form, designationId: e.target.value })}><option value="">—</option>{lists.designations.filter((d) => d.active || d.id === p.designationId).map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</select></label>
