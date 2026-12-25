@@ -289,6 +289,34 @@ public class HrPayroll {
         return assignmentView(a);
     }
 
+    /** Checks everything a pay revision from a promotion needs without writing: payroll on, payroll administrator, current pay exists, month unlocked and free, amount valid. */
+    public void checkRevision(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        HrEmployee e = employee(c, employeeId);
+        if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
+        YearMonth ym = month(effectiveMonth, "The pay month");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        money(newBasic, "The new basic salary", cur, false);
+        if (latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString()) == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up to revise.");
+        if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
+            throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Choose a later month.");
+        if (mongo.exists(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId + ":" + ym)), PayAssignment.class))
+            throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Choose a later month.");
+    }
+
+    /** A new pay version effective from the month, with the same components as the pay in force and a new basic. Append-only like every pay revision. */
+    public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
+        checkRevision(c, employeeId, effectiveMonth, newBasic);
+        YearMonth ym = month(effectiveMonth, "The pay month");
+        PayAssignment latest = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (PayAssignment.Item it : latest.getItems()) { Map<String, Object> m = new LinkedHashMap<>(); m.put("componentId", it.getComponentId()); if (it.getAmount() != null) m.put("amount", it.getAmount().toPlainString()); items.add(m); }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("effectiveMonth", ym.toString()); body.put("monthlyBasic", String.valueOf(newBasic)); body.put("items", items); body.put("note", note);
+        return addAssignment(c, employeeId, body);
+    }
+
     private static YearMonth month(Object o, String field) {
         try { return YearMonth.parse(String.valueOf(o).trim()); } catch (DateTimeParseException | NullPointerException e) { throw HrException.invalid("INVALID_MONTH", field + " must be a month like 2027-04."); }
     }

@@ -267,3 +267,9 @@ export const cancelEncashment = (id) => client.post(`/hr/payroll/leave-encashmen
 export const approveEncashment = (id, month) => client.post(`/hr/payroll/leave-encashments/${id}/approve`, { month }).then(unwrap);
 export const rejectEncashment = (id, reason) => client.post(`/hr/payroll/leave-encashments/${id}/reject`, { reason }).then(unwrap);
 export const reverseEncashment = (id) => client.post(`/hr/payroll/leave-encashments/${id}/reverse`).then(unwrap);
+export const proposePromotion = (employeeId, body) => client.post(`/hr/employees/${employeeId}/promotion-proposals`, body).then(unwrap);
+export const getPromotionProposals = (status) => client.get("/hr/promotion-proposals", { params: status ? { status } : {} }).then(unwrap);
+export const withdrawPromotionProposal = (id) => client.post(`/hr/promotion-proposals/${id}/withdraw`).then(unwrap);
+export const approvePromotionProposal = (id, body) => client.post(`/hr/promotion-proposals/${id}/approve`, body).then(unwrap);
+export const rejectPromotionProposal = (id, note) => client.post(`/hr/promotion-proposals/${id}/reject`, { note }).then(unwrap);
+export const applyDuePromotions = () => client.post("/hr/promotion-proposals/apply-due").then(unwrap);

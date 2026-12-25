@@ -1107,10 +1107,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrPromotionsApiTest (2 tests, pass)",
-      "limitations": "Salary is restricted-tier data; design with payroll (Phase 10) Promotion, transfer and title-change records (append-only) applied through the normal employee update, with history entries. Does not revise pay; no approval workflow; no future-dated changes. Backend API tested; no browser run."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPromotions: append-only promotion/transfer/title records applied through the normal employee update, plus proposals (HrPromotionProposal): a manager (for people below them) or HR proposes a change with a reason and an effective date up to a year ahead; one open proposal per person (guard collection); HR approves or declines (decline needs a reason; proposer and the person concerned cannot decide); dated today or earlier it is applied at once, later it waits as APPROVED and HR's 'apply due' run applies it once (atomic claim); failures are marked FAILED with the reason. Optional pay revision: a payroll administrator adds a new monthly basic and start month at approval; validated before anything changes (month unlocked, pay exists, month free), applied as a new append-only pay version with the same components; the proposer never sees the amount. Screens: PromotionsSection propose form on a profile (not your own), PromotionProposalsSection queue in People (HR decide, manager withdraw, apply due). Tests: HrPromotionProposalApiTest 11 and HrApiTest 15 pass; PromotionProposals.test.jsx 8 pass (in-memory Mongo, jsdom).",
+      "limitations": "No scheduled job: future-dated changes apply when HR runs 'apply due' (or approves on/after the date). No multi-step or multiple-approver chain; no notifications to the person, proposer or HR; the person concerned sees nothing until it is applied (then it shows in their history). Pay revision copies the components in force and changes only the basic: no percentage or component changes, no arrears calculation (arrears are a separate payroll feature) and if payroll locks between approval and a future date the role change applies and the pay note says the pay was not applied. Not run in a browser or real MongoDB."
     },
     {
       "id": "HR-013",

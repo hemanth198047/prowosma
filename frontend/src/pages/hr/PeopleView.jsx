@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { getHeadcountPlans, getRecognitions, getTeams, giveRecognition, listEmployees, saveTeam, setHeadcountPlan, setTeamMember } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import PromotionProposalsSection from "./PromotionProposalsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const BADGES = [["THANKS", "Thanks"], ["TEAMWORK", "Teamwork"], ["INNOVATION", "Innovation"], ["CUSTOMER_FIRST", "Customer first"], ["ABOVE_AND_BEYOND", "Above and beyond"]];
@@ -30,6 +31,7 @@ export default function PeopleView() {
   if (!teams) return <div className="crm-page" role="status">Loading…</div>;
   return (
     <div className="crm-page">
+      <PromotionProposalsSection admin={admin} />
       <section>
         <h3>Teams</h3>
         {admin && <form className="crm-panel acc-form-grid" aria-label="New team" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveTeam(null, tf), "Team created.")) setTf({ name: "", description: "" }); }}>

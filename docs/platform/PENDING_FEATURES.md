@@ -64,7 +64,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | HR-015 | HR helpdesk, policies and acknowledgment, announcements | 4 | 1 | acknowledgment per version; Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn i |
 | PAY-008 | Arrears and payroll revisions of past months | 4 | 1 | Approved payslips are immutable; corrections need a supplementary run Pay revised back to approved months: per-month net di |
 | I18N-010 | Hindi, Telugu, Kannada and Tamil packs (first drafts for com | 4 | 1 | login strings exist in English and Spanish only; most screens are not translated |
-| HR-012 | Promotions and salary revisions | 6 | 1 | Salary is restricted-tier data; Does not revise pay |
 | CRM-011 | Segments, forms, landing pages, journeys, sending e-mail | 8 | 1 | Lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calen; ADDED 2026-12-24: landing pages (a lead form with plain-text headline, body and button tex |
 | SAAS-010 | Platform owner console (owners from server setting only): wo | 8 | 1 | Built 2026-12-25: suspension also closes public forms, booking, shop, CRM links, shared fi; seat, storage and AI-call limits stop NEW additions only |
 | SUB-010 | Plans (flat, per user, tiered, volume, metered), add-ons, tr | 14 | 1 | dunning is a list, no e-mails; switching interval or currency refused |
