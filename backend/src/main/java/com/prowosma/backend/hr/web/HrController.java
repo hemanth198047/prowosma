@@ -251,11 +251,20 @@ public class HrController {
                                                       @RequestParam(required = false) String category, @RequestParam(required = false) String title, @RequestParam(required = false) String expiresOn) {
         return ResponseEntity.status(201).body(docs.upload(ctx(a), id, file, category, title, expiresOn));
     }
+    @PostMapping(value = "/documents/mine", consumes = "multipart/form-data")
+    public ResponseEntity<Map<String, Object>> uploadOwnDocument(Authentication a, @RequestParam("file") org.springframework.web.multipart.MultipartFile file, @RequestParam(required = false) String category, @RequestParam(required = false) String title, @RequestParam(required = false) String expiresOn) {
+        return ResponseEntity.status(201).body(docs.uploadOwn(ctx(a), file, category, title, expiresOn));
+    }
+    @PostMapping(value = "/documents/{id}/versions", consumes = "multipart/form-data")
+    public ResponseEntity<Map<String, Object>> newDocumentVersion(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) { return ResponseEntity.status(201).body(docs.newVersion(ctx(a), id, file)); }
+    @GetMapping("/documents/{id}/versions") public List<Map<String, Object>> documentVersions(Authentication a, @PathVariable String id) { return docs.versions(ctx(a), id); }
+    @PostMapping("/documents/{id}/verify") public Map<String, Object> verifyDocument(Authentication a, @PathVariable String id) { return docs.verify(ctx(a), id); }
+    @PostMapping("/documents/expiring/remind") public Map<String, Object> remindExpiring(Authentication a, @RequestParam(defaultValue = "30") int days) { return docs.sendExpiryReminders(ctx(a), days); }
     @GetMapping("/documents/expiring") public List<Map<String, Object>> expiringDocuments(Authentication a, @RequestParam(defaultValue = "60") int days) { return docs.expiring(ctx(a), days); }
     @PutMapping("/documents/{id}/expiry") public Map<String, Object> setDocumentExpiry(Authentication a, @PathVariable String id, @RequestBody Map<String, String> body) { return docs.setExpiry(ctx(a), id, body.get("expiresOn")); }
     @GetMapping("/documents/{id}/download")
-    public ResponseEntity<org.springframework.core.io.InputStreamResource> download(Authentication a, @PathVariable String id) {
-        com.prowosma.backend.hr.app.HrDocuments.Download d = docs.download(ctx(a), id);
+    public ResponseEntity<org.springframework.core.io.InputStreamResource> download(Authentication a, @PathVariable String id, @RequestParam(required = false) Integer version) {
+        com.prowosma.backend.hr.app.HrDocuments.Download d = docs.download(ctx(a), id, version);
         String safe = d.name().replaceAll("[^A-Za-z0-9._ -]", "_");
         return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store")
                 .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));

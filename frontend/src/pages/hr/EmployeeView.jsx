@@ -126,7 +126,7 @@ export default function EmployeeView() {
       )}
       <SkillsSection employeeId={id} admin={admin} canEdit={admin || id === myEmployeeId} />
       <PromotionsSection employeeId={id} admin={admin} own={id === myEmployeeId} onChanged={load} />
-      <DocumentsSection employeeId={id} admin={admin} />
+      <DocumentsSection employeeId={id} admin={admin} own={own} />
       <ChecklistsSection employeeId={id} admin={admin} />
       <ExitInterviewSection key={id} employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       {history && (

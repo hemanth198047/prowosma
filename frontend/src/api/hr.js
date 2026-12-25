@@ -44,7 +44,15 @@ export const uploadEmployeeDocument = (id, file, category, title, expiresOn) => 
   form.append("file", file); form.append("category", category); if (title) form.append("title", title); if (expiresOn) form.append("expiresOn", expiresOn);
   return client.post(`/hr/employees/${id}/documents`, form).then(unwrap);
 };
-export const downloadEmployeeDocument = (docId) => client.get(`/hr/documents/${docId}/download`, { responseType: "blob" }).then((r) => r.data);
+export const downloadEmployeeDocument = (docId, version) => client.get(`/hr/documents/${docId}/download`, { responseType: "blob", ...(version ? { params: { version } } : {}) }).then((r) => r.data);
+export const uploadOwnDocument = (file, category, title, expiresOn) => {
+  const form = new FormData(); form.append("file", file); if (category) form.append("category", category); if (title) form.append("title", title); if (expiresOn) form.append("expiresOn", expiresOn);
+  return client.post("/hr/documents/mine", form).then(unwrap);
+};
+export const uploadDocumentVersion = (docId, file) => { const form = new FormData(); form.append("file", file); return client.post(`/hr/documents/${docId}/versions`, form).then(unwrap); };
+export const getDocumentVersions = (docId) => client.get(`/hr/documents/${docId}/versions`).then(unwrap);
+export const verifyDocument = (docId) => client.post(`/hr/documents/${docId}/verify`).then(unwrap);
+export const remindExpiringDocuments = (days) => client.post("/hr/documents/expiring/remind", null, { params: { days } }).then(unwrap);
 export const deleteEmployeeDocument = (docId) => client.delete(`/hr/documents/${docId}`).then(unwrap);
 
 export const carryOverLeave = (year) => client.post("/hr/leave/carry-over", { year }).then(unwrap);
