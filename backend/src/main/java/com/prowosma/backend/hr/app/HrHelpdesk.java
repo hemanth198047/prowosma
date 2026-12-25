@@ -47,7 +47,8 @@ public class HrHelpdesk {
             m.put("assigneeEmail", t.getAssigneeEmail());
             m.put("dueAt", t.getDueAt() == null ? null : t.getDueAt().toString());
             m.put("firstResponseAt", t.getFirstResponseAt() == null ? null : t.getFirstResponseAt().toString());
-            m.put("overdue", t.getDueAt() != null && !"CLOSED".equals(t.getStatus()) && (t.getFirstResponseAt() == null ? Instant.now().isAfter(t.getDueAt()) : t.getFirstResponseAt().isAfter(t.getDueAt())));
+            m.put("overdue", t.getDueAt() != null && t.getFirstResponseAt() == null && !"CLOSED".equals(t.getStatus()) && Instant.now().isAfter(t.getDueAt()));
+            m.put("repliedLate", t.getDueAt() != null && t.getFirstResponseAt() != null && t.getFirstResponseAt().isAfter(t.getDueAt()));
         }
         List<Map<String, Object>> msgs = new ArrayList<>();
         for (HrHelpdeskTicket.Message x : t.getMessages()) msgs.add(Map.of("by", x.isFromHr() ? "HR" : "Employee", "fromHr", x.isFromHr(), "text", x.getText(), "at", x.getAt().toString()));
@@ -78,6 +79,7 @@ public class HrHelpdesk {
         Integer hours = sla == null ? null : sla.getHoursByCategory().get(cat);
         if (hours != null && hours > 0) t.setDueAt(t.getCreatedAt().plusSeconds(hours * 3600L));
         mongo.insert(t);
+        tellHr(c, t, "A new HR helpdesk ticket");
         return view(t, c);
     }
 
@@ -136,6 +138,8 @@ public class HrHelpdesk {
         HrHelpdeskTicket t = load(c, id);
         String who = assigneeEmail == null ? "" : assigneeEmail.trim().toLowerCase(Locale.ROOT);
         if (!who.isEmpty() && !context.isAdminEmail(c.org(), who)) throw HrException.invalid("NOT_HR", "Only a workspace admin or an HR administrator can look after a ticket.");
+        HrEmployee asker = mongo.findOne(Query.query(org(c.org()).and("_id").is(t.getRaisedById())), HrEmployee.class);
+        if (!who.isEmpty() && asker != null && who.equalsIgnoreCase(asker.getWorkEmail())) throw HrException.invalid("SELF_ASSIGN", "A ticket can't be handed to the person who raised it; they can't answer it.");
         Update u = new Update().set("updatedAt", Instant.now());
         if (who.isEmpty()) u.unset("assigneeEmail"); else u.set("assigneeEmail", who);
         HrHelpdeskTicket done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").ne("CLOSED")), u, FindAndModifyOptions.options().returnNew(true), HrHelpdeskTicket.class);
@@ -151,10 +155,22 @@ public class HrHelpdesk {
         if (email == null) return;
         try {
             String to; String name = "";
-            if (fromEmployee) { to = t.getAssigneeEmail(); }
+            if (fromEmployee) { tellHr(c, t, "A reply on an HR helpdesk ticket"); return; }
             else { HrEmployee e = mongo.findOne(Query.query(org(t.getOrganizationId()).and("_id").is(t.getRaisedById())), HrEmployee.class); if (e == null) return; to = e.getWorkEmail(); name = e.getFirstName(); }
             if (to == null || to.isBlank() || to.equalsIgnoreCase(c.email())) return;
             email.sendHtmlEmailForWorkspace(t.getOrganizationId(), to, name, fromEmployee ? "A reply on an HR helpdesk ticket" : "HR replied to your helpdesk ticket", "<p>There is a new message on an HR helpdesk ticket. Open the HR Helpdesk page to read it.</p>");
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Tells the person looking after the ticket, or the HR contacts when nobody is, that something is waiting. Never the sender; never the ticket text. */
+    private void tellHr(HrContext.Ctx c, HrHelpdeskTicket t, String subject) {
+        if (email == null) return;
+        try {
+            List<String> to = t.getAssigneeEmail() != null ? List.of(t.getAssigneeEmail()) : context.hrContacts(t.getOrganizationId());
+            for (String x : to) {
+                if (x.equalsIgnoreCase(c.email())) continue;
+                try { email.sendHtmlEmailForWorkspace(t.getOrganizationId(), x, "", subject, "<p>There is something waiting on the HR helpdesk. Open the HR Helpdesk page to read it.</p>"); } catch (RuntimeException ignored) { }
+            }
         } catch (RuntimeException ignored) { }
     }
 
@@ -194,9 +210,12 @@ public class HrHelpdesk {
         HrHelpdeskTicket.Attachment a = new HrHelpdeskTicket.Attachment();
         a.setId(UUID.randomUUID().toString()); a.setBy(c.email()); a.setFromHr(!t.getRaisedById().equals(c.employeeId())); a.setName(st.original()); a.setContentType(st.type()); a.setSize(file.getSize()); a.setStoredName(st.stored()); a.setAt(Instant.now());
         // the count is part of the condition, so two simultaneous uploads can't push the ticket past the limit
-        HrHelpdeskTicket done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").ne("CLOSED").and("attachments." + (MAX_ATTACHMENTS - 1)).exists(false)),
-                new Update().push("attachments", a).set("updatedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), HrHelpdeskTicket.class);
+        boolean mine = t.getRaisedById().equals(c.employeeId());
+        Update u = new Update().push("attachments", a).set("updatedAt", Instant.now());
+        if (mine) u.set("status", "OPEN");   // the asker answered what HR was waiting for
+        HrHelpdeskTicket done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").ne("CLOSED").and("attachments." + (MAX_ATTACHMENTS - 1)).exists(false)), u, FindAndModifyOptions.options().returnNew(true), HrHelpdeskTicket.class);
         if (done == null) { files.discard(st.stored()); throw HrException.conflict("TOO_MANY", "This ticket is closed or already carries " + MAX_ATTACHMENTS + " files."); }
+        if (mine) tellHr(c, done, "A file was added to an HR helpdesk ticket");
         return view(done, c);
     }
 

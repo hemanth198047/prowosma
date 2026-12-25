@@ -34,6 +34,7 @@ export default function HelpdeskSection({ admin }) {
       <h4>{t.subject} <span className="muted">({STATUS[t.status] || t.status})</span></h4>
       <p className="muted">{CATEGORIES.find(([v]) => v === t.category)?.[1] || t.category}{hr && t.raisedBy ? `, from ${t.raisedBy}` : ""}{t.assignee ? `, looked after by ${t.assignee}` : ""}</p>
       {hr && t.overdue && <p role="status" className="acc-error">Overdue: HR was due to reply by {new Date(t.dueAt).toLocaleString()}.</p>}
+      {hr && t.repliedLate && <p className="muted">HR replied after the due time.</p>}
       {hr && t.dueAt && !t.overdue && !t.firstResponseAt && t.status !== "CLOSED" && <p className="muted">Reply due by {new Date(t.dueAt).toLocaleString()}.</p>}
       {t.messages.map((m, i) => <p key={i} style={{ whiteSpace: "pre-wrap" }}><strong>{m.by}:</strong> {m.text}</p>)}
       {(t.attachments || []).length > 0 && <ul aria-label="Files">{t.attachments.map((f) => <li key={f.id}><button className="btn" type="button" onClick={() => open(t, f)}>{f.name}</button> <span className="muted">added by {f.by}</span></li>)}</ul>}

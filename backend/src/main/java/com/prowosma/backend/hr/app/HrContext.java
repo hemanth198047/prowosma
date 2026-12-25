@@ -15,6 +15,8 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /** Who is calling, in which workspace, and whether they administer HR. The workspace always comes from the signed-in session, never from a request body. */
@@ -58,13 +60,24 @@ public class HrContext {
         return new Ctx(org, e, admin, own == null ? null : own.getId(), "OWNER".equals(role) || "ADMIN".equals(role));
     }
 
-    /** Whether this email belongs to a workspace owner, a workspace admin or an HR administrator: someone who may be handed an HR task. */
+    /** Whether this email belongs to a current member of the workspace who is an owner, admin or HR administrator: someone who may be handed an HR task. */
     public boolean isAdminEmail(String org, String email) {
         if (email == null || email.isBlank()) return false;
         String e = email.trim().toLowerCase(java.util.Locale.ROOT);
         Optional<Workspace> ws = workspaces.findById(org);
         if (ws.isPresent() && e.equalsIgnoreCase(ws.get().getOwnerEmail())) return true;
-        if (members.findAllByEmailAndOrganizationId(e, org).stream().anyMatch((m) -> "ADMIN".equals(m.getRole()) || "OWNER".equals(m.getRole()))) return true;
+        List<TeamMember> mine = members.findAllByEmailAndOrganizationId(e, org);
+        if (mine.isEmpty()) return false;   // a removed member keeps no HR role in practice
+        if (mine.stream().anyMatch((m) -> "ADMIN".equals(m.getRole()))) return true;
         return mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("email").is(e).and("role").is("HR_ADMIN")), HrMemberRole.class);
+    }
+
+    /** Who to tell when HR has work waiting: the HR administrators who are still members, or the workspace owner when there are none. */
+    public List<String> hrContacts(String org) {
+        List<String> out = new ArrayList<>();
+        for (HrMemberRole r : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("role").is("HR_ADMIN")), HrMemberRole.class))
+            if (r.getEmail() != null && !members.findAllByEmailAndOrganizationId(r.getEmail(), org).isEmpty() && !out.contains(r.getEmail())) out.add(r.getEmail());
+        if (out.isEmpty()) workspaces.findById(org).map(Workspace::getOwnerEmail).filter(x -> x != null && !x.isBlank()).ifPresent(x -> out.add(x.toLowerCase(java.util.Locale.ROOT)));
+        return out;
     }
 }

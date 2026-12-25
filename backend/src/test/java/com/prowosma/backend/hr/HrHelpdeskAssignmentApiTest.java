@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.verify; import static org.mockito.Mockito.verifyNoInteractions; import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify; import static org.mockito.Mockito.verifyNoMoreInteractions; import static org.mockito.Mockito.verifyNoInteractions; import static org.mockito.Mockito.when;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -83,7 +83,8 @@ class HrHelpdeskAssignmentApiTest extends TwoWorkspaceTestBase {
         owner(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Looking into it.\"}", 200);
         JsonNode after = ticket(id);
         assertThat(after.get("firstResponseAt").isNull()).isFalse();
-        assertThat(after.get("overdue").asBoolean()).as("replied after the due time").isTrue();
+        assertThat(after.get("overdue").asBoolean()).as("a reply ends the overdue state").isFalse();
+        assertThat(after.get("repliedLate").asBoolean()).isTrue();
         // the asker never sees the due time or the flag
         JsonNode mine = json(asMember(get(BASE + "/helpdesk?scope=mine"), null)).get(0);
         assertThat(mine.has("dueAt")).isFalse();
@@ -106,7 +107,9 @@ class HrHelpdeskAssignmentApiTest extends TwoWorkspaceTestBase {
 
     @Test void repliesNotifyTheOtherSideWithoutTheTicketText() throws Exception {
         String id = ask("PAYROLL");
-        verifyNoInteractions(email);           // nobody is looking after it yet, so nobody to tell
+        verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(ownerEmail), anyString(), anyString(), anyString());   // a new ticket tells HR (the owner, as no HR administrators are named)
+        verifyNoMoreInteractions(email);
+        org.mockito.Mockito.reset(email);
         owner(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Secret answer text\"}", 200);
         org.mockito.ArgumentCaptor<String> html = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(memberEmail), anyString(), anyString(), html.capture());
@@ -123,6 +126,45 @@ class HrHelpdeskAssignmentApiTest extends TwoWorkspaceTestBase {
         when(email.sendHtmlEmailForWorkspace(anyString(), anyString(), anyString(), anyString(), anyString())).thenThrow(new RuntimeException("smtp down"));
         owner(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Done\"}", 200);
         assertThat(ticket(id).get("status").asText()).isEqualTo("ANSWERED");
+    }
+
+    @Test void anAskersFileReopensAnAnsweredTicketAndTellsTheAssigneeOrHr() throws Exception {
+        String id = ask("PAYROLL");
+        owner(put(BASE + "/helpdesk/" + id + "/assign"), "{\"assigneeEmail\":\"" + ownerEmail + "\"}", 200);
+        owner(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Please attach your payslip\"}", 200);
+        assertThat(ticket(id).get("status").asText()).isEqualTo("ANSWERED");
+        org.mockito.Mockito.reset(email);
+        assertThat(status(attach(id, memberToken(), "payslip.pdf", "%PDF-1.4 x".getBytes()))).isEqualTo(200);
+        assertThat(ticket(id).get("status").asText()).as("the asker has answered").isEqualTo("OPEN");
+        verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(ownerEmail), anyString(), anyString(), anyString());
+        // HR's own file changes nothing
+        owner(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Thanks\"}", 200);
+        org.mockito.Mockito.reset(email);
+        attach(id, ownerToken(), "note.txt", "x".getBytes());
+        assertThat(ticket(id).get("status").asText()).isEqualTo("ANSWERED");
+        verifyNoInteractions(email);
+    }
+
+    @Test void unassignedTicketsTellNamedHrAdministersWhoAreStillMembersElseTheOwner() throws Exception {
+        // a named HR administrator who is a member gets the notice instead of the owner; one who isn't a member is ignored
+        mongoTemplate.getCollection("hr_member_roles").insertOne(new org.bson.Document("_id", "r1").append("organizationId", workspaceId).append("email", "admin@test.com").append("role", "HR_ADMIN"));
+        mongoTemplate.getCollection("hr_member_roles").insertOne(new org.bson.Document("_id", "r2").append("organizationId", workspaceId).append("email", "gone@corp.test").append("role", "HR_ADMIN"));
+        org.mockito.Mockito.reset(email);
+        String id = ask("LEAVE");
+        verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq("admin@test.com"), anyString(), anyString(), anyString());
+        verify(email, org.mockito.Mockito.never()).sendHtmlEmailForWorkspace(anyString(), eq("gone@corp.test"), anyString(), anyString(), anyString());
+        verify(email, org.mockito.Mockito.never()).sendHtmlEmailForWorkspace(anyString(), eq(ownerEmail), anyString(), anyString(), anyString());
+        org.mockito.Mockito.reset(email);
+        asMember(post(BASE + "/helpdesk/" + id + "/reply"), "{\"message\":\"Any news?\"}");
+        verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq("admin@test.com"), anyString(), anyString(), anyString());
+    }
+
+    @Test void aTicketCantBeHandedToItsAskerOrToSomeoneWhoIsNoLongerAMember() throws Exception {
+        String id = ask("PAYROLL");
+        mongoTemplate.getCollection("hr_member_roles").insertOne(new org.bson.Document("_id", "r1").append("organizationId", workspaceId).append("email", memberEmail).append("role", "HR_ADMIN"));
+        mongoTemplate.getCollection("hr_member_roles").insertOne(new org.bson.Document("_id", "r2").append("organizationId", workspaceId).append("email", "gone@corp.test").append("role", "HR_ADMIN"));
+        assertThat(raw(call(put(BASE + "/helpdesk/" + id + "/assign"), ownerToken(), workspaceId, "{\"assigneeEmail\":\"" + memberEmail + "\"}"))).contains("SELF_ASSIGN");
+        assertThat(raw(call(put(BASE + "/helpdesk/" + id + "/assign"), ownerToken(), workspaceId, "{\"assigneeEmail\":\"gone@corp.test\"}"))).contains("NOT_HR");
     }
 
     @org.junit.jupiter.api.AfterEach

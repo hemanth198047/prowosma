@@ -47,6 +47,12 @@ describe("HelpdeskSection", () => {
     await waitFor(() => expect(api.assignHelpdesk).toHaveBeenCalledWith("t2", "sam@corp.test"));
     prompt.mockRestore();
   });
+  it("clears the overdue warning once HR has replied, noting it was late", async () => {
+    api.getHelpdesk.mockImplementation(async (scope) => (scope === "mine" ? [] : [T({ id: "t2", raisedBy: "Asha Rao", status: "ANSWERED", dueAt: new Date(Date.now() - 7200000).toISOString(), firstResponseAt: new Date().toISOString(), overdue: false, repliedLate: true })]));
+    render(<HelpdeskSection admin />);
+    expect(await screen.findByText("HR replied after the due time.")).toBeTruthy();
+    expect(screen.queryByText(/Overdue:/)).toBeNull();
+  });
   it("shows the asker who is looking after their ticket but no due times", async () => {
     api.getHelpdesk.mockImplementation(async () => [T({ assignee: "Ravi Kumar" })]);
     render(<HelpdeskSection admin={false} />);

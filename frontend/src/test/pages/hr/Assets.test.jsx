@@ -87,6 +87,17 @@ describe("Settlement status", () => {
     expect(await screen.findByText("Not settled yet.")).toBeTruthy();
     expect(screen.getByText("Still open: 2 clearance tasks and 1 item not returned.")).toBeTruthy();
   });
+  it("says no pay is on record rather than waiting for a settlement that can't happen", async () => {
+    api.getPaySettlement.mockResolvedValue({ settled: false, hasPay: false, openOffboardingTasks: 0, unreturnedAssets: 0 });
+    render(<SettlementStatusSection employeeId="e1" />);
+    expect(await screen.findByText(/No pay is on record for this person/)).toBeTruthy();
+  });
+  it("explains a missing payroll currency instead of calling it a load failure", async () => {
+    api.getPaySettlement.mockRejectedValue({ response: { status: 409, data: { code: "CURRENCY_MISSING" } } });
+    render(<SettlementStatusSection employeeId="e1" />);
+    expect(await screen.findByText(/payroll currency isn't set yet/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+  });
   it("hides for people who aren't payroll administrators", async () => {
     api.getPaySettlement.mockRejectedValue({ response: { status: 403 } });
     const { container } = render(<SettlementStatusSection employeeId="e1" />);

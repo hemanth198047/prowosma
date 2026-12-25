@@ -24,6 +24,8 @@ class HrHelpdeskApiTest extends TwoWorkspaceTestBase {
     static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_documents", "hr_helpdesk", "workspace_configs"};
     @Autowired ObjectMapper om;
     @Autowired com.prowosma.backend.service.FileStorageService storage;
+    /** Replies and new tickets send notices; nothing here may reach a real mail server. */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.prowosma.backend.service.EmailService email;
     String me, report;
 
     MvcResult call(MockHttpServletRequestBuilder b, String token, String ws, String body) throws Exception {
