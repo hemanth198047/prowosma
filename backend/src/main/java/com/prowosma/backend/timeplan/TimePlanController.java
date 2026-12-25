@@ -40,6 +40,10 @@ public class TimePlanController {
     @GetMapping("/forecast") public Map<String, Object> forecast(Authentication a, @RequestParam(required = false) String from, @RequestParam(defaultValue = "8") int weeks) { return svc.forecast(ctx(a), from, weeks); }
     @GetMapping("/balance") public List<Map<String, Object>> balance(Authentication a, @RequestParam(required = false) String from, @RequestParam(defaultValue = "8") int weeks) { return svc.balance(ctx(a), from, weeks); }
 
+    @GetMapping("/trends") public Map<String, Object> trends(Authentication a, @RequestParam(defaultValue = "8") int weeks, @RequestParam(required = false) String email) { return svc.trends(ctx(a), weeks, email); }
+    @GetMapping("/day-plan") public Map<String, Object> dayPlan(Authentication a, @RequestParam(required = false) String date) { return svc.dayPlan(ctx(a), date); }
+    @PutMapping("/day-plan") @SuppressWarnings("unchecked") public Map<String, Object> saveDayPlan(Authentication a, @RequestParam String date, @RequestBody Map<String, Object> b) { return svc.saveDayPlan(ctx(a), date, (List<Map<String, Object>>) b.get("items")); }
+
     @GetMapping("/focus") public Map<String, Object> focus(Authentication a) { return svc.myFocus(ctx(a)); }
     @PostMapping("/focus") public ResponseEntity<Map<String, Object>> startFocus(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.startFocus(ctx(a), b)); }
     @PostMapping("/focus/{id}/stop") public Map<String, Object> stopFocus(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { cancelBooking, downloadIcs, getApptTypes, getHours, getMyBookings, getPendingSheets, getReservations, getResources, getTimesheet, getUtilization, reserveResource, saveApptType, saveHours, saveResource, schMe, sheetAction, submitTimesheet } from "../api/ops";
+import { Capacity, Focus, MyPlanAndTrends, RatesAndCosting } from "../components/timeplan/TimePlanning";
 import PageHeader from "../components/PageHeader";
 import { useToast } from "../components/ToastContext";
 import { saveBlob } from "./crm/download";
@@ -22,10 +23,10 @@ export default function SchedulePage() {
   useEffect(() => { schMe().then(setMe).catch((e) => fail(e)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (off) return <div className="crm-page"><div className="empty-state"><h2>Scheduling isn't turned on</h2><p>An admin can turn it on under Admin Centre → Feature flags (schedule).</p></div></div>;
   if (!me) return <div className="crm-page" role="status">Loading…</div>;
-  const tabs = [["timesheet", "Timesheet"], ["hours", "Working hours"], ["booking", "Booking pages"], ["rooms", "Rooms and equipment"], ["util", "Utilization"], ...(me.manager ? [["approvals", "Approvals"]] : [])];
+  const tabs = [["timesheet", "Timesheet"], ["hours", "Working hours"], ["booking", "Booking pages"], ["rooms", "Rooms and equipment"], ["util", "Utilization"], ["capacity", "Capacity"], ["focus", "Focus"], ["myplan", "My plan and trends"], ...(me.manager ? [["approvals", "Approvals"], ["rates", "Rates and costing"]] : [])];
   return (
     <div className="acc-page">
-      <PageHeader title="Time and scheduling" description="Weekly timesheets, working hours, booking pages and room bookings. No emails or reminders are sent yet." />
+      <PageHeader title="Time and scheduling" description="Weekly timesheets, working hours, booking pages and room bookings. Capacity planning, rates and focus sessions are here too. No emails or reminders are sent yet." />
       <div role="tablist" aria-label="Sections">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} type="button" className="btn" onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === "timesheet" && <Timesheet fail={fail} show={show} />}
       {tab === "hours" && <Hours fail={fail} show={show} />}
@@ -33,6 +34,10 @@ export default function SchedulePage() {
       {tab === "rooms" && <Rooms me={me} fail={fail} show={show} />}
       {tab === "util" && <Utilization me={me} fail={fail} />}
       {tab === "approvals" && <Approvals fail={fail} show={show} />}
+      {tab === "capacity" && <Capacity me={me} fail={fail} show={show} />}
+      {tab === "focus" && <Focus fail={fail} show={show} />}
+      {tab === "myplan" && <MyPlanAndTrends fail={fail} show={show} />}
+      {tab === "rates" && <RatesAndCosting fail={fail} show={show} />}
     </div>
   );
 }

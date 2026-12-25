@@ -274,4 +274,41 @@ class TimePlanApiTest extends OpsApiTestBase {
         assertThat(owner(get("/api/schedule/bookings"), null, 200)).isEmpty();
         assertThat(mongoTemplate.getCollection("sch_locks").countDocuments()).isZero();
     }
+
+    @Test void companyHolidaysReduceCapacityButARegionalOneIsNotGuessed() throws Exception {
+        LocalDate monday = LocalDate.now().plusWeeks(2).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+        hours(MEMBER, weekdays(8), "[]");
+        mongoTemplate.getCollection("workspaces").updateOne(new Document("_id", workspaceId), new Document("$set", new Document("holidays", List.of(
+            new Document("name", "Founders day").append("date", monday.plusDays(1).toString()).append("recurring", false).append("region", "ALL"),
+            new Document("name", "Regional").append("date", monday.plusDays(2).toString().substring(5)).append("recurring", true).append("region", "GB")))));
+        try {
+            JsonNode w = owner(get(T + "/forecast?from=" + monday + "&weeks=1"), null, 200).get("people").get(0).get("weeks").get(0);
+            assertThat(w.get("capacityHours").asDouble()).as("one company holiday removed, the GB-only one not applied").isEqualTo(32.0);
+            assertThat(w.get("leaveHours").asDouble()).isEqualTo(8.0);
+        } finally { mongoTemplate.getCollection("workspaces").updateOne(new Document("_id", workspaceId), new Document("$unset", new Document("holidays", ""))); }
+    }
+
+    @Test void trendsShowWeekByWeekAndPeopleSeeOnlyTheirOwn() throws Exception {
+        LocalDateTime now = LocalDateTime.now().minusHours(1);
+        task("t1", "p1", entry(MEMBER, 120, true, now), entry(MEMBER, 60, false, now), entry(OWNER, 300, true, now));
+        JsonNode m = member(get(T + "/trends?weeks=4"), null, 200);
+        assertThat(m.get("weeks")).hasSize(4);
+        JsonNode last = m.get("weeks").get(3);
+        assertThat(last.get("loggedMinutes").asInt()).isEqualTo(180);
+        assertThat(last.get("billablePercent").asDouble()).isEqualTo(66.7);
+        assertThat(m.get("weeks").get(0).get("changeFromPreviousWeek").isNull()).isTrue();
+        member(get(T + "/trends?weeks=4&email=" + OWNER), null, 403);
+        assertThat(owner(get(T + "/trends?weeks=4"), null, 200).get("weeks").get(3).get("loggedMinutes").asInt()).as("manager sees everyone together").isEqualTo(480);
+        owner(get(T + "/trends?weeks=1"), null, 400);
+    }
+
+    @Test void aDayPlanIsPrivateValidatedAndComparedWithTheTimeLogged() throws Exception {
+        String today = LocalDate.now().toString();
+        task("t1", "p1", entry(MEMBER, 90, true, LocalDateTime.now().minusMinutes(5)));
+        member(put(T + "/day-plan?date=" + today), "{\"items\":[{\"text\":\"\",\"plannedMin\":30}]}", 400);
+        JsonNode p = member(put(T + "/day-plan?date=" + today), "{\"items\":[{\"text\":\"Write the spec\",\"plannedMin\":120},{\"text\":\"Review\",\"plannedMin\":30,\"done\":true}]}", 200);
+        assertThat(p.get("plannedMinutes").asInt()).isEqualTo(150);
+        assertThat(p.get("loggedMinutes").asInt()).isEqualTo(90);
+        assertThat(owner(get(T + "/day-plan?date=" + today), null, 200).get("items")).as("nobody else sees it").isEmpty();
+    }
 }

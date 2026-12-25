@@ -1788,13 +1788,13 @@
       "master_part": 24,
       "category": null,
       "name": "Working hours, weekly timesheets with approval/locking/reopen (enforced when logging time), utilization, booking pages with round-robin, room and equipment reservations, ICS export",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": null,
-      "evidence": "SchedulePlanApiTest (6) passed 2026-12-24 (in-memory Mongo): hours validation, timesheet submit/reject/approve/lock/reopen, public booking without double booking, room reservations.",
+      "status": "IMPLEMENTED",
+      "verification": "N/A",
+      "evidence": "SchedulePlanApiTest (6) and TimePlanApiTest (16) passed 2026-12-25 (in-memory Mongo); frontend TimePlanning.test.jsx (5). Part 24 checked line by line: timer, manual/daily/weekly/monthly entries, billable, approvals, locking, corrections (reason, original kept, refused when invoiced or week submitted), rounding policy, overtime (daily/weekly), billing and cost rates (managers only), capacity (working hours, days off, approved leave, company holidays), availability, allocations, demand, utilization, capacity forecast, workload-balancing suggestions, productivity trends, project costing, invoice generation (BigDecimal, each entry billed once), time budgets with warnings, focus sessions (private), personal day plan. Also found and fixed: invoice generation used doubles and could bill the same time twice; invoice update/delete had no workspace check; time entries accepted any 'loggedBy'.",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No emails or reminders, no outside calendar sync or ICS import, no group or recurring appointments, leave not in capacity, no rounding, cost/billing rates, invoices from timesheets, focus time or suggested times."
+      "limitations": "Reviewed 2026-12-25 against Part 24. Not required by Part 24 and not built: emails or reminders (needs a go-ahead to send), outside calendar sync and ICS import (need credentials), group appointments, suggested meeting times. Balancing only suggests; a manager edits plans. Holidays that belong to one country are not applied because a person's country isn't recorded. Weekly repeat keeps the same UTC time of day, so local time shifts by an hour across daylight-saving changes. Allocations are entered by project id (no picker). Screens never viewed in a browser; no real-MongoDB run."
     },
     {
       "id": "AUT-010",

@@ -183,3 +183,10 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Frontend full run: 1,650 tests, 1 real failure (lint rule on the new queue, fixed) and 1 flaky (Tax.test passes alone). After the fix `src/test/utils` passes (240). Not re-run in full after the fix.
 - Not built: screens that call the offline queue, a conflicts view, screens that use address formatting, RTL review, TIM-010/BRD-010 remaining items, plan-change preview screen.
 - Nothing on a display, no browser/real MongoDB/live Stripe/load/security run.
+
+## Checkpoint 2026-12-25 (TIM-010 closed)
+- TIM-010 -> IMPLEMENTED (first row closed since batch 1). PARTIAL should now be 79 of 140.
+- Backend: `timeplan/` (TimePlanService, controller, InvoiceFromTime, models), recurring bookings in ScheduleService, TimeLog.invoiceId. Frontend: `components/timeplan/TimePlanning.jsx` (Rates and costing, Capacity, Focus, My plan and trends tabs on the schedule page), booking page repeat option.
+- Tests: TimePlanApiTest 16, TimePlanning.test.jsx 5.
+- Defects fixed on the way: invoice generation (doubles, double billing, cross-workspace read/modify/delete), `loggedBy` spoofing.
+- Next candidates: rows whose limitations are all buildable; read the requirement line by line before claiming.

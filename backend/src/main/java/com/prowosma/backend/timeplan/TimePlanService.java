@@ -287,13 +287,13 @@ public class TimePlanService {
     }
 
     /** Working hours in one week after removing days off and approved leave (a half-day leave removes half that day). */
-    private double capacity(SchHours h, Map<String, double[]> leaveByDay, LocalDate monday, double[] leaveOut) {
+    private double capacity(SchHours h, Map<String, double[]> leaveByDay, LocalDate monday, double[] leaveOut, java.util.function.Predicate<LocalDate> holiday) {
         double cap = 0, leave = 0; Set<String> off = new HashSet<>(h.getDaysOff());
         for (int i = 0; i < 7; i++) {
             LocalDate d = monday.plusDays(i); double dayHours = 0;
             for (SchHours.Window w : h.getWeekly()) if (w.getDay() == d.getDayOfWeek().getValue()) dayHours += Duration.between(LocalTime.parse(w.getStart()), LocalTime.parse(w.getEnd())).toMinutes() / 60.0;
             if (dayHours == 0) continue;
-            if (off.contains(d.toString())) { leave += dayHours; continue; }
+            if (off.contains(d.toString()) || holiday.test(d)) { leave += dayHours; continue; }
             double[] lv = leaveByDay.get(d.toString()); double frac = lv == null ? 0 : Math.min(1, lv[0]);
             leave += dayHours * frac; cap += dayHours * (1 - frac);
         }
@@ -313,6 +313,17 @@ public class TimePlanService {
         return out;
     }
 
+    /** Company-wide holidays from the workspace calendar (those with no region, or region ALL). A holiday that belongs to one country is not applied, because a person's country isn't recorded here. */
+    private java.util.function.Predicate<LocalDate> holidays(String org) {
+        Set<String> exact = new HashSet<>(), yearly = new HashSet<>();
+        Document w = mongo.findOne(Query.query(Criteria.where("_id").is(org)), Document.class, "workspaces");
+        if (w != null && w.get("holidays") instanceof List<?> l) for (Object o : l) if (o instanceof Document h) {
+            String region = h.getString("region"), d = h.getString("date"); if (d == null || (region != null && !region.isBlank() && !"ALL".equalsIgnoreCase(region))) continue;
+            if (d.length() == 5) yearly.add(d); else if (d.length() == 10) { if (Boolean.FALSE.equals(h.get("recurring"))) exact.add(d); else yearly.add(d.substring(5)); }
+        }
+        return d -> exact.contains(d.toString()) || yearly.contains(d.toString().substring(5));
+    }
+
     private static double overlapFraction(TimeAlloc a, LocalDate monday) {
         LocalDate f = LocalDate.parse(a.getFromDate()), t = LocalDate.parse(a.getToDate()); int days = 0;
         for (int i = 0; i < 5; i++) { LocalDate d = monday.plusDays(i); if (!d.isBefore(f) && !d.isAfter(t)) days++; }
@@ -325,6 +336,7 @@ public class TimePlanService {
         LocalDate start = TimesheetGuard.weekStart(str(from).isEmpty() ? LocalDate.now() : date(from, "The start"));
         LocalDate end = start.plusWeeks(weeks).minusDays(1);
         Map<String, SchHours> hours = new TreeMap<>(); for (SchHours h : mongo.find(Query.query(org(c)), SchHours.class)) hours.put(h.getEmail().toLowerCase(Locale.ROOT), h);
+        java.util.function.Predicate<LocalDate> hol = holidays(c.org());
         List<TimeAlloc> allocs = allocations(c); Map<String, Map<String, double[]>> leave = approvedLeave(c.org(), start, end);
         Set<String> people = new TreeSet<>(hours.keySet()); for (TimeAlloc a : allocs) people.add(a.getEmail());
         if (!c.manager()) people.removeIf(e -> !e.equals(c.email()));
@@ -333,7 +345,7 @@ public class TimePlanService {
             List<Map<String, Object>> wk = new ArrayList<>();
             for (int i = 0; i < weeks; i++) {
                 LocalDate mon = start.plusWeeks(i); double[] lv = new double[1];
-                double cap = hours.containsKey(e) ? capacity(hours.get(e), leave.getOrDefault(e, Map.of()), mon, lv) : 0, planned = 0;
+                double cap = hours.containsKey(e) ? capacity(hours.get(e), leave.getOrDefault(e, Map.of()), mon, lv, hol) : 0, planned = 0;
                 for (TimeAlloc a : allocs) if (a.getEmail().equals(e)) { double h = a.getHoursPerWeek() * overlapFraction(a, mon); planned += h; if (h > 0) demand.computeIfAbsent(mon.toString(), k -> new TreeMap<>()).merge(a.getProjectId(), h, Double::sum); }
                 Map<String, Object> m = new LinkedHashMap<>(); m.put("weekStart", mon.toString()); m.put("capacityHours", r1(cap)); m.put("leaveHours", r1(lv[0])); m.put("plannedHours", r1(planned)); m.put("freeHours", r1(cap - planned));
                 m.put("status", planned > cap + 0.05 ? "OVER" : planned == 0 ? "UNPLANNED" : "OK"); wk.add(m);
@@ -375,6 +387,53 @@ public class TimePlanService {
             }
         }
         return out;
+    }
+
+    // ───────────── productivity trends and personal day plan ─────────────
+    /** Week by week for the last N weeks (up to 26): time logged, billable share, days worked and focus minutes. A person sees their own; managers can pick anyone or see everyone together. */
+    public Map<String, Object> trends(OpsContext.Ctx c, int weeks, String email) {
+        if (weeks < 2 || weeks > 26) throw OpsException.invalid("INVALID_WEEKS", "Look back 2 to 26 weeks.");
+        String who = onlyPerson(c, email);
+        LocalDate thisMonday = TimesheetGuard.weekStart(LocalDate.now()), start = thisMonday.minusWeeks(weeks - 1L);
+        Map<LocalDate, long[]> by = new TreeMap<>(); Map<LocalDate, Set<String>> days = new HashMap<>();
+        for (int i = 0; i < weeks; i++) by.put(start.plusWeeks(i), new long[]{0, 0, 0});
+        for (Document d : logs(c, null, start.atStartOfDay(), thisMonday.plusDays(7).atStartOfDay())) {
+            if (who != null && !who.equals(who(d))) continue;
+            LocalDate mon = TimesheetGuard.weekStart(day(d)); long[] r = by.get(mon); if (r == null) continue;
+            r[0] += mins(d); if (Boolean.TRUE.equals(d.get("billable"))) r[1] += mins(d); days.computeIfAbsent(mon, k -> new HashSet<>()).add(who(d) + day(d));
+        }
+        Criteria fc = org(c).and("status").is("DONE").and("startedAt").gte(start.atStartOfDay(ZoneId.systemDefault()).toInstant()); if (who != null) fc = fc.and("email").is(who);
+        for (FocusSession f : mongo.find(Query.query(fc), FocusSession.class)) { if (f.getEmail().equals(c.email()) || c.manager()) { long[] r = by.get(TimesheetGuard.weekStart(f.getStartedAt().atZone(ZoneId.systemDefault()).toLocalDate())); if (r != null && f.getEmail().equals(c.email())) r[2] += f.getActualMin(); } }
+        List<Map<String, Object>> out = new ArrayList<>(); long prev = -1;
+        for (var e : by.entrySet()) {
+            long[] r = e.getValue(); Map<String, Object> m = new LinkedHashMap<>();
+            m.put("weekStart", e.getKey().toString()); m.put("loggedMinutes", r[0]); m.put("billableMinutes", r[1]); m.put("billablePercent", r[0] == 0 ? 0 : Math.round(1000.0 * r[1] / r[0]) / 10.0);
+            m.put("daysWorked", days.getOrDefault(e.getKey(), Set.of()).size()); m.put("focusMinutes", r[2]); m.put("changeFromPreviousWeek", prev < 0 ? null : r[0] - prev); prev = r[0]; out.add(m);
+        }
+        long total = by.values().stream().mapToLong(r -> r[0]).sum();
+        return Map.of("person", who == null ? "everyone" : who, "weeks", out, "averageLoggedMinutes", total / weeks, "note", "Focus minutes are only ever your own.");
+    }
+
+    /** A person's own plan for one day: what they intend to do and for how long, set against the time they actually logged that day. Private to them. */
+    public Map<String, Object> dayPlan(OpsContext.Ctx c, String dateStr) {
+        LocalDate d = str(dateStr).isEmpty() ? LocalDate.now() : date(dateStr, "The day");
+        Document p = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + c.email() + ":" + d)), Document.class, "time_dayplans");
+        long logged = 0; for (Document l : logs(c, null, d.atStartOfDay(), d.plusDays(1).atStartOfDay())) if (c.email().equals(who(l))) logged += mins(l);
+        long planned = 0; List<Object> items = p == null || !(p.get("items") instanceof List<?> l) ? List.of() : new ArrayList<>(l);
+        for (Object o : items) if (o instanceof Document i) planned += i.getInteger("plannedMin", 0);
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("date", d.toString()); m.put("items", items); m.put("plannedMinutes", planned); m.put("loggedMinutes", logged); return m;
+    }
+
+    public Map<String, Object> saveDayPlan(OpsContext.Ctx c, String dateStr, List<Map<String, Object>> items) {
+        LocalDate d = date(dateStr, "The day");
+        if (items == null || items.size() > 30) throw OpsException.invalid("TOO_MANY", "A day plan holds up to 30 items.");
+        List<Document> clean = new ArrayList<>();
+        for (Map<String, Object> i : items) {
+            String text = str(i.get("text")); if (text.isEmpty() || text.length() > 200) throw OpsException.invalid("INVALID_ITEM", "Each item needs a short description (up to 200 characters).");
+            clean.add(new Document("text", text).append("plannedMin", whole(i.getOrDefault("plannedMin", 0), "The planned minutes", 0, 960)).append("done", Boolean.parseBoolean(str(i.get("done")))));
+        }
+        mongo.upsert(Query.query(Criteria.where("_id").is(c.org() + ":" + c.email() + ":" + d)), new Update().set("organizationId", c.org()).set("email", c.email()).set("items", clean), "time_dayplans");
+        return dayPlan(c, d.toString());
     }
 
     // ───────────── focus sessions ─────────────

@@ -25,3 +25,11 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Suspension is checked in one place (`TenantGate`); public routes call `TenantGate.require` right after they find their workspace.
 - Deletion is off unless `app.platform.deletion-enabled=true`; a person who belongs to another workspace is moved there, never deleted.
 - Custom domains identify only a public page (a public form or booking page); a domain never selects the workspace for a signed-in request.
+
+## 2026-12-25 TIM-010 (Part 24)
+- New package `timeplan` under the Schedule module's feature switch and managers. Rates, costing, budgets, policy changes, allocations and balancing are manager-only; focus sessions and day plans are private to the person (managers included).
+- Rounding is applied when time is invoiced or counted as billable; logged minutes are never rewritten. Overtime = larger of daily and weekly overtime, never the sum.
+- A budget's amount is compared with billable time valued at billing rates.
+- Invoices from time: each billable entry is stamped with the invoice id and billed once; time with no rate stops the invoice (no silent zero billing); only DRAFT invoices can be deleted (frees the time). Invoice money fields are still `double` on the stored model (calculation is BigDecimal) — a later migration if exact storage matters.
+- Time entries are always recorded for the signed-in person (the body's `loggedBy` is ignored).
+- Weekly repeating bookings are all-or-nothing and share one cancel link.

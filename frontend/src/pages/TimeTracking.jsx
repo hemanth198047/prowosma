@@ -8,6 +8,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import "../styles/pages/time.css";
 import { statusText } from "../utils/statusText";
 import { useToast } from "../components/ToastContext";
+import { apiErrorMessage } from "../utils/apiError";
 import { useConfirm } from "../hooks/useConfirm";
 import { Banknote as IcBanknote, ClipboardList as IcClipboardList, Coins as IcCoins, Receipt as IcReceipt, Timer as IcTimer, Trash2 as IcTrash2 } from "lucide-react";
 function fmt(minutes) {
@@ -33,7 +34,7 @@ function GenerateModal({ projects, onGenerate, onClose }) {
   const submit = async () => {
     setSaving(true);
     try { await onGenerate(form); onClose(); }
-    catch (e) { showToast("Failed: " + (e.response?.data?.message || e.message), "error"); }
+    catch (e) { showToast(apiErrorMessage(e, "The invoice could not be created."), "error"); }
     finally { setSaving(false); }
   };
 
@@ -158,6 +159,7 @@ function InvoiceModal({ invoice, onClose, onStatusChange }) {
 
 // ── Main page ─────────────────────────────────────────────────
 export default function TimeTracking() {
+  const { show: showToast } = useToast();
   const confirm = useConfirm();
   const [tab, setTab]         = useState("report");
   const [report, setReport]   = useState(null);
@@ -201,8 +203,8 @@ export default function TimeTracking() {
 
   const handleDelete = async (id) => {
     if (!(await confirm({ title: "Delete this invoice?", danger: true, confirmText: "Delete" }))) return;
-    await deleteInvoice(id);
-    setInvoices(prev => prev.filter(inv => inv.id !== id));
+    try { await deleteInvoice(id); setInvoices(prev => prev.filter(inv => inv.id !== id)); }
+    catch (e) { showToast(apiErrorMessage(e, "The invoice could not be deleted."), "error"); }
   };
 
   const CHART_COLORS = ["var(--brand-500)","var(--success)","var(--warning)","var(--danger)","var(--purple)","#0ea5e9"];

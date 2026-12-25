@@ -518,3 +518,25 @@ export const invPostingAccounts = () => client.get("/inventory/posting/accounts"
 export const invSavePostingAccounts = (body) => client.put("/inventory/posting/accounts", body).then(unwrap);
 export const invPostingHistory = () => client.get("/inventory/posting").then(unwrap);
 export const invPostMonth = (month) => client.post("/inventory/posting/run", { month }).then(unwrap);
+
+// Time policy, rates, costing, capacity planning and focus sessions
+export const tpPolicy = () => client.get("/timeplan/policy").then(unwrap);
+export const tpSavePolicy = (b) => client.put("/timeplan/policy", b).then(unwrap);
+export const tpRates = () => client.get("/timeplan/rates").then(unwrap);
+export const tpSaveRate = (email, b) => client.put(`/timeplan/rates/${encodeURIComponent(email)}`, b).then(unwrap);
+export const tpCosting = () => client.get("/timeplan/costing").then(unwrap);
+export const tpSaveBudget = (projectId, b) => client.put(`/timeplan/budgets/${encodeURIComponent(projectId)}`, b).then(unwrap);
+export const tpOvertime = (week) => client.get("/timeplan/overtime", { params: week ? { week } : {} }).then(unwrap);
+export const tpMonth = (month, email) => client.get("/timeplan/month", { params: { month, ...(email ? { email } : {}) } }).then(unwrap);
+export const tpAllocations = () => client.get("/timeplan/allocations").then(unwrap);
+export const tpAddAllocation = (b) => client.post("/timeplan/allocations", b).then(unwrap);
+export const tpDeleteAllocation = (id) => client.delete(`/timeplan/allocations/${id}`).then(unwrap);
+export const tpForecast = (from, weeks) => client.get("/timeplan/forecast", { params: { ...(from ? { from } : {}), weeks } }).then(unwrap);
+export const tpBalance = (from, weeks) => client.get("/timeplan/balance", { params: { ...(from ? { from } : {}), weeks } }).then(unwrap);
+export const tpFocus = () => client.get("/timeplan/focus").then(unwrap);
+export const tpStartFocus = (b) => client.post("/timeplan/focus", b).then(unwrap);
+export const tpStopFocus = (id, b) => client.post(`/timeplan/focus/${id}/stop`, b || {}).then(unwrap);
+export const tpFocusGoal = (dailyGoalMin) => client.put("/timeplan/focus-goal", { dailyGoalMin }).then(unwrap);
+export const tpTrends = (weeks, email) => client.get("/timeplan/trends", { params: { weeks, ...(email ? { email } : {}) } }).then(unwrap);
+export const tpDayPlan = (date) => client.get("/timeplan/day-plan", { params: date ? { date } : {} }).then(unwrap);
+export const tpSaveDayPlan = (date, items) => client.put("/timeplan/day-plan", { items }, { params: { date } }).then(unwrap);
