@@ -1268,6 +1268,7 @@ public class HrPayroll {
             if (!approved && (a != null && a.getEffectiveFrom().compareTo(ym.atEndOfMonth().toString()) <= 0)) unpaid.add(ym.toString());
         }
         m.put("monthsNotYetApproved", unpaid);
+        m.put("unreturnedAssets", mongo.count(Query.query(org(c.org()).and("holderEmployeeId").is(employeeId).and("status").is("ISSUED")), com.prowosma.backend.hr.model.HrAsset.class));
         m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
         return m;

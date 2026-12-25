@@ -140,4 +140,24 @@ class HrChecklistApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/checklist-templates/" + off), "{\"active\":false}", 200);
         owner(post(BASE + "/employees/" + me + "/checklists"), "{\"templateId\":\"" + off + "\"}", 400);
     }
+
+    @Test void recordingAnExitCanStartTheClearanceChecklistAndAFailureDoesNotUndoTheExit() throws Exception {
+        String off = owner(post(BASE + "/checklist-templates"), template("Standard exit", "OFFBOARDING"), 201).get("id").asText();
+        JsonNode done = owner(post(BASE + "/employees/" + report + "/terminate"), "{\"exitDate\":\"2027-03-01\",\"offboardingTemplateId\":\"" + off + "\"}", 200);
+        assertThat(done.get("status").asText()).isEqualTo("TERMINATED");
+        assertThat(done.get("checklist").get("kind").asText()).isEqualTo("OFFBOARDING");
+        assertThat(done.get("checklist").get("startDate").asText()).isEqualTo("2027-03-01");
+        assertThat(owner(get(BASE + "/employees/" + report + "/checklists"), null, 200)).hasSize(1);
+        // an unknown template: the exit stands, and the reason is reported
+        String other = hire("Other", "other@corp.test", null);
+        JsonNode bad = owner(post(BASE + "/employees/" + other + "/terminate"), "{\"exitDate\":\"2027-03-01\",\"offboardingTemplateId\":\"nope\"}", 200);
+        assertThat(bad.get("status").asText()).isEqualTo("TERMINATED");
+        assertThat(bad.has("checklist")).isFalse();
+        assertThat(bad.get("checklistError").asText()).contains("template");
+        // an onboarding template is refused for a leaver, the exit still stands
+        String third = hire("Third", "third@corp.test", null);
+        JsonNode wrong = owner(post(BASE + "/employees/" + third + "/terminate"), "{\"exitDate\":\"2027-03-01\",\"offboardingTemplateId\":\"" + tpl + "\"}", 200);
+        assertThat(wrong.get("status").asText()).isEqualTo("TERMINATED");
+        assertThat(wrong.has("checklistError")).isTrue();
+    }
 }

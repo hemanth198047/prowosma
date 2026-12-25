@@ -253,6 +253,7 @@ export default function PayrollView() {
         <h3>Final settlement</h3>
         {!emp ? <p className="muted">Choose a person under Pay setup first.</p> : fnfErr ? <p className="muted" role="status">{fnfErr}</p> : fnf && <div className="crm-panel" aria-label="Final settlement">
           <p className="muted">Salary up to the exit date ({fnf.exitDate}) is paid by the normal payroll run for that month. This adds paid-out leave and recovers any loan or advance balance, once, to the month you choose. Rate: {fnf.rateBasis || "no pay set up"}.</p>
+          {fnf.unreturnedAssets > 0 && <p role="status">Company items not yet returned: {fnf.unreturnedAssets}. Recover them before the settlement is final.</p>}
           {fnf.monthsNotYetApproved.length > 0 && <p role="status">Months not yet approved for this person: {fnf.monthsNotYetApproved.join(", ")}.</p>}
           <p>Loan and advance balance to recover: <strong>{fnf.loanOutstanding}</strong></p>
           {fnf.settled ? <p role="status">Settled, paid in {fnf.targetMonth}.</p> : <form className="acc-form-grid" aria-label="Settle" onSubmit={async (e) => { e.preventDefault(); try { setFnf(await settlePay(emp, { targetMonth: fnfForm.targetMonth, encashments: fnf.paidLeave.filter((l) => Number(fnfForm.days[l.typeId]) > 0).map((l) => ({ typeId: l.typeId, days: fnfForm.days[l.typeId] })) })); show("Settlement added. Recalculate that month to include it.", "success"); loadAdj(); load(); } catch (x) { show(errText(x, "Couldn't settle."), "error"); } }}>

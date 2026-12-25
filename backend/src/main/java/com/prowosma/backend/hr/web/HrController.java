@@ -41,11 +41,12 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrChecklists lists;
     private final com.prowosma.backend.hr.app.HrDocuments docs;
     private final com.prowosma.backend.hr.app.HrContracts contracts;
+    private final com.prowosma.backend.hr.app.HrAssets assets;
     private final com.prowosma.backend.hr.payroll.HrPayroll pay;
     @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.payroll.PayslipPdf payslipPdf;
     private final com.prowosma.backend.repository.TeamMemberRepository teamMembers;
 
-    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrDisciplinaryRecords discipline, com.prowosma.backend.hr.app.HrHelpdesk helpdesk, com.prowosma.backend.hr.app.HrExitInterviews exits, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups, com.prowosma.backend.hr.app.HrWorkPlans plans, com.prowosma.backend.hr.app.HrSuccession succession, com.prowosma.backend.hr.app.HrContracts contracts) { this.contracts = contracts; this.succession = succession; this.plans = plans; this.groups = groups; this.skills = skills; this.cases = cases; this.discipline = discipline; this.helpdesk = helpdesk; this.exits = exits; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
+    public HrController(HrContext context, HrFeature feature, WorkspaceContext workspace, HrService hr, com.prowosma.backend.hr.app.HrLeave leave, com.prowosma.backend.hr.app.HrChecklists lists, com.prowosma.backend.hr.app.HrDocuments docs, com.prowosma.backend.hr.payroll.HrPayroll pay, com.prowosma.backend.repository.TeamMemberRepository teamMembers, com.prowosma.backend.hr.app.HrAttendanceService att, com.prowosma.backend.hr.app.HrAnnouncements news, com.prowosma.backend.hr.app.HrPromotions promos, com.prowosma.backend.hr.app.HrSkills skills, com.prowosma.backend.hr.app.HrGrievances cases, com.prowosma.backend.hr.app.HrDisciplinaryRecords discipline, com.prowosma.backend.hr.app.HrHelpdesk helpdesk, com.prowosma.backend.hr.app.HrExitInterviews exits, com.prowosma.backend.hr.app.HrWorkforce workforce, com.prowosma.backend.hr.app.HrPeopleGroups groups, com.prowosma.backend.hr.app.HrWorkPlans plans, com.prowosma.backend.hr.app.HrSuccession succession, com.prowosma.backend.hr.app.HrContracts contracts, com.prowosma.backend.hr.app.HrAssets assets) { this.assets = assets; this.contracts = contracts; this.succession = succession; this.plans = plans; this.groups = groups; this.skills = skills; this.cases = cases; this.discipline = discipline; this.helpdesk = helpdesk; this.exits = exits; this.workforce = workforce; this.att = att; this.news = news; this.promos = promos; this.lists = lists; this.docs = docs; this.pay = pay; this.teamMembers = teamMembers; this.context = context; this.feature = feature; this.workspace = workspace; this.hr = hr; this.leave = leave; }
 
     private HrContext.Ctx ctx(Authentication auth) {
         if (auth == null) throw new HrException(HttpStatus.UNAUTHORIZED, "SIGN_IN", "Please sign in again.");
@@ -85,7 +86,20 @@ public class HrController {
     @GetMapping("/employees/{id}") public Map<String, Object> one(Authentication a, @PathVariable String id) { return hr.get(ctx(a), id); }
     @PutMapping("/employees/{id}") public Map<String, Object> edit(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return hr.update(ctx(a), id, b); }
     @PostMapping("/employees/{id}/confirm") public Map<String, Object> confirm(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return hr.confirm(ctx(a), id, b == null ? Map.of() : b); }
-    @PostMapping("/employees/{id}/terminate") public Map<String, Object> terminate(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return hr.terminate(ctx(a), id, b); }
+    /** Records the exit. With "offboardingTemplateId" the clearance checklist is started too; if that can't be started the exit still stands and the reason comes back as "checklistError". */
+    @PostMapping("/employees/{id}/terminate") public Map<String, Object> terminate(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) {
+        HrContext.Ctx c = ctx(a);
+        Map<String, Object> out = new java.util.LinkedHashMap<>(hr.terminate(c, id, b));
+        Object tpl = b.get("offboardingTemplateId");
+        if (tpl != null && !String.valueOf(tpl).isBlank()) {
+            try {
+                Map<String, Object> cl = new java.util.HashMap<>();
+                cl.put("templateId", String.valueOf(tpl)); cl.put("startDate", b.get("exitDate"));
+                out.put("checklist", lists.start(c, id, cl));
+            } catch (com.prowosma.backend.hr.core.HrException e) { out.put("checklistError", e.getMessage()); }
+        }
+        return out;
+    }
     @GetMapping("/employees/{id}/history") public List<Map<String, Object>> history(Authentication a, @PathVariable String id) { return hr.history(ctx(a), id); }
 
     @GetMapping("/org-chart") public Map<String, Object> chart(Authentication a) { return hr.orgChart(ctx(a)); }
@@ -264,6 +278,14 @@ public class HrController {
     @GetMapping("/employees/{id}/contracts") public List<Map<String, Object>> contractHistory(Authentication a, @PathVariable String id) { return contracts.history(ctx(a), id); }
     @PostMapping("/employees/{id}/contracts") public ResponseEntity<Map<String, Object>> recordContract(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(contracts.record(ctx(a), id, b)); }
     @GetMapping("/contracts/ending") public List<Map<String, Object>> contractsEnding(Authentication a, @RequestParam(defaultValue = "60") int days) { return contracts.ending(ctx(a), days); }
+    @PostMapping("/assets") public ResponseEntity<Map<String, Object>> createAsset(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(assets.create(ctx(a), b)); }
+    @GetMapping("/assets") public List<Map<String, Object>> listAssets(Authentication a, @RequestParam(required = false) String status) { return assets.list(ctx(a), status); }
+    @GetMapping("/assets/unreturned") public List<Map<String, Object>> unreturnedAssets(Authentication a) { return assets.unreturned(ctx(a)); }
+    @GetMapping("/assets/{id}") public Map<String, Object> oneAsset(Authentication a, @PathVariable String id) { return assets.one(ctx(a), id); }
+    @PutMapping("/assets/{id}/issue") public Map<String, Object> issueAsset(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return assets.issue(ctx(a), id, b.get("employeeId") == null ? null : String.valueOf(b.get("employeeId")), b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PutMapping("/assets/{id}/return") public Map<String, Object> returnAsset(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return assets.giveBack(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PutMapping("/assets/{id}/retire") public Map<String, Object> retireAsset(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return assets.retire(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @GetMapping("/employees/{id}/assets") public List<Map<String, Object>> assetsHeld(Authentication a, @PathVariable String id) { return assets.heldBy(ctx(a), id); }
     @GetMapping("/documents/expiring") public List<Map<String, Object>> expiringDocuments(Authentication a, @RequestParam(defaultValue = "60") int days) { return docs.expiring(ctx(a), days); }
     @PutMapping("/documents/{id}/expiry") public Map<String, Object> setDocumentExpiry(Authentication a, @PathVariable String id, @RequestBody Map<String, String> body) { return docs.setExpiry(ctx(a), id, body.get("expiresOn")); }
     @GetMapping("/documents/{id}/download")

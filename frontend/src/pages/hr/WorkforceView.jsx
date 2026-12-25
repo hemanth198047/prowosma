@@ -6,6 +6,7 @@ import SuccessionSection from "./SuccessionSection";
 import TalentPoolsSection from "./TalentPoolsSection";
 import ExpiringDocumentsSection from "./ExpiringDocumentsSection";
 import ContractsEndingSection from "./ContractsEndingSection";
+import AssetRegisterSection from "./AssetRegisterSection";
 import ExpiringCertificationsSection from "./ExpiringCertificationsSection";
 import ExitSummarySection from "./ExitSummarySection";
 
@@ -31,6 +32,7 @@ export default function WorkforceView() {
       <TalentPoolsSection />
       <ExpiringDocumentsSection />
       <ContractsEndingSection />
+      <AssetRegisterSection />
       <ExpiringCertificationsSection />
       <ExitSummarySection />
     </div>

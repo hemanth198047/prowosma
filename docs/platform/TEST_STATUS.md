@@ -177,3 +177,6 @@ Backend full: 223 classes, 1,842 tests, 0 failures, 2 skipped (pre-existing). Fr
 
 ## 2026-12-25 night (HR-022, HR-010, review fixes)
 Backend full: 225 classes, 1,855 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 184 files, 1,749 tests, 0 failures; vite build OK. Mail mocked in HrDocumentVersionsApiTest (nothing sent). In-memory Mongo and jsdom only.
+
+## 2026-12-26 (HR-009, HR-008)
+Backend full: 227 classes, 1,864 tests, 2 failures (TimePlanApiTest, local vs UTC date at 00:24 IST; both fail when run alone, KI-112), 2 skipped (pre-existing). Frontend full: 186 files, 1,764 tests, 0 failures; vite build run. Mail not touched. In-memory Mongo and jsdom only.

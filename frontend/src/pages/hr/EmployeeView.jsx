@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { confirmEmployee, getEmployee, getEmployeeHistory, getHrDepartments, getHrDesignations, listEmployees, terminateEmployee, updateEmployee } from "../../api/hr";
+import { confirmEmployee, getEmployee, getEmployeeHistory, getChecklistTemplates, getHrDepartments, getHrDesignations, listEmployees, terminateEmployee, updateEmployee } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
 import DocumentsSection from "./DocumentsSection";
 import ContractsSection from "./ContractsSection";
+import EmployeeAssetsSection from "./EmployeeAssetsSection";
 import ExitInterviewSection from "./ExitInterviewSection";
 import PromotionsSection from "./PromotionsSection";
 import SkillsSection from "./SkillsSection";
@@ -28,6 +29,8 @@ export default function EmployeeView() {
   const [formError, setFormError] = useState("");
   const [lists, setLists] = useState({ departments: [], designations: [], people: [] });
   const [leaving, setLeaving] = useState(null);
+  const [offTemplates, setOffTemplates] = useState([]);
+  const [ck, setCk] = useState(0);
   const own = myEmployeeId === id;
 
   const load = useCallback(async () => {
@@ -67,8 +70,12 @@ export default function EmployeeView() {
   }
   async function leave(e) {
     e.preventDefault();
-    try { setP(await terminateEmployee(id, leaving)); setLeaving(null); show("Recorded.", "success"); setHistory(await getEmployeeHistory(id).catch(() => null)); }
-    catch (err) { setFormError(errText(err, "Couldn't record this.")); }
+    try {
+      const done = await terminateEmployee(id, leaving);
+      setP(done); setLeaving(null); setCk((n) => n + 1);
+      if (done.checklistError) show(`Exit recorded, but the checklist wasn't started: ${done.checklistError}`, "error"); else show(done.checklist ? "Recorded, and the clearance checklist was started." : "Recorded.", "success");
+      setHistory(await getEmployeeHistory(id).catch(() => null));
+    } catch (err) { setFormError(errText(err, "Couldn't record this.")); }
   }
 
   if (error) return <div className="crm-page"><div role="alert" className="empty-state"><p>{error}</p><Link to="/hr">Back to the directory</Link></div></div>;
@@ -94,7 +101,7 @@ export default function EmployeeView() {
       <div className="crm-toolbar">
         {canEdit && !editing && <button className="btn" type="button" onClick={startEdit}>{admin ? "Edit" : "Edit my contact details"}</button>}
         {admin && p.status === "PROBATION" && <button className="btn" type="button" onClick={confirm}>Confirm employment</button>}
-        {admin && p.status !== "TERMINATED" && <button className="btn" type="button" onClick={() => { setFormError(""); setLeaving({ exitDate: "", reason: "" }); }}>Record exit</button>}
+        {admin && p.status !== "TERMINATED" && <button className="btn" type="button" onClick={() => { setFormError(""); setLeaving({ exitDate: "", reason: "" }); Promise.resolve(getChecklistTemplates()).then((t) => setOffTemplates((t || []).filter((x) => x.kind === "OFFBOARDING" && x.active !== false))).catch(() => setOffTemplates([])); }}>Record exit</button>}
       </div>
       {editing && (
         <form className="crm-panel acc-form-grid" onSubmit={save} aria-label="Edit employee">
@@ -120,6 +127,7 @@ export default function EmployeeView() {
         <form className="crm-panel acc-form-grid" onSubmit={leave} aria-label="Record exit">
           <label>Last working day<input required type="date" value={leaving.exitDate} onChange={(e) => setLeaving({ ...leaving, exitDate: e.target.value })} /></label>
           <label>Reason<input value={leaving.reason} onChange={(e) => setLeaving({ ...leaving, reason: e.target.value })} /></label>
+          {offTemplates.length > 0 && <label>Start clearance checklist<select value={leaving.offboardingTemplateId || ""} onChange={(e) => { const { offboardingTemplateId, ...rest } = leaving; setLeaving(e.target.value ? { ...rest, offboardingTemplateId: e.target.value } : rest); }}><option value="">None</option>{offTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
           <button className="btn" type="submit">Record exit</button>
           <button className="btn" type="button" onClick={() => setLeaving(null)}>Cancel</button>
           {formError && <div role="alert" className="acc-error">{formError}</div>}
@@ -129,7 +137,8 @@ export default function EmployeeView() {
       <PromotionsSection employeeId={id} admin={admin} own={id === myEmployeeId} onChanged={load} />
       <ContractsSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       <DocumentsSection employeeId={id} admin={admin} own={own} />
-      <ChecklistsSection employeeId={id} admin={admin} />
+      <EmployeeAssetsSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
+      <ChecklistsSection key={`cl-${ck}`} employeeId={id} admin={admin} />
       <ExitInterviewSection key={id} employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       {history && (
         <section aria-label="Employment history">

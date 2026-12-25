@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), listEmployees: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), createEmployee: vi.fn(), getEmployee: vi.fn(),
-  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
+  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), getAssetsHeld: vi.fn().mockResolvedValue([]), getAssets: vi.fn().mockResolvedValue([]), getAssetsUnreturned: vi.fn().mockResolvedValue([]), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 
@@ -129,6 +129,17 @@ describe("Employee profile", () => {
     fireEvent.change(screen.getByLabelText("Last working day"), { target: { value: "2026-06-30" } });
     fireEvent.click(screen.getAllByText("Record exit").pop());
     expect(await screen.findByText(/still has 2 direct report/)).toBeTruthy();
+  });
+  it("starts the chosen clearance checklist together with the exit", async () => {
+    api.getChecklistTemplates.mockResolvedValue([{ id: "t1", name: "Standard exit", kind: "OFFBOARDING", active: true }, { id: "t2", name: "Welcome", kind: "ONBOARDING", active: true }]);
+    api.terminateEmployee.mockResolvedValue({ ...PERSON, status: "TERMINATED", checklist: { id: "c1" } });
+    app("/hr/employees/e1"); fireEvent.click(await screen.findByText("Record exit"));
+    await screen.findByText("Start clearance checklist");
+    expect([...screen.getByLabelText("Start clearance checklist").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["None", "Standard exit"]);
+    fireEvent.change(screen.getByLabelText("Last working day"), { target: { value: "2026-06-30" } });
+    fireEvent.change(screen.getByLabelText("Start clearance checklist"), { target: { value: "t1" } });
+    fireEvent.click(screen.getAllByText("Record exit").pop());
+    await waitFor(() => expect(api.terminateEmployee).toHaveBeenCalledWith("e1", { exitDate: "2026-06-30", reason: "", offboardingTemplateId: "t1" }));
   });
   it("says plainly when the person can't be found", async () => {
     api.getEmployee.mockRejectedValue({ response: { status: 404 } });

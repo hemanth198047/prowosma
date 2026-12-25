@@ -229,3 +229,12 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests: HrSuccessionPlanningApiTest 7, HrDocumentVersionsApiTest 5, HrLeavePolicyScopeApiTest 7; frontend SuccessionPlanning 3+, LeaveOverrides 5, Documents 7, ExpiringDocuments 3, Leave +2. Full backend 225 classes / 1,855 tests / 0 failures / 2 skipped (pre-existing); frontend 184 files / 1,749 tests / 0 failures; vite build OK. In-memory Mongo, jsdom, mocked mail only. No browser/real Mongo/Stripe/load/security run; no screen viewed on a display.
 - Open: invoice hotfix to main awaits approval; KI-108, KI-109; KI-111 (office-capacity lock concurrency untested).
 - Next: remaining PARTIAL rows (68); HR-009, HR-008, HR-015, HR-016, HR-021 next in HR.
+
+## Checkpoint 2026-12-26 (HR-009 and HR-008 closed)
+- Rows closed this stretch: 2 (HR-009, HR-008), both IMPLEMENTED_UNVERIFIED. PARTIAL now 66 of 140; IMPLEMENTED_UNVERIFIED 69.
+- HR-009: contract terms with history (HrContract, HrContracts; one ACTIVE per person, replacing needs a reason and a later start, per-person lock), contracts-ending panel. No templates, e-signature, amendment approval or automatic emails.
+- HR-008: asset register (HrAsset, HrAssets; issue/return/retire with history, atomic claims), items held by leavers listed, count shown in the settlement preview, optional OFFBOARDING checklist started with the exit (exit stands if it fails). Settlement does not block on unreturned items.
+- New files: hr/model/HrAsset.java, hr/app/HrAssets.java, EmployeeAssetsSection.jsx, AssetRegisterSection.jsx; HrController (assets endpoints, terminate returns checklist/checklistError), HrIndexes (hr_assets), HrPayroll (unreturnedAssets).
+- Tests: HrContractsApiTest 5, HrAssetsApiTest 4, HrChecklistApiTest +1, Assets.test.jsx 7, Contracts.test.jsx 7, Hr.test.jsx +1. Full backend: 227 classes, 1,864 tests, 2 failures (KI-112), 2 skipped. Full frontend: 186 files, 1,764 tests, 0 failures; vite build run.
+- Open: KI-112 (TimePlanApiTest fails between 00:00 and 05:30 IST when local and UTC dates differ), invoice hotfix to main awaits approval, KI-108, KI-109, KI-111.
+- Next: HR-015, HR-016, HR-021, then the other PARTIAL rows.

@@ -295,3 +295,12 @@ export const getWorkPlanReport = (from, to) => client.get("/hr/work-plan/report"
 export const getContracts = (employeeId) => client.get(`/hr/employees/${employeeId}/contracts`).then(unwrap);
 export const recordContract = (employeeId, body) => client.post(`/hr/employees/${employeeId}/contracts`, body).then(unwrap);
 export const getContractsEnding = (days = 60) => client.get("/hr/contracts/ending", { params: { days } }).then(unwrap);
+
+export const getAssets = (status) => client.get("/hr/assets", { params: status ? { status } : {} }).then(unwrap);
+export const createAsset = (body) => client.post("/hr/assets", body).then(unwrap);
+export const getAsset = (id) => client.get(`/hr/assets/${id}`).then(unwrap);
+export const issueAsset = (id, employeeId, note) => client.put(`/hr/assets/${id}/issue`, { employeeId, note }).then(unwrap);
+export const returnAsset = (id, note) => client.put(`/hr/assets/${id}/return`, { note }).then(unwrap);
+export const retireAsset = (id, note) => client.put(`/hr/assets/${id}/retire`, { note }).then(unwrap);
+export const getAssetsHeld = (employeeId) => client.get(`/hr/employees/${employeeId}/assets`).then(unwrap);
+export const getAssetsUnreturned = () => client.get("/hr/assets/unreturned").then(unwrap);

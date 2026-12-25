@@ -28,7 +28,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | CMD-010 | Rule-based module recommendation reviewed by an admin and un | 3 | 0 | No AI generation: not built: automatic process generation, self-repair assistant (delibera; digital twin only through planning scenarios |
 | CRM-017 | Scheduled triggers, e-mail actions, approval engine | 4 | 0 | RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation); Scheduled triggers added 2026-12-23 (LEAD_INACTIVE and DEAL_INACTIVE, nightly, once per re |
 | CRM-020 | Scheduled delivery, PDF export, dashboard builder | 4 | 0 | Report tables, saved reports and CSV export existed; Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or month |
-| HR-008 | Offboarding (exit record) | 4 | 0 | Exit record plus offboarding/clearance checklists; Exit interview added 2026-12-24: one per leaver, HR only, main reason, would recommend/ret |
 | PAY-002 | Employee pay assignments and revisions | 4 | 0 | Append-only, effective from the first of a month; a raise is a new version |
 | PAY-012 | Reimbursements and benefits | 4 | 0 | Expense claims: employee submits, another payroll administrator approves into an open mont; paid in full as a payslip line outside gross for percentage deductions |
 | AI-010 | AI governance: usage records per call, monthly token cap, op | 4 | 0 | Covers every call through the central LLM client; No prompt-injection guard, response cache, model routing, per-user quotas, prompt library  |

@@ -162,3 +162,4 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 
 - KI-110 (2026-12-25, fixed): rolling back a failed leave pay-out approval used an entity-typed update with `unset` on a Decimal128 field and crashed (INTERNAL_ERROR), which would have left the request APPROVED. Rollback now updates by collection name. Found by a test that makes approval fail after the claim.
 - KI-111 (2026-12-25, open): the per-day lock that stops two people taking the last office place is not covered by a concurrent-request test.
+- KI-112 (2026-12-26, open, not investigated further): TimePlanApiTest `entriesListWhatBehind...` and `focusSessionsArePrivate...` fail when run between 00:00 and 05:30 IST (local date is a day ahead of UTC). They passed earlier the same day. Likely a date boundary in the time-entry code or the tests; needs a look before relying on those tests.

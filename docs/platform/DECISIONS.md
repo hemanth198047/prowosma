@@ -52,3 +52,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Leave rules by group (HR-024): overrides live on the leave type; precedence department > location > country > employment type, applied per amount; effective type is computed on read, the stored type is unchanged; existing balances are not recalculated.
 - Talent pools and suggestions (HR-022): HR-only, never shown to the people; suggestions rank by number of skill requirements met and are a starting point, not a decision. Headcount budget amounts are visible to HR administrators; pay run rates only to payroll administrators.
 - Documents (HR-010): employee uploads are limited to ID proof, certificate and other, and stay 'not verified' until HR verifies; reminder emails are sent only when HR presses the button, once per 14 days per document, with the claim taken before sending and undone on failure.
+
+## 2026-12-26 HR-009 and HR-008
+- Contracts: exactly one ACTIVE contract per person, enforced by a conditional update under a per-person lock; replacing needs a reason and a later start date; history is never edited.
+- Assets: an item is issued to one person at a time by a conditional update on its state; a leaver cannot be issued items but can still return them; unreturned items are shown, not enforced, at settlement.
+- Exit checklist: chosen on the exit form; a checklist that can't start never undoes the recorded exit, the reason is returned instead.

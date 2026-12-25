@@ -230,13 +230,14 @@ describe("Payroll", () => {
   });
 
   it("shows the settlement basis and sends only the leave days entered", async () => {
-    const pre = { employeeId: "e1", exitDate: "2025-02-15", settled: false, rateBasis: "monthly basic 31000.00 divided by the 28 days of 2025-02", monthsNotYetApproved: ["2025-02"], loanOutstanding: "2000.00", paidLeave: [{ typeId: "t1", type: "Annual", available: 12 }, { typeId: "t2", type: "Casual", available: 3 }] };
+    const pre = { employeeId: "e1", exitDate: "2025-02-15", settled: false, rateBasis: "monthly basic 31000.00 divided by the 28 days of 2025-02", monthsNotYetApproved: ["2025-02"], unreturnedAssets: 2, loanOutstanding: "2000.00", paidLeave: [{ typeId: "t1", type: "Annual", available: 12 }, { typeId: "t2", type: "Casual", available: 3 }] };
     api.getPaySettlement.mockReset(); api.getPaySettlement.mockResolvedValue(pre); api.settlePay.mockResolvedValue({ ...pre, settled: true, targetMonth: month });
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     await screen.findByRole("option", { name: "Asha Rao" });
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
     expect(await screen.findByText(/divided by the 28 days/)).toBeTruthy();
     expect(screen.getByText("2000.00")).toBeTruthy();
+    expect(screen.getByText(/Company items not yet returned: 2/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Pay out Annual days/), { target: { value: "4.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Settle" }));
     await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [{ typeId: "t1", days: "4.5" }] }));
