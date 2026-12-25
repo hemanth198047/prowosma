@@ -1,118 +1,87 @@
+import { useEffect, useState } from "react";
+
 /**
- * C-9: Offline Sync — IndexedDB queue for offline edits
- * When offline, writes are queued and replayed when connection restores.
+ * Offline edit queue.
+ *
+ * Safety rules (the earlier version had none of them and was not used by anything):
+ *  - Every queued request carries who made it and in which workspace. Only that person, in that workspace, ever sees or replays it,
+ *    so a second person signing in on the same browser cannot send, read or discard the first person's edits.
+ *  - Only PUT, PATCH and DELETE are queued. A POST that is replayed after a lost reply would create a second record, and the server has no
+ *    idempotency keys yet, so creating things offline is refused rather than risked.
+ *  - Requests replay in the order they were made. A network failure stops the replay and keeps everything for the next try.
+ *  - A request the server refuses (for example 409 because someone else changed the record, or 403/404) is not retried. It moves to a list of
+ *    conflicts for the person to see and decide about.
+ *  - clearOfflineQueue() removes everything and is meant to be called on sign-out.
+ * Not done: nothing in the app calls queueRequest yet; deciding which screens may save offline is a product choice. No view of the conflicts exists yet.
  */
 
-const DB_NAME    = "prowosma_offline";
-const DB_VERSION = 1;
-const STORE_NAME = "pending_requests";
+const DB_NAME = "prowosma_offline", DB_VERSION = 2, STORE = "pending_requests";
+const QUEUEABLE = new Set(["PUT", "PATCH", "DELETE"]);
 
-let db = null;
-
-async function openDB() {
-  if (db) return db;
-  return new Promise((resolve, reject) => {
+/** The browser-backed store. Replaceable for tests. */
+function indexedDbStore() {
+  let db = null;
+  const open = () => db ? Promise.resolve(db) : new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (e) => {
-      const d = e.target.result;
-      if (!d.objectStoreNames.contains(STORE_NAME)) {
-        const store = d.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
-        store.createIndex("timestamp", "timestamp");
-      }
-    };
+    req.onupgradeneeded = (e) => { const d = e.target.result; if (d.objectStoreNames.contains(STORE)) d.deleteObjectStore(STORE); d.createObjectStore(STORE, { keyPath: "id", autoIncrement: true }); };
     req.onsuccess = (e) => { db = e.target.result; resolve(db); };
-    req.onerror   = () => reject(req.error);
+    req.onerror = () => reject(req.error);
   });
+  const run = async (mode, fn) => { const d = await open(); return new Promise((resolve, reject) => { const tx = d.transaction(STORE, mode); const r = fn(tx.objectStore(STORE)); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); };
+  return { add: (row) => run("readwrite", (s) => s.add(row)), all: () => run("readonly", (s) => s.getAll()), put: (row) => run("readwrite", (s) => s.put(row)), remove: (id) => run("readwrite", (s) => s.delete(id)), clear: () => run("readwrite", (s) => s.clear()) };
 }
 
-export async function queueRequest(method, url, data) {
-  const database = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx    = database.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const req   = store.add({ method, url, data, timestamp: Date.now() });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror   = () => reject(req.error);
-  });
+let store = null;
+const getStore = () => store || (store = indexedDbStore());
+/** For tests. */
+export function useStoreForTests(s) { store = s; }
+
+export class OfflineRefused extends Error { constructor(message) { super(message); this.name = "OfflineRefused"; } }
+
+const mine = (who) => (r) => r.userEmail === who.userEmail && r.workspaceId === who.workspaceId;
+const need = (who) => { if (!who || !who.userEmail || !who.workspaceId) throw new OfflineRefused("Sign in first: edits can only be saved for a signed-in person in a workspace."); };
+
+export async function queueRequest(who, method, url, data) {
+  need(who); const m = String(method || "").toUpperCase();
+  if (!QUEUEABLE.has(m)) throw new OfflineRefused("Only changes to existing records can be saved offline. Creating something needs a connection.");
+  if (typeof url !== "string" || !url.startsWith("/")) throw new OfflineRefused("That address can't be saved for later.");
+  return getStore().add({ userEmail: who.userEmail, workspaceId: who.workspaceId, method: m, url, data: data ?? null, timestamp: Date.now(), status: "PENDING" });
 }
 
-export async function getPendingRequests() {
-  const database = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx    = database.transaction(STORE_NAME, "readonly");
-    const store = tx.objectStore(STORE_NAME);
-    const req   = store.getAll();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror   = () => reject(req.error);
-  });
-}
+export async function getPendingRequests(who) { need(who); return (await getStore().all()).filter(mine(who)).filter((r) => r.status === "PENDING").sort((a, b) => a.id - b.id); }
+export async function getConflicts(who) { need(who); return (await getStore().all()).filter(mine(who)).filter((r) => r.status === "REJECTED").sort((a, b) => a.id - b.id); }
+export async function discardConflict(who, id) { need(who); const row = (await getStore().all()).find((r) => r.id === id); if (row && mine(who)(row) && row.status === "REJECTED") await getStore().remove(id); }
+export async function clearOfflineQueue() { await getStore().clear(); }
 
-export async function deletePendingRequest(id) {
-  const database = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx    = database.transaction(STORE_NAME, "readwrite");
-    const store = tx.objectStore(STORE_NAME);
-    const req   = store.delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror   = () => reject(req.error);
-  });
-}
-
-/**
- * Replay all queued offline requests when connection restores.
- * Called by useOnlineStatus hook.
- */
-export async function replayQueue(clientInstance) {
-  const pending = await getPendingRequests();
-  if (pending.length === 0) return 0;
-
-  let replayed = 0;
+/** Replays this person's waiting edits, oldest first. Returns { replayed, rejected, stopped }. */
+export async function replayQueue(who, client) {
+  const pending = await getPendingRequests(who); let replayed = 0, rejected = 0, stopped = false;
   for (const item of pending) {
     try {
-      await clientInstance.request({
-        method: item.method,
-        url:    item.url,
-        data:   item.data,
-      });
-      await deletePendingRequest(item.id);
-      replayed++;
+      await client.request({ method: item.method, url: item.url, data: item.data, headers: { "X-Workspace-Id": item.workspaceId } });
+      await getStore().remove(item.id); replayed++;
     } catch (e) {
-      console.warn("[OfflineSync] Failed to replay:", item.url, e.message);
+      const status = e?.response?.status;
+      if (!status || status >= 500 || status === 429 || status === 423) { stopped = true; break; }   // no answer, or the server is struggling: try again later, in order
+      await getStore().put({ ...item, status: "REJECTED", rejectedAt: Date.now(), reason: e?.response?.data?.message || e?.response?.data?.error || `The server refused it (${status}).`, httpStatus: status }); rejected++;
     }
   }
-  return replayed;
+  return { replayed, rejected, stopped };
 }
 
-/**
- * Hook: monitors online/offline state and replays queue on reconnect.
- */
-export function useOnlineStatus(clientInstance) {
-  const [online, setOnline] = useState(navigator.onLine);
+/** Watches the connection and replays this person's edits when it returns. */
+export function useOnlineStatus(who, client) {
+  const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [pendingCount, setPendingCount] = useState(0);
-
+  const email = who?.userEmail, ws = who?.workspaceId;
   useEffect(() => {
-    const goOnline = async () => {
-      setOnline(true);
-      const replayed = await replayQueue(clientInstance);
-      if (replayed > 0) {
-        console.log(`[OfflineSync] Replayed ${replayed} queued requests`);
-      }
-      getPendingRequests().then(p => setPendingCount(p.length));
-    };
+    if (!email || !ws) { setPendingCount(0); return undefined; }
+    const me = { userEmail: email, workspaceId: ws };
+    const refresh = () => getPendingRequests(me).then((p) => setPendingCount(p.length)).catch(() => {});
+    const goOnline = async () => { setOnline(true); try { await replayQueue(me, client); } catch { /* try again next time */ } refresh(); };
     const goOffline = () => setOnline(false);
-
-    window.addEventListener("online",  goOnline);
-    window.addEventListener("offline", goOffline);
-    getPendingRequests().then(p => setPendingCount(p.length));
-
-    return () => {
-      window.removeEventListener("online",  goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, [clientInstance]);
-
+    window.addEventListener("online", goOnline); window.addEventListener("offline", goOffline); refresh();
+    return () => { window.removeEventListener("online", goOnline); window.removeEventListener("offline", goOffline); };
+  }, [email, ws, client]);
   return { online, pendingCount };
 }
-
-// Need useState for the hook
-import { useState, useEffect } from "react";

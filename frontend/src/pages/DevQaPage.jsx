@@ -1,3 +1,4 @@
+import { roadmapRows } from "../utils/roadmap";
 import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
@@ -22,9 +23,10 @@ export default function DevQaPage() {
           {me.manager && <Form title="New project" fields={[{ k: "key", label: "Key (2-6 letters)", req: true }, { k: "name", label: "Name", req: true }, { k: "repoUrl", label: "Repository link (https)" }]} submit="Create" busy={busy} onSubmit={(b) => run(() => api.dqAddProject(b), "Project created.")} />}
           {project ? <>
             <label>Project <select value={project.id} onChange={(e) => setPid(e.target.value)}>{projects.map((p) => <option key={p.id} value={p.id}>{p.key} {p.name}</option>)}</select></label>
-            <Tabs tabs={[["issues", "Issues"], ["sprints", "Sprints"], ["releases", "Releases"], ["tests", "Test cases"], ["runs", "Test runs"], ["trace", "Traceability"], ["builds", "Builds and deployments"], ["incidents", "Incidents"], ["env", "Environments and data"], ["metrics", "Quality"]]} value={tab} onChange={setTab} />
+            <Tabs tabs={[["issues", "Issues"], ["sprints", "Sprints"], ["releases", "Releases"], ["roadmap", "Roadmap"], ["tests", "Test cases"], ["runs", "Test runs"], ["trace", "Traceability"], ["builds", "Builds and deployments"], ["incidents", "Incidents"], ["env", "Environments and data"], ["metrics", "Quality"]]} value={tab} onChange={setTab} />
             {tab === "issues" && <Issues project={project} envs={envs} manager={me.manager} />}
             {tab === "sprints" && <Sprints project={project} manager={me.manager} />}
+            {tab === "roadmap" && <Roadmap project={project} />}
             {tab === "releases" && <Releases project={project} manager={me.manager} />}
             {tab === "tests" && <Cases project={project} manager={me.manager} />}
             {tab === "runs" && <Runs project={project} envs={envs} />}
@@ -57,6 +59,27 @@ function Issues({ project, envs, manager }) {
         {(open.commitUrls || []).concat(open.prUrls || []).map((u) => <div key={u}><a href={u} target="_blank" rel="noreferrer">{u}</a></div>)}
         <Table title="History" rows={(open.history || []).map((h, n) => ({ ...h, id: n }))} cols={[["from", "From"], ["to", "To"], ["by", "By"], ["note", "Note"]]} />
         <button className="btn btn-secondary" type="button" onClick={() => setOpen(null)}>Close</button></div>}
+    </div>
+  );
+}
+
+function Roadmap({ project }) {
+  const [s] = usePage(async () => ({ sp: await api.dqSprints(project.id), rl: await api.dqReleases(project.id) }), [project.id]);
+  if (!s.data) return <p>Loading…</p>;
+  const { rows, undated, from, to } = roadmapRows({ sprints: s.data.sp, releases: s.data.rl });
+  return (
+    <div>
+      <p>Sprints and release target dates on one time line{from ? `, ${from} to ${to}` : ""}. Epics are not drawn: they have no start or due dates yet.</p>
+      {rows.length === 0 ? <p>Nothing with dates yet. Add a sprint or give a release a target date.</p> : (
+        <div role="list" aria-label="Roadmap">
+          {rows.map((r, i) => (
+            <div key={i} role="listitem" style={{ position: "relative", height: 28, margin: "4px 0", background: "#f1f5f9", borderRadius: 4 }}>
+              <div title={`${r.kind}: ${r.label} (${r.start}${r.end !== r.start ? ` to ${r.end}` : ""}) ${r.status || ""}`} style={{ position: "absolute", left: `${r.left}%`, width: `${r.width}%`, top: 0, bottom: 0, background: r.kind === "Release" ? "#7c3aed" : "#2563eb", color: "#fff", borderRadius: 4, fontSize: 12, padding: "4px 6px", overflow: "hidden", whiteSpace: "nowrap" }}>{r.kind === "Release" ? "▲ " : ""}{r.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {undated.length > 0 && <p>Not shown (no usable dates): {undated.map((u) => `${u.kind} ${u.label}`).join(", ")}</p>}
     </div>
   );
 }

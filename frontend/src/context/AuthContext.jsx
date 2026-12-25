@@ -1,3 +1,4 @@
+import { clearOfflineQueue } from "../utils/offlineSync";
 import { useState, useEffect, useCallback } from "react";
 import { AuthContext } from "./AuthContext.js";
 import client, { clearAllCache } from "../api/client";
@@ -158,6 +159,8 @@ export function AuthProvider({ children }) {
   };
 
   const logoutUser = () => {
+    // Edits waiting to be sent from this browser must not outlive the sign-in that made them.
+    try { clearOfflineQueue().catch(() => {}); } catch { /* no local storage available */ }
     sessionStorage.removeItem(tabKey("token"));
     sessionStorage.removeItem(tabKey("user"));
     sessionStorage.removeItem(tabKey("activeWorkspace"));

@@ -1,3 +1,4 @@
+import { checkPhone } from "../../utils/regional";
 import { apiErrorMessage } from "../../utils/apiError";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -71,6 +72,7 @@ function EditForm({ person, isSelf, isAdmin, people, onDone, onCancel }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const phoneCheck = checkPhone(f.phone);
 
   const save = async () => {
     setSaving(true); setError("");
@@ -108,7 +110,8 @@ function EditForm({ person, isSelf, isAdmin, people, onDone, onCancel }) {
         </>
       )}
       <label className="pc-field">Work phone
-        <input value={f.phone} maxLength={40} onChange={(e) => set("phone", e.target.value)} placeholder="+91 98765 43210" inputMode="tel" />
+        <input value={f.phone} maxLength={40} onChange={(e) => set("phone", e.target.value)} placeholder="+91 98765 43210" inputMode="tel" aria-invalid={!phoneCheck.ok} />
+        {!phoneCheck.ok && <span role="alert" className="pc-hint" style={{ color: "#b91c1c", fontSize: 12 }}>{phoneCheck.message}</span>}
       </label>
       <label className="pc-field">Location
         <input value={f.location} maxLength={120} onChange={(e) => set("location", e.target.value)} placeholder="e.g. Bengaluru office" />
