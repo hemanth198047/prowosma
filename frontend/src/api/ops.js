@@ -493,6 +493,12 @@ export const pfAssign = (id, b) => pf("post", `/tenants/${encodeURIComponent(id)
 export const pfDeletionRequest = (id, reason) => pf("post", `/tenants/${encodeURIComponent(id)}/deletion-request`, { reason });
 export const pfDeletions = () => pf("get", "/deletions");
 export const pfDeletionAct = (id, act) => pf("post", `/deletions/${id}/${act}`, {});
+export const pfDeletionPreview = (id) => pf("get", `/deletions/${id}/preview`);
+export const pfDeletionExecute = (id, confirm) => pf("post", `/deletions/${id}/execute`, { confirm });
+export const pfRollouts = () => pf("get", "/rollouts");
+export const pfSetRollout = (module, percent) => pf("post", "/rollouts", { module, percent });
+export const workspaceExportPreview = () => client.get("/workspace-data/export/preview").then(unwrap);
+export const workspaceExportDownload = () => client.get("/workspace-data/export", { responseType: "blob" });
 export const pfPlans = () => pf("get", "/plans");
 export const pfSavePlan = (b) => pf("post", "/plans", b);
 export const pfCoupons = () => pf("get", "/coupons");

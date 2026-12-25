@@ -10,6 +10,7 @@ import { getBillingSummary, getPlans, startCheckout, openBillingPortal } from ".
 import { getTeamMembers, updateTeamMember, deleteTeamMember } from "../api/team";
 import { getPendingInvites, sendInvitation, cancelInvitation, resendInvitation } from "../api/invitations";
 import { getProjects } from "../api/projects";
+import { workspaceExportDownload } from "../api/ops";
 import { useRole } from "../hooks/useRole";
 import { apiErrorMessage } from "../utils/apiError";
 import { statusText } from "../utils/statusText";
@@ -1024,6 +1025,35 @@ function DataResidency() {
           {saved?"Saved!":"Save Preference"}
         </button>
       </div>
+      <ExportMyData />
+    </div>
+  );
+}
+
+// ── Export your workspace's data (workspace owner only) ──────────
+function ExportMyData() {
+  const { show:toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const res = await workspaceExportDownload();
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a"); a.href = url; a.download = "workspace-export.zip"; a.click();
+      URL.revokeObjectURL(url);
+      toast("Export downloaded","success");
+    } catch (e) {
+      toast(e?.response?.status === 403 ? "Only the workspace owner can export the workspace's data." : "The export could not be made.","error");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="admin-card">
+      <div className="admin-card-title">Export your data</div>
+      <div className="admin-field-help" style={{marginBottom:"14px"}}>
+        A zip of this workspace's records (one file per kind of record) and the files in your file library. Passwords, secrets, API keys and tokens are left out.
+        Task attachments and meeting recordings are not included. Only the workspace owner can do this, and each export is recorded.
+      </div>
+      <button className="btn-primary" disabled={busy} onClick={download}>{busy ? "Preparing…" : "Download export"}</button>
     </div>
   );
 }

@@ -13,13 +13,14 @@ export default function PlatformPage() {
   return (
     <div className="acc-page">
       <PageHeader title="Platform administration" description="Workspaces, plans, notices and system health for the platform owners. Plans and revenue figures are records and estimates: nothing is charged by this product." />
-      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["owners", "Platform owners"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[["tenants", "Workspaces"], ["plans", "Plans and coupons"], ["metrics", "Metrics"], ["notices", "Notices"], ["health", "Health and performance"], ["owners", "Platform owners"], ["rollouts", "Releases"], ["audit", "Audit"], ["limits", "Limits"]]} value={tab} onChange={setTab} />
       {tab === "tenants" && <Tenants />}
       {tab === "plans" && <Plans />}
       {tab === "metrics" && <Metrics />}
       {tab === "notices" && <Notices />}
       {tab === "health" && <Health />}
       {tab === "owners" && <Owners />}
+      {tab === "rollouts" && <Rollouts />}
       {tab === "audit" && <AuditTab />}
       {tab === "limits" && <LimitsTab />}
     </div>
@@ -37,7 +38,7 @@ function Tenants() {
           {w.status === "SUSPENDED" ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(() => api.pfStatus(w.id, "ACTIVE", ""), "Reactivated.")}>Reactivate</button> : <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const r = window.prompt("Reason for suspending"); if (r && window.confirm(`Suspend ${w.name}? Its users are blocked within about 15 seconds.`)) run(() => api.pfStatus(w.id, "SUSPENDED", r), "Suspended."); }}>Suspend</button>}
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const planKey = window.prompt(`Plan key (${d.p.map((x) => x.id).join(", ")})`); if (!planKey) return; const trialDays = window.prompt("Trial days (0 for none)", "0"); const coupon = window.prompt("Coupon code (optional)") || ""; run(() => api.pfAssign(w.id, { planKey, trialDays, coupon }), "Plan assigned."); }}>Plan</button>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const r = window.prompt("Reason for requesting deletion (a second owner must approve; nothing is deleted)"); if (r) run(() => api.pfDeletionRequest(w.id, r), "Requested."); }}>Request deletion</button></>} />
-      <Table title="Deletion requests (records only)" rows={d.d} cols={[["workspaceId", "Workspace"], ["reason", "Reason"], ["requestedBy", "By"], ["status", "Status"]]} actions={(r) => r.status === "REQUESTED" ? <><button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "approve"), "Approved. Nothing was deleted.")}>Approve</button> <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "reject"), "Rejected.")}>Reject</button></> : null} />
+      <Table title="Deletion requests (records only)" rows={d.d} cols={[["workspaceId", "Workspace"], ["reason", "Reason"], ["requestedBy", "By"], ["status", "Status"]]} actions={(r) => r.status === "REQUESTED" ? <><button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "approve"), "Approved. Nothing was deleted.")}>Approve</button> <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfDeletionAct(r.id, "reject"), "Rejected.")}>Reject</button></> : r.status === "APPROVED_NOT_EXECUTED" ? <><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => { const p = await api.pfDeletionPreview(r.id); window.alert(`Would remove: ${Object.entries(p.records).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing"}\nSwitched on: ${p.deletionEnabled ? "yes" : "no"}. Grace period over: ${p.graceOver ? "yes" : `no, from ${p.eligibleFrom}`}. Workspace suspended: ${p.suspended ? "yes" : "no"}.\nNothing has been deleted.`); }, "")}>Preview</button> <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const c = window.prompt("This permanently deletes the workspace's records. Type the workspace id to confirm."); if (c) run(() => api.pfDeletionExecute(r.id, c), "Deleted."); }}>Delete permanently…</button></> : null} />
     </div>
   );
 }
@@ -105,6 +106,17 @@ function Owners() {
       <p>Platform owners can suspend workspaces, change plans and add other owners. Add only people who run the platform. Owners named in the server setting can only be removed there.</p>
       <Form title="Add a platform owner" fields={[{ k: "email", label: "Sign-in email", req: true }]} submit="Add owner" busy={busy} onSubmit={(b) => run(() => api.pfAddOwner(b.email), "Owner added.")} />
       <Table rows={(s.data || []).map((o) => ({ ...o, id: o.email, sourceLabel: o.source === "SERVER_SETTING" ? "Server setting" : `Added by ${o.addedBy || "an owner"}` }))} cols={[["email", "Email"], ["sourceLabel", "How they became an owner"]]} actions={(o) => o.removable ? <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pfRemoveOwner(o.email), "Owner removed.")}>Remove</button> : null} />
+    </div>
+  );
+}
+function Rollouts() {
+  const [s, reload] = usePage(() => api.pfRollouts());
+  const [run, busy] = useRun(reload);
+  return (
+    <div>
+      <p>Release a module to a share of workspaces. A workspace keeps the same answer as the share rises, and 100% means everyone. Applies within about 15 seconds.</p>
+      <Table rows={(s.data || []).map((r) => ({ ...r, id: r.module }))} cols={[["module", "Module"], ["percent", "Released to (%)"]]}
+        actions={(r) => <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { const v = window.prompt(`Release ${r.module} to what percent of workspaces (0 to 100)?`, String(r.percent)); if (v !== null && v !== "") run(() => api.pfSetRollout(r.module, v), "Saved."); }}>Change</button>} />
     </div>
   );
 }
