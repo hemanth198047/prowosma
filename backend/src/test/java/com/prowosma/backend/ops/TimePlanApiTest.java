@@ -221,7 +221,8 @@ class TimePlanApiTest extends OpsApiTestBase {
         String id = s.get("id").asText();
         owner(post(T + "/focus/" + id + "/stop"), "{}", 404);
         member(post(T + "/focus/" + id + "/stop"), "{\"logTime\":true}", 400);   // started a moment ago: under a minute isn't recorded
-        mongoTemplate.getCollection("time_focus").updateOne(new Document("_id", id), new Document("$set", new Document("startedAt", Date.from(Instant.now().minusSeconds(30 * 60)))));
+        Instant started = Instant.now().minusSeconds(30 * 60);
+        mongoTemplate.getCollection("time_focus").updateOne(new Document("_id", id), new Document("$set", new Document("startedAt", Date.from(started))));
         JsonNode done = member(post(T + "/focus/" + id + "/stop"), "{\"logTime\":true,\"billable\":false}", 200);
         assertThat(done.get("status").asText()).isEqualTo("DONE");
         assertThat(done.get("actualMin").asInt()).isBetween(29, 31);
@@ -234,7 +235,9 @@ class TimePlanApiTest extends OpsApiTestBase {
         member(put(T + "/focus-goal"), "{\"dailyGoalMin\":120}", 200);
         JsonNode mine = member(get(T + "/focus"), null, 200);
         assertThat(mine.get("dailyGoalMin").asInt()).isEqualTo(120);
-        assertThat(mine.get("todayMinutes").asInt()).isBetween(29, 31);
+        // a session is counted on the day it started, so one that began before local midnight is not part of today
+        boolean beganYesterday = started.isBefore(LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+        if (beganYesterday) assertThat(mine.get("todayMinutes").asInt()).isZero(); else assertThat(mine.get("todayMinutes").asInt()).isBetween(29, 31);
         assertThat(mine.get("active").isNull()).isTrue();
     }
 
@@ -400,7 +403,7 @@ class TimePlanApiTest extends OpsApiTestBase {
     }
 
     @Test void entriesListWhatBehindTheTotalsCostingListsProjectsWithNoTimeAndFocusDataStaysOutOfTheExport() throws Exception {
-        LocalDateTime when = LocalDateTime.now().minusHours(1);
+        LocalDateTime when = LocalDate.now().atTime(12, 0);   // a fixed time today, so the test doesn't depend on the hour it runs
         task("t1", "p1", entry(MEMBER, 60, true, when), entry(OWNER, 30, true, when));
         String d = LocalDate.now().toString();
         assertThat(member(get(T + "/entries?from=" + d + "&to=" + d), null, 200)).as("a member sees only their own").hasSize(1);

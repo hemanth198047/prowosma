@@ -1049,8 +1049,8 @@
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
       "status": "IMPLEMENTED_UNVERIFIED",
       "verification": "UNVERIFIED",
-      "evidence": "HrAssets + HrAssetsApiTest (4), HrChecklistApiTest exit-starts-checklist test, Assets.test.jsx, Hr.test.jsx; in-memory Mongo and jsdom only (2026-12-26)",
-      "limitations": "Exit record plus offboarding/clearance checklists. Exit interview added 2026-12-24: one per leaver, HR only, main reason, would recommend/return, comments; the anonymous summary stays hidden below 5 interviews (summary panel on the Workforce page, counts only). Asset register added 2026-12-26: tagged items issued to one person at a time (atomic), returned or retired, with history; HR sees who holds what and a list of items still held by leavers; a person sees their own items; the settlement preview shows the count of unreturned items. Recording an exit can start a chosen OFFBOARDING checklist (the exit stands if the checklist cannot start). Not built: the settlement does not block on unreturned items or deduct their value, no asset depreciation or audits (Part 29 is separate), no automatic reminders to return items, exit clearance is not enforced before settlement, no browser or real MongoDB run."
+      "evidence": "HrAssets, HrPayroll.settlementPreview; HrAssetsApiTest (7), HrChecklistApiTest exit-starts-checklist test, Assets.test.jsx (14), Hr.test.jsx, Payroll.test.jsx; full backend 1,868 tests 0 failures; in-memory Mongo and jsdom only (2026-12-26)",
+      "limitations": "Exit record plus offboarding/clearance checklists. Exit interview added 2026-12-24: one per leaver, HR only, main reason, would recommend/return, comments; the anonymous summary stays hidden below 5 interviews (summary panel on the Workforce page, counts only). Added 2026-12-26 (settlement link and asset register): tagged items issued to one person at a time (atomic), returned or retired, with history; HR sees who holds what and a list of items still held by leavers; a person sees their own items; the settlement preview shows the count of unreturned items. Recording an exit can start a chosen OFFBOARDING checklist (the exit stands if the checklist cannot start). Settlement link: the settlement preview shows open clearance tasks and unreturned items, and a leaver's page shows settled or not (payroll administrators only). Lost items can be retired with a note. There is no resignation request step anywhere in HR (an exit is recorded by HR). Not built: the settlement does not block on unreturned items or open clearance tasks or deduct their value, no asset depreciation or audits (Part 29 is separate), no automatic reminders to return items, exit clearance is not enforced before settlement, no browser or real MongoDB run."
     },
     {
       "id": "HR-009",
@@ -1152,10 +1152,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrHelpdeskApiTest exists; policies/announcements tested earlier in HrApiTest. Not re-run in a browser.",
-      "limitations": "Announcements and policies scoped to everyone, department, location, type or designation; acknowledgment per version. Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn it is, close; visible to the asker and HR only. No assignment to a named HR person, SLA, attachments or e-mail notification."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrHelpdesk, HrHelpdeskAssignmentApiTest (5, mail mocked), HrHelpdeskApiTest (3), Helpdesk.test.jsx (8); in-memory Mongo and jsdom only (2026-12-26)",
+      "limitations": "Announcements and policies scoped to everyone, department, location, type or designation; acknowledgment per version. Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn it is, close; visible to the asker and HR only. Added 2026-12-26: HR can assign a ticket to a named HR person (owner, admin or HR administrator), first-reply targets in hours per category set by HR (due time, overdue flag shown to HR only, based on the first HR reply), up to 5 files per ticket from either side (PDF, Word, text, PNG, JPEG, 10 MB), and email notices that carry no ticket text: the asker is told when HR replies, the assignee when the asker writes or a ticket is assigned to them. Not built: nobody is emailed about unassigned tickets, no reminders for overdue tickets, no resolution-time target (first reply only), no business-hours calendar for targets, no auto-assignment or routing, no browser or real MongoDB run, no real email sent."
     },
     {
       "id": "HR-016",

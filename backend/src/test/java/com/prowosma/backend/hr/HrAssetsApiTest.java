@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** HR-008: company assets issued to people and recovered at exit. */
 class HrAssetsApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_documents", "hr_assets", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_documents", "hr_assets", "hr_checklists", "hr_checklist_tasks", "hr_checklist_templates", "hr_pay_settings", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me, report;
 
@@ -63,7 +63,7 @@ class HrAssetsApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(post(BASE + "/assets"), ownerToken(), workspaceId, "{\"tag\":\"A B\",\"name\":\"x\"}"))).contains("INVALID_TAG");
         assertThat(status(issue(id, me))).isEqualTo(200);
         assertThat(raw(issue(id, report))).as("already issued").contains("NOT_AVAILABLE");
-        assertThat(raw(call(put(BASE + "/assets/" + id + "/retire"), ownerToken(), workspaceId, "{}"))).as("issued items can't be retired").contains("NOT_AVAILABLE");
+        assertThat(raw(call(put(BASE + "/assets/" + id + "/retire"), ownerToken(), workspaceId, "{}"))).as("an item that is out needs a note to be retired").contains("INVALID_TEXT");
         JsonNode held = json(call(get(BASE + "/employees/" + me + "/assets"), memberToken(), workspaceId, null));
         assertThat(held).hasSize(1);
         assertThat(raw(call(get(BASE + "/employees/" + report + "/assets"), memberToken(), workspaceId, null))).as("can't see another person's items").contains("NOT_FOUND");
@@ -103,5 +103,40 @@ class HrAssetsApiTest extends TwoWorkspaceTestBase {
         int ok = 0; for (Future<Integer> f : fs) if (f.get() == 200) ok++;
         ex.shutdown();
         assertThat(ok).isEqualTo(1);
+    }
+
+    @Test void aLostItemIsRecordedAsRetiredWithItsHolderAndANote() throws Exception {
+        String id = asset("LT-5");
+        issue(id, me);
+        JsonNode r = owner(put(BASE + "/assets/" + id + "/retire"), "{\"note\":\"Lost on a trip\"}", 200);
+        assertThat(r.get("status").asText()).isEqualTo("RETIRED");
+        assertThat(r.get("holderEmployeeId").isNull()).isTrue();
+        JsonNode last = r.get("history").get(r.get("history").size() - 1);
+        assertThat(last.get("action").asText()).isEqualTo("RETIRED");
+        assertThat(last.get("note").asText()).isEqualTo("Lost on a trip");
+        assertThat(last.get("person").asText()).contains("Me");
+        assertThat(owner(get(BASE + "/employees/" + me + "/assets"), null, 200)).isEmpty();
+    }
+
+    @Test void aStaleReturnForTheWrongHolderIsRefused() throws Exception {
+        String id = asset("LT-6");
+        issue(id, me);
+        owner(put(BASE + "/assets/" + id + "/return"), "{}", 200);
+        issue(id, report);
+        assertThat(raw(call(put(BASE + "/assets/" + id + "/return"), ownerToken(), workspaceId, "{\"holderEmployeeId\":\"" + me + "\"}"))).contains("HOLDER_CHANGED");
+        assertThat(owner(get(BASE + "/assets/" + id), null, 200).get("status").asText()).isEqualTo("ISSUED");
+        owner(put(BASE + "/assets/" + id + "/return"), "{\"holderEmployeeId\":\"" + report + "\"}", 200);
+    }
+
+    @Test void theSettlementPreviewShowsUnreturnedItemsAndOpenClearanceTasks() throws Exception {
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        String off = owner(post(BASE + "/checklist-templates"), "{\"name\":\"Exit\",\"kind\":\"OFFBOARDING\",\"items\":[{\"title\":\"Return badge\",\"assignee\":\"HR\",\"dueAfterDays\":1},{\"title\":\"Exit chat\",\"assignee\":\"MANAGER\",\"dueAfterDays\":2}]}", 201).get("id").asText();
+        issue(asset("LT-8"), report);
+        owner(post(BASE + "/employees/" + report + "/terminate"), "{\"exitDate\":\"" + java.time.LocalDate.now().minusDays(3) + "\",\"offboardingTemplateId\":\"" + off + "\"}", 200);
+        JsonNode pre = owner(get(BASE + "/payroll/employees/" + report + "/settlement"), null, 200);
+        assertThat(pre.get("unreturnedAssets").asLong()).isEqualTo(1);
+        assertThat(pre.get("offboardingChecklists").asLong()).isEqualTo(1);
+        assertThat(pre.get("openOffboardingTasks").asLong()).isEqualTo(2);
+        assertThat(pre.get("settled").asBoolean()).isFalse();
     }
 }

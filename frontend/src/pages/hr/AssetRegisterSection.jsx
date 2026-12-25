@@ -34,7 +34,7 @@ export default function AssetRegisterSection() {
         <table className="crm-table"><thead><tr><th>Tag</th><th>Name</th><th>Status</th><th>Held by</th><th /></tr></thead>
           <tbody>{rows.map((a) => (
             <tr key={a.id}><td>{a.tag}</td><td>{a.name}</td><td>{a.status.toLowerCase()}</td><td>{a.holderName || ""}</td>
-              <td>{a.status === "ISSUED" && <button className="btn" type="button" onClick={() => act(() => returnAsset(a.id))}>Take back {a.tag}</button>}
+              <td>{a.status === "ISSUED" && <button className="btn" type="button" onClick={() => act(() => returnAsset(a.id, undefined, a.holderEmployeeId))}>Take back {a.tag}</button>}
                 {a.status === "AVAILABLE" && <button className="btn" type="button" onClick={() => act(() => retireAsset(a.id))}>Retire {a.tag}</button>}</td></tr>))}
           </tbody></table>)}
     </section>

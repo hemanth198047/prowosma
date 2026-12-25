@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), listEmployees: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), createEmployee: vi.fn(), getEmployee: vi.fn(),
-  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), getAssetsHeld: vi.fn().mockResolvedValue([]), getAssets: vi.fn().mockResolvedValue([]), getAssetsUnreturned: vi.fn().mockResolvedValue([]), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
+  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), getAssetsHeld: vi.fn().mockResolvedValue([]), getPaySettlement: vi.fn().mockRejectedValue({ response: { status: 403 } }), getAssets: vi.fn().mockResolvedValue([]), getAssetsUnreturned: vi.fn().mockResolvedValue([]), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 

@@ -57,7 +57,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | PAY-003 | Payroll calendars | 3 | 1 | Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting |
 | PAY-018 | Country-specific payroll rules framework | 3 | 1 | Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-o; ruleFor() refuses with RULE_MISSING |
 | UI-010 | Personal density (compact/comfortable), full-screen, favouri | 3 | 1 | Already existed before this batch: dark mode, command palette, breadcrumbs, shortcuts, not; No visual review by browser automation or unslop tooling was run |
-| HR-015 | HR helpdesk, policies and acknowledgment, announcements | 4 | 1 | acknowledgment per version; Helpdesk added 2026-12-24: employee asks HR, threaded replies, status follows whose turn i |
 | PAY-008 | Arrears and payroll revisions of past months | 4 | 1 | Approved payslips are immutable; corrections need a supplementary run Pay revised back to approved months: per-month net di |
 | I18N-010 | Hindi, Telugu, Kannada and Tamil packs (first drafts for com | 4 | 1 | login strings exist in English and Spanish only; most screens are not translated |
 | CRM-011 | Segments, forms, landing pages, journeys, sending e-mail | 8 | 1 | Lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calen; ADDED 2026-12-24: landing pages (a lead form with plain-text headline, body and button tex |

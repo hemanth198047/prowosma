@@ -7,6 +7,7 @@ import ChecklistsSection from "./ChecklistsSection";
 import DocumentsSection from "./DocumentsSection";
 import ContractsSection from "./ContractsSection";
 import EmployeeAssetsSection from "./EmployeeAssetsSection";
+import SettlementStatusSection from "./SettlementStatusSection";
 import ExitInterviewSection from "./ExitInterviewSection";
 import PromotionsSection from "./PromotionsSection";
 import SkillsSection from "./SkillsSection";
@@ -138,6 +139,7 @@ export default function EmployeeView() {
       <ContractsSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       <DocumentsSection employeeId={id} admin={admin} own={own} />
       <EmployeeAssetsSection employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
+      {p.status === "TERMINATED" && admin && <SettlementStatusSection employeeId={id} />}
       <ChecklistsSection key={`cl-${ck}`} employeeId={id} admin={admin} />
       <ExitInterviewSection key={id} employeeId={id} admin={admin} left={p.status === "TERMINATED"} />
       {history && (

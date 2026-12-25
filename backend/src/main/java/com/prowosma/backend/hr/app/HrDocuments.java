@@ -79,10 +79,10 @@ public class HrDocuments {
         catch (java.time.format.DateTimeParseException ex) { throw HrException.invalid("INVALID_EXPIRY", "Enter the expiry date as year-month-day, for example 2027-03-31."); }
     }
 
-    private record Stored(String original, String type, String stored) {}
+    public record Stored(String original, String type, String stored) {}
 
     /** Checks the file (size, name, type allow-list) and writes it to storage. */
-    private Stored storeFile(MultipartFile file) {
+    public Stored storeFile(MultipartFile file) {
         if (file == null || file.isEmpty()) throw HrException.invalid("NO_FILE", "Choose a file to upload.");
         if (file.getSize() > MAX_BYTES) throw HrException.invalid("TOO_LARGE", "Files can be at most 10 MB.");
         String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().replace("\\", "/");
@@ -94,7 +94,7 @@ public class HrDocuments {
         catch (IOException ex) { throw HrException.invalid("UPLOAD_REFUSED", ex.getMessage() == null ? "The file couldn't be stored." : ex.getMessage()); }
     }
 
-    private void discard(String stored) { try { storage.delete(stored); } catch (IOException ignored) { /* nothing more to do */ } }
+    public void discard(String stored) { try { storage.delete(stored); } catch (IOException ignored) { /* nothing more to do */ } }
 
     private String checkedTitle(String title, String original) {
         String t = title == null || title.isBlank() ? original : title.trim();

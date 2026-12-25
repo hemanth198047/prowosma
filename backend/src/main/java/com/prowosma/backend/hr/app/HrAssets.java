@@ -103,23 +103,29 @@ public class HrAssets {
         return view(won, names(c.org()), true);
     }
 
-    public Map<String, Object> giveBack(HrContext.Ctx c, String id, String note) {
+    public Map<String, Object> giveBack(HrContext.Ctx c, String id, String note, String expectedHolder) {
         c.requireAdmin();
         HrAsset a = asset(c, id);
+        if (expectedHolder != null && !expectedHolder.isBlank() && !expectedHolder.equals(a.getHolderEmployeeId())) throw HrException.conflict("HOLDER_CHANGED", "This item is no longer with that person. Reload and check who has it.");
         HrAsset.Entry en = entry("RETURNED", a.getHolderEmployeeId(), c, text(note, 300, false, "Note"));
-        HrAsset won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("ISSUED")),
+        HrAsset won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("ISSUED").and("holderEmployeeId").is(a.getHolderEmployeeId())),
                 new Update().set("status", "AVAILABLE").unset("holderEmployeeId").unset("issuedOn").push("log", en), FindAndModifyOptions.options().returnNew(true), HrAsset.class);
-        if (won == null) throw HrException.conflict("NOT_ISSUED", "This asset isn't issued to anyone.");
+        if (won == null) throw HrException.conflict("NOT_ISSUED", "This asset isn't issued to anyone, or it was just handed to someone else.");
         return view(won, names(c.org()), true);
     }
 
-    /** Takes an item out of use (lost, written off, sold). Only an item that is back in stock can be retired. */
+    /**
+     * Takes an item out of use (lost, written off, sold). An item that is out with someone can be retired too, so a lost laptop is recorded as lost
+     * rather than as returned; that needs a note, and the log keeps who held it.
+     */
     public Map<String, Object> retire(HrContext.Ctx c, String id, String note) {
         c.requireAdmin();
-        asset(c, id);
-        HrAsset.Entry en = entry("RETIRED", null, c, text(note, 300, false, "Note"));
-        HrAsset won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("AVAILABLE")), new Update().set("status", "RETIRED").push("log", en), FindAndModifyOptions.options().returnNew(true), HrAsset.class);
-        if (won == null) throw HrException.conflict("NOT_AVAILABLE", "Take it back from the person first; only an item in stock can be retired.");
+        HrAsset a = asset(c, id);
+        String why = text(note, 300, "ISSUED".equals(a.getStatus()), "A note saying what happened to it");
+        HrAsset.Entry en = entry("RETIRED", a.getHolderEmployeeId(), c, why);
+        HrAsset won = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is(a.getStatus()).and("holderEmployeeId").is(a.getHolderEmployeeId())),
+                new Update().set("status", "RETIRED").unset("holderEmployeeId").unset("issuedOn").push("log", en), FindAndModifyOptions.options().returnNew(true), HrAsset.class);
+        if (won == null) throw HrException.conflict("CHANGED", "This asset was changed by someone else. Reload and try again.");
         return view(won, names(c.org()), true);
     }
 
@@ -141,15 +147,11 @@ public class HrAssets {
     public List<Map<String, Object>> unreturned(HrContext.Ctx c) {
         c.requireAdmin();
         Map<String, String> n = names(c.org());
+        Set<String> left = new HashSet<>();
+        for (HrEmployee e : mongo.find(Query.query(org(c.org()).and("status").is("TERMINATED")), HrEmployee.class)) left.add(e.getId());
         List<Map<String, Object>> out = new ArrayList<>();
-        for (HrAsset a : mongo.find(Query.query(org(c.org()).and("status").is("ISSUED")).with(Sort.by("tag")).limit(2000), HrAsset.class)) {
-            String holder = n.get(a.getHolderEmployeeId());
-            if (holder != null && holder.endsWith("(left)")) out.add(view(a, n, false));
-        }
+        for (HrAsset a : mongo.find(Query.query(org(c.org()).and("status").is("ISSUED")).with(Sort.by("tag")).limit(2000), HrAsset.class))
+            if (left.contains(a.getHolderEmployeeId())) out.add(view(a, n, false));
         return out;
-    }
-
-    public long unreturnedCount(String org, String employeeId) {
-        return mongo.count(Query.query(org(org).and("holderEmployeeId").is(employeeId).and("status").is("ISSUED")), HrAsset.class);
     }
 }

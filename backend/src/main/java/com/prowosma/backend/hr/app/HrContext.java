@@ -57,4 +57,14 @@ public class HrContext {
         HrEmployee own = mongo.findOne(Query.query(Criteria.where("organizationId").is(org).and("workEmail").is(e)), HrEmployee.class);
         return new Ctx(org, e, admin, own == null ? null : own.getId(), "OWNER".equals(role) || "ADMIN".equals(role));
     }
+
+    /** Whether this email belongs to a workspace owner, a workspace admin or an HR administrator: someone who may be handed an HR task. */
+    public boolean isAdminEmail(String org, String email) {
+        if (email == null || email.isBlank()) return false;
+        String e = email.trim().toLowerCase(java.util.Locale.ROOT);
+        Optional<Workspace> ws = workspaces.findById(org);
+        if (ws.isPresent() && e.equalsIgnoreCase(ws.get().getOwnerEmail())) return true;
+        if (members.findAllByEmailAndOrganizationId(e, org).stream().anyMatch((m) -> "ADMIN".equals(m.getRole()) || "OWNER".equals(m.getRole()))) return true;
+        return mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("email").is(e).and("role").is("HR_ADMIN")), HrMemberRole.class);
+    }
 }

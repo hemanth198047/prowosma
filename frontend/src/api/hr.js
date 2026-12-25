@@ -300,7 +300,13 @@ export const getAssets = (status) => client.get("/hr/assets", { params: status ?
 export const createAsset = (body) => client.post("/hr/assets", body).then(unwrap);
 export const getAsset = (id) => client.get(`/hr/assets/${id}`).then(unwrap);
 export const issueAsset = (id, employeeId, note) => client.put(`/hr/assets/${id}/issue`, { employeeId, note }).then(unwrap);
-export const returnAsset = (id, note) => client.put(`/hr/assets/${id}/return`, { note }).then(unwrap);
+export const returnAsset = (id, note, holderEmployeeId) => client.put(`/hr/assets/${id}/return`, { note, holderEmployeeId }).then(unwrap);
 export const retireAsset = (id, note) => client.put(`/hr/assets/${id}/retire`, { note }).then(unwrap);
 export const getAssetsHeld = (employeeId) => client.get(`/hr/employees/${employeeId}/assets`).then(unwrap);
 export const getAssetsUnreturned = () => client.get("/hr/assets/unreturned").then(unwrap);
+
+export const assignHelpdesk = (id, assigneeEmail) => client.put(`/hr/helpdesk/${id}/assign`, { assigneeEmail }).then(unwrap);
+export const getHelpdeskSla = () => client.get("/hr/helpdesk-sla").then(unwrap);
+export const saveHelpdeskSla = (hoursByCategory) => client.put("/hr/helpdesk-sla", { hoursByCategory }).then(unwrap);
+export const attachHelpdeskFile = (id, file) => { const form = new FormData(); form.append("file", file); return client.post(`/hr/helpdesk/${id}/attachments`, form).then(unwrap); };
+export const downloadHelpdeskFile = (id, fileId) => client.get(`/hr/helpdesk/${id}/attachments/${fileId}`, { responseType: "blob" }).then((r) => r.data);

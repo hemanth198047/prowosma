@@ -1268,6 +1268,11 @@ public class HrPayroll {
             if (!approved && (a != null && a.getEffectiveFrom().compareTo(ym.atEndOfMonth().toString()) <= 0)) unpaid.add(ym.toString());
         }
         m.put("monthsNotYetApproved", unpaid);
+        long openTasks = 0, lists = 0;
+        for (com.prowosma.backend.hr.model.HrChecklist cl : mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId).and("kind").is("OFFBOARDING").and("cancelled").is(false)), com.prowosma.backend.hr.model.HrChecklist.class)) {
+            lists++; openTasks += mongo.count(Query.query(org(c.org()).and("checklistId").is(cl.getId()).and("done").is(false)), com.prowosma.backend.hr.model.HrChecklistTask.class);
+        }
+        m.put("offboardingChecklists", lists); m.put("openOffboardingTasks", openTasks);
         m.put("unreturnedAssets", mongo.count(Query.query(org(c.org()).and("holderEmployeeId").is(employeeId).and("status").is("ISSUED")), com.prowosma.backend.hr.model.HrAsset.class));
         m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));

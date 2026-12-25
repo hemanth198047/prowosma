@@ -226,6 +226,17 @@ public class HrController {
     @PostMapping("/self/change-requests/{id}/cancel") public Map<String, Object> cancelChange(Authentication a, @PathVariable String id) { return self.cancel(ctx(a), id); }
     @PostMapping("/self/change-requests/{id}/approve") public Map<String, Object> approveChange(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return self.decide(ctx(a), id, true, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/self/change-requests/{id}/reject") public Map<String, Object> rejectChange(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return self.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PutMapping("/helpdesk/{id}/assign") public Map<String, Object> helpdeskAssign(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return helpdesk.assign(ctx(a), id, b.get("assigneeEmail") == null ? null : String.valueOf(b.get("assigneeEmail"))); }
+    @GetMapping("/helpdesk-sla") public Map<String, Object> helpdeskSla(Authentication a) { return helpdesk.sla(ctx(a)); }
+    @PutMapping("/helpdesk-sla") public Map<String, Object> saveHelpdeskSla(Authentication a, @RequestBody Map<String, Object> b) { return helpdesk.saveSla(ctx(a), b); }
+    @PostMapping(value = "/helpdesk/{id}/attachments", consumes = "multipart/form-data") public Map<String, Object> helpdeskAttach(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) { return helpdesk.attach(ctx(a), id, file); }
+    @GetMapping("/helpdesk/{id}/attachments/{fileId}")
+    public ResponseEntity<org.springframework.core.io.InputStreamResource> helpdeskDownload(Authentication a, @PathVariable String id, @PathVariable String fileId) {
+        com.prowosma.backend.hr.app.HrHelpdesk.Download d = helpdesk.download(ctx(a), id, fileId);
+        String safe = d.name().replaceAll("[^A-Za-z0-9._ -]", "_");
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
+    }
     @PostMapping("/helpdesk/{id}/close") public Map<String, Object> helpdeskClose(Authentication a, @PathVariable String id) { return helpdesk.close(ctx(a), id); }
     @PostMapping("/disciplinary") public ResponseEntity<Map<String, Object>> createDisciplinary(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(discipline.create(ctx(a), b)); }
     @GetMapping("/disciplinary") public List<Map<String, Object>> disciplinary(Authentication a, @RequestParam(required = false) String employeeId) { return discipline.list(ctx(a), employeeId); }
@@ -283,7 +294,7 @@ public class HrController {
     @GetMapping("/assets/unreturned") public List<Map<String, Object>> unreturnedAssets(Authentication a) { return assets.unreturned(ctx(a)); }
     @GetMapping("/assets/{id}") public Map<String, Object> oneAsset(Authentication a, @PathVariable String id) { return assets.one(ctx(a), id); }
     @PutMapping("/assets/{id}/issue") public Map<String, Object> issueAsset(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return assets.issue(ctx(a), id, b.get("employeeId") == null ? null : String.valueOf(b.get("employeeId")), b.get("note") == null ? null : String.valueOf(b.get("note"))); }
-    @PutMapping("/assets/{id}/return") public Map<String, Object> returnAsset(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return assets.giveBack(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PutMapping("/assets/{id}/return") public Map<String, Object> returnAsset(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return assets.giveBack(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note")), b == null || b.get("holderEmployeeId") == null ? null : String.valueOf(b.get("holderEmployeeId"))); }
     @PutMapping("/assets/{id}/retire") public Map<String, Object> retireAsset(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return assets.retire(ctx(a), id, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @GetMapping("/employees/{id}/assets") public List<Map<String, Object>> assetsHeld(Authentication a, @PathVariable String id) { return assets.heldBy(ctx(a), id); }
     @GetMapping("/documents/expiring") public List<Map<String, Object>> expiringDocuments(Authentication a, @RequestParam(defaultValue = "60") int days) { return docs.expiring(ctx(a), days); }

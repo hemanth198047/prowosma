@@ -20,9 +20,19 @@ public class HrHelpdeskTicket {
     private String subject;
     /** OPEN (waiting for HR), ANSWERED (waiting for the employee), CLOSED. */
     private String status = "OPEN";
+    /** The HR person looking after it (an email), or null. */
+    private String assigneeEmail;
+    /** When HR should first reply, from the workspace's response target for the category; null when none is set. */
+    private Instant dueAt;
+    private Instant firstResponseAt;
     private List<Message> messages = new ArrayList<>();
+    /** Files either side added to the ticket (at most 5). The stored name never leaves the server. */
+    private List<Attachment> attachments = new ArrayList<>();
     private Instant createdAt;
     private Instant updatedAt;
+
+    @Data
+    public static class Attachment { private String id; private String by; private boolean fromHr; private String name; private String contentType; private long size; private String storedName; private Instant at; }
 
     @Data
     public static class Message { private String by; private boolean fromHr; private String text; private Instant at; }
