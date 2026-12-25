@@ -60,7 +60,7 @@ function usePickers(want = { projects: true, people: true, tasks: false }) {
   const [p, setP] = useState({ projects: [], people: [], tasks: [] });
   useEffect(() => {
     let live = true;
-    Promise.all([want.projects ? getProjects().then(unwrapList).catch(() => []) : [], want.people ? getTeamMembers().then(unwrapList).catch(() => []) : [], want.tasks ? getTasks().then(unwrapList).catch(() => []) : []])
+    Promise.all([want.projects ? getProjects({ size: 200 }).then(unwrapList).catch(() => []) : [], want.people ? getTeamMembers().then(unwrapList).catch(() => []) : [], want.tasks ? getTasks({ size: 200 }).then(unwrapList).catch(() => []) : []])
       .then(([projects, people, tasks]) => { if (live) setP({ projects: Array.isArray(projects) ? projects : [], people: Array.isArray(people) ? people : [], tasks: Array.isArray(tasks) ? tasks : [] }); });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

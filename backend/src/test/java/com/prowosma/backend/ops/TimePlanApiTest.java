@@ -20,6 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /** TIM-010 beyond the weekly timesheet: rounding, rates, costing, budgets, invoices from time, capacity forecast with leave, balancing, corrections, focus sessions, recurring appointments. */
 class TimePlanApiTest extends OpsApiTestBase {
+    @org.springframework.beans.factory.annotation.Autowired com.prowosma.backend.repository.WorkspaceConfigRepository configs;
     static final String T = "/api/timeplan";
     static final String OWNER = "owner@test.com", MEMBER = "member@test.com";
 
@@ -413,5 +414,42 @@ class TimePlanApiTest extends OpsApiTestBase {
         member(put(T + "/day-plan?date=" + d), "{\"items\":[{\"text\":\"private\",\"plannedMin\":5}]}", 200);
         JsonNode counts = owner(get("/api/workspace-data/export/preview"), null, 200);
         assertThat(counts.toString()).doesNotContain("time_focus").doesNotContain("time_dayplans");
+    }
+
+    @Test void ownersKeepTheirInvoicesWhenTheScheduleModuleIsSwitchedOff() throws Exception {
+        rate(MEMBER, "60", "0");
+        task("t1", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        var cfg = configs.findByWorkspaceId(workspaceId).orElseGet(() -> { var n = new com.prowosma.backend.model.WorkspaceConfig(); n.setWorkspaceId(workspaceId); return n; });
+        cfg.getFeatureFlags().put("schedule", false); configs.save(cfg);
+        try {
+            owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200);
+            assertThat(owner(get("/api/time/invoices"), null, 200).get("data")).hasSize(1);
+            assertThat(call(get("/api/time/invoices"), memberToken(), workspaceId, null).getResponse().getStatus()).isEqualTo(403);
+        } finally { cfg.getFeatureFlags().remove("schedule"); configs.save(cfg); }
+    }
+
+    @Test void invoiceNumbersContinueAfterTheHighestExistingEvenWhenTheCounterIsGoneAndThereAreGaps() throws Exception {
+        rate(MEMBER, "60", "0");
+        for (int k = 1; k <= 3; k++) {
+            task("n" + k, "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+            assertThat(owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200).get("invoiceNumber").asText()).isEqualTo(String.format("INV-%04d", k));
+        }
+        String second = null; for (JsonNode inv : owner(get("/api/time/invoices"), null, 200).get("data")) if (inv.get("invoiceNumber").asText().equals("INV-0002")) second = inv.get("id").asText();
+        owner(delete("/api/time/invoices/" + second), null, 200);
+        mongoTemplate.getCollection("counters").deleteMany(new Document());   // as after a restore of older data
+        task("n4", "p1", entry(MEMBER, 60, true, LocalDateTime.now().minusHours(1)));
+        assertThat(owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200).get("invoiceNumber").asText()).as("two invoices remain but the highest is 3").isEqualTo("INV-0004");
+    }
+
+    @Test void theTimeReportAndCostingAgreeWithInvoicesOnRatesAndRounding() throws Exception {
+        rate(MEMBER, "100", "0");
+        owner(put(T + "/policy"), "{\"roundingMode\":\"UP\",\"incrementMin\":15}", 200);
+        task("t1", "p1", entry(MEMBER, 10, true, LocalDateTime.now().minusHours(1)), entry(MEMBER, 30, false, LocalDateTime.now().minusHours(1)));
+        JsonNode rep = owner(get("/api/time/report?projectId=p1"), null, 200);
+        assertThat(rep.get("totalAmount").decimalValue()).as("10 minutes bill as 15 at 100 an hour; non-billable time is not money").isEqualByComparingTo("25.00");
+        JsonNode cost = owner(get(T + "/costing?projectId=p1"), null, 200).get(0);
+        assertThat(cost.get("billableValue").decimalValue()).isEqualByComparingTo("25.00");
+        assertThat(cost.get("uncostedMinutes").asInt()).as("nobody has a cost rate, so margin is overstated and says so").isEqualTo(40);
+        assertThat(owner(post("/api/time/invoices/generate"), "{\"projectId\":\"p1\"}", 200).get("subtotal").decimalValue()).isEqualByComparingTo("25.00");
     }
 }

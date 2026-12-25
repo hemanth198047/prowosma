@@ -28,12 +28,12 @@ export function BookingPage() {
     <form onSubmit={async (e) => { e.preventDefault(); setError(""); try { setDone(await bookSlot(publicId, { start: pick, ...f, ...(repeat > 1 ? { repeatWeeks: repeat } : {}) })); } catch (x) { setError(apiErrorMessage(x, "That didn't go through.")); } }}>
       <h1>{page.name}</h1><p>{page.durationMin} minutes{page.description ? `. ${page.description}` : ""}</p>
       {slots.length === 0 ? <p>No times are available right now.</p> : Object.entries(byDay).map(([d, list]) => (
-        <fieldset key={d}><legend>{d}</legend>{list.map((s) => <label key={s} style={{ marginRight: 12 }}><input type="radio" name="slot" required checked={pick === s} onChange={() => setPick(s)} /> {new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</label>)}</fieldset>))}
+        <fieldset key={d}><legend>{d}</legend>{list.map((s) => <label key={s} style={{ marginRight: 12 }}><input type="radio" name="slot" required checked={pick === s} onChange={() => { setPick(s); setRepeat(1); }} /> {new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</label>)}</fieldset>))}
       {slots.length > 0 && <>
         <label>Your name<input required maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Your email<input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
         <label>Anything to add<input maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-        <label>Repeat<select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))}><option value={1}>Just once</option>{[2, 3, 4, 6, 8, 12].map((n) => <option key={n} value={n}>Every week for {n} weeks</option>)}</select></label>
+        <label>Repeat<select value={repeat} onChange={(e) => setRepeat(Number(e.target.value))}><option value={1}>Just once</option>{[2, 3, 4, 6, 8, 12].filter((n) => !pick || new Date(pick).getTime() + 7 * (n - 1) * 864e5 <= Date.now() + page.maxDaysAhead * 864e5).map((n) => <option key={n} value={n}>Every week for {n} weeks</option>)}</select></label>
         {error && <p role="alert">{error}</p>}
         <button className="btn" type="submit" disabled={!pick}>Book</button></>}
     </form>

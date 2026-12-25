@@ -67,10 +67,12 @@ public class InvoiceFromTime {
             Criteria c = Criteria.where("organizationId").is(org).and("timeLogs").elemMatch(Criteria.where("billable").is(true).and("invoiceId").is(null));
             if (projectId != null) c = c.and("projectId").is(projectId);
             List<Task> ts = mongo.find(Query.query(c).limit(5000), Task.class);
-            Map<String, Invoice.InvoiceLineItem> lines = new LinkedHashMap<>(); Map<String, int[]> raw = new HashMap<>(); BigDecimal subtotal = BigDecimal.ZERO; long unrated = 0; List<Object[]> picked = new ArrayList<>();
+            Map<String, Invoice.InvoiceLineItem> lines = new LinkedHashMap<>(); Map<String, int[]> raw = new HashMap<>(); BigDecimal subtotal = BigDecimal.ZERO; long unrated = 0; List<Object[]> picked = new ArrayList<>();   // task, log, index in the task
+            
             for (Task t : ts) {
                 if (t.getTimeLogs() == null) continue;
-                for (TimeLog l : t.getTimeLogs()) {
+                for (int li0 = 0; li0 < t.getTimeLogs().size(); li0++) {
+                    TimeLog l = t.getTimeLogs().get(li0); final int idx = li0;
                     if (!l.isBillable() || l.getInvoiceId() != null || l.getMinutes() <= 0) continue;
                     if ((from != null && l.getLoggedAt().isBefore(from)) || (to != null && !l.getLoggedAt().isBefore(to))) continue;
                     BigDecimal r0 = TimePlanService.rateFor(l.getHourlyRate(), l.getLoggedBy(), rates); final BigDecimal rate = r0.signum() == 0 ? typedRate : r0;
@@ -78,7 +80,7 @@ public class InvoiceFromTime {
                     if (rate.signum() == 0) { unrated += bm; continue; }
                     String key = t.getId() + "|" + l.getLoggedBy() + "|" + rate.toPlainString();
                     Invoice.InvoiceLineItem li = lines.computeIfAbsent(key, k -> { Invoice.InvoiceLineItem x = new Invoice.InvoiceLineItem(); x.setTaskTitle(t.getTitle()); x.setDescription("Time logged: " + t.getTitle()); x.setLoggedBy(l.getLoggedBy()); x.setHourlyRate(rate.doubleValue()); return x; });
-                    li.setMinutes(li.getMinutes() + bm); raw.computeIfAbsent(key, k -> new int[1])[0] += l.getMinutes(); picked.add(new Object[]{t, l});
+                    li.setMinutes(li.getMinutes() + bm); raw.computeIfAbsent(key, k -> new int[1])[0] += l.getMinutes(); picked.add(new Object[]{t, l, idx});
                 }
             }
             if (unrated > 0) throw bad(HttpStatus.UNPROCESSABLE_CONTENT, unrated + " billable minutes have no rate. Set a billing rate for the person, or type an hourly rate for this invoice.");
@@ -95,19 +97,27 @@ public class InvoiceFromTime {
             inv.setInvoiceNumber(nextNumber(org)); inv.setCurrency(cur);
             inv.setSubtotal(subtotal.doubleValue()); inv.setTaxAmount(tax.doubleValue()); inv.setTotal(subtotal.add(tax).doubleValue());
             Invoice saved = invoices.save(inv);
-            try {
-                Set<Task> touched = new LinkedHashSet<>(); for (Object[] pl : picked) { ((TimeLog) pl[1]).setInvoiceId(saved.getId()); touched.add((Task) pl[0]); }
-                for (Task t : touched) tasks.save(t);
-            } catch (RuntimeException e) { release(org, saved.getId()); invoices.deleteById(saved.getId()); throw e; }
+            // Stamp each entry with a targeted update that only matches the same entry, still unstamped. If anything changed since it was read, undo and stop.
+            List<Object[]> stamped = new ArrayList<>();
+            for (Object[] pl : picked) {
+                Task t = (Task) pl[0]; TimeLog l = (TimeLog) pl[1]; int i = (int) pl[2];
+                var r = mongo.updateFirst(Query.query(Criteria.where("_id").is(t.getId()).and("organizationId").is(org).and("timeLogs." + i + "._id").is(l.getId()).and("timeLogs." + i + ".invoiceId").is(null)),
+                        new Update().set("timeLogs." + i + ".invoiceId", saved.getId()), Task.class);
+                if (r.getModifiedCount() == 0) { release(org, saved.getId()); invoices.deleteById(saved.getId()); throw bad(HttpStatus.CONFLICT, "Time entries changed while the invoice was being made. Nothing was invoiced; try again."); }
+                stamped.add(pl);
+            }
             return saved;
         } finally { mongo.remove(Query.query(Criteria.where("_id").is(lockId)), "time_invoice_locks"); }
     }
 
     /** Numbers come from a counter, never from a count of existing invoices, so deleting a draft can't make a number repeat. */
     public String nextNumber(String org) {
-        mongo.upsert(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().setOnInsert("seq", invoices.countByOrganizationId(org)), "counters");
-        Document d = mongo.findAndModify(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().inc("seq", 1),
-                FindAndModifyOptions.options().returnNew(true), Document.class, "counters");
+        long highest = 0;
+        for (Invoice i : invoices.findByOrganizationId(org)) { String n = i.getInvoiceNumber() == null ? "" : i.getInvoiceNumber().replaceAll("\\D", ""); if (!n.isEmpty() && n.length() < 12) highest = Math.max(highest, Long.parseLong(n)); }
+        mongo.upsert(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().setOnInsert("seq", highest).set("organizationId", org), "counters");
+        // a counter that fell behind the invoices that exist (older data, restores) is moved up first
+        mongo.updateFirst(Query.query(Criteria.where("_id").is("invoice:" + org).and("seq").lt(highest)), new Update().set("seq", highest), "counters");
+        Document d = mongo.findAndModify(Query.query(Criteria.where("_id").is("invoice:" + org)), new Update().inc("seq", 1), FindAndModifyOptions.options().returnNew(true), Document.class, "counters");
         return "INV-" + String.format("%04d", ((Number) d.get("seq")).longValue());
     }
 
@@ -145,10 +155,10 @@ public class InvoiceFromTime {
     }
 
     private void release(String org, String invoiceId) {
-        for (Task t : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("timeLogs.invoiceId").is(invoiceId)), Task.class)) {
-            for (TimeLog l : t.getTimeLogs()) if (invoiceId.equals(l.getInvoiceId())) l.setInvoiceId(null);
-            tasks.save(t);
-        }
+        for (Task t : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("timeLogs.invoiceId").is(invoiceId)), Task.class))
+            for (int i = 0; i < t.getTimeLogs().size(); i++)
+                if (invoiceId.equals(t.getTimeLogs().get(i).getInvoiceId()))
+                    mongo.updateFirst(Query.query(Criteria.where("_id").is(t.getId()).and("timeLogs." + i + ".invoiceId").is(invoiceId)), new Update().set("timeLogs." + i + ".invoiceId", null), Task.class);
     }
 
     public Invoice mine(String org, String id) { return invoices.findById(id).filter(i -> org.equals(i.getOrganizationId())).orElseThrow(() -> bad(HttpStatus.NOT_FOUND, "Invoice not found.")); }

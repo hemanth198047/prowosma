@@ -235,10 +235,11 @@ public class TimePlanService {
         Map<String, Object[]> by = new TreeMap<>(); // minutes, billable minutes (rounded), value, cost, unrated minutes
         for (Document d : logs(c, projectId, LocalDate.of(2000, 1, 1).atStartOfDay(), LocalDate.of(2100, 1, 1).atStartOfDay())) {
             String pid = d.get("projectId") == null ? "(no project)" : String.valueOf(d.get("projectId"));
-            Object[] r = by.computeIfAbsent(pid, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L});
+            Object[] r = by.computeIfAbsent(pid, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0L});
             int m = mins(d); String w = who(d); TimeRate tr = rates.get(w);
             r[0] = (Long) r[0] + m;
             r[3] = ((BigDecimal) r[3]).add(amount(tr == null ? BigDecimal.ZERO : tr.getCostRate(), m));
+            if (tr == null || tr.getCostRate().signum() == 0) r[5] = (Long) r[5] + m;
             if (Boolean.TRUE.equals(d.get("billable"))) {
                 int bm = billed(p, m); BigDecimal rate = rateFor(d.get("rate") == null ? 0 : ((Number) d.get("rate")).doubleValue(), w, rates);
                 r[1] = (Long) r[1] + bm; r[2] = ((BigDecimal) r[2]).add(amount(rate, bm)); if (rate.signum() == 0) r[4] = (Long) r[4] + bm;
@@ -246,15 +247,15 @@ public class TimePlanService {
         }
         Map<String, TimeBudget> budgets = new HashMap<>();
         for (TimeBudget t : mongo.find(Query.query(org(c)), TimeBudget.class)) budgets.put(t.getProjectId(), t);
-        if (projectId == null) for (org.bson.Document pr : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())).limit(500), org.bson.Document.class, "projects")) by.computeIfAbsent(String.valueOf(pr.get("_id")), k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L});
-        if (projectId != null) by.computeIfAbsent(projectId, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L});
-        for (String id : budgets.keySet()) if (projectId == null) by.computeIfAbsent(id, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L});
+        if (projectId == null) for (org.bson.Document pr : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())).limit(500), org.bson.Document.class, "projects")) by.computeIfAbsent(String.valueOf(pr.get("_id")), k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0L});
+        if (projectId != null) by.computeIfAbsent(projectId, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0L});
+        for (String id : budgets.keySet()) if (projectId == null) by.computeIfAbsent(id, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0L});
         List<Map<String, Object>> out = new ArrayList<>();
         by.forEach((pid, r) -> {
             BigDecimal value = (BigDecimal) r[2], cost = (BigDecimal) r[3];
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("projectId", pid); m.put("projectName", projects.findById(pid).filter(x -> c.org().equals(x.getOrganizationId())).map(x -> x.getName()).orElse(pid));
-            m.put("minutes", r[0]); m.put("billableMinutes", r[1]); m.put("billableValue", value); m.put("cost", cost); m.put("margin", value.subtract(cost)); m.put("unratedBillableMinutes", r[4]);
+            m.put("minutes", r[0]); m.put("billableMinutes", r[1]); m.put("billableValue", value); m.put("cost", cost); m.put("margin", value.subtract(cost)); m.put("unratedBillableMinutes", r[4]); m.put("uncostedMinutes", r[5]);
             TimeBudget t = budgets.get(pid);
             if (t != null) {
                 double pm = t.getBudgetMinutes() > 0 ? 100.0 * (Long) r[0] / t.getBudgetMinutes() : 0, pa = t.getBudgetAmount().signum() > 0 ? value.multiply(BigDecimal.valueOf(100)).divide(t.getBudgetAmount(), 1, RoundingMode.HALF_UP).doubleValue() : 0;

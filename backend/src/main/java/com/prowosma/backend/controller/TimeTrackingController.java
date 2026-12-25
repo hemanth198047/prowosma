@@ -25,14 +25,21 @@ public class TimeTrackingController {
     private final InvoiceRepository     invoiceRepository;
     private final WorkspaceContext      workspaceContext;
     private final InvoiceFromTime       invoiceFromTime;
-    private final com.prowosma.backend.ops.OpsContext opsContext;
+    private final com.prowosma.backend.repository.WorkspaceRepository workspaceRepository;
+    private final com.prowosma.backend.timeplan.TimePlanService timePlan;
 
     /** Invoices carry hourly rates and amounts: only people whose profile may see financials. */
     private void requireMoney(Authentication auth) {
         boolean ok;
-        try { ok = visibility.current().has(com.prowosma.backend.access.AccessConstants.CAP_VIEW_FINANCIALS) && opsContext.of(auth.getName(), com.prowosma.backend.schedule.ScheduleService.MODULE).manager(); }
-        catch (com.prowosma.backend.ops.OpsException e) { ok = false; }
-        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Invoices are for workspace admins and time managers.");
+        String ws = workspaceContext.getWorkspaceId(), email = auth.getName();
+        boolean financials = visibility.current().has(com.prowosma.backend.access.AccessConstants.CAP_VIEW_FINANCIALS);
+        if (!financials) ok = false;
+        else if (visibility.isRestricted()) ok = true;   // an access profile that includes financials was given on purpose
+        else {
+            boolean owner = workspaceRepository.findById(ws).map(w -> email.equalsIgnoreCase(w.getOwnerEmail())).orElse(false);
+            ok = owner || teamMemberRepository.findAllByEmailAndOrganizationId(email, ws).stream().anyMatch(m -> "ADMIN".equals(m.getRole()) || "OWNER".equals(m.getRole()));
+        }
+        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Invoices are for workspace owners and admins, and profiles that include financials.");
     }
 
     // ── Workspace-wide time report ────────────────────────────
@@ -54,6 +61,7 @@ public class TimeTrackingController {
         // hourly rates and amounts are money: shown only to people whose profile may see financials
         final boolean money = visibility.current().has(com.prowosma.backend.access.AccessConstants.CAP_VIEW_FINANCIALS);
 
+        var policy = timePlan.policy(orgId); var rates = timePlan.rates(orgId);
         // Flatten all time logs with task/project context
         List<Map<String, Object>> entries = new ArrayList<>();
         for (Task task : tasks) {
@@ -72,8 +80,10 @@ public class TimeTrackingController {
                 e.put("hours",       Math.round(tl.getMinutes() / 60.0 * 100.0) / 100.0);
                 e.put("description", tl.getDescription());
                 e.put("billable",    tl.isBillable());
-                e.put("hourlyRate",  money ? tl.getHourlyRate() : 0.0);
-                e.put("amount",      money ? Math.round(tl.getMinutes() / 60.0 * tl.getHourlyRate() * 100.0) / 100.0 : 0.0);
+                // the same figure invoices and costing use: billable time only, after the rounding rule, at the entry's rate or the person's billing rate
+                var rate = com.prowosma.backend.timeplan.TimePlanService.rateFor(tl.getHourlyRate(), tl.getLoggedBy(), rates);
+                e.put("hourlyRate",  money ? rate.doubleValue() : 0.0);
+                e.put("amount",      money && tl.isBillable() ? com.prowosma.backend.timeplan.TimePlanService.amount(rate, timePlan.billed(policy, tl.getMinutes())).doubleValue() : 0.0);
                 e.put("loggedBy",    tl.getLoggedBy());
                 e.put("loggedAt",    tl.getLoggedAt());
                 e.put("taskId",      task.getId());

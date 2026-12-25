@@ -2,6 +2,8 @@ import { Clock } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { addTimeLog, deleteTimeLog } from "../api/tasks";
 import { useConfirm } from "../hooks/useConfirm";
+import { useToast } from "./ToastContext";
+import { apiErrorMessage } from "../utils/apiError";
 import { Timer as IcTimer, Trash2 as IcTrash2 } from "lucide-react";
 
 function formatTime(minutes) {
@@ -13,6 +15,7 @@ function formatTime(minutes) {
 
 export default function TimeTracker({ task, onRefresh, compact = false }) {
   const confirm = useConfirm();
+  const { show: showToast } = useToast();
   const [open, setOpen] = useState(false);
   const [minutes, setMinutes] = useState("");
   const [description, setDescription] = useState("");
@@ -55,10 +58,14 @@ export default function TimeTracker({ task, onRefresh, compact = false }) {
     clearInterval(timerRef.current);
     setTracking(false);
     const mins = Math.max(1, Math.round(elapsed / 60));
-    await addTimeLog(task.id, {
-      minutes: mins,
-      description: description || "Timer session",
-    });
+    try {
+      await addTimeLog(task.id, { minutes: mins, description: description || "Timer session" });
+    } catch (e) {
+      // keep the session so it can be saved again (for example once a submitted week is reopened)
+      showToast(apiErrorMessage(e, "The time could not be saved.") + ` Your ${mins} minutes were not lost: use Add time to enter them.`, "error");
+      setMinutes(String(mins)); setElapsed(0);
+      return;
+    }
     setElapsed(0);
     setDescription("");
     onRefresh();
@@ -67,10 +74,8 @@ export default function TimeTracker({ task, onRefresh, compact = false }) {
   const handleManualAdd = async () => {
     const mins = parseInt(minutes);
     if (!mins || mins <= 0) return;
-    await addTimeLog(task.id, {
-      minutes: mins,
-      description: description || "Manual entry",
-    });
+    try { await addTimeLog(task.id, { minutes: mins, description: description || "Manual entry" }); }
+    catch (e) { showToast(apiErrorMessage(e, "The time could not be saved."), "error"); return; }
     setMinutes("");
     setDescription("");
     onRefresh();

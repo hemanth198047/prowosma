@@ -98,13 +98,18 @@ function GenerateModal({ projects, onGenerate, onClose }) {
 }
 
 // ── Invoice detail modal ──────────────────────────────────────
+// Mirrors the server: an invoice only moves forward.
+const NEXT_STATUS = { DRAFT: ["SENT"], SENT: ["PAID", "OVERDUE"], OVERDUE: ["PAID", "SENT"], PAID: [] };
+
 function InvoiceModal({ invoice, onClose, onStatusChange }) {
+  const { show: showToast } = useToast();
   const [status, setStatus] = useState(invoice.status);
   const [saving, setSaving] = useState(false);
 
   const changeStatus = async (s) => {
     setSaving(true);
     try { await onStatusChange(invoice.id, s); setStatus(s); }
+    catch (e) { showToast(apiErrorMessage(e, "The status could not be changed."), "error"); }
     finally { setSaving(false); }
   };
 
@@ -152,7 +157,7 @@ function InvoiceModal({ invoice, onClose, onStatusChange }) {
         </div>
 
         <div style={{ display: "flex", gap: "8px", marginTop: "16px", flexWrap: "wrap" }}>
-          {["DRAFT","SENT","PAID","OVERDUE"].map(s => (
+          {[status, ...(NEXT_STATUS[status] || [])].map(s => (
             <button key={s} disabled={status === s || saving}
               className={status === s ? "btn-primary" : "btn-secondary"}
               style={{ fontSize: "12px", padding: "6px 12px" }}
@@ -178,6 +183,7 @@ export default function TimeTracking() {
   const [invoices, setInvoices] = useState([]);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [invoicesAllowed, setInvoicesAllowed] = useState(true);
   const [filterProject, setFilterProject] = useState("");
   const [showGenerate, setShowGenerate]   = useState(false);
   const [viewInvoice, setViewInvoice]     = useState(null);
@@ -188,7 +194,7 @@ export default function TimeTracking() {
       const params = {};
       if (filterProject) params.projectId = filterProject;
       const [rep, invRes, projRes] = await Promise.all([
-        getTimeReport(params), getInvoices().catch(() => ({ data: [] })), getProjects(),
+        getTimeReport(params), getInvoices().catch((e) => { if (e?.response?.status === 403) { setInvoicesAllowed(false); } else { showToast(apiErrorMessage(e, "Invoices could not be loaded."), "error"); } return { data: [] }; }), getProjects(),
       ]);
       setReport(rep.data && typeof rep.data === "object" && !Array.isArray(rep.data) ? rep.data : null);
       setInvoices(unwrapList(invRes));
@@ -227,12 +233,12 @@ export default function TimeTracking() {
         icon={<IcTimer size={16} strokeWidth={1.5} aria-hidden="true" />}
         title="Time tracking & billing"
         description="Workspace-wide time reports and client invoicing"
-        action={
+        action={invoicesAllowed ? (
           <button className="btn-primary" style={{ fontSize: "13px" }}
             onClick={() => setShowGenerate(true)}>
             Generate Invoice
           </button>
-        }
+        ) : null}
       />
 
       {/* Tabs */}
@@ -240,10 +246,10 @@ export default function TimeTracking() {
         <button className={"tab-btn" + (tab === "report" ? " tab-active" : "")} onClick={() => setTab("report")}>
           Time Report
         </button>
-        <button className={"tab-btn" + (tab === "invoices" ? " tab-active" : "")} onClick={() => setTab("invoices")}>
+        {invoicesAllowed && <button className={"tab-btn" + (tab === "invoices" ? " tab-active" : "")} onClick={() => setTab("invoices")}>
           Invoices
           {invoices.length > 0 && <span className="dev-tab-count">{invoices.length}</span>}
-        </button>
+        </button>}
       </div>
 
       {/* ── Time Report tab ── */}
@@ -374,7 +380,7 @@ export default function TimeTracking() {
       )}
 
       {/* ── Invoices tab ── */}
-      {tab === "invoices" && (
+      {tab === "invoices" && invoicesAllowed && (
         <div>
           {invoices.length === 0 ? (
             <div className="dev-empty">
