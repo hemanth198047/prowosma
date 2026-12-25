@@ -829,6 +829,10 @@ public class HrPayroll {
         if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person has no pay set up for that month.");
         HrLeaveType t = mongo.findOne(Query.query(org(c.org()).and("_id").is(x.getTypeId())), HrLeaveType.class);
         if (t == null || !t.isPaid() || t.getEncashMaxHalves() <= 0) throw HrException.conflict("TYPE_NOT_ENCASHABLE", "This leave type can no longer be paid out.");
+        if (leave.carriedForward(c.org(), e.getId(), x.getTypeId(), x.getYear())) throw HrException.conflict("ALREADY_CARRIED_FORWARD", "This request is for " + x.getYear() + ", and the days left in that year have already been carried into the next one. Reject it and ask for a new request.");
+        long others = 0;
+        for (PayLeaveEncashment o : mongo.find(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("typeId").is(x.getTypeId()).and("year").is(x.getYear()).and("status").is("APPROVED")), PayLeaveEncashment.class)) others += o.getHalves();
+        if (others + x.getHalves() > t.getEncashMaxHalves()) throw HrException.conflict("OVER_LIMIT", "That would take the pay-outs for " + x.getYear() + " over the yearly limit of " + BigDecimal.valueOf(t.getEncashMaxHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros().toPlainString() + " days.");
         BigDecimal days = BigDecimal.valueOf(x.getHalves()).divide(BigDecimal.valueOf(2));
         BigDecimal amount = round(dayRate(pa, ym, cur).multiply(days), cur);
         if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
@@ -846,6 +850,8 @@ public class HrPayroll {
             mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("adjustmentId", a.getId()), PayLeaveEncashment.class);
         } catch (RuntimeException ex) {
             if (taken) leave.unEncash(c.org(), e.getId(), x.getTypeId(), x.getYear(), x.getHalves());
+            // the earning may already be in the month: take it out, or approving again would pay twice
+            mongo.updateFirst(Query.query(org(c.org()).and("arrearsKey").is("encash:" + id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
             // by collection name: unsetting the Decimal128 "amount" through the entity type fails to convert the unset marker
             mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "SUBMITTED").unset("targetMonth").unset("amount").unset("decidedBy").unset("decidedAt"), "pay_leave_encashments");
             throw ex;
@@ -859,6 +865,7 @@ public class HrPayroll {
         PayLeaveEncashment x = encashment(c, id);
         if (!"APPROVED".equals(x.getStatus())) throw HrException.conflict("NOT_APPROVED", "Only an approved pay-out can be reversed (this one is " + x.getStatus() + ").");
         requireOpenMonth(c, x.getTargetMonth());
+        if (leave.carriedForward(c.org(), x.getEmployeeId(), x.getTypeId(), x.getYear())) throw HrException.conflict("ALREADY_CARRIED_FORWARD", "The days left in " + x.getYear() + " have already been carried into the next year, so these days can't be put back. Adjust the balance in leave instead.");
         PayLeaveEncashment won = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("APPROVED")), new Update().set("status", "REVERSED").set("decisionNote", "Reversed by " + c.email()), FindAndModifyOptions.options().returnNew(true), PayLeaveEncashment.class);
         if (won == null) throw HrException.conflict("NOT_APPROVED", "This pay-out was just changed by someone else.");
         mongo.updateFirst(Query.query(org(c.org()).and("arrearsKey").is("encash:" + id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
@@ -1428,6 +1435,7 @@ public class HrPayroll {
         requireAdmin(c);
         PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("adjustment");
+        if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("encash:")) throw HrException.conflict("USE_REVERSE", "This earning is a leave pay-out. Reverse the pay-out instead so the days go back to the balance.");
         requireOpenMonth(c, a.getMonth());
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
         return adjView(done != null ? done : a);

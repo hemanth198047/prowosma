@@ -66,7 +66,7 @@ export default function NewsView() {
             {a.kind === "POLICY" && <button className="btn" type="button" onClick={async () => { try { setStatus(await getPolicyAcknowledgments(a.id)); } catch (x) { show(errText(x, "Couldn't load."), "error"); } }}>Who has acknowledged</button>}{" "}
             {!a.archived && <button className="btn" type="button" onClick={() => run(() => archiveAnnouncement(a.id), "Archived.")}>Archive</button>}
           </p>}
-          {admin && a.scope !== "ALL" && <p className="muted">For: {(a.rules?.length ? a.rules : [{ scope: a.scope, value: a.scopeValue }]).map((r) => `${r.scope.toLowerCase().replace("_", " ")} ${r.value}`).join(a.match === "ANY" ? " or " : " and ")}</p>}
+          {admin && a.scope !== "ALL" && <p className="muted">For: {(a.rules?.length ? a.rules : [{ scope: a.scope, value: a.scopeValue }]).map((r) => `${r.scope.toLowerCase().replace("_", " ")} ${r.scope === "DEPARTMENT" ? (deps.find((d) => d.id === r.value)?.name ?? r.value) : r.scope === "DESIGNATION" ? (desigs.find((d) => d.id === r.value)?.title ?? r.value) : r.scope === "EMPLOYMENT_TYPE" ? (TYPES.find(([k]) => k === r.value)?.[1] ?? r.value) : r.value}`).join(a.match === "ANY" ? " or " : " and ")}</p>}
           {status?.id === a.id && <div><p>{status.acknowledged} of {status.audience} have acknowledged version {status.version}.</p>{status.waiting.length > 0 && <p className="muted">Waiting: {status.waiting.map((w) => w.name).join(", ")}</p>}</div>}
         </article>))}
     </div>

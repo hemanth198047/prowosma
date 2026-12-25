@@ -164,6 +164,23 @@ class HrPromotionProposalApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(asBoss(get(BASE + "/promotion-proposals"), null))).doesNotContain("36000");
     }
 
+    @Test void anHrAdministratorWhoIsNotAPayrollAdministratorCannotApplyAChangeThatCarriesPay() throws Exception {
+        owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
+        String later = java.time.LocalDate.now().plusDays(10).toString();
+        String id = propose(me, "{\"designationId\":\"" + des2 + "\",\"reason\":\"x\",\"effectiveDate\":\"" + later + "\"}");
+        owner(post(BASE + "/promotion-proposals/" + id + "/approve"), "{\"newMonthlyBasic\":\"36000.00\",\"payEffectiveMonth\":\"2025-04\"}", 200);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().set("effectiveDate", today()), "hr_promotion_proposals");
+        org.bson.Document role = new org.bson.Document("_id", "r1").append("organizationId", workspaceId).append("email", memberEmail.toLowerCase()).append("role", "HR_ADMIN");
+        mongoTemplate.getCollection("hr_member_roles").insertOne(role);
+        JsonNode hrOnly = json(asMember(post(BASE + "/promotion-proposals/apply-due"), null));
+        assertThat(hrOnly.get("applied").asInt()).isEqualTo(0);
+        assertThat(hrOnly.get("skippedNeedingPayrollAdmin").asInt()).isEqualTo(1);
+        assertThat(emp(me).get("designationId").asText()).as("the role change waits with the pay").isEqualTo(des);
+        assertThat(owner(get(BASE + "/promotion-proposals?status=APPROVED"), null, 200)).hasSize(1);
+        assertThat(owner(post(BASE + "/promotion-proposals/apply-due"), null, 200).get("applied").asInt()).isEqualTo(1);
+        assertThat(owner(get(BASE + "/payroll/employees/" + me + "/assignments"), null, 200)).hasSize(2);
+    }
+
     @Test void aLockedPayMonthRefusesTheApprovalBeforeAnythingChanges() throws Exception {
         owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
         owner(post(BASE + "/payroll/runs/2025-03/calculate"), null, 200);

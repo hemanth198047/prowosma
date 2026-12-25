@@ -4,7 +4,7 @@ import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const STATUS = { SUBMITTED: "Waiting", APPROVED: "Approved", REJECTED: "Declined", CANCELLED: "Cancelled", REVERSED: "Reversed" };
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 /** Paying out unused leave while employed: the person asks, payroll administrators decide and pick the pay month. Hidden when payroll is off. */
 export default function LeaveEncashmentSection({ employee, admin }) {

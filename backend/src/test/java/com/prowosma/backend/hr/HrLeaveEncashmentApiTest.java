@@ -166,20 +166,56 @@ class HrLeaveEncashmentApiTest extends TwoWorkspaceTestBase {
     }
 
     @Test void carriedDaysLapseAfterTheExpiryMonthAndOnlyOnce() throws Exception {
+        // last year's carry-in with expiry in January: due now whatever today's date is
+        int y = year - 1;
         owner(put(BASE + "/leave-types/" + annual), "{\"carryOverMax\":5,\"carryExpiryMonth\":1}", 200);
-        owner(post(BASE + "/leave/carry-over"), "{\"year\":" + year + "}", 200);
-        assertThat(bal(me).get("available").decimalValue()).isEqualByComparingTo("25");
-        // one day taken this year uses carried days first, so 4 lapse
-        owner(put(BASE + "/leave/settings"), "{\"weekendDays\":[]}", 200);
-        String today = java.time.LocalDate.now().toString();
-        String rid = json(asMember(post(BASE + "/leave/requests"), "{\"typeId\":\"" + annual + "\",\"fromDate\":\"" + today + "\"}")).get("id").asText();
-        owner(post(BASE + "/leave/requests/" + rid + "/approve"), "{}", 200);
-        JsonNode r = owner(post(BASE + "/leave/expire-carried"), "{\"year\":" + year + "}", 200);
+        owner(post(BASE + "/leave/carry-over"), "{\"year\":" + y + "}", 200);
+        assertThat(balOf(me, y).get("available").decimalValue()).isEqualByComparingTo("25");
+        // one day used that year (carried days are used first), so 4 lapse
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(workspaceId + ":" + me + ":" + annual + ":" + y)), new org.springframework.data.mongodb.core.query.Update().inc("availableHalves", -2).inc("usedHalves", 2), "hr_leave_balances");
+        JsonNode r = owner(post(BASE + "/leave/expire-carried"), "{\"year\":" + y + "}", 200);
         assertThat(r.get("daysLapsed").decimalValue()).isEqualByComparingTo("4");
+        assertThat(balOf(me, y).get("available").decimalValue()).isEqualByComparingTo("20");
+        assertThat(owner(post(BASE + "/leave/expire-carried"), "{\"year\":" + y + "}", 200).get("daysLapsed").decimalValue()).isEqualByComparingTo("0");
+        assertThat(balOf(me, y).get("available").decimalValue()).isEqualByComparingTo("20");
+        assertThat(status(asMember(post(BASE + "/leave/expire-carried"), "{\"year\":" + y + "}"))).isEqualTo(403);
+    }
+
+    JsonNode balOf(String emp, int y) throws Exception { for (JsonNode b : owner(get(BASE + "/leave/balances?employeeId=" + emp + "&year=" + y), null, 200)) if (b.get("typeId").asText().equals(annual)) return b; throw new AssertionError("no balance"); }
+    void markCarried(int y) { mongoTemplate.upsert(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(workspaceId + ":" + me + ":" + annual + ":" + y)), new org.springframework.data.mongodb.core.query.Update().set("carryDone", true), "hr_leave_balances"); }
+
+    @Test void daysAlreadyCarriedIntoTheNextYearCannotBePaidOutOrPutBack() throws Exception {
+        String id = enc(annual, "3");
+        markCarried(year + 1);
+        MvcResult r = call(post(BASE + "/payroll/leave-encashments/" + id + "/approve"), ownerToken(), workspaceId, "{\"month\":\"" + M + "\"}");
+        assertThat(status(r)).isEqualTo(409);
+        assertThat(raw(r)).contains("ALREADY_CARRIED_FORWARD");
         assertThat(bal(me).get("available").decimalValue()).isEqualByComparingTo("20");
-        assertThat(owner(post(BASE + "/leave/expire-carried"), "{\"year\":" + year + "}", 200).get("daysLapsed").decimalValue()).isEqualByComparingTo("0");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).isEmpty();
+        // an approved one cannot be reversed once the next year has taken its balance
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(workspaceId + ":" + me + ":" + annual + ":" + (year + 1))), new org.springframework.data.mongodb.core.query.Update().set("carryDone", false), "hr_leave_balances");
+        approve(id, M, 200);
+        markCarried(year + 1);
+        MvcResult rev = call(post(BASE + "/payroll/leave-encashments/" + id + "/reverse"), ownerToken(), workspaceId, null);
+        assertThat(status(rev)).isEqualTo(409);
+        assertThat(raw(rev)).contains("ALREADY_CARRIED_FORWARD");
+        assertThat(bal(me).get("available").decimalValue()).isEqualByComparingTo("17");
+    }
+
+    @Test void theYearlyLimitIsCheckedAgainAtApprovalAndThePayEarningCannotBeVoidedOnItsOwn() throws Exception {
+        String id = enc(annual, "8");
+        owner(put(BASE + "/leave-types/" + annual), "{\"encashMax\":5}", 200);
+        MvcResult r = call(post(BASE + "/payroll/leave-encashments/" + id + "/approve"), ownerToken(), workspaceId, "{\"month\":\"" + M + "\"}");
+        assertThat(status(r)).isEqualTo(409);
+        assertThat(raw(r)).contains("OVER_LIMIT");
         assertThat(bal(me).get("available").decimalValue()).isEqualByComparingTo("20");
-        assertThat(status(asMember(post(BASE + "/leave/expire-carried"), "{\"year\":" + year + "}"))).isEqualTo(403);
+        owner(put(BASE + "/leave-types/" + annual), "{\"encashMax\":10}", 200);
+        approve(id, M, 200);
+        String adjId = owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).get(0).get("id").asText();
+        MvcResult v = call(post(BASE + "/payroll/adjustments/" + adjId + "/void"), ownerToken(), workspaceId, null);
+        assertThat(status(v)).isEqualTo(409);
+        assertThat(raw(v)).contains("USE_REVERSE");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).hasSize(1);
     }
 
     @Test void daysAreNotTakenBeforeTheExpiryMonthHasEnded() throws Exception {

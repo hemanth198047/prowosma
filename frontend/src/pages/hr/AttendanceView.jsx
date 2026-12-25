@@ -8,7 +8,7 @@ import WorkPlanReportSection from "./WorkPlanReportSection";
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]];
 const mins = (n) => `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, "0")}m`;
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 /** Check in and out, my month, and corrections that my manager or HR approves. HR also gets today's board and shift setup. */
 export default function AttendanceView() {

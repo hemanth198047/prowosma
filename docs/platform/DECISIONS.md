@@ -40,10 +40,12 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - One pending request per person at a time; a reason is required; rejection needs a reason.
 - After a request is decided or cancelled, the national id in it is cut to the last four characters so the history holds no second copy. Status for HR-013 and TIM-010 is IMPLEMENTED_UNVERIFIED (the vocabulary's own term for built and tested only in memory), not IMPLEMENTED.
 
-## 2026-12-25 eight-row decisions
+## 2026-12-25 seven-row decisions
 - Leave pay-out while employed: request by the person, decision by a payroll administrator who is not that person; the pay month is chosen by the approver and must be unlocked; amount = monthly basic in force that month / days in that month x days, as a one-off earning (the same basis as exit settlement). Days leave the balance in one conditional update; any later failure puts the request and the balance back. Statutory treatment of leave pay-out is not applied.
 - Carried days lapse only when HR runs the lapse after the type's expiry month; carried days are used first.
 - Promotion proposals: the person concerned does not see a proposal until applied; the proposer and the subject can't decide; pay is attached only by a payroll administrator and the proposer never sees the amount. Future-dated changes apply when HR runs 'apply due' (no scheduler).
 - Policy audience conditions are stored as rules with ALL/ANY; the first rule is mirrored in the old scope fields so older readers still work. Country is free text matched ignoring case.
 - Office capacity is checked and saved under one per-day lock; leavers' plans don't count. Required office days are capped by working days left after weekends, holidays and approved leave. Check-ins can't show where a person worked.
 - Status for these rows is IMPLEMENTED_UNVERIFIED, not IMPLEMENTED.
+- HR-024 re-opened: the requirement is configurable policies (rules) per country/branch/department/category; only the audience of announcements was built.
+- Pay-out is tied to its year: once the next year's carry-over is applied it can't be approved or reversed (it would count twice or lose days).

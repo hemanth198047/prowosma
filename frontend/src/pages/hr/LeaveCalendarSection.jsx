@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getLeaveCalendar } from "../../api/hr";
 
-const iso = (d) => d.toISOString().slice(0, 10);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const span = (r) => (r.fromDate === r.toDate ? r.fromDate : `${r.fromDate} to ${r.toDate}`) + (r.halfDay ? " (half day)" : "");
 
 /** Who is away and which holidays fall in the next weeks. HR sees everyone, a manager their team, anyone else themselves. */

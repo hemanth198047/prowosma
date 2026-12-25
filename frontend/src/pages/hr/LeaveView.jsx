@@ -10,7 +10,7 @@ const STATUS = { PENDING: "Waiting", APPROVED: "Approved", REJECTED: "Declined",
 const range = (r) => (r.fromDate === r.toDate ? r.fromDate : `${r.fromDate} to ${r.toDate}`) + (r.halfDay ? " (half day)" : "");
 
 export default function LeaveView() {
-  const { myEmployeeId, admin } = useOutletContext();
+  const { myEmployeeId, admin, payroll } = useOutletContext();
   const { show } = useToast();
   const year = new Date().getFullYear();
   const [balances, setBalances] = useState([]);
@@ -57,7 +57,7 @@ export default function LeaveView() {
         </section>
       )}
       <LeaveCalendarSection />
-      <LeaveEncashmentSection employee={myEmployeeId} admin={admin} />
+      <LeaveEncashmentSection employee={myEmployeeId} admin={!!payroll?.admin} />
       {!myEmployeeId && <div className="empty-state"><p>You don't have an employee record yet, so you can't request leave. Ask HR to add you.</p></div>}
       {myEmployeeId && <>
         <section aria-label="My balances">

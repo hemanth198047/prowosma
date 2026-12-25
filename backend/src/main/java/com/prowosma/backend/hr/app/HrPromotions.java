@@ -184,12 +184,14 @@ public class HrPromotions {
     /** Applies every approved proposal whose date has come. HR runs it; running it again does nothing for ones already applied. */
     public Map<String, Object> applyDue(HrContext.Ctx c) {
         c.requireAdmin();
-        long applied = 0, failed = 0;
+        long applied = 0, failed = 0, skipped = 0;
+        boolean payAdmin = pay.isPayrollAdmin(c);
         for (HrPromotionProposal p : mongo.find(Query.query(org(c.org()).and("status").is("APPROVED").and("effectiveDate").lte(LocalDate.now().toString())).limit(500), HrPromotionProposal.class)) {
+            if (p.getNewMonthlyBasic() != null && !payAdmin) { skipped++; continue; }
             HrPromotionProposal r = applyOne(c, p);
             if ("APPLIED".equals(r.getStatus())) applied++; else if ("FAILED".equals(r.getStatus())) failed++;
         }
-        return Map.of("applied", applied, "failed", failed);
+        return Map.of("applied", applied, "failed", failed, "skippedNeedingPayrollAdmin", skipped);
     }
 
     private HrPromotionProposal applyOne(HrContext.Ctx c, HrPromotionProposal p) {

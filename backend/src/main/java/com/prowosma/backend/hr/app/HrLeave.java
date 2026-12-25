@@ -362,6 +362,12 @@ public class HrLeave {
         return (int) got.getAvailableHalves();
     }
 
+    /** True once the following year's carry-over has been applied, after which days of {@code year} can no longer be paid out or put back without counting twice. */
+    public boolean carriedForward(String org, String employeeId, String typeId, int year) {
+        HrLeaveBalance next = mongo.findOne(Query.query(Criteria.where("_id").is(org + ":" + employeeId + ":" + typeId + ":" + (year + 1))), HrLeaveBalance.class);
+        return next != null && next.isCarryDone();
+    }
+
     /** Undo of {@link #encash} when a settlement fails part-way. */
     public void unEncash(String org, String employeeId, String typeId, int year, long halves) {
         mongo.updateFirst(Query.query(Criteria.where("_id").is(org + ":" + employeeId + ":" + typeId + ":" + year)), new Update().inc("availableHalves", halves).inc("usedHalves", -halves), HrLeaveBalance.class);

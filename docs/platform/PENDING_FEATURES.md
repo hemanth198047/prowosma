@@ -77,3 +77,4 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | ACC-011 | Multi-currency entries with exchange rates and revaluation | 10 | 2 | PARTIAL: open balances per party and currency (own currency and booked base value) under b; dated sourced rates (refused when missing or over 31 days old), also importable from CSV l |
 | CRM-009 | Price books, multi-level approvals, e-signature, PDF quotes | 11 | 2 | PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed |
 | INT-010 | Catalogue of 25 providers with adapter status, workspace con | 3 | 3 | the rest are NOT_BUILT; Setup URLs are from general knowledge and not verified |
+| HR-024 | Policies by country, organization, department, branch, category | 10 | 2 | only announcement/policy-document audiences are configurable; HR rules (leave, attendance, pay-out, work-plan) are one set per workspace, not per country/branch/department/category |
