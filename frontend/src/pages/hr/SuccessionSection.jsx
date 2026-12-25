@@ -27,7 +27,7 @@ export default function SuccessionSection() {
 
   const submit = async (e) => {
     e.preventDefault();
-    try { await addSuccessor({ ...f, notes: f.notes || undefined }); setF({ ...f, employeeId: "", notes: "" }); show("Successor saved.", "success"); await load(); }
+    try { await addSuccessor({ ...f, notes: f.notes || undefined }); setF({ ...f, employeeId: "", notes: "" }); show("Successor saved.", "success"); await load(); if (sugg) await suggest(); }
     catch (err) { show(err?.response?.data?.message || "The successor could not be saved.", "error"); }
   };
   const remove = async (id) => { try { await removeSuccessor(id); await load(); } catch { show("The successor could not be removed.", "error"); } };
@@ -36,7 +36,10 @@ export default function SuccessionSection() {
     try { setSugg(await getSuccessorSuggestions(f.designationId)); }
     catch (err) { setSugg(null); show(err?.response?.data?.message || "Couldn't get suggestions.", "error"); }
   };
-  const nameSuggested = (id) => setF({ ...f, employeeId: id });
+  const nameSuggested = (x) => {
+    if (!people.some((p) => p.id === x.employeeId)) { const [first, ...rest] = x.name.split(" "); setPeople([...people, { id: x.employeeId, firstName: first, lastName: rest.join(" ") }]); }
+    setF({ ...f, employeeId: x.employeeId });
+  };
 
   return (
     <section aria-label="Succession planning">
@@ -50,7 +53,7 @@ export default function SuccessionSection() {
         </div>
       ))}
       <form className="crm-panel acc-form-grid" aria-label="Name a successor" onSubmit={submit}>
-        <label>Role<select required value={f.designationId} onChange={(e) => setF({ ...f, designationId: e.target.value })}><option value="">Choose…</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
+        <label>Role<select required value={f.designationId} onChange={(e) => { setSugg(null); setF({ ...f, designationId: e.target.value }); }}><option value="">Choose…</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
         <label>Person<select required value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
         <label>Readiness<select value={f.readiness} onChange={(e) => setF({ ...f, readiness: e.target.value })}>{READINESS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Notes<input maxLength={500} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
@@ -60,7 +63,7 @@ export default function SuccessionSection() {
       {sugg && <div aria-label="Suggestions from skills">
         <h4>Suggestions for {sugg.title}</h4>
         {sugg.message ? <p className="muted">{sugg.message}</p> : sugg.suggestions.length === 0 ? <p className="muted">Nobody meets any of this role's {sugg.required} skill requirement(s) yet.</p> : (
-          <ul>{sugg.suggestions.map((x) => <li key={x.employeeId}>{x.name}: meets {x.met} of {x.required} ({x.coveragePercent}%){x.stillNeeds.length ? `. Still needs ${x.stillNeeds.join(", ")}` : ""}{x.alreadyNamed ? " (already named)" : <> <button type="button" className="btn-secondary" aria-label={`Choose ${x.name}`} onClick={() => nameSuggested(x.employeeId)}>Choose</button></>}</li>)}</ul>
+          <ul>{sugg.suggestions.map((x) => <li key={x.employeeId}>{x.name}: meets {x.met} of {x.required} ({x.coveragePercent}%){x.stillNeeds.length ? `. Still needs ${x.stillNeeds.join(", ")}` : ""}{x.alreadyNamed ? " (already named)" : <> <button type="button" className="btn-secondary" aria-label={`Choose ${x.name}`} onClick={() => nameSuggested(x)}>Choose</button></>}</li>)}</ul>
         )}
         <p className="muted">Based on recorded skills only. It says nothing about performance, potential or whether the person wants the role.</p>
       </div>}

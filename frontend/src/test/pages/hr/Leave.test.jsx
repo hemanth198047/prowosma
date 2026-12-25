@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), getLeaveTypes: vi.fn(), saveLeaveType: vi.fn(), getHolidays: vi.fn(), addHoliday: vi.fn(), removeHoliday: vi.fn(),
   getLeaveBalances: vi.fn(), getLeaveRequests: vi.fn(), carryOverLeave: vi.fn(), requestLeave: vi.fn(), decideLeave: vi.fn(), cancelLeave: vi.fn(),
-  getLeaveCalendar: vi.fn(), getEncashments: vi.fn(), submitEncashment: vi.fn(), cancelEncashment: vi.fn(), approveEncashment: vi.fn(), rejectEncashment: vi.fn(), reverseEncashment: vi.fn(), getLeaveSettings: vi.fn(), saveLeaveSettings: vi.fn(), expireCarriedLeave: vi.fn(),
+  getLeaveCalendar: vi.fn(), getEncashOptions: vi.fn(), getEncashments: vi.fn(), submitEncashment: vi.fn(), cancelEncashment: vi.fn(), approveEncashment: vi.fn(), rejectEncashment: vi.fn(), reverseEncashment: vi.fn(), getLeaveSettings: vi.fn(), saveLeaveSettings: vi.fn(), expireCarriedLeave: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 
@@ -27,7 +27,7 @@ function app(path) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.getLeaveCalendar.mockResolvedValue({ away: [], holidays: [], weekendDays: [6, 7] }); api.getEncashments.mockResolvedValue([]); api.getLeaveSettings.mockResolvedValue({ weekendDays: [6, 7] });
+  api.getLeaveCalendar.mockResolvedValue({ away: [], holidays: [], weekendDays: [6, 7] }); api.getEncashments.mockResolvedValue([]); api.getEncashOptions.mockResolvedValue([]); api.getLeaveSettings.mockResolvedValue({ weekendDays: [6, 7] });
   api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1" });
   api.getLeaveTypes.mockResolvedValue([{ id: "t1", name: "Annual", daysPerYear: 10, active: true }]);
   api.getLeaveBalances.mockResolvedValue([{ typeId: "t1", type: "Annual", available: 7, pending: 3, used: 0, entitled: 10 }]);
@@ -139,5 +139,19 @@ describe("Leave setup: weekly days off and lapse", () => {
     app("/hr/leave-setup");
     fireEvent.click(await screen.findByText("Lapse carried days"));
     await waitFor(() => expect(api.expireCarriedLeave).toHaveBeenCalledWith(new Date().getFullYear()));
+  });
+
+  it("gives a payroll administrator who is not an HR administrator the pay-out queue", async () => {
+    api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1", payroll: { enabled: true, admin: true } });
+    api.getEncashments.mockImplementation((scope) => Promise.resolve(scope === "all" ? [{ id: "x1", employee: "Asha", employeeId: "e9", type: "Annual", days: "3", status: "SUBMITTED", year: 2027 }] : []));
+    app("/hr/leave");
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(api.getEncashments).toHaveBeenCalledWith("all");
+  });
+  it("does not load the pay-out queue for an HR administrator who is not a payroll administrator", async () => {
+    api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: true, employeeId: "e1", payroll: { enabled: true, admin: false } });
+    app("/hr/leave");
+    await waitFor(() => expect(api.getEncashOptions).toHaveBeenCalled());
+    expect(api.getEncashments).not.toHaveBeenCalledWith("all");
   });
 });

@@ -152,4 +152,23 @@ class HrSuccessionPlanningApiTest extends TwoWorkspaceTestBase {
         JsonNode cleared = owner(put(BASE + "/headcount-plans"), "{\"departmentId\":\"" + dep + "\",\"year\":" + y + ",\"plannedHeads\":4,\"annualBudget\":null}", 200);
         assertThat(cleared.get("annualBudget").isNull()).isTrue();
     }
+
+    @Test void headcountPlansStillLoadWhenPayrollHasNoCurrencyYetAndANoteSurvivesABudgetSave() throws Exception {
+        int y = java.time.LocalDate.now().getYear();
+        owner(put(BASE + "/headcount-plans"), "{\"departmentId\":\"" + dep + "\",\"year\":" + y + ",\"plannedHeads\":3,\"note\":\"hiring freeze in Q3\"}", 200);
+        JsonNode plans = owner(get(BASE + "/headcount-plans?year=" + y), null, 200);
+        assertThat(plans.get(0).has("basicRunRate")).isFalse();
+        JsonNode saved = owner(put(BASE + "/headcount-plans"), "{\"departmentId\":\"" + dep + "\",\"year\":" + y + ",\"plannedHeads\":3,\"annualBudget\":\"500\",\"budgetCurrency\":\"USD\"}", 200);
+        assertThat(saved.get("note").asText()).isEqualTo("hiring freeze in Q3");
+    }
+
+    @Test void peopleWhoLeftDoNotCountTowardsTheSizeOfAPool() throws Exception {
+        String a = hire("Ann", "ann@corp.test", null), b = hire("Bob", "bob@corp.test", null);
+        String id = owner(post(BASE + "/talent-pools"), "{\"name\":\"P\"}", 201).get("id").asText();
+        owner(put(BASE + "/talent-pools/" + id + "/members"), "{\"employeeId\":\"" + b + "\"}", 200);
+        owner(post(BASE + "/employees/" + b + "/terminate"), "{\"exitDate\":\"2026-02-01\",\"reason\":\"x\"}", 200);
+        owner(put(BASE + "/talent-pools/" + id + "/members"), "{\"employeeId\":\"" + a + "\"}", 200);
+        org.bson.Document raw = mongoTemplate.getCollection("hr_talent_pools").find(new org.bson.Document("_id", id)).first();
+        assertThat(raw.getList("members", org.bson.Document.class)).hasSize(1);
+    }
 }

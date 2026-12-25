@@ -124,4 +124,17 @@ class HrLeavePolicyScopeApiTest extends TwoWorkspaceTestBase {
         assertThat(status(call(put(BASE + "/leave-types/" + typ), otherOwnerToken(), otherWorkspaceId, "{\"overrides\":[{\"scope\":\"COUNTRY\",\"value\":\"India\",\"daysPerYear\":30}]}"))).isGreaterThanOrEqualTo(400);
         for (JsonNode x : owner(get(BASE + "/leave-types"), null, 200)) if (x.get("id").asText().equals(typ)) assertThat(x.get("overrides")).isEmpty();
     }
+
+    @Test void thePayOutScreenIsOfferedOnlyTheTypesThatCanBePaidOutForThisPerson() throws Exception {
+        hireWith("Me", memberEmail, ",\"country\":\"India\"");
+        assertThat(json(asMember(get(BASE + "/payroll/leave-encashments/options"), null))).isEmpty();
+        saveType("{\"overrides\":[{\"scope\":\"COUNTRY\",\"value\":\"India\",\"encashMax\":4,\"encashKeep\":2}]}", 200);
+        JsonNode o = json(asMember(get(BASE + "/payroll/leave-encashments/options"), null));
+        assertThat(o).hasSize(1);
+        assertThat(o.get(0).get("name").asText()).isEqualTo("Annual");
+        assertThat(o.get(0).get("encashMax").decimalValue()).isEqualByComparingTo("4");
+        assertThat(o.get(0).get("encashKeep").decimalValue()).isEqualByComparingTo("2");
+        saveType("{\"overrides\":[{\"scope\":\"COUNTRY\",\"value\":\"Germany\",\"encashMax\":4}]}", 200);
+        assertThat(json(asMember(get(BASE + "/payroll/leave-encashments/options"), null))).as("a rule for another country does not apply").isEmpty();
+    }
 }

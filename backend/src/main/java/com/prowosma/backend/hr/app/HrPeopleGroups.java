@@ -158,8 +158,9 @@ public class HrPeopleGroups {
                 u.set("annualBudget", amt).set("budgetCurrency", cur);
             }
         }
+        if (b.containsKey("note")) u.set("note", note == null || note.isEmpty() ? null : note);
         mongo.findAndModify(Query.query(org(c.org()).and("departmentId").is(dep).and("year").is(year)),
-                u.set("plannedHeads", heads).set("note", note == null || note.isEmpty() ? null : note).set("updatedBy", c.email()).set("updatedAt", Instant.now()).setOnInsert("organizationId", c.org()).setOnInsert("departmentId", dep).setOnInsert("year", year),
+                u.set("plannedHeads", heads).set("updatedBy", c.email()).set("updatedAt", Instant.now()).setOnInsert("organizationId", c.org()).setOnInsert("departmentId", dep).setOnInsert("year", year),
                 FindAndModifyOptions.options().upsert(true), HrHeadcountPlan.class);
         return plans(c, year).stream().filter(m -> dep.equals(m.get("departmentId"))).findFirst().orElse(Map.of());
     }

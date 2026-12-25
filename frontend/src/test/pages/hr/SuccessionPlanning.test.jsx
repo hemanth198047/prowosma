@@ -31,6 +31,17 @@ describe("successor suggestions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose Ann A" }));
     expect(screen.getByLabelText("Person")).toHaveValue("e1");
   });
+  it("can choose a suggested person who is not in the first page of employees, and drops suggestions when the role changes", async () => {
+    api.getHrDesignations.mockResolvedValue([{ id: "d1", title: "Lead" }, { id: "d2", title: "Head" }]);
+    api.getSuccessorSuggestions.mockResolvedValue({ title: "Lead", required: 1, suggestions: [{ employeeId: "e500", name: "Zed Far", met: 1, required: 1, coveragePercent: 100, stillNeeds: [], alreadyNamed: false }] });
+    render(<SuccessionSection />);
+    fireEvent.change(await screen.findByLabelText("Role"), { target: { value: "d1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Suggest from skills" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Zed Far" }));
+    expect(screen.getByLabelText("Person")).toHaveValue("e500");
+    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "d2" } });
+    expect(screen.queryByText(/Zed Far: meets/)).toBeNull();
+  });
   it("shows the message when the role has no requirements", async () => {
     api.getSuccessorSuggestions.mockResolvedValue({ title: "Lead", required: 0, suggestions: [], message: "This role has no skill requirements yet." });
     render(<SuccessionSection />);

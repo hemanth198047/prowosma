@@ -184,6 +184,11 @@ public class HrSuccession {
         if (!isActive(e)) throw HrException.invalid("NOT_ACTIVE", "That person has left the company.");
         String n = note == null ? null : note.trim();
         if (n != null && n.length() > 300) throw HrException.invalid("NOTE_TOO_LONG", "Keep the note to 300 characters.");
+        // people who have since left no longer count towards the size limit
+        HrTalentPool current = pool(c, id);
+        List<String> gone = new ArrayList<>();
+        for (HrEmployee x : mongo.find(Query.query(org(c.org()).and("_id").in(current.getMembers().stream().map(HrTalentPool.Member::getEmployeeId).toList()).and("status").is("TERMINATED")), HrEmployee.class)) gone.add(x.getId());
+        if (!gone.isEmpty()) mongo.updateFirst(Query.query(org(c.org()).and("_id").is(id)), new Update().pull("members", new org.bson.Document("employeeId", new org.bson.Document("$in", gone))), HrTalentPool.class);
         HrTalentPool.Member m = new HrTalentPool.Member(); m.setEmployeeId(employeeId); m.setNote(n == null || n.isEmpty() ? null : n); m.setAddedBy(c.email()); m.setAddedAt(Instant.now());
         long updated = mongo.updateFirst(Query.query(org(c.org()).and("_id").is(id).and("members.employeeId").is(employeeId)), new Update().set("members.$.note", m.getNote()), HrTalentPool.class).getModifiedCount();
         if (updated == 0) {

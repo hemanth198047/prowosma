@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getLeaveTypes: vi.fn(), getEncashments: vi.fn(), submitEncashment: vi.fn(), cancelEncashment: vi.fn(), approveEncashment: vi.fn(), rejectEncashment: vi.fn(), reverseEncashment: vi.fn(), getLeaveCalendar: vi.fn() }));
+const api = vi.hoisted(() => ({ getEncashOptions: vi.fn(), getEncashments: vi.fn(), submitEncashment: vi.fn(), cancelEncashment: vi.fn(), approveEncashment: vi.fn(), rejectEncashment: vi.fn(), reverseEncashment: vi.fn(), getLeaveCalendar: vi.fn() }));
 vi.mock("../../../api/hr", () => api);
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 import LeaveEncashmentSection from "../../../pages/hr/LeaveEncashmentSection";
@@ -12,7 +12,7 @@ const X = (o) => ({ id: "x1", employeeId: "e1", employeeName: "Asha", typeId: "t
 describe("LeaveEncashmentSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getLeaveTypes.mockResolvedValue([{ id: "t1", name: "Annual", active: true, encashMax: "10" }, { id: "t2", name: "Sick", active: true, encashMax: "0" }]);
+    api.getEncashOptions.mockResolvedValue([{ id: "t1", name: "Annual", encashMax: "10", encashKeep: "0" }]);
     api.getEncashments.mockResolvedValue([]);
   });
 
@@ -67,9 +67,9 @@ describe("LeaveEncashmentSection", () => {
   });
 
   it("is hidden when payroll is off or nothing applies", async () => {
-    api.getLeaveTypes.mockRejectedValue(new Error("x"));
+    api.getEncashOptions.mockRejectedValue(new Error("x"));
     const { container } = render(<LeaveEncashmentSection employee="e1" admin={false} />);
-    await waitFor(() => expect(api.getLeaveTypes).toHaveBeenCalled());
+    await waitFor(() => expect(api.getEncashOptions).toHaveBeenCalled());
     expect(container.textContent).toBe("");
   });
 });

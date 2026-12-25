@@ -772,6 +772,22 @@ public class HrPayroll {
         return encashView(x);
     }
 
+    /** The leave types this person may ask to be paid out, with the limits that apply to them (their group's override, else the type's). */
+    public List<Map<String, Object>> encashOptions(HrContext.Ctx c) {
+        requireOn(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (c.employeeId() == null) return out;
+        HrEmployee e = employee(c, c.employeeId());
+        for (HrLeaveType t0 : mongo.find(Query.query(org(c.org()).and("active").is(true).and("paid").is(true)).with(Sort.by("name")), HrLeaveType.class)) {
+            HrLeaveType t = leave.effective(e, t0);
+            if (t.getEncashMaxHalves() <= 0) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", t.getId()); m.put("name", t.getName()); m.put("encashMax", BigDecimal.valueOf(t.getEncashMaxHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros()); m.put("encashKeep", BigDecimal.valueOf(t.getEncashKeepHalves()).divide(BigDecimal.valueOf(2)).stripTrailingZeros());
+            out.add(m);
+        }
+        return out;
+    }
+
     public List<Map<String, Object>> encashments(HrContext.Ctx c, String scope, String status) {
         requireOn(c);
         boolean all = "all".equals(scope);
@@ -881,6 +897,8 @@ public class HrPayroll {
      */
     public Map<String, Object> annualBasic(HrContext.Ctx c, Collection<String> employeeIds) {
         if (!feature.payrollOn(c.org()) || !isPayrollAdmin(c)) return null;
+        String cur;
+        try { cur = currency(c.org()); } catch (HrException ex) { return null; }   // no pay currency yet: no amounts to show
         BigDecimal total = BigDecimal.ZERO; int unpriced = 0;
         String today = LocalDate.now().toString();
         for (String id : employeeIds) {
@@ -888,7 +906,7 @@ public class HrPayroll {
             if (pa == null) unpriced++; else total = total.add(pa.getMonthlyBasic().multiply(BigDecimal.valueOf(12)));
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("amount", total); m.put("currency", currency(c.org())); m.put("unpriced", unpriced);
+        m.put("amount", total); m.put("currency", cur); m.put("unpriced", unpriced);
         return m;
     }
 

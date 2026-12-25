@@ -268,6 +268,7 @@ export const saveLeaveSettings = (body) => client.put("/hr/leave/settings", body
 export const expireCarriedLeave = (year) => client.post("/hr/leave/expire-carried", { year }).then(unwrap);
 export const getLeaveCalendar = (from, to) => client.get("/hr/leave/calendar", { params: { from, to } }).then(unwrap);
 export const submitEncashment = (body) => client.post("/hr/payroll/leave-encashments", body).then(unwrap);
+export const getEncashOptions = () => client.get("/hr/payroll/leave-encashments/options").then(unwrap);
 export const getEncashments = (scope, status) => client.get("/hr/payroll/leave-encashments", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
 export const cancelEncashment = (id) => client.post(`/hr/payroll/leave-encashments/${id}/cancel`).then(unwrap);
 export const approveEncashment = (id, month) => client.post(`/hr/payroll/leave-encashments/${id}/approve`, { month }).then(unwrap);

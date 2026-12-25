@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { approveEncashment, cancelEncashment, getEncashments, getLeaveTypes, rejectEncashment, reverseEncashment, submitEncashment } from "../../api/hr";
+import { approveEncashment, cancelEncashment, getEncashments, getEncashOptions, rejectEncashment, reverseEncashment, submitEncashment } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -20,7 +20,7 @@ export default function LeaveEncashmentSection({ employee, admin }) {
   const load = useCallback(async () => {
     try {
       setOff(false);
-      setTypes((await getLeaveTypes()).filter((t) => t.active && Number(t.encashMax) > 0));
+      setTypes(await getEncashOptions());
       if (employee) setMine(await getEncashments("mine"));
       if (admin) { try { setQueue(await getEncashments("all")); } catch { setQueue(null); } }
     } catch { setOff(true); }
