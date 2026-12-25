@@ -94,4 +94,44 @@ class HrWorkforceAnalyticsApiTest extends TwoWorkspaceTestBase {
         JsonNode other = json(call(get(BASE + "/workforce?months=1"), otherOwnerToken(), otherWorkspaceId, null));
         assertThat(other.get("months").get(0).get("closingHeadcount").asInt()).isZero();
     }
+
+    @Test void attritionIsBrokenDownByDepartmentManagerTenureAndJoinYear() throws Exception {
+        java.time.LocalDate t = java.time.LocalDate.now();
+        String sales = owner(post(BASE + "/departments"), "{\"name\":\"Sales\"}", 201).get("id").asText();
+        String ops = owner(post(BASE + "/departments"), "{\"name\":\"Ops\"}", 201).get("id").asText();
+        String m = hireOn("Mgr", t.minusYears(3).toString(), "\"departmentId\":\"" + sales + "\"");
+        String x = hireOn("Xx", t.minusYears(3).toString(), "\"departmentId\":\"" + sales + "\",\"managerId\":\"" + m + "\"");
+        String y = hireOn("Yy", t.minusMonths(6).toString(), "\"departmentId\":\"" + sales + "\",\"managerId\":\"" + m + "\"");
+        hireOn("Zz", t.minusYears(3).toString(), "\"departmentId\":\"" + ops + "\"");
+        owner(post(BASE + "/employees/" + x + "/terminate"), "{\"exitDate\":\"" + t.minusDays(10) + "\",\"reason\":\"Resigned\"}", 200);
+        owner(post(BASE + "/employees/" + y + "/terminate"), "{\"exitDate\":\"" + t.minusDays(2) + "\",\"reason\":\"Resigned\"}", 200);
+
+        JsonNode r = owner(get(BASE + "/workforce?months=12"), null, 200);
+        JsonNode sa = null, op = null;
+        for (JsonNode d : r.get("attritionByDepartment")) { if (d.get("name").asText().equals("Sales")) sa = d; if (d.get("name").asText().equals("Ops")) op = d; }
+        assertThat(sa.get("leavers").asInt()).isEqualTo(2);
+        assertThat(sa.get("startHeadcount").asInt()).isEqualTo(2);     // Mgr and Xx a year ago (Yy joined later)
+        assertThat(sa.get("endHeadcount").asInt()).isEqualTo(1);       // only Mgr remains
+        assertThat(sa.get("attritionPercent").asDouble()).isEqualTo(Math.round(2 * 10000.0 / 1.5) / 100.0);
+        assertThat(op.get("leavers").asInt()).isZero();
+        assertThat(op.get("attritionPercent").asDouble()).isZero();
+
+        JsonNode mg = r.get("attritionByManager");
+        assertThat(mg).hasSize(1);
+        assertThat(mg.get(0).get("name").asText()).isEqualTo("Mgr T");
+        assertThat(mg.get(0).get("leavers").asInt()).isEqualTo(2);
+
+        assertThat(r.get("leaversByTenure").get("2 to 5 years").asInt()).isEqualTo(1);
+        assertThat(r.get("leaversByTenure").get("Under 1 year").asInt()).isEqualTo(1);
+        assertThat(r.get("currentByTenure").get("2 to 5 years").asInt()).isEqualTo(2);   // Mgr and Zz
+        assertThat(r.get("earlyLeavers").asInt()).isEqualTo(1);
+        assertThat(r.get("earlyAttritionPercent").asDouble()).isEqualTo(50.0);
+        assertThat(r.get("averageTenureAtExitMonths").asDouble()).isBetween(18.0, 22.0);
+
+        JsonNode old = null;
+        for (JsonNode c : r.get("cohorts")) if (c.get("year").asInt() == t.minusYears(3).getYear()) old = c;
+        assertThat(old.get("hired").asInt()).isEqualTo(3);        // Mgr, Xx and Zz
+        assertThat(old.get("stillHere").asInt()).isEqualTo(2);    // Xx left
+        assertThat(old.get("retentionPercent").asDouble()).isEqualTo(66.67);
+    }
 }

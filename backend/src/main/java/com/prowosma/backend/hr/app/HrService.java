@@ -358,7 +358,7 @@ public class HrService {
             if (mongo.exists(Query.query(org(c.org()).and("headEmployeeId").is(id).and("active").is(true)), HrDepartment.class))
                 throw HrException.conflict("HEADS_DEPARTMENT", "This person heads a department. Name a new head first.");
             String from = e.getStatus();
-            e.setStatus("TERMINATED"); e.setExitDate(exit); e.setExitReason(reason); e.setManagerId(null); e.setUpdatedAt(Instant.now());
+            e.setStatus("TERMINATED"); e.setExitDate(exit); e.setExitReason(reason); e.setExitManagerId(e.getManagerId()); e.setManagerId(null); e.setUpdatedAt(Instant.now());
             try { mongo.save(e); } catch (org.springframework.dao.OptimisticLockingFailureException o) { throw HrException.conflict("STALE", "This record was changed by someone else. Reload and try again."); }
             event(c, id, "TERMINATED", exit, from, "TERMINATED", reason, null);
             return view(c, e);

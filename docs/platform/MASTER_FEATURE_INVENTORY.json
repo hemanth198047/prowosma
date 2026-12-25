@@ -1272,10 +1272,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrWorkforceAnalyticsApiTest (2, pass); backend only, no browser run",
-      "limitations": "Monthly headcount, joiners, leavers, attrition %, current split by department and type, exit reasons. No cohort, tenure or manager-level attrition, no trend charts."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "Monthly headcount, joiners, leavers, attrition (GET /api/hr/workforce); attrition by department and by manager (manager at exit now recorded), tenure bands at exit and now, early attrition, average tenure at exit, join-year cohorts; trend chart and tables on the Workforce screen (AttritionBreakdown.jsx). Tests: HrWorkforceAnalyticsApiTest 3 pass (in-memory Mongo), AttritionBreakdown.test.jsx 3 pass (jsdom). No browser run, no display.",
+      "limitations": "Department is the one on the record now, not at exit. Manager view covers only people who left after this release (earlier leavers have no manager recorded). No voluntary/involuntary split (exit reason is free text), no pay data by design, no forecasting or export."
     },
     {
       "id": "HR-024",
