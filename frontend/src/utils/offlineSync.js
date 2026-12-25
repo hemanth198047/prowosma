@@ -12,7 +12,8 @@ import { apiErrorMessage } from "./apiError";
  *  - Requests replay in the order they were made. A network failure stops the replay and keeps everything for the next try.
  *  - A request the server refuses (for example 409 because someone else changed the record, or 403/404) is not retried. It moves to a list of
  *    conflicts for the person to see and decide about.
- *  - clearOfflineQueue() removes everything and is meant to be called on sign-out.
+ *  - clearOfflineQueue(email) removes that person's rows only (other tabs may hold other people) and is called on sign-out. An expired session does not clear
+ *    anything: a 401 on replay keeps the edits until the person signs in again.
  * Not done: nothing in the app calls queueRequest yet; deciding which screens may save offline is a product choice. No view of the conflicts exists yet.
  */
 
@@ -45,14 +46,18 @@ const need = (who) => { if (!who || !who.userEmail || !who.workspaceId) throw ne
 export async function queueRequest(who, method, url, data) {
   need(who); const m = String(method || "").toUpperCase();
   if (!QUEUEABLE.has(m)) throw new OfflineRefused("Only changes to existing records can be saved offline. Creating something needs a connection.");
-  if (typeof url !== "string" || !url.startsWith("/")) throw new OfflineRefused("That address can't be saved for later.");
+  if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//") || url.includes("\\")) throw new OfflineRefused("That address can't be saved for later.");
   return getStore().add({ userEmail: who.userEmail, workspaceId: who.workspaceId, method: m, url, data: data ?? null, timestamp: Date.now(), status: "PENDING" });
 }
 
 export async function getPendingRequests(who) { need(who); return (await getStore().all()).filter(mine(who)).filter((r) => r.status === "PENDING").sort((a, b) => a.id - b.id); }
 export async function getConflicts(who) { need(who); return (await getStore().all()).filter(mine(who)).filter((r) => r.status === "REJECTED").sort((a, b) => a.id - b.id); }
 export async function discardConflict(who, id) { need(who); const row = (await getStore().all()).find((r) => r.id === id); if (row && mine(who)(row) && row.status === "REJECTED") await getStore().remove(id); }
-export async function clearOfflineQueue() { await getStore().clear(); }
+/** Removes one person's waiting edits and conflicts (all their workspaces). Other people's rows, kept for them in other tabs, are untouched. */
+export async function clearOfflineQueue(userEmail) {
+  if (!userEmail) return;
+  for (const r of await getStore().all()) if (r.userEmail === userEmail) await getStore().remove(r.id);
+}
 
 /** Replays this person's waiting edits, oldest first. Returns { replayed, rejected, stopped }. */
 export async function replayQueue(who, client) {
@@ -63,7 +68,7 @@ export async function replayQueue(who, client) {
       await getStore().remove(item.id); replayed++;
     } catch (e) {
       const status = e?.response?.status;
-      if (!status || status >= 500 || status === 429 || status === 423) { stopped = true; break; }   // no answer, or the server is struggling: try again later, in order
+      if (!status || status >= 500 || status === 429 || status === 423 || status === 408 || status === 401) { stopped = true; break; }   // no answer, expired sign-in, or the server is struggling: keep everything and try again later, in order
       await getStore().put({ ...item, status: "REJECTED", rejectedAt: Date.now(), reason: apiErrorMessage(e, `The server refused it (${status}).`), httpStatus: status }); rejected++;
     }
   }

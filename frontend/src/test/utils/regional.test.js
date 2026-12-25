@@ -8,7 +8,7 @@ describe("checkPhone", () => {
     expect(checkPhone("098765 43210", "IN")).toMatchObject({ ok: true, e164: "+919876543210" });
   });
   it("explains what is wrong", () => {
-    expect(checkPhone("+91 12345 67890").message).toContain("6, 7, 8 or 9");
+    expect(checkPhone("+91 11 2345 6789")).toMatchObject({ ok: true, e164: "+911123456789" });   // landline codes start with 1-5
     expect(checkPhone("+91 98765").message).toContain("10 digits");
     expect(checkPhone("98765 43210").message).toContain("Start with +");
     expect(checkPhone("+91 98765 4321x").message).toContain("digits");

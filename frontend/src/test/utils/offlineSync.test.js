@@ -25,6 +25,7 @@ describe("offline queue", () => {
     await expect(queueRequest(asa, "POST", "/tasks", {})).rejects.toBeInstanceOf(OfflineRefused);
     await expect(queueRequest(null, "PUT", "/tasks/1", {})).rejects.toBeInstanceOf(OfflineRefused);
     await expect(queueRequest(asa, "PUT", "https://elsewhere.example/x", {})).rejects.toBeInstanceOf(OfflineRefused);
+    await expect(queueRequest(asa, "PUT", "//elsewhere.example/x", {})).rejects.toBeInstanceOf(OfflineRefused);
   });
 
   it("replays in order with the workspace the edit was made in, and removes what went through", async () => {
@@ -57,12 +58,14 @@ describe("offline queue", () => {
 
   it("does not give up on a server error or throttling", async () => {
     await queueRequest(asa, "PUT", "/a", {});
-    for (const s of [500, 503, 429]) { const r = await replayQueue(asa, { request: vi.fn().mockRejectedValue(err(s)) }); expect(r.stopped).toBe(true); expect(await getPendingRequests(asa)).toHaveLength(1); }
+    for (const s of [500, 503, 429, 401, 408]) { const r = await replayQueue(asa, { request: vi.fn().mockRejectedValue(err(s)) }); expect(r.stopped).toBe(true); expect(await getPendingRequests(asa)).toHaveLength(1); }
   });
 
-  it("empties everything when asked, as on sign-out", async () => {
-    await queueRequest(asa, "PUT", "/a", {}); await queueRequest(asb, "PUT", "/b", {});
-    await clearOfflineQueue();
-    expect(await getPendingRequests(asa)).toHaveLength(0); expect(await getPendingRequests(asb)).toHaveLength(0);
+  it("on sign-out removes only that person's rows", async () => {
+    await queueRequest(asa, "PUT", "/a", {}); await queueRequest(asaElsewhere, "PUT", "/a2", {}); await queueRequest(asb, "PUT", "/b", {});
+    await clearOfflineQueue("a@x.com");
+    expect(await getPendingRequests(asa)).toHaveLength(0); expect(await getPendingRequests(asaElsewhere)).toHaveLength(0);
+    expect(await getPendingRequests(asb)).toHaveLength(1);
+    await clearOfflineQueue(undefined); expect(await getPendingRequests(asb)).toHaveLength(1);
   });
 });

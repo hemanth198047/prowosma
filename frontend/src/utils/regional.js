@@ -29,7 +29,6 @@ export function checkPhone(raw, defaultCountry) {
   const c = COUNTRIES[country];
   if (c.national && !c.national.includes(digits.length)) return { ok: false, country, message: `A ${c.name} number has ${c.national.join(" or ")} digits after +${c.dial}.` };
   if (!c.national && (digits.length < 6 || digits.length > 13)) return { ok: false, country, message: `That does not look like a ${c.name} number.` };
-  if (country === "IN" && !/^[6-9]/.test(digits) && digits.length === 10) return { ok: false, country, message: "An Indian mobile number starts with 6, 7, 8 or 9." };
   return { ok: true, country, e164: `+${c.dial}${digits}` };
 }
 

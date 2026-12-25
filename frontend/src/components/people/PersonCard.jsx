@@ -72,7 +72,7 @@ function EditForm({ person, isSelf, isAdmin, people, onDone, onCancel }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const phoneCheck = checkPhone(f.phone);
+  const phoneCheck = checkPhone(f.phone, "IN");   // older numbers saved without +91 are read as Indian
 
   const save = async () => {
     setSaving(true); setError("");

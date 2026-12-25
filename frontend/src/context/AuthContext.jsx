@@ -160,7 +160,7 @@ export function AuthProvider({ children }) {
 
   const logoutUser = () => {
     // Edits waiting to be sent from this browser must not outlive the sign-in that made them.
-    try { clearOfflineQueue().catch(() => {}); } catch { /* no local storage available */ }
+    try { clearOfflineQueue(user?.email).catch(() => {}); } catch { /* no local storage available */ }
     sessionStorage.removeItem(tabKey("token"));
     sessionStorage.removeItem(tabKey("user"));
     sessionStorage.removeItem(tabKey("activeWorkspace"));

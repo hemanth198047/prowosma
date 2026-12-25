@@ -158,4 +158,4 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 - Frontend: 167 files, 1,627 tests, 0 failures (jsdom).
 - Not run: browser end-to-end, real MongoDB, live Stripe, load, security.
 
-2026-12-25: frontend full run 1,650 tests; offlineSync (7), regional (8), roadmap (3), boardTools (6) new and passing. Tax.test.jsx failed once under load, passes alone (flaky). Not re-run in full after the apiErrorMessage fix.
+2026-12-25: frontend full run after review fixes: 171 files, 1,650 tests, 0 failures; vite build ok. offlineSync (7), regional (8), roadmap (3), boardTools (6) new. Tax.test.jsx failed once earlier under load, passed alone and in the later full run.

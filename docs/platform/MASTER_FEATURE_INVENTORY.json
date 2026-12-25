@@ -2126,11 +2126,11 @@
       "name": "Barcode/QR scan (browser BarcodeDetector) and speech input (browser SpeechRecognition) on a Device tools tab",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "offlineSync.test.js (7 unit tests, fake store) passed 2026-12-25; other mobile code only, not tested",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "The earlier IndexedDB request queue had no users of it anywhere (dead code) and was unsafe (no user/workspace tag, replayed under whoever was signed in, retried refused requests forever). It has been rewritten: edits are tagged with person and workspace, only PUT/PATCH/DELETE are queued (creating is refused because the server has no idempotency keys), replay is in order and stops on network or server failure, refused edits move to a conflicts list, and the queue is cleared on sign-out (7 unit tests, fake store). Still not built: no screen calls queueRequest yet (which screens may save offline is a product choice), no conflicts view, receipt/document scanning, push review, secure local storage review, native app evaluation. The service worker was not reviewed. Scan and speech never tested on a real device."
+      "limitations": "The earlier IndexedDB request queue had no users of it anywhere (dead code) and was unsafe (no user/workspace tag, replayed under whoever was signed in, retried refused requests forever). It has been rewritten: edits are tagged with person and workspace, only PUT/PATCH/DELETE are queued (creating is refused because the server has no idempotency keys), replay is in order and stops (keeping everything) on network failure, 401, 408, 423, 429 or 5xx; clearing on sign-out removes only that person's rows, refused edits move to a conflicts list, and the queue is cleared on sign-out (7 unit tests, fake store). Still not built: no screen calls queueRequest yet (which screens may save offline is a product choice), no conflicts view, receipt/document scanning, push review, secure local storage review, native app evaluation. The service worker was not reviewed. Scan and speech never tested on a real device."
     },
     {
       "id": "I18N-010",
@@ -2140,11 +2140,11 @@
       "name": "Hindi, Telugu, Kannada and Tamil packs (first drafts for common and preferences strings only), RTL direction switch, shared number/money/date/time formatters with Indian or international grouping and time zones, financial-year helper, workspace regional settings, workspace translation overrides",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "code only, not tested",
+      "evidence": "regional.test.js (8 unit tests) passed 2026-12-25 for phone/postal/address helpers; earlier translation code only, not tested",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Translations cover only a few dozen strings and need native review; login strings exist in English and Spanish only; most screens are not translated. Overrides are stored but few screens read them. Not built: localized invoice templates, address formats, phone validation per country, regional tax and payroll, localized notifications and reports, RTL stylesheet review. Added 2026-12-25: per-country phone and postal-code format checks and address ordering (IN, US, CA, GB, DE, AU, SG, AE; format only, rules written from general knowledge and not checked against official numbering/postal sources) with 8 unit tests; the phone check is shown on the people card only. Address formatting is not yet used by any screen. RTL review and the other items above remain not built."
+      "limitations": "Translations cover only a few dozen strings and need native review; login strings exist in English and Spanish only; most screens are not translated. Overrides are stored but few screens read them. Not built: localized invoice templates, address formats, phone validation per country, regional tax and payroll, localized notifications and reports, RTL stylesheet review. Added 2026-12-25: per-country phone and postal-code format checks and address ordering (IN, US, CA, GB, DE, AU, SG, AE; format only, rules written from general knowledge and not checked against official numbering/postal sources) with 8 unit tests; the phone check (length only, no mobile-prefix rule) is shown on the people card only. Address formatting is not yet used by any screen. RTL review and the other items above remain not built."
     },
     {
       "id": "INT-010",
