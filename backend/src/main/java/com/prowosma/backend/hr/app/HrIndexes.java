@@ -81,6 +81,8 @@ public class HrIndexes {
             mongo.indexOps("hr_exit_interviews").ensureIndex(on(true, "organizationId", "employeeId"));
             mongo.indexOps("hr_helpdesk").ensureIndex(on(false, "organizationId", "raisedById", "updatedAt"));
             mongo.indexOps("hr_helpdesk").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("hr_change_requests").ensureIndex(on(false, "organizationId", "employeeId", "status"));
+            mongo.indexOps("hr_change_requests").ensureIndex(on(false, "organizationId", "status", "createdAt"));
             mongo.indexOps("hr_grievances").ensureIndex(on(false, "organizationId", "raisedById", "createdAt"));
             mongo.indexOps("hr_grievances").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("hr_teams").ensureIndex(on(false, "organizationId", "name"));

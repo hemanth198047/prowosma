@@ -33,3 +33,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Invoices from time: each billable entry is stamped with the invoice id and billed once; time with no rate stops the invoice (no silent zero billing); only DRAFT invoices can be deleted (frees the time). Invoice money fields are still `double` on the stored model (calculation is BigDecimal) — a later migration if exact storage matters.
 - Time entries are always recorded for the signed-in person (the body's `loggedBy` is ignored).
 - Weekly repeating bookings are all-or-nothing and share one cancel link.
+
+## 2026-12-25 HR-013 self-service decisions
+- Self-service lives in `HrSelfService` (`/api/hr/self/*`). The "My team" dashboard is built only from data a manager can already open (no pay, no personal tier, leave reasons never shown); HR administrators see everyone.
+- Protected details (first and last name, date of birth, national id) change only through a change request that another HR administrator approves; HR cannot decide its own request. The decision is one conditional write (PENDING to APPROVED/REJECTED), and approval is refused if the record moved on since the request was made. If applying the change fails, the request goes back to PENDING.
+- One pending request per person at a time; a reason is required; rejection needs a reason.

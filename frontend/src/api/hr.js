@@ -215,3 +215,11 @@ export const saveExitInterview = (id, body) => client.put(`/hr/employees/${id}/e
 export const getExitSummary = () => client.get("/hr/exit-interviews/summary").then(unwrap);
 export const importPayAdjustments = (body) => client.post("/hr/payroll/adjustments/import", body).then(unwrap);
 export const getExpiringCertifications = (days) => client.get("/hr/skills/expiring", { params: { days } }).then(unwrap);
+
+// Self-service (HR-013)
+export const getSelfHome = () => client.get("/hr/self/home").then(unwrap);
+export const getSelfTeam = (view) => client.get("/hr/self/team", { params: view ? { view } : {} }).then(unwrap);
+export const getChangeRequests = (scope, status) => client.get("/hr/self/change-requests", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+export const submitChangeRequest = (body) => client.post("/hr/self/change-requests", body).then(unwrap);
+export const cancelChangeRequest = (id) => client.post(`/hr/self/change-requests/${id}/cancel`).then(unwrap);
+export const decideChangeRequest = (id, approve, note) => client.post(`/hr/self/change-requests/${id}/${approve ? "approve" : "reject"}`, { note }).then(unwrap);

@@ -165,3 +165,6 @@ Backend full: 1,438 tests, 0 failures, 1 skipped. Frontend 1,367 tests, 0 failur
 2026-12-25 (TIM-010 review pass): backend full run 214 classes, 1,749 tests, 0 failures, 2 skipped; frontend full run 172 files, 1,657 tests, 0 failures; vite build ok. TimePlanApiTest 23, TimePlanning.test.jsx 7. In-memory Mongo/jsdom only.
 
 2026-12-25 (TIM-010 second review pass): backend full run 214 classes, 1,752 tests, 0 failures, 2 skipped; frontend full run 173 files, 1,660 tests, 0 failures; vite build ok. TimePlanApiTest 26, TimeTrackingInvoices.test.jsx 3. In-memory Mongo/jsdom only.
+
+## 2026-12-25 HR-013 run (in-memory Mongo and jsdom only)
+Backend full: 215 classes, 1,762 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 174 files, 1,670 tests, 0 failures; vite build OK. New: HrSelfServiceApiTest 10, SelfService.test.jsx 10. No browser, real MongoDB, or display run.

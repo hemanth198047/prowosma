@@ -23,7 +23,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | AST-010 | Asset register (hardware, licences, accessories, consumables | 2 | 0 | Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation post; declining-balance or other methods, disposal gain/loss journal, purchase journal, asset cl |
 | PERF-010 | Instance health, request timing from existing metrics, state | 2 | 0 | No load or scale test was run, so no capacity claim is made; caching layer, background job review, streaming exports, search indexing review, partition |
 | HR-010 | Employee documents | 3 | 0 | Upload, list, download and remove with type allow-list, 10 MB limit, authorised download; Expiry dates added 2026-12-24: set on upload or later, cleared, and an HR list of document |
-| HR-013 | Employee and manager self-service | 3 | 0 | Employee edits own contact fields; managers see personal tier of reports |
 | PAY-001 | Salary structures and compensation components | 3 | 0 | Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction |
 | PAY-017 | Employee tax declarations | 3 | 0 | Employees submit tax declarations by year and category; another payroll administrator verifies or rejects |
 | PAY-021 | ESI | 3 | 0 | Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file |

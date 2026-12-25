@@ -30,6 +30,7 @@ public class HrController {
     private final com.prowosma.backend.hr.app.HrGrievances cases;
     private final com.prowosma.backend.hr.app.HrDisciplinaryRecords discipline;
     private final com.prowosma.backend.hr.app.HrHelpdesk helpdesk;
+    @org.springframework.beans.factory.annotation.Autowired private com.prowosma.backend.hr.app.HrSelfService self;
     private final com.prowosma.backend.hr.app.HrExitInterviews exits;
     private final com.prowosma.backend.hr.app.HrWorkforce workforce;
     private final com.prowosma.backend.hr.app.HrPeopleGroups groups;
@@ -150,6 +151,13 @@ public class HrController {
     @PostMapping("/helpdesk") public ResponseEntity<Map<String, Object>> raiseHelpdesk(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(helpdesk.raise(ctx(a), b)); }
     @GetMapping("/helpdesk") public List<Map<String, Object>> helpdeskTickets(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return helpdesk.list(ctx(a), scope, status); }
     @PostMapping("/helpdesk/{id}/reply") public Map<String, Object> helpdeskReply(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return helpdesk.reply(ctx(a), id, b.get("message") == null ? null : String.valueOf(b.get("message"))); }
+    @GetMapping("/self/home") public Map<String, Object> selfHome(Authentication a) { return self.home(ctx(a)); }
+    @GetMapping("/self/team") public Map<String, Object> selfTeam(Authentication a, @RequestParam(defaultValue = "all") String view) { return self.team(ctx(a), view); }
+    @PostMapping("/self/change-requests") public ResponseEntity<Map<String, Object>> submitChange(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(self.submit(ctx(a), b)); }
+    @GetMapping("/self/change-requests") public List<Map<String, Object>> changeRequests(Authentication a, @RequestParam(defaultValue = "mine") String scope, @RequestParam(required = false) String status) { return self.list(ctx(a), scope, status); }
+    @PostMapping("/self/change-requests/{id}/cancel") public Map<String, Object> cancelChange(Authentication a, @PathVariable String id) { return self.cancel(ctx(a), id); }
+    @PostMapping("/self/change-requests/{id}/approve") public Map<String, Object> approveChange(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return self.decide(ctx(a), id, true, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
+    @PostMapping("/self/change-requests/{id}/reject") public Map<String, Object> rejectChange(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return self.decide(ctx(a), id, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/helpdesk/{id}/close") public Map<String, Object> helpdeskClose(Authentication a, @PathVariable String id) { return helpdesk.close(ctx(a), id); }
     @PostMapping("/disciplinary") public ResponseEntity<Map<String, Object>> createDisciplinary(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(discipline.create(ctx(a), b)); }
     @GetMapping("/disciplinary") public List<Map<String, Object>> disciplinary(Authentication a, @RequestParam(required = false) String employeeId) { return discipline.list(ctx(a), employeeId); }
