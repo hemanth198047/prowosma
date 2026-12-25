@@ -159,3 +159,6 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 - KI-109 (2026-12-24): contract signing (CrmContractDocs.sign) fails under the in-memory MongoDB (positional operator after elemMatch). Unknown whether real MongoDB is affected; the success-path test is disabled until run against a real database.
 
 - Fixed 2026-12-24 (found by new tests): PlanService refused zero monthly amounts and negative/zero sensitivity steps (default steps could never run); SecGovService.openPrivacy burned a PR number when the request was refused. Note: acknowledging an unpublished policy returns 409 NOT_PUBLISHED.
+
+- KI-110 (2026-12-25, fixed): rolling back a failed leave pay-out approval used an entity-typed update with `unset` on a Decimal128 field and crashed (INTERNAL_ERROR), which would have left the request APPROVED. Rollback now updates by collection name. Found by a test that makes approval fail after the claim.
+- KI-111 (2026-12-25, open): the per-day lock that stops two people taking the last office place is not covered by a concurrent-request test.
