@@ -40,6 +40,22 @@ public class HrAttendanceLopService {
 
     static final int MAX_PEOPLE = 1000;
 
+    /** Confirmations for a month whose suggestion has since changed (leave approved, a correction made). Payroll won't approve while any exist, because the confirmed days could double up with leave. */
+    public List<String> staleConfirmations(String org, YearMonth m) {
+        List<HrAttendanceLop> docs = mongo.find(Query.query(org(org).and("month").is(m.toString())), HrAttendanceLop.class);
+        if (docs.isEmpty()) return List.of();
+        List<String> ids = new ArrayList<>(); for (HrAttendanceLop l : docs) ids.add(l.getEmployeeId());
+        HrAttendanceService.Bulk bulk = att.new Bulk(org, m, ids);
+        Map<String, HrEmployee> emps = new HashMap<>();
+        for (HrEmployee e : mongo.find(Query.query(org(org).and("_id").in(ids)), HrEmployee.class)) emps.put(e.getId(), e);
+        List<String> out = new ArrayList<>();
+        for (HrAttendanceLop l : docs) {
+            HrEmployee e = emps.get(l.getEmployeeId());
+            if (e != null && l.getSuggestedWhenConfirmed() != null && l.getSuggestedWhenConfirmed().compareTo(suggested(e, m, bulk)) != 0) out.add(l.getEmployeeId());
+        }
+        return out;
+    }
+
     /** What attendance suggests for one person and month, from data loaded once for the whole workspace. */
     private BigDecimal suggested(HrEmployee e, YearMonth m, HrAttendanceService.Bulk bulk) {
         @SuppressWarnings("unchecked") Map<String, Object> sum = (Map<String, Object>) att.computeMonth(e, m, bulk).get("summary");

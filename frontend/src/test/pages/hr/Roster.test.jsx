@@ -41,6 +41,11 @@ describe("Unpaid days from attendance", () => {
     render(<UnpaidDaysSection />);
     expect(await screen.findByText(/Attendance changed since you confirmed/)).toBeTruthy();
   });
+  it("says when the list was cut short", async () => {
+    api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, truncated: true, rows: [ROW] });
+    render(<UnpaidDaysSection />);
+    expect(await screen.findByText(/Only the first 1,000 people are shown/)).toBeTruthy();
+  });
   it("starts from the suggestion and confirms what HR enters with a reason", async () => {
     api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, rows: [ROW] }); api.confirmUnpaidDays.mockResolvedValue({});
     render(<UnpaidDaysSection />);

@@ -128,6 +128,37 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
     }
 
+    @Test void confirmedUnpaidDaysAddToUnpaidLeaveButApprovalStopsWhenLeaveLaterCoversAConfirmedDay() throws Exception {
+        mongoTemplate.remove(new Query(), "hr_leave_requests");
+        String x = hire("Att", "att3@corp.test", "2020-01-05");
+        assign(x, M, "31000.00", standardItems());
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        String shift = owner(post(BASE + "/shifts"), "{\"name\":\"Mon\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\"}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + x + "/shift"), "{\"shiftId\":\"" + shift + "\",\"effectiveFrom\":\"2020-01-06\"}", 201);
+        String unpaid = owner(post(BASE + "/leave-types"), "{\"name\":\"Unpaid\",\"daysPerYear\":0,\"paid\":false}", 201).get("id").asText();
+        unpaidLeave(x, unpaid, "2025-03-03");
+        // Mondays 10, 17, 24 and 31 March 2025 are absent: attendance suggests 4, the 3rd is the unpaid leave
+        JsonNode row = owner(get(BASE + "/attendance/unpaid-days?month=" + M), null, 200).get("rows").get(0);
+        assertThat(new BigDecimal(row.get("suggestedDays").asText())).isEqualByComparingTo("4");
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"4\",\"reason\":\"Absent four Mondays\"}", 200);
+        calc(M);
+        eq(slips(M).get(x), "lopDays", "5");                       // 1 unpaid leave day + 4 confirmed days: different days, so they add up
+        // more unpaid leave is approved for one of the days HR already confirmed
+        unpaidLeave(x, unpaid, "2025-03-10");
+        calc(M);
+        eq(slips(M).get(x), "lopDays", "6");                       // counted twice
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("UNPAID_DAYS_CHANGED");
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"3\",\"reason\":\"Leave now covers the 10th\"}", 200);
+        calc(M);
+        eq(slips(M).get(x), "lopDays", "5");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+    }
+    void unpaidLeave(String emp, String type, String date) {
+        var lr = new com.prowosma.backend.hr.model.HrLeaveRequest();
+        lr.setOrganizationId(workspaceId); lr.setEmployeeId(emp); lr.setTypeId(type); lr.setFromDate(date); lr.setToDate(date); lr.setHalves(2); lr.setStatus("APPROVED");
+        mongoTemplate.save(lr);
+    }
+
     @Test void unpaidDaysHrConfirmedFromAttendanceReduceThePayableDaysAndOnlyThoseDays() throws Exception {
         String x = hire("Att", "att@corp.test", "2020-01-05"), y = hire("Plain", "plain@corp.test", "2020-01-05");
         assign(x, M, "31000.00", standardItems()); assign(y, M, "31000.00", standardItems());

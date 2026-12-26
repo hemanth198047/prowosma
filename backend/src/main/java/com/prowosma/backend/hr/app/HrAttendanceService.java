@@ -70,6 +70,8 @@ public class HrAttendanceService {
         } catch (NumberFormatException e) { throw HrException.invalid("INVALID_DAY_RULE", "Day lengths are whole numbers of minutes."); }
         if (full != 0 && (full < 60 || full > 1440)) throw HrException.invalid("INVALID_DAY_RULE", "A full day is between 60 and 1440 minutes, or leave it empty for no rule.");
         if (half != 0 && (full == 0 || half < 30 || half >= full)) throw HrException.invalid("INVALID_DAY_RULE", "A half day needs a full-day length, and is at least 30 minutes and shorter than the full day.");
+        if (id != null && s.getWorkdays() != null && !days.equals(s.getWorkdays()) && shiftInUse(c.org(), id))
+            throw HrException.conflict("SHIFT_IN_USE", "This shift is already assigned, so changing the days worked would rewrite past days. Make a new shift and assign it from a date. You can still change the name, times, grace and day lengths.");
         s.setFullDayMinutes(full); s.setHalfDayMinutes(half);
         s.setName(name); s.setStartTime(st.toString()); s.setEndTime(en.toString()); s.setGraceMinutes(grace); s.setWorkdays(days); s.setTimezone(tz);
         if (b.containsKey("active")) s.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
@@ -321,6 +323,13 @@ public class HrAttendanceService {
         return m;
     }
 
+    private boolean shiftInUse(String org, String shiftId) {
+        if (mongo.exists(Query.query(org(org).and("shiftId").is(shiftId)), HrShiftAssignment.class)) return true;
+        List<String> rots = new ArrayList<>();
+        for (HrShiftRotation r : mongo.find(Query.query(org(org).and("shiftIds").is(shiftId)), HrShiftRotation.class)) rots.add(r.getId());
+        return !rots.isEmpty() && mongo.exists(Query.query(org(org).and("rotationId").in(rots)), HrShiftAssignment.class);
+    }
+
     /** Everything needed to judge a month for a set of people, loaded once: shifts, rotations, assignments, holidays, approved leave and attendance records. */
     final class Bulk {
         final Map<String, HrShift> shifts = new HashMap<>();
@@ -389,8 +398,9 @@ public class HrAttendanceService {
                 if (working) {
                     row.put("dayType", a.getDayType()); row.put("earlyLeaveMinutes", a.getEarlyLeaveMinutes());
                     if (a.getEarlyLeaveMinutes() > 0) earlyDays++;
-                    if ("HALF".equals(a.getDayType())) { halfDays++; if (!halfLeave) unpaid = unpaid.add(half); }
-                    if ("SHORT".equals(a.getDayType())) { shortDays++; unpaid = unpaid.add(halfLeave ? half : java.math.BigDecimal.ONE); }
+                    boolean fullLeave = leave != null && !halfLeave;   // leave approved after someone left early covers the day: nothing to suggest
+                    if ("HALF".equals(a.getDayType())) { halfDays++; if (!halfLeave && !fullLeave) unpaid = unpaid.add(half); }
+                    if ("SHORT".equals(a.getDayType())) { shortDays++; if (!fullLeave) unpaid = unpaid.add(halfLeave ? half : java.math.BigDecimal.ONE); }
                 }
             }
             else if (holiday) st = "HOLIDAY";

@@ -27,6 +27,7 @@ export default function UnpaidDaysSection() {
       <label>Month<input type="month" aria-label="Unpaid days month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
       {data === false ? <p role="alert">Couldn't load this month.</p> : !data ? <p role="status">Loading…</p> : <>
         {data.locked && <p role="status" className="acc-error">Payroll for this month or a later one is approved, so these can't change.</p>}
+        {data.truncated && <p role="alert" className="acc-error">Only the first 1,000 people are shown. Others with a shift are not on this list.</p>}
         {data.rows.length === 0 ? <p className="muted">Nobody has absences to review this month.</p> : (
           <table className="crm-table"><thead><tr><th>Person</th><th>Absent</th><th>Short</th><th>Half</th><th>Suggested</th><th>Unpaid days</th><th>Reason</th><th /></tr></thead>
             <tbody>{data.rows.map((r) => (

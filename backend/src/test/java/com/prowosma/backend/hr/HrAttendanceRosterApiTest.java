@@ -154,6 +154,9 @@ class HrAttendanceRosterApiTest extends TwoWorkspaceTestBase {
         assertThat(r.get("absentDays").asLong()).isEqualTo(1);
         // 9th: 0.5 (short day, half covered by leave), 16th: 0.5 (other half not worked), 23rd: 0 (full leave), 30th: 1 (absent)
         assertThat(new java.math.BigDecimal(r.get("suggestedDays").asText())).isEqualByComparingTo("2");
+        // leave approved after someone left early covers the whole day: nothing is suggested for it
+        record(me, "2026-03-30", "SHORT"); leave(me, "2026-03-30", false);
+        assertThat(new java.math.BigDecimal(owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0).get("suggestedDays").asText())).isEqualByComparingTo("1");
         JsonNode day = dayOf(me, "2026-03-02");
         assertThat(day.get("status").asText()).isEqualTo("PRESENT");
     }
@@ -189,6 +192,7 @@ class HrAttendanceRosterApiTest extends TwoWorkspaceTestBase {
     @Test void aRotationInUseKeepsItsPatternAndShiftEditsKeepDayLengths() throws Exception {
         String me = hire("Me", memberEmail, null);
         String early = named("Early", "06:00", "14:00", ",\"fullDayMinutes\":480,\"halfDayMinutes\":240"), late = named("Late", "14:00", "22:00", "");
+        owner(put(BASE + "/shifts/" + late), "{\"name\":\"Late\",\"startTime\":\"14:00\",\"endTime\":\"22:00\",\"workdays\":[1,2,3],\"timezone\":\"UTC\"}", 200);   // unassigned: days may change
         String rot = owner(post(BASE + "/shift-rotations"), "{\"name\":\"Weekly\",\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 201).get("id").asText();
         String same = "\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]";
         owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Weekly v2\"," + same + "}", 200);   // not yet assigned: any change is fine
@@ -196,6 +200,7 @@ class HrAttendanceRosterApiTest extends TwoWorkspaceTestBase {
         owner(post(BASE + "/employees/" + me + "/shift"), "{\"rotationId\":\"" + rot + "\",\"effectiveFrom\":\"2026-01-05\"}", 201);
         assertThat(raw(call(put(BASE + "/shift-rotations/" + rot), ownerToken(), workspaceId, "{\"name\":\"Weekly v2\",\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}"))).contains("ROTATION_IN_USE");
         owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Renamed\",\"anchorDate\":\"2026-03-09\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 200);
+        assertThat(raw(call(put(BASE + "/shifts/" + early), ownerToken(), workspaceId, "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5],\"timezone\":\"UTC\"}"))).as("a shift inside an assigned rotation keeps its days").contains("SHIFT_IN_USE");
         JsonNode e = owner(put(BASE + "/shifts/" + early), "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5,6,7],\"timezone\":\"UTC\"}", 200);
         assertThat(e.get("fullDayMinutes").asInt()).as("an edit that says nothing about day lengths keeps them").isEqualTo(480);
         assertThat(e.get("halfDayMinutes").asInt()).isEqualTo(240);
