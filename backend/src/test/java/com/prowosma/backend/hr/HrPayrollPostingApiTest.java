@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll posting, bank file and reconciliation. Original: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "pay_loans", "pay_loan_instalments", "pay_adjustments", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_benefit_plans", "hr_benefit_enrolments", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "pay_loans", "pay_loan_instalments", "pay_adjustments", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -488,6 +488,39 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         BigDecimal loanCredit = BigDecimal.ZERO;
         for (JsonNode l : entry.get("lines")) if (l.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(l.get("credit").decimalValue());
         assertThat(loanCredit).isEqualByComparingTo("6000.00");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+    }
+
+    @Test void benefitEnrolmentsAreChargedOnThePayslipAndPostedWhenSwitchedOn() throws Exception {
+        accounts();
+        assign(me, M, "10000.00", "[]");
+        String plan = owner(post(BASE + "/benefits/plans"), "{\"name\":\"Family health\",\"type\":\"HEALTH_INSURANCE\",\"employeeMonthlyCost\":\"250.50\",\"employerMonthlyCost\":\"1234.50\"}", 201).get("id").asText();
+        MvcResult enr = call(post(BASE + "/benefits/plans/" + plan + "/enrol"), ownerToken(), workspaceId, "{\"employeeId\":\"" + me + "\",\"startDate\":\"2025-02-01\"}");
+        assertThat(status(enr)).as(raw(enr)).isEqualTo(201);
+        String en = json(enr).get("id").asText();
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M);
+        assertThat(slips(M).get(me).get("lines").toString()).as("off by default: existing workspaces are not changed").doesNotContain("Benefit");
+        owner(put(BASE + "/payroll/settings"), "{\"benefitsInPayroll\":true}", 200);
+        calc(M);
+        JsonNode s = slips(M).get(me);
+        eq(line(s, "Benefit: Family health"), "amount", "250.50"); eq(s, "gross", "10000.00"); eq(s, "net", "9749.50"); eq(s, "employerTotal", "1234.50");
+        assertThat(s.get("employerLines").get(0).get("name").asText()).isEqualTo("Benefit (employer): Family health");
+        // ending the enrolment before the month means no charge; ending inside the month still charges the whole month
+        owner(post(BASE + "/benefits/enrolments/" + en + "/end"), "{\"endDate\":\"2025-03-10\"}", 200);
+        calc(M); eq(slips(M).get(me), "net", "9749.50");
+        owner(post(BASE + "/benefits/enrolments/" + en + "/end"), "{\"endDate\":\"2025-02-20\"}", 409);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(en)), new org.springframework.data.mongodb.core.query.Update().set("endDate", "2025-02-20"), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
+        calc(M); eq(slips(M).get(me), "net", "10000.00");
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(en)), new org.springframework.data.mongodb.core.query.Update().set("endDate", null), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
+        approvedRun();
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal dr = BigDecimal.ZERO, cr = BigDecimal.ZERO, ded = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) { dr = dr.add(l.get("debit").decimalValue()); cr = cr.add(l.get("credit").decimalValue()); if (l.get("accountId").asText().equals(ids.get("2200"))) ded = ded.add(l.get("credit").decimalValue()); }
+        assertThat(dr).as("balanced").isEqualByComparingTo(cr);
+        assertThat(dr).isEqualByComparingTo("76184.50");                       // gross 74,950.00 + employer benefit 1,234.50
+        assertThat(ded).isEqualByComparingTo("6154.50");                       // 4,669.50 + 250.50 employee benefit + 1,234.50 employer benefit
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
 }

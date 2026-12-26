@@ -117,7 +117,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         return m;
@@ -151,6 +151,7 @@ public class HrPayroll {
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
+        if (b.containsKey("benefitsInPayroll")) s.setBenefitsInPayroll(Boolean.parseBoolean(String.valueOf(b.get("benefitsInPayroll"))));
         if (b.containsKey("requireOneOffApproval")) {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get("requireOneOffApproval")));
             if (on != s.isRequireOneOffApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn one-off approval on or off.");
@@ -545,8 +546,29 @@ public class HrPayroll {
         }
         for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (adj.isTaxable()) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
-        if (extras) stat.apply(org, ym, cur, settings(org), e, p, comps);
+        if (extras) { PaySettings st = settings(org); stat.apply(org, ym, cur, st, e, p, comps); if (st.isBenefitsInPayroll()) addBenefits(org, ym, cur, e, p); }
         return p;
+    }
+
+    /**
+     * Charges the person's benefit enrolments that cover any part of the month: the employee share is a deduction line, the employer share goes into the employer cost.
+     * Whole monthly cost, no proration for a part month. The deduction does not reduce the tax base (no rule is assumed that it should).
+     */
+    private void addBenefits(String org, YearMonth ym, String cur, HrEmployee e, Payslip p) {
+        String first = ym.atDay(1).toString(), last = ym.atEndOfMonth().toString();
+        List<com.prowosma.backend.hr.model.HrBenefitEnrolment> enrols = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("startDate").lte(last).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(first))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
+        BigDecimal emp = BigDecimal.ZERO, er = BigDecimal.ZERO;
+        for (com.prowosma.backend.hr.model.HrBenefitEnrolment en : enrols) {
+            if ("CANCELLED".equals(en.getStatus())) continue;
+            com.prowosma.backend.hr.model.HrBenefitPlan plan = mongo.findOne(Query.query(org(org).and("_id").is(en.getPlanId())), com.prowosma.backend.hr.model.HrBenefitPlan.class);
+            if (plan == null) continue;
+            if (plan.getCurrency() != null && !plan.getCurrency().equals(cur)) throw HrException.conflict("BENEFIT_CURRENCY", "The benefit plan \"" + plan.getName() + "\" is priced in " + plan.getCurrency() + " but payroll is in " + cur + ".");
+            BigDecimal ee = round(plan.getEmployeeMonthlyCost() == null ? BigDecimal.ZERO : plan.getEmployeeMonthlyCost(), cur), rr = round(plan.getEmployerMonthlyCost() == null ? BigDecimal.ZERO : plan.getEmployerMonthlyCost(), cur);
+            if (ee.signum() > 0) { Payslip.Line l = line(null, "Benefit: " + plan.getName(), "DEDUCTION", "enrolled from " + en.getStartDate() + (en.getEndDate() == null ? "" : " to " + en.getEndDate()) + ", full month", ee); l.setSource("BENEFIT"); p.getLines().add(l); emp = emp.add(ee); }
+            if (rr.signum() > 0) { Payslip.Line l = line(null, "Benefit (employer): " + plan.getName(), "EMPLOYER", "paid by the company, not deducted", rr); l.setSource("BENEFIT"); p.getEmployerLines().add(l); er = er.add(rr); }
+        }
+        if (emp.signum() > 0) { p.setTotalDeductions(p.getTotalDeductions().add(emp)); p.setNet(p.getNet().subtract(emp)); }
+        if (er.signum() > 0) p.setEmployerTotal((p.getEmployerTotal() == null ? BigDecimal.ZERO : p.getEmployerTotal()).add(er));
     }
 
     private static Payslip.Line line(String cid, String name, String kind, String basis, BigDecimal amount) {
@@ -1440,7 +1462,7 @@ public class HrPayroll {
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) {
             Map<String, Object> row = new LinkedHashMap<>(); row.put("employeeNumber", p.getEmployeeNumber()); row.put("employee", p.getEmployeeName()); row.put("statutoryWage", p.getStatutoryWage());
             for (Payslip.Line l : p.getLines()) if (l.getSource() != null && l.getSource().startsWith("STAT_")) { row.put(l.getSource().substring(5).toLowerCase(Locale.ROOT) + "Employee", l.getAmount()); add(emp, l.getSource().substring(5), l.getAmount()); }
-            for (Payslip.Line l : p.getEmployerLines()) { row.put(l.getSource().substring(5).toLowerCase(Locale.ROOT) + "Employer", l.getAmount()); add(er, l.getSource().substring(5), l.getAmount()); }
+            for (Payslip.Line l : p.getEmployerLines()) if (l.getSource() != null && l.getSource().startsWith("STAT_")) { row.put(l.getSource().substring(5).toLowerCase(Locale.ROOT) + "Employer", l.getAmount()); add(er, l.getSource().substring(5), l.getAmount()); }
             row.put("rulesUsed", p.getRulesUsed());
             rows.add(row);
         }
