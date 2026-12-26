@@ -62,6 +62,9 @@ public class HrPayroll {
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
     // ───────────────────────── access ─────────────────────────
+    /** The separate-approver setting, for the pay-change approval to follow. */
+    public boolean separateApproverRequired(String org) { return settings(org).isRequireSeparateApprover(); }
+
     public boolean isPayrollAdmin(HrContext.Ctx c) {
         return c.workspaceAdmin() || mongo.exists(Query.query(Criteria.where("_id").is(c.org() + ":" + c.email())), PayrollAdmin.class);
     }
@@ -112,7 +115,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover());
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         return m;
@@ -140,6 +143,7 @@ public class HrPayroll {
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
+        if (b.containsKey("requirePayChangeApproval")) s.setRequirePayChangeApproval(Boolean.parseBoolean(String.valueOf(b.get("requirePayChangeApproval"))));
         for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}, {"loanRecoveryAccountId", "ASSET"}, {"employerContribExpenseAccountId", "EXPENSE"}}) {
             if (!b.containsKey(f[0])) continue;
             String id = b.get(f[0]) == null ? "" : String.valueOf(b.get(f[0])).trim();
@@ -280,16 +284,26 @@ public class HrPayroll {
         return a;
     }
 
-    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+    /** Whether pay versions must be proposed and approved by two people in this workspace. */
+    public boolean payChangeApprovalRequired(String org) { return settings(org).isRequirePayChangeApproval(); }
+
+    /** Everything adding a pay version checks, without writing anything. */
+    public void checkAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) { build(c, employeeId, b); }
+
+    private PayAssignment build(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
         requireAdmin(c);
         String cur = currency(c.org());
         HrEmployee e = employee(c, employeeId);
         if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
         YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
-        String from = ym.atDay(1).toString();
         if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
             throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
-        PayAssignment a = buildAssignment(c, cur, employeeId, ym, b);
+        return buildAssignment(c, cur, employeeId, ym, b);
+    }
+
+    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+        YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
+        PayAssignment a = build(c, employeeId, b);
         a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
         try { mongo.insert(a); } catch (DuplicateKeyException dup) { throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Pay history is never edited: make the change effective from a later month."); }
         return assignmentView(a);
@@ -313,6 +327,11 @@ public class HrPayroll {
 
     /** A new pay version effective from the month, with the same components as the pay in force and a new basic. Append-only like every pay revision. */
     public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
+        return addAssignment(c, employeeId, revisionBody(c, employeeId, effectiveMonth, newBasic, note));
+    }
+
+    /** The pay version a basic revision would add: the components in force with a new basic. Checks everything first. */
+    public Map<String, Object> revisionBody(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
         checkRevision(c, employeeId, effectiveMonth, newBasic);
         YearMonth ym = month(effectiveMonth, "The pay month");
         PayAssignment latest = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
@@ -320,7 +339,7 @@ public class HrPayroll {
         for (PayAssignment.Item it : latest.getItems()) { Map<String, Object> m = new LinkedHashMap<>(); m.put("componentId", it.getComponentId()); if (it.getAmount() != null) m.put("amount", it.getAmount().toPlainString()); items.add(m); }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("effectiveMonth", ym.toString()); body.put("monthlyBasic", String.valueOf(newBasic)); body.put("items", items); body.put("note", note);
-        return addAssignment(c, employeeId, body);
+        return body;
     }
 
     private static YearMonth month(Object o, String field) {

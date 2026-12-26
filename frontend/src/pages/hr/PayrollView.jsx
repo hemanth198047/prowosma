@@ -6,6 +6,7 @@ import { downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclarat
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
+import PayChangesSection from "./PayChangesSection";
 import { saveBlob } from "../crm/download";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -229,9 +230,10 @@ export default function PayrollView() {
       <section>
         <h3>Pay setup</h3>
         <p className="muted">Pay is never edited. To change someone's pay, add a new version effective from a later month. It can't take effect in a month whose payroll is approved.</p>
+        <PayChangesSection approvalOn={!!settings?.requirePayChangeApproval} onApplied={() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => {}); }} />
         <label>Person<select aria-label="Person" value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
         {emp && <>
-          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, items }), "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {} }); getPayAssignments(emp).then(setHistory); } }}>
+          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, items }), settings?.requirePayChangeApproval ? "Sent for approval." : "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {} }); getPayAssignments(emp).then(setHistory); } }}>
             <label>Effective from<input aria-label="Effective from" type="month" value={pa.effectiveMonth} onChange={(e) => setPa({ ...pa, effectiveMonth: e.target.value })} /></label>
             <label>Monthly basic<input required inputMode="decimal" value={pa.monthlyBasic} onChange={(e) => setPa({ ...pa, monthlyBasic: e.target.value })} /></label>
             {fixed.map((c) => c.calc === "FIXED"
@@ -367,6 +369,7 @@ export default function PayrollView() {
           <label><input type="checkbox" checked={cal.paidInNextMonth} onChange={(e) => setCal({ ...cal, paidInNextMonth: e.target.checked })} /> Salary is paid in the month after the pay month</label>
           <label>Standard hours in a month (for overtime)<input inputMode="decimal" value={cal.standardMonthlyHours} onChange={(e) => setCal({ ...cal, standardMonthlyHours: e.target.value })} /></label>
           <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours }), "Calendar saved.")}>Save calendar</button>
+          <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>
         </form>}
         {payroll.workspaceAdmin && <>

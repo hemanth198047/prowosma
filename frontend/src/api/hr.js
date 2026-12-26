@@ -326,3 +326,8 @@ export const getOvertimeProposals = (month) => client.get("/hr/payroll/overtime-
 export const approveOvertimeProposal = (body) => client.post("/hr/payroll/overtime-proposals/approve", body).then(unwrap);
 export const getOvertimePolicy = () => client.get("/hr/payroll/overtime-policy").then(unwrap);
 export const saveOvertimePolicy = (body) => client.put("/hr/payroll/overtime-policy", body).then(unwrap);
+export const getPayChanges = (status) => client.get("/hr/payroll/pay-changes", { params: status ? { status } : {} }).then(unwrap);
+export const importPayChanges = (body) => client.post("/hr/payroll/pay-changes/import", body).then(unwrap);
+export const approvePayChange = (id) => client.post(`/hr/payroll/pay-changes/${id}/approve`).then(unwrap);
+export const rejectPayChange = (id, reason) => client.post(`/hr/payroll/pay-changes/${id}/reject`, { reason }).then(unwrap);
+export const withdrawPayChange = (id) => client.post(`/hr/payroll/pay-changes/${id}/withdraw`).then(unwrap);

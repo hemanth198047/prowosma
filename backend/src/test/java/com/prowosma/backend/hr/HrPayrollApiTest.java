@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -698,5 +698,48 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(asMember(post(BASE + "/payroll/declarations/" + id + "/cancel"), null))).contains("NOT_SUBMITTED");
         // nobody decides their own
         assertThat(json(call(get(BASE + "/payroll/declarations"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
+    }
+
+    @Test void payChangesNeedASecondAdministratorWhenApprovalIsOnAndBulkImportIsAllOrNothing() throws Exception {
+        String x = hire("Ann", "ann.pc@corp.test", "2020-01-05");
+        String y = hire("Bob", "bob.pc@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]"); assign(y, "2025-01", "40000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        // approval off: applied straight away
+        owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"employeeNumber,effectiveMonth,monthlyBasic\\n\"}", 400);
+        String numX = mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(x)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
+        String numY = mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(y)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
+        JsonNode direct = owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"" + numX + ",2025-06,32000\\n" + numY + ",2025-06,42000\"}", 200);
+        assertThat(direct.get("imported").asInt()).isEqualTo(2);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(2);
+        // one bad row: nothing saved
+        String bad = raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, "{\"csv\":\"" + numX + ",2025-07,33000\\nNOPE,2025-07,1\\n" + numY + ",2025-07,43000\"}"));
+        assertThat(bad).contains("IMPORT_REJECTED").contains("row 2");
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(2);
+        // approval on
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        JsonNode prop = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"35000\",\"items\":[]}", 201);
+        assertThat(prop.get("status").asText()).isEqualTo("PENDING");
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).as("not applied yet").hasSize(2);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"36000\",\"items\":[]}"))).contains("CHANGE_PENDING");
+        String id = prop.get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(3);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).contains("WRONG_STATE");
+        // reject needs a reason; withdraw only by proposer
+        JsonNode p2 = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"45000\",\"items\":[]}", 201);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/reject"), memberToken(), workspaceId, "{}"))).contains("REASON_REQUIRED");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/withdraw"), memberToken(), workspaceId, null))).isEqualTo(403);
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/reject"), memberToken(), workspaceId, "{\"reason\":\"Too high\"}"))).isEqualTo(200);
+        // import proposes instead of applying
+        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"" + numY + ",2025-09,46000\"}", 200);
+        assertThat(imp.get("proposed").asInt()).isEqualTo(1);
+        assertThat(owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200)).hasSize(1);
+        assertThat(owner(get(BASE + "/payroll/employees/" + y + "/assignments"), null, 200)).hasSize(2);
+        // the other workspace sees nothing and cannot decide it
+        String pid = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200).get(0).get("id").asText();
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + pid + "/approve"), otherOwnerToken(), otherWorkspaceId, null))).isGreaterThanOrEqualTo(400);
+        assertThat(status(call(get(BASE + "/payroll/pay-changes"), memberToken(), workspaceId, null))).isEqualTo(200);
     }
 }
