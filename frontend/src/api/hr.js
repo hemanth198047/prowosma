@@ -102,6 +102,11 @@ export const cancelPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/canc
 export const getPayClaims = (status) => client.get("/hr/payroll/claims", { params: status ? { status } : {} }).then(unwrap);
 export const approvePayClaim = (id, targetMonth) => client.post(`/hr/payroll/claims/${id}/approve`, { targetMonth }).then(unwrap);
 export const rejectPayClaim = (id, reason) => client.post(`/hr/payroll/claims/${id}/reject`, { reason }).then(unwrap);
+export const getPayClaimCategories = () => client.get("/hr/payroll/claim-categories").then(unwrap);
+export const addPayClaimCategory = (body) => client.post("/hr/payroll/claim-categories", body).then(unwrap);
+export const editPayClaimCategory = (id, body) => client.put(`/hr/payroll/claim-categories/${id}`, body).then(unwrap);
+export const attachPayClaimReceipt = (id, file) => { const form = new FormData(); form.append("file", file); return client.post(`/hr/payroll/claims/${id}/receipts`, form).then(unwrap); };
+export const downloadPayClaimReceipt = (id, fileId) => client.get(`/hr/payroll/claims/${id}/receipts/${fileId}`, { responseType: "blob" }).then((r) => r.data);
 export const reopenPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/reopen`).then(unwrap);
 export const addPayOvertime = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/overtime`, body).then(unwrap);
 export const submitPayDeclaration = (body) => client.post("/hr/payroll/declarations", body).then(unwrap);

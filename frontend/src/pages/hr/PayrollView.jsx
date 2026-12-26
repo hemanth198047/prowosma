@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import OvertimeFromAttendanceSection from "./OvertimeFromAttendanceSection";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { downloadSettlementStatement, recordPayLoanPayout, undoPaySettlement, approvePayAdjustments, approvePayAdjustment, rejectPayAdjustment, getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { getPayClaimCategories, addPayClaimCategory, editPayClaimCategory, attachPayClaimReceipt, downloadPayClaimReceipt, downloadSettlementStatement, recordPayLoanPayout, undoPaySettlement, approvePayAdjustments, approvePayAdjustment, rejectPayAdjustment, getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
@@ -53,14 +53,17 @@ export function MyClaimsView() {
   const { show } = useToast();
   const [claims, setClaims] = useState(null);
   const [f, setF] = useState({ category: "", description: "", expenseDate: "", amount: "" });
+  const [cats, setCats] = useState([]);
   const load = useCallback(async () => { try { setClaims(await getMyClaims()); } catch { setClaims(false); } }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); getPayClaimCategories().then(setCats).catch(() => setCats([])); }, [load]);
   if (claims === false) return <div className="crm-page"><div role="alert" className="empty-state"><p>Couldn't load your claims.</p><button className="btn" type="button" onClick={load}>Retry</button></div></div>;
   if (!claims) return <div className="crm-page" role="status">Loading…</div>;
   return (
     <div className="crm-page">
       <form className="crm-panel acc-form-grid" aria-label="New claim" onSubmit={async (e) => { e.preventDefault(); try { await submitPayClaim(f); show("Claim submitted.", "success"); setF({ category: "", description: "", expenseDate: "", amount: "" }); load(); } catch (x) { show(errText(x, "Couldn't submit the claim."), "error"); } }}>
-        <label>Category<input required maxLength={40} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>
+        {cats.length > 0
+          ? <label>Category<select required value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="">Choose…</option>{cats.map((k) => <option key={k.id} value={k.name}>{k.name}{k.perClaimLimit ? ` (up to ${k.perClaimLimit} each)` : ""}{k.receiptRequired ? ", receipt needed" : ""}</option>)}</select></label>
+          : <label>Category<input required maxLength={40} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>}
         <label>What it was for<input required maxLength={300} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
         <label>Date of expense<input type="date" required value={f.expenseDate} onChange={(e) => setF({ ...f, expenseDate: e.target.value })} /></label>
         <label>Amount<input required inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
@@ -68,7 +71,8 @@ export function MyClaimsView() {
       </form>
       {claims.length === 0 ? <div className="empty-state"><p>No claims yet.</p></div> : <table className="crm-table"><thead><tr><th>Date</th><th>Category</th><th className="acc-num">Amount</th><th>Status</th><th /></tr></thead>
         <tbody>{claims.map((c) => <tr key={c.id}><td>{c.expenseDate}</td><td>{c.category}</td><td className="acc-num">{c.amount}</td><td>{c.status === "APPROVED" ? `Approved, paid with ${c.targetMonth} pay` : c.status === "PAID" ? `Paid with ${c.targetMonth} pay` : c.status}{c.status === "REJECTED" && c.decisionNote ? `: ${c.decisionNote}` : ""}</td>
-          <td>{c.status === "SUBMITTED" && <button className="btn" type="button" onClick={async () => { try { await cancelPayClaim(c.id); load(); } catch (x) { show(errText(x, "Couldn't cancel."), "error"); } }}>Cancel</button>}</td></tr>)}</tbody></table>}
+          <td>{c.status === "SUBMITTED" && (c.receipts || []).length < 5 && <label className="btn">Add receipt<input type="file" hidden aria-label={`Receipt for ${c.category} ${c.expenseDate}`} accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.txt" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { await attachPayClaimReceipt(c.id, file); show("Receipt added.", "success"); load(); } catch (x) { show(errText(x, "Couldn't add the receipt."), "error"); } }} /></label>}{(c.receipts || []).map((r) => <button key={r.id} className="btn" type="button" onClick={async () => { try { saveBlob(await downloadPayClaimReceipt(c.id, r.id), r.name); } catch (x) { show(errText(x, "Couldn't open the receipt."), "error"); } }}>{r.name}</button>)}
+            {c.status === "SUBMITTED" && <button className="btn" type="button" onClick={async () => { try { await cancelPayClaim(c.id); load(); } catch (x) { show(errText(x, "Couldn't cancel."), "error"); } }}>Cancel</button>}</td></tr>)}</tbody></table>}
     </div>
   );
 }
@@ -161,7 +165,10 @@ export default function PayrollView() {
   useEffect(() => { if (payroll?.admin) load(); }, [payroll, load]);
   useEffect(() => { if (payroll?.admin) getPayAnalytics().then(setAn).catch(() => setAn(null)); }, [payroll]);
   const loadClaims = useCallback(() => getPayClaims("SUBMITTED").then(setPending).catch(() => setPending([])), []);
-  useEffect(() => { if (payroll?.admin) loadClaims(); }, [payroll, loadClaims]);
+  const [claimCats, setClaimCats] = useState([]);
+  const [kf, setKf] = useState({ name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false });
+  const loadClaimCats = useCallback(() => getPayClaimCategories().then(setClaimCats).catch(() => setClaimCats([])), []);
+  useEffect(() => { if (payroll?.admin) { loadClaims(); loadClaimCats(); } }, [payroll, loadClaims, loadClaimCats]);
   const loadDecls = useCallback(() => getPayDeclarations("SUBMITTED").then(setDecls).catch(() => setDecls([])), []);
   useEffect(() => { if (payroll?.admin) loadDecls(); }, [payroll, loadDecls]);
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
@@ -344,9 +351,22 @@ export default function PayrollView() {
         <p className="muted">Approved claims are paid in full with the pay of the month you choose, and aren't part of gross for percentage deductions. You can't decide your own claim.</p>
         <label>Pay approved claims in<input type="month" aria-label="Pay claims in" value={claimMonth} onChange={(e) => setClaimMonth(e.target.value)} /></label>
         {pending.length === 0 ? <p className="muted">No claims waiting.</p> : <table className="crm-table"><thead><tr><th>Person</th><th>Date</th><th>Category</th><th className="acc-num">Amount</th><th /></tr></thead>
-          <tbody>{pending.map((c) => { const who = people.find((p) => p.id === c.employeeId); return <tr key={c.id}><td>{who ? `${who.firstName} ${who.lastName}` : c.employeeId}</td><td>{c.expenseDate}</td><td>{c.category}: {c.description}</td><td className="acc-num">{c.amount}</td>
+          <tbody>{pending.map((c) => { const who = people.find((p) => p.id === c.employeeId); return <tr key={c.id}><td>{who ? `${who.firstName} ${who.lastName}` : c.employeeId}</td><td>{c.expenseDate}</td><td>{c.category}: {c.description}{(c.receipts || []).map((r) => <button key={r.id} className="btn" type="button" onClick={async () => { try { saveBlob(await downloadPayClaimReceipt(c.id, r.id), r.name); } catch (x) { show(errText(x, "Couldn't open the receipt."), "error"); } }}>{r.name}</button>)}</td><td className="acc-num">{c.amount}</td>
             <td><button className="btn" type="button" onClick={async () => { try { await approvePayClaim(c.id, claimMonth); show("Approved. Recalculate that month to include it.", "success"); loadClaims(); loadAdj(); } catch (x) { show(errText(x, "Couldn't approve."), "error"); } }}>Approve</button>{" "}
               <button className="btn" type="button" onClick={async () => { const reason = window.prompt("Why is it being rejected?"); if (!reason) return; try { await rejectPayClaim(c.id, reason); loadClaims(); } catch (x) { show(errText(x, "Couldn't reject."), "error"); } }}>Reject</button></td></tr>; })}</tbody></table>}
+        <h4>Claim categories</h4>
+        <p className="muted">With at least one active category, claims must use one. Limits are checked when a claim is submitted. Mark a category taxable only if your tax adviser says that reimbursement counts as income. A category that needs a receipt can't be approved until one is attached.</p>
+        {claimCats.length > 0 && <table className="crm-table"><thead><tr><th>Name</th><th className="acc-num">Per claim</th><th className="acc-num">Per month</th><th>Taxable</th><th>Receipt</th><th /></tr></thead>
+          <tbody>{claimCats.map((k) => <tr key={k.id}><td>{k.name}{k.active ? "" : " (off)"}</td><td className="acc-num">{k.perClaimLimit || "none"}</td><td className="acc-num">{k.monthlyLimit || "none"}</td><td>{k.taxable ? "Yes" : "No"}</td><td>{k.receiptRequired ? "Required" : "Optional"}</td>
+            <td><button className="btn" type="button" onClick={async () => { try { await editPayClaimCategory(k.id, { active: !k.active }); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't change the category."), "error"); } }}>{k.active ? "Turn off" : "Turn on"}</button></td></tr>)}</tbody></table>}
+        <form className="acc-form-grid" aria-label="New claim category" onSubmit={async (e) => { e.preventDefault(); try { await addPayClaimCategory({ name: kf.name, ...(kf.perClaimLimit ? { perClaimLimit: kf.perClaimLimit } : {}), ...(kf.monthlyLimit ? { monthlyLimit: kf.monthlyLimit } : {}), taxable: kf.taxable, receiptRequired: kf.receiptRequired }); setKf({ name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false }); show("Category added.", "success"); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't add the category."), "error"); } }}>
+          <label>Category name<input required maxLength={40} value={kf.name} onChange={(e) => setKf({ ...kf, name: e.target.value })} /></label>
+          <label>Limit per claim<input inputMode="decimal" value={kf.perClaimLimit} onChange={(e) => setKf({ ...kf, perClaimLimit: e.target.value })} /></label>
+          <label>Limit per person per month<input inputMode="decimal" value={kf.monthlyLimit} onChange={(e) => setKf({ ...kf, monthlyLimit: e.target.value })} /></label>
+          <label><input type="checkbox" checked={kf.taxable} onChange={(e) => setKf({ ...kf, taxable: e.target.checked })} /> Counts as taxable income</label>
+          <label><input type="checkbox" checked={kf.receiptRequired} onChange={(e) => setKf({ ...kf, receiptRequired: e.target.checked })} /> Receipt required</label>
+          <button className="btn" type="submit">Add category</button>
+        </form>
       </section>
       <section>
         <h3>Loans and advances</h3>
@@ -407,6 +427,7 @@ export default function PayrollView() {
           <p className="muted">After this day (in the pay month, or the month after when pay is in the next month) only a workspace administrator can add or change one-offs, overtime and their approvals for that month.</p>
           <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours, inputCutoffDay: cal.inputCutoffDay }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
+          <label><input type="checkbox" checked={!!settings.benefitsInPayroll} onChange={(e) => act(() => savePaySettings({ benefitsInPayroll: e.target.checked }), "Settings saved.")} /> Charge benefit plan enrolments on payslips (employee share deducted, employer share booked as cost; a whole month is charged for any month the enrolment covers)</label>
           <label><input type="checkbox" checked={!!settings.requireOneOffApproval} onChange={(e) => act(() => savePaySettings({ requireOneOffApproval: e.target.checked }), "Settings saved.")} /> One-off earnings and deductions need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>
         </form>}

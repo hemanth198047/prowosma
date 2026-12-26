@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), downloadSettlementStatement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
+  getPayClaimCategories: vi.fn(), addPayClaimCategory: vi.fn(), editPayClaimCategory: vi.fn(), attachPayClaimReceipt: vi.fn(), downloadPayClaimReceipt: vi.fn(), submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   acc.getAccounts.mockResolvedValue([{ id: "x1", code: "5200", name: "Salaries", rootType: "EXPENSE", group: false, active: true }]); api.getPayBanks.mockResolvedValue([]);
   api.getPaySettlement.mockRejectedValue({ response: { data: { message: "Settlement is only for someone whose exit has been recorded." } } });
-  api.getPayClaims.mockResolvedValue([]); api.getMyClaims.mockResolvedValue([]);
+  api.getPayClaims.mockResolvedValue([]); api.getMyClaims.mockResolvedValue([]); api.getPayClaimCategories.mockResolvedValue([]);
   api.getPayAnalytics.mockResolvedValue({ from: "2025-01", to: "2025-03", currency: "INR", months: [], departments: [] });
   api.getPayGrades.mockResolvedValue([]); api.getPayStructures.mockResolvedValue([]);
   api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
@@ -395,6 +395,19 @@ describe("Payroll", () => {
     await waitFor(() => expect(api.submitPayClaim).toHaveBeenCalledWith({ category: "Travel", description: "Client visit", expenseDate: "2025-03-02", amount: "300.00" }));
   });
 
+  it("offers the company's claim categories, attaches a receipt and lets an administrator add a category", async () => {
+    api.getPayClaimCategories.mockResolvedValue([{ id: "k1", name: "Travel", perClaimLimit: "1000.00", monthlyLimit: "1500.00", taxable: false, receiptRequired: true, active: true }]);
+    api.attachPayClaimReceipt.mockResolvedValue({});
+    api.getMyClaims.mockResolvedValue([{ id: "c1", expenseDate: "2025-03-01", category: "Travel", amount: "900.00", status: "SUBMITTED", receipts: [] }]);
+    app("/hr/claims", {});
+    const select = await screen.findByLabelText("Category");
+    expect(select.tagName).toBe("SELECT");
+    expect(within(select).getByText(/Travel \(up to 1000.00 each\), receipt needed/)).toBeTruthy();
+    const file = new File(["x"], "bill.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("Receipt for Travel 2025-03-01"), { target: { files: [file] } });
+    await waitFor(() => expect(api.attachPayClaimReceipt).toHaveBeenCalledWith("c1", file));
+  });
+
   it("approves a waiting claim into the chosen month", async () => {
     api.approvePayClaim.mockResolvedValue({});
     api.getPayClaims.mockResolvedValue([{ id: "c9", employeeId: "e1", expenseDate: "2025-03-01", category: "Travel", description: "Client visit", amount: "1200.00" }]);
@@ -402,6 +415,20 @@ describe("Payroll", () => {
     expect(await screen.findByText(/Travel: Client visit/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).find((b) => !b.disabled && b.closest("td")));
     await waitFor(() => expect(api.approvePayClaim).toHaveBeenCalledWith("c9", month));
+  });
+
+  it("lets a payroll administrator add a claim category with limits and turn benefits on payslips", async () => {
+    api.addPayClaimCategory.mockResolvedValue({}); api.savePaySettings.mockResolvedValue({});
+    api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, benefitsInPayroll: false });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    const form = await screen.findByRole("form", { name: "New claim category" });
+    fireEvent.change(within(form).getByLabelText("Category name"), { target: { value: "Meals" } });
+    fireEvent.change(within(form).getByLabelText("Limit per claim"), { target: { value: "500.00" } });
+    fireEvent.click(within(form).getByLabelText("Receipt required"));
+    fireEvent.click(within(form).getByRole("button", { name: "Add category" }));
+    await waitFor(() => expect(api.addPayClaimCategory).toHaveBeenCalledWith({ name: "Meals", perClaimLimit: "500.00", taxable: false, receiptRequired: true }));
+    fireEvent.click(screen.getByLabelText(/Charge benefit plan enrolments on payslips/));
+    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ benefitsInPayroll: true }));
   });
 
   it("saves the input cut-off day with the calendar and says when inputs for the month close", async () => {
