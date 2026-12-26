@@ -474,4 +474,20 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\",\"requireOneOffApproval\":true}", 200);
         assertThat(status(asMember(post(BASE + "/payroll/loans/" + id + "/payout"), "{\"accountId\":\"" + ids.get("1120") + "\",\"date\":\"2025-03-01\"}"))).isEqualTo(403);
     }
+
+    @Test void noticeRecoveryInASettlementStaysOutOfTheLoanAccountWhileTheLoanBalanceClearsIt() throws Exception {
+        String leaver = hire("Leaver", "leaver@corp.test", "2020-01-05");
+        assign(leaver, "2025-01", "31000.00", "[]");
+        loan(leaver, "LOAN", "6000.00", 3, M);
+        owner(post(BASE + "/employees/" + leaver + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        owner(post(BASE + "/payroll/employees/" + leaver + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"noticeRecoveryDays\":2,\"bonus\":\"3000.00\"}", 200);
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal loanCredit = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) if (l.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(l.get("credit").decimalValue());
+        assertThat(loanCredit).isEqualByComparingTo("6000.00");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+    }
 }

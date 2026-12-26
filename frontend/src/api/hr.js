@@ -71,6 +71,7 @@ export const getPayRun = (month) => client.get(`/hr/payroll/runs/${month}`).then
 export const calculatePayRun = (month) => client.post(`/hr/payroll/runs/${month}/calculate`).then(unwrap);
 export const approvePayRun = (month) => client.post(`/hr/payroll/runs/${month}/approve`).then(unwrap);
 export const getRunPayslips = (month) => client.get(`/hr/payroll/runs/${month}/payslips`).then(unwrap);
+export const downloadSettlementStatement = (employeeId) => client.get(`/hr/payroll/employees/${employeeId}/settlement/statement`, { responseType: "blob" }).then((r) => r.data);
 export const downloadPayslipPdf = (id) => client.get(`/hr/payroll/payslips/${id}/pdf`, { responseType: "blob" }).then((r) => r.data);
 export const getMyPayslips = () => client.get("/hr/payroll/my-payslips").then(unwrap);
 export const postPayRun = (month) => client.post(`/hr/payroll/runs/${month}/post`).then(unwrap);

@@ -1470,6 +1470,7 @@ public class HrPayroll {
         m.put("offboardingChecklists", lists); m.put("openOffboardingTasks", openTasks);
         m.put("unreturnedAssets", mongo.count(Query.query(org(c.org()).and("holderEmployeeId").is(employeeId).and("status").is("ISSUED")), com.prowosma.backend.hr.model.HrAsset.class));
         m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
+        if (done != null) { m.put("noticePayDays", done.getNoticePayDays()); m.put("noticeRecoveryDays", done.getNoticeRecoveryDays()); m.put("noticeAmount", done.getNoticeAmount()); m.put("bonus", done.getBonusAmount()); }
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
         return m;
     }
@@ -1510,9 +1511,15 @@ public class HrPayroll {
             }
         }
         BigDecimal loans = outstandingLoans(c.org(), employeeId);
-        if (enc.isEmpty() && loans.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out and no loan balance to recover.");
+        BigDecimal payDays = settlementDays(b.get("noticePayDays"), "noticePayDays"), recoverDays = settlementDays(b.get("noticeRecoveryDays"), "noticeRecoveryDays");
+        if (payDays.signum() > 0 && recoverDays.signum() > 0) throw HrException.invalid("INVALID_NOTICE", "Notice is either paid in lieu or recovered, not both.");
+        BigDecimal noticeAmount = round(rate.multiply(payDays.signum() > 0 ? payDays : recoverDays), cur);
+        BigDecimal bonus = BigDecimal.ZERO; boolean bonusTaxable = true;
+        if (b.get("bonus") != null && !String.valueOf(b.get("bonus")).isBlank()) bonus = money(b.get("bonus"), "The bonus", cur, false);
+        if (b.get("bonusTaxable") != null) { String t = String.valueOf(b.get("bonusTaxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); bonusTaxable = Boolean.parseBoolean(t); }
+        if (enc.isEmpty() && loans.signum() == 0 && noticeAmount.signum() == 0 && bonus.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out, no notice pay or recovery, no bonus and no loan balance to recover.");
         PaySettlement s = new PaySettlement(); s.setId(c.org() + ":" + employeeId); s.setOrganizationId(c.org()); s.setEmployeeId(employeeId); s.setTargetMonth(target.toString());
-        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
+        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setNoticePayDays(payDays); s.setNoticeRecoveryDays(recoverDays); s.setNoticeAmount(noticeAmount); s.setBonusAmount(bonus); s.setBonusTaxable(bonusTaxable); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
         try { mongo.insert(s); } catch (DuplicateKeyException dup) { throw HrException.conflict("ALREADY_SETTLED", "This person's settlement has already been done."); }
         List<PaySettlement.Encashment> doneEnc = new ArrayList<>();
         try {
@@ -1521,6 +1528,18 @@ public class HrPayroll {
                 BigDecimal days = BigDecimal.valueOf(en.getHalves()).divide(BigDecimal.valueOf(2));
                 PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Leave pay-out: " + en.getType());
                 a.setAmount(round(rate.multiply(days), cur)); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+                mongo.insert(a);
+            }
+            boolean waits = settings(c.org()).isRequireOneOffApproval();       // the amounts an administrator chooses wait for a second person, like any other one-off
+            if (noticeAmount.signum() > 0) {
+                boolean pay = payDays.signum() > 0; BigDecimal days = pay ? payDays : recoverDays;
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind(pay ? "EARNING" : "DEDUCTION"); a.setName(pay ? "Notice pay in lieu" : "Notice period recovery");
+                a.setAmount(noticeAmount); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
+                mongo.insert(a);
+            }
+            if (bonus.signum() > 0) {
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Bonus at exit"); a.setCategory("BONUS"); a.setTaxable(bonusTaxable);
+                a.setAmount(bonus); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
                 mongo.insert(a);
             }
             if (loans.signum() > 0) {
@@ -1539,8 +1558,17 @@ public class HrPayroll {
             throw ex;
         }
         Map<String, Object> out = settlementPreview(c, employeeId);
-        out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans);
+        out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans); out.put("noticeAmount", noticeAmount); out.put("bonus", bonus);
         return out;
+    }
+
+    /** Whole or half days for notice, zero when left out. */
+    private static BigDecimal settlementDays(Object v, String field) {
+        if (v == null || String.valueOf(v).isBlank()) return BigDecimal.ZERO;
+        BigDecimal d;
+        try { d = new BigDecimal(String.valueOf(v).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_DAYS", "The " + field + " must be a number of days."); }
+        if (d.signum() < 0 || d.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0 || d.compareTo(BigDecimal.valueOf(365)) > 0) throw HrException.invalid("INVALID_DAYS", "The " + field + " must be 0 to 365, in whole or half days.");
+        return d;
     }
 
     private static final String SETTLEMENT_LOAN_LINE = "Loan and advance balance recovered at exit";
@@ -1563,6 +1591,26 @@ public class HrPayroll {
         mongo.updateMulti(Query.query(org(org).and("loanId").in(loanIds).orOperator(Criteria.where("settlementId").is(settlementId), Criteria.where("status").is("CANCELLED").and("settlementId").is(null))),
                 new Update().set("status", "PENDING").unset("settlementId").set("changedAt", Instant.now()), PayLoanInstalment.class);
         mongo.updateMulti(Query.query(org(org).and("_id").in(loanIds)), new Update().set("status", "ACTIVE").unset("closedBySettlementId"), PayLoan.class);
+    }
+
+    /** What a settlement adds to one month, line by line, for the printed statement. Salary to the exit date is on the normal payslip and is not here. */
+    public Map<String, Object> settlementStatement(HrContext.Ctx c, String employeeId) {
+        requireAdmin(c);
+        HrEmployee e = employee(c, employeeId);
+        PaySettlement st = mongo.findOne(Query.query(org(c.org()).and("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
+        if (st == null || !"APPLIED".equals(st.getStatus())) throw HrException.conflict("NOT_SETTLED", "This person has no applied settlement.");
+        List<Map<String, Object>> earn = new ArrayList<>(), ded = new ArrayList<>();
+        BigDecimal te = BigDecimal.ZERO, td = BigDecimal.ZERO; boolean waiting = false;
+        for (PayAdjustment a : mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false).and("status").ne("REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class)) {
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("name", a.getName()); m.put("note", a.getNote()); m.put("amount", a.getAmount()); m.put("pending", "PENDING".equals(a.getStatus()));
+            if ("PENDING".equals(a.getStatus())) waiting = true;
+            if (a.getKind().equals("EARNING")) { earn.add(m); te = te.add(a.getAmount()); } else { ded.add(m); td = td.add(a.getAmount()); }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("employee", (e.getFirstName() + " " + e.getLastName()).trim()); out.put("employeeNumber", e.getEmployeeNumber()); out.put("exitDate", e.getExitDate()); out.put("targetMonth", st.getTargetMonth()); out.put("currency", currency(c.org()));
+        out.put("earnings", earn); out.put("deductions", ded); out.put("totalEarnings", te); out.put("totalDeductions", td); out.put("net", te.subtract(td)); out.put("waitingForApproval", waiting);
+        out.put("settledBy", st.getCreatedBy());
+        return out;
     }
 
     /** Takes a final settlement back while its month is still open: the one-offs are voided, the leave days return to the balance and the loans and advances it closed come back with their instalments. */

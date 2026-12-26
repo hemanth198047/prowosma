@@ -3,7 +3,7 @@ import { render, within, screen, waitFor, fireEvent } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), downloadSettlementStatement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -344,6 +344,23 @@ describe("Payroll", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settle" }));
     await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [{ typeId: "t1", days: "4.5" }] }));
     expect(await screen.findByText(/Settled, paid in/)).toBeTruthy();
+  });
+
+  it("sends notice pay and a bonus with the settlement, and downloads the statement", async () => {
+    const pre = { employeeId: "e1", exitDate: "2025-02-15", settled: false, dailyRate: "1107.14", rateBasis: "x", monthsNotYetApproved: [], unreturnedAssets: 0, openOffboardingTasks: 0, loanOutstanding: "0.00", paidLeave: [] };
+    api.getPaySettlement.mockReset(); api.getPaySettlement.mockResolvedValue(pre); api.settlePay.mockResolvedValue({ ...pre, settled: true, targetMonth: month });
+    api.downloadSettlementStatement.mockResolvedValue(new Blob(["x"]));
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Notice"), { target: { value: "RECOVER" } });
+    fireEvent.change(screen.getByLabelText("Notice days"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Bonus at exit"), { target: { value: "500.00" } });
+    fireEvent.click(screen.getByLabelText(/Bonus counts for income tax/));
+    fireEvent.click(screen.getByRole("button", { name: "Settle" }));
+    await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [], noticeRecoveryDays: "3", bonus: "500.00", bonusTaxable: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download statement (PDF)" }));
+    await waitFor(() => expect(api.downloadSettlementStatement).toHaveBeenCalledWith("e1"));
   });
 
   it("says so when nothing has been approved, and shows cost by month and department when something has", async () => {

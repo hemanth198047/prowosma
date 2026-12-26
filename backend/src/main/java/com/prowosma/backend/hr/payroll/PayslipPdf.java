@@ -56,6 +56,33 @@ public class PayslipPdf {
         } catch (IOException e) { throw new IllegalStateException("Could not build the payslip PDF", e); }
     }
 
+    /** The settlement statement: the lines a final settlement adds to one month. Printed from what is stored; not signed. */
+    @SuppressWarnings("unchecked")
+    public byte[] renderSettlement(Map<String, Object> s) {
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDType1Font regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA), bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+            Cursor p = new Cursor(doc, regular, bold);
+            String cur = str(s.get("currency"));
+            if (Boolean.TRUE.equals(s.get("waitingForApproval"))) p.line("PARTLY WAITING FOR APPROVAL. Lines marked (waiting) are not paid until approved.", bold, 11);
+            p.line("Full and final settlement statement", bold, 18);
+            p.line(str(s.get("employee")) + (s.get("employeeNumber") == null ? "" : "  (" + s.get("employeeNumber") + ")"), regular, 12);
+            p.line("Last working day: " + str(s.get("exitDate")) + "   Paid with the payroll of: " + str(s.get("targetMonth")), regular, 10);
+            p.gap(); p.line("Payable to the employee", bold, 11);
+            for (Map<String, Object> l : (List<Map<String, Object>>) s.get("earnings")) p.row(regular, str(l.get("name")) + (Boolean.TRUE.equals(l.get("pending")) ? " (waiting)" : "") + (l.get("note") == null ? "" : " - " + l.get("note")), money(l.get("amount")));
+            p.gap(); p.line("Recovered from the employee", bold, 11);
+            for (Map<String, Object> l : (List<Map<String, Object>>) s.get("deductions")) p.row(regular, str(l.get("name")) + (Boolean.TRUE.equals(l.get("pending")) ? " (waiting)" : "") + (l.get("note") == null ? "" : " - " + l.get("note")), money(l.get("amount")));
+            p.gap();
+            p.row(regular, "Total payable (" + cur + ")", money(s.get("totalEarnings")));
+            p.row(regular, "Total recovered (" + cur + ")", money(s.get("totalDeductions")));
+            p.row(bold, "Settlement net (" + cur + ")", money(s.get("net")));
+            p.gap(); p.line("Salary up to the last working day is on the normal payslip for that month and is not repeated here.", regular, 9);
+            p.line("Computer-generated from the stored settlement. It is not signed and does not release the employee from any obligation.", regular, 9);
+            p.close();
+            doc.save(out);
+            return out.toByteArray();
+        } catch (IOException e) { throw new IllegalStateException("Could not build the settlement PDF", e); }
+    }
+
     private static String str(Object o) { return o == null ? "" : String.valueOf(o); }
     private static String plain(Object o) { return o instanceof BigDecimal b ? b.stripTrailingZeros().toPlainString() : str(o); }
     /** The stored amount exactly as the screen shows it; the payroll run already rounded it for the currency. */

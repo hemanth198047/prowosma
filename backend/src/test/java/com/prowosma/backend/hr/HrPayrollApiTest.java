@@ -1206,4 +1206,60 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(get(settle), null, 200).get("paidLeave").get(0).get("available").asDouble()).as("not returned twice").isEqualTo(12.0);
         for (JsonNode l : owner(get(BASE + "/payroll/loans"), null, 200)) assertThat(l.get("status").asText()).isEqualTo("ACTIVE");
     }
+
+    @Test void aSettlementCanPayOrRecoverNoticeAndAddABonusAndPrintsAStatement() throws Exception {
+        String a = hire("Leaver", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "31000.00", "[]");
+        owner(post(BASE + "/employees/" + a + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        String settle = BASE + "/payroll/employees/" + a + "/settlement";
+        assertThat(raw(call(get(settle + "/statement"), ownerToken(), workspaceId, null))).contains("NOT_SETTLED");
+        assertThat(raw(call(post(settle), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\"}"))).contains("NOTHING_TO_SETTLE");
+        assertThat(raw(call(post(settle), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\",\"noticePayDays\":5,\"noticeRecoveryDays\":2}"))).contains("INVALID_NOTICE");
+        for (String bad : new String[]{"\"noticePayDays\":-1", "\"noticePayDays\":2.3", "\"noticePayDays\":400", "\"noticeRecoveryDays\":\"x\"", "\"bonus\":\"-5\"", "\"bonus\":\"abc\"", "\"bonus\":\"10\",\"bonusTaxable\":\"maybe\""})
+            assertThat(status(call(post(settle), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\"," + bad + "}"))).as(bad).isEqualTo(400);
+        assertThat(mongoTemplate.getCollection("pay_settlements").countDocuments()).isZero();
+        // notice paid in lieu (31,000 / 28 = 1,107.142857 a day) and a bonus
+        JsonNode done = owner(post(settle), "{\"targetMonth\":\"" + M + "\",\"noticePayDays\":5,\"bonus\":\"1000.00\",\"bonusTaxable\":false}", 200);
+        eq(done, "noticeAmount", "5535.71"); eq(done, "bonus", "1000.00");
+        calc(M);
+        JsonNode sl = slips(M).get(a);
+        eq(sl, "gross", "6535.71"); eq(line(sl, "Notice pay in lieu"), "amount", "5535.71"); eq(line(sl, "Bonus at exit"), "amount", "1000.00");
+        // the statement is a PDF for payroll administrators only
+        MvcResult pdf = call(get(settle + "/statement"), ownerToken(), workspaceId, null);
+        assertThat(status(pdf)).isEqualTo(200); assertThat(pdf.getResponse().getContentType()).isEqualTo("application/pdf");
+        assertThat(new String(pdf.getResponse().getContentAsByteArray(), 0, 4)).isEqualTo("%PDF");
+        assertThat(status(asMember(get(settle + "/statement"), null))).isEqualTo(403);
+        // undo, then recover notice that wasn't served instead
+        owner(post(settle + "/undo"), null, 200);
+        JsonNode rec = owner(post(settle), "{\"targetMonth\":\"" + M + "\",\"noticeRecoveryDays\":3,\"bonus\":\"500.00\"}", 200);
+        eq(rec, "noticeAmount", "3321.43");
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).as("a recovery bigger than what is paid blocks the run").contains("NEGATIVE_NET");
+        owner(post(settle + "/undo"), null, 200);
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\",\"noticeRecoveryDays\":3,\"bonus\":\"5000.00\"}", 200);
+        calc(M);
+        sl = slips(M).get(a);
+        eq(sl, "gross", "5000.00"); eq(sl, "net", "1678.57"); eq(line(sl, "Notice period recovery"), "amount", "3321.43"); assertThat(line(sl, "Notice period recovery").get("kind").asText()).isEqualTo("DEDUCTION");
+        owner(post(BASE + "/payroll/adjustments/" + owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).get(0).get("id").asText() + "/void"), null, 409);
+    }
+
+    @Test void noticeAndBonusInASettlementWaitForASecondAdministratorWhenApprovalIsOn() throws Exception {
+        String a = hire("Leaver", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "31000.00", "[]");
+        owner(post(BASE + "/employees/" + a + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        String settle = BASE + "/payroll/employees/" + a + "/settlement";
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\",\"noticePayDays\":2,\"bonus\":\"900.00\"}", 200);
+        calc(M);
+        JsonNode before = slips(M).get(a);
+        if (before != null) eq(before, "gross", "0.00");         // nothing reaches pay until approved
+        assertThat(raw(call(get(settle + "/statement"), ownerToken(), workspaceId, null))).isNotEmpty();
+        List<String> ids = new ArrayList<>(); for (JsonNode x : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) { assertThat(x.get("status").asText()).isEqualTo("PENDING"); ids.add(x.get("id").asText()); }
+        assertThat(ids).hasSize(2);
+        assertThat(raw(call(post(BASE + "/payroll/adjustments/" + ids.get(0) + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        for (String id : ids) owner2(id);
+        calc(M);
+        eq(slips(M).get(a), "gross", "3114.29");               // 2 days 2,214.29 + 900.00
+    }
+    void owner2(String adjId) throws Exception { assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + adjId + "/approve"), null))).isEqualTo(200); }
 }

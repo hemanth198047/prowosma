@@ -384,6 +384,9 @@ public class HrController {
     @PostMapping("/payroll/employees/{id}/arrears") public Map<String, Object> applyArrears(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.arrears(ctx(a), id, b, true); }
     @GetMapping("/payroll/employees/{id}/settlement") public Map<String, Object> paySettlement(Authentication a, @PathVariable String id) { return pay.settlementPreview(ctx(a), id); }
     @PostMapping("/payroll/loans/{id}/payout") public Map<String, Object> payLoanOut(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.recordLoanPayout(ctx(a), id, b); }
+    @GetMapping("/payroll/employees/{id}/settlement/statement") public ResponseEntity<byte[]> settlementStatement(Authentication a, @PathVariable String id) {
+        return ResponseEntity.ok().header("Content-Type", "application/pdf").header("Content-Disposition", "attachment; filename=\"settlement-statement.pdf\"").body(payslipPdf.renderSettlement(pay.settlementStatement(ctx(a), id)));
+    }
     @PostMapping("/payroll/employees/{id}/settlement/undo") public Map<String, Object> undoPaySettlement(Authentication a, @PathVariable String id) { return pay.undoSettlement(ctx(a), id); }
     @PostMapping("/payroll/employees/{id}/settlement") public Map<String, Object> settlePay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settle(ctx(a), id, b); }
     @GetMapping("/payroll/analytics") public Map<String, Object> payAnalytics(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return pay.analytics(ctx(a), from, to); }

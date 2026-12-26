@@ -23,6 +23,12 @@ public class PaySettlement {
     private String status = "APPLYING";
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal encashmentAmount = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal loanRecovered = BigDecimal.ZERO;
+    /** Notice pay paid in lieu, or notice not served and recovered, in days (never both), with the amount at the settlement's day rate. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal noticePayDays = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal noticeRecoveryDays = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal noticeAmount = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal bonusAmount = BigDecimal.ZERO;
+    private boolean bonusTaxable = true;
     private List<Encashment> encashments = new ArrayList<>();
     private String createdBy;
     private Instant createdAt;
