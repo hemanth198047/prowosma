@@ -20,6 +20,9 @@ public class PayLoanInstalment {
     private String month;
     private int seq;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
+    /** Principal and interest inside the amount. Null on loans made before interest existed: the whole amount is principal. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal principalPart;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal interestPart;
     /** PENDING, DEDUCTED, DEFERRED or CANCELLED. */
     private String status = "PENDING";
     private String runId;

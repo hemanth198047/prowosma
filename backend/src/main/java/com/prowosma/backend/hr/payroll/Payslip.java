@@ -58,6 +58,8 @@ public class Payslip {
         private String basis;
         /** Only set on one-off earnings: false when the earning does not count for income tax. */
         private Boolean taxable;
+        /** On a loan recovery line: how much of the amount is interest (the rest is principal). */
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal interest;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     }
 }

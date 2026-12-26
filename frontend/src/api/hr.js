@@ -86,6 +86,8 @@ export const rejectPayAdjustment = (id, reason) => client.post(`/hr/payroll/adju
 export const voidPayAdjustment = (id) => client.post(`/hr/payroll/adjustments/${id}/void`).then(unwrap);
 export const getPayLoans = () => client.get("/hr/payroll/loans").then(unwrap);
 export const addPayLoan = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/loans`, body).then(unwrap);
+export const recordPayLoanPayout = (id, body) => client.post(`/hr/payroll/loans/${id}/payout`, body).then(unwrap);
+export const undoPaySettlement = (employeeId) => client.post(`/hr/payroll/employees/${employeeId}/settlement/undo`).then(unwrap);
 export const cancelPayLoan = (id) => client.post(`/hr/payroll/loans/${id}/cancel`).then(unwrap);
 export const deferPayInstalment = (id) => client.post(`/hr/payroll/loan-instalments/${id}/defer`).then(unwrap);
 export const previewPayArrears = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/arrears/preview`, body).then(unwrap);

@@ -3,7 +3,7 @@ import { render, within, screen, waitFor, fireEvent } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  approvePayAdjustment: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -395,5 +395,43 @@ describe("Payroll", () => {
     fireEvent.change(await screen.findByLabelText("Input cut-off day (0 = none)"), { target: { value: "15" } });
     fireEvent.click(screen.getByRole("button", { name: "Save calendar" }));
     await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith(expect.objectContaining({ inputCutoffDay: "15" })));
+  });
+
+  it("records a loan with a yearly rate, shows the rate, and records a payout in the books once", async () => {
+    acc.getAccounts.mockResolvedValue([{ id: "b1", code: "1120", name: "Bank", rootType: "ASSET", group: false, active: true }, { id: "x1", code: "1110", name: "Loans", rootType: "ASSET", group: false, active: true }]);
+    api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, loanRecoveryAccountId: "x1" });
+    api.addPayLoan.mockResolvedValue({}); api.recordPayLoanPayout.mockResolvedValue({});
+    api.getPayLoans.mockResolvedValue([
+      { id: "l1", employeeId: "e1", kind: "LOAN", annualRatePercent: "12", principal: "10000.00", repaid: "0", outstanding: "10200.67", status: "ACTIVE", instalments: [{ id: "i1", status: "PENDING" }] },
+      { id: "l2", employeeId: "e1", kind: "LOAN", annualRatePercent: "0", principal: "500.00", repaid: "0", outstanding: "500.00", status: "ACTIVE", payoutEntryId: "j9", payoutDate: "2025-03-01", instalments: [{ id: "i2", status: "PENDING" }] }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Loan kind"), { target: { value: "LOAN" } });
+    fireEvent.change(screen.getByLabelText("Amount lent"), { target: { value: "10000.00" } });
+    fireEvent.change(screen.getByLabelText(/Yearly interest/), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record loan" }));
+    await waitFor(() => expect(api.addPayLoan).toHaveBeenCalledWith("e1", expect.objectContaining({ kind: "LOAN", principal: "10000.00", annualRatePercent: "12" })));
+    expect(await screen.findByText(/Loan, 12% a year/)).toBeTruthy();
+    expect(screen.getByText(/Paid out 2025-03-01/)).toBeTruthy();
+    const pay = screen.getByRole("button", { name: /Record payout of loan l1/ });
+    expect(pay.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Payout account"), { target: { value: "b1" } });
+    expect(screen.queryByRole("option", { name: "1110 Loans" , hidden: true })?.closest("select")?.getAttribute("aria-label")).not.toBe("Payout account");
+    fireEvent.click(screen.getByRole("button", { name: /Record payout of loan l1/ }));
+    await waitFor(() => expect(api.recordPayLoanPayout).toHaveBeenCalledWith("l1", expect.objectContaining({ accountId: "b1" })));
+    expect(screen.queryByRole("button", { name: /Record payout of loan l2/ })).toBeNull();
+  });
+
+  it("undoes a settlement after confirmation and reloads it", async () => {
+    api.getPaySettlement.mockResolvedValue({ employeeId: "e1", exitDate: "2025-02-15", settled: true, targetMonth: month, rateBasis: "x", monthsNotYetApproved: [], unreturnedAssets: 0, openOffboardingTasks: 0, loanOutstanding: "0.00", paidLeave: [] });
+    api.undoPaySettlement.mockResolvedValue({});
+    const ok = vi.spyOn(window, "confirm").mockReturnValue(true);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Undo settlement" }));
+    await waitFor(() => expect(api.undoPaySettlement).toHaveBeenCalledWith("e1"));
+    ok.mockRestore();
   });
 });

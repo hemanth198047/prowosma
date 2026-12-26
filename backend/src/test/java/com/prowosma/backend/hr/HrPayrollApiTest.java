@@ -1177,4 +1177,15 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         s.setInputCutoffDay(0);
         assertThat(HrPayroll.cutoffDate(s, java.time.YearMonth.of(2025, 3))).isNull();
     }
+
+    @Test void whileOneOffApprovalIsOnNobodyCanAddCancelOrDeferALoanOnTheirOwnPay() throws Exception {
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String body = "{\"kind\":\"LOAN\",\"principal\":\"1000.00\",\"instalments\":2,\"firstMonth\":\"" + M + "\"}";
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + me + "/loans"), body))).as("setting off").isEqualTo(201);
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + me + "/loans"), body))).isEqualTo(403);
+        JsonNode loan = owner(post(BASE + "/payroll/employees/" + me + "/loans"), body, 201);
+        assertThat(status(asMember(post(BASE + "/payroll/loans/" + loan.get("id").asText() + "/cancel"), null))).isEqualTo(403);
+        assertThat(status(asMember(post(BASE + "/payroll/loan-instalments/" + loan.get("instalments").get(0).get("id").asText() + "/defer"), null))).isEqualTo(403);
+    }
 }

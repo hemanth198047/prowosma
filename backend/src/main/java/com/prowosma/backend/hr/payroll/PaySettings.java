@@ -29,6 +29,8 @@ public class PaySettings {
     private String deductionsPayableAccountId;
     /** Asset account where loans and advances to staff sit; instalments recovered through payroll are credited here. */
     private String loanRecoveryAccountId;
+    /** Income account that loan interest is credited to. */
+    private String loanInterestAccountId;
     /** Payment calendar: day of the month salary is paid (0 = last day), and whether it is paid in the month after the pay month. */
     /** Statutory deductions switched on for the workspace. All default off, so payroll stays as it was until someone turns them on. */
     private boolean epfOn;

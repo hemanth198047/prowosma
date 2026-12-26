@@ -20,6 +20,12 @@ public class PayLoan {
     private String kind;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal principal;
     private int count;
+    /** Yearly interest in percent on a LOAN, worked on the reducing balance; zero or null means interest-free. Advances never carry interest. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal annualRatePercent;
+    /** The accounting entry that recorded handing the money over, if one was recorded. Payroll never pays anyone. */
+    private String payoutEntryId;
+    private String payoutDate;
+    private String payoutBy;
     private String firstMonth;
     private String lastMonth;
     /** ACTIVE, CLOSED or CANCELLED. */

@@ -324,4 +324,71 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(l.get("instalments").get(0).get("status").asText()).isEqualTo("DEFERRED");
         assertThat(l.get("instalments").get(2).get("month").asText()).isEqualTo("2025-05");
     }
+
+    @Test void aLoanWithInterestIsRepaidOnTheReducingBalanceAndInterestIsPostedToIncome() throws Exception {
+        String id = owner(post(BASE + "/payroll/employees/" + a2 + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"10000.00\",\"instalments\":3,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"12\"}", 201).get("id").asText();
+        JsonNode l = loanOf(id);
+        JsonNode in = l.get("instalments");
+        String[][] expect = {{"3400.22", "3300.22", "100.00"}, {"3400.22", "3333.22", "67.00"}, {"3400.23", "3366.56", "33.67"}};
+        for (int k = 0; k < 3; k++) { eq(in.get(k), "amount", expect[k][0]); eq(in.get(k), "principal", expect[k][1]); eq(in.get(k), "interest", expect[k][2]); }
+        BigDecimal princ = BigDecimal.ZERO; for (JsonNode x : in) princ = princ.add(x.get("principal").decimalValue());
+        assertThat(princ).isEqualByComparingTo("10000.00");
+        // bad rates and an advance with interest are refused
+        for (String bad : new String[]{"-1", "61", "abc", "5.12345"}) assertThat(raw(call(post(BASE + "/payroll/employees/" + a2 + "/loans"), ownerToken(), workspaceId, "{\"kind\":\"LOAN\",\"principal\":\"100.00\",\"instalments\":2,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"" + bad + "\"}"))).as(bad).contains("INVALID_RATE");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a2 + "/loans"), ownerToken(), workspaceId, "{\"kind\":\"ADVANCE\",\"principal\":\"100.00\",\"instalments\":2,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"5\"}"))).contains("INVALID_RATE");
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        calc(M);
+        JsonNode slip = null; for (JsonNode x : owner(get(BASE + "/payroll/runs/" + M + "/payslips"), null, 200)) if (x.get("employeeId").asText().equals(a2)) slip = x;
+        assertThat(slip.toString()).contains("of which interest 100.00");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("ACCOUNTS_MISSING").contains("interest");
+        String income = null; for (JsonNode a : owner(get(ACC + "/accounts"), null, 200)) if (a.get("rootType").asText().equals("INCOME") && !a.get("group").asBoolean()) { income = a.get("id").asText(); break; }
+        assertThat(income).isNotNull();
+        owner(put(BASE + "/payroll/settings"), "{\"loanInterestAccountId\":\"" + ids.get("1110") + "\"}", 400);          // not an income account
+        owner(put(BASE + "/payroll/settings"), "{\"loanInterestAccountId\":\"" + income + "\"}", 200);
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal loanCredit = BigDecimal.ZERO, interestCredit = BigDecimal.ZERO;
+        for (JsonNode x : entry.get("lines")) {
+            if (x.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(x.get("credit").decimalValue());
+            if (x.get("accountId").asText().equals(income)) interestCredit = interestCredit.add(x.get("credit").decimalValue());
+        }
+        assertThat(loanCredit).isEqualByComparingTo("3300.22"); assertThat(interestCredit).isEqualByComparingTo("100.00");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+    }
+
+    @Test void aSettlementRecoversOnlyTheOutstandingPrincipalOfAnInterestLoan() throws Exception {
+        String leaver = hire("Leaver", "leaver@corp.test", "2020-01-05");
+        assign(leaver, "2025-01", "31000.00", "[]");
+        owner(post(BASE + "/payroll/employees/" + leaver + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"10000.00\",\"instalments\":3,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"12\"}", 201);
+        owner(post(BASE + "/employees/" + leaver + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        eq(owner(get(BASE + "/payroll/employees/" + leaver + "/settlement"), null, 200), "loanOutstanding", "10000.00");      // no interest for months not yet run
+    }
+
+    @Test void thePayoutOfALoanIsRecordedOnceInTheBooksWithoutMovingAnyMoney() throws Exception {
+        String id = loan(a2, "LOAN", "5000.00", 2, M);
+        String body = "{\"accountId\":\"BANK\",\"date\":\"2025-03-01\"}";
+        assertThat(raw(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, body))).contains("ACCOUNTS_MISSING");
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        String bank = ids.get("1120") != null ? ids.get("1120") : ids.get("1100");
+        String ok = "{\"accountId\":\"" + bank + "\",\"date\":\"2025-03-01\"}";
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, body))).isEqualTo(400);           // unknown account
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, "{\"accountId\":\"" + ids.get("1110") + "\",\"date\":\"2025-03-01\"}"))).isEqualTo(400);  // the loan account itself
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, ok.replace("2025-03-01", "2999-01-01")))).isEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/loans/" + id + "/payout"), ok))).isEqualTo(403);
+        JsonNode done = owner(post(BASE + "/payroll/loans/" + id + "/payout"), ok, 200);
+        String entryId = done.get("payoutEntryId").asText();
+        assertThat(owner(post(BASE + "/payroll/loans/" + id + "/payout"), ok, 200).get("payoutEntryId").asText()).as("asking again does not post twice").isEqualTo(entryId);
+        JsonNode entry = owner(get(ACC + "/journals/" + entryId), null, 200).get("entry");
+        assertThat(entry.get("lines")).hasSize(2);
+        for (JsonNode x : entry.get("lines")) {
+            if (x.get("accountId").asText().equals(ids.get("1110"))) assertThat(x.get("debit").decimalValue()).isEqualByComparingTo("5000.00");
+            else { assertThat(x.get("accountId").asText()).isEqualTo(bank); assertThat(x.get("credit").decimalValue()).isEqualByComparingTo("5000.00"); }
+        }
+        assertThat(raw(call(post(BASE + "/payroll/loans/" + id + "/cancel"), ownerToken(), workspaceId, null))).contains("PAYOUT_RECORDED");
+        // a loan with no payout recorded can still be cancelled
+        String other = loan(a2, "ADVANCE", "100.00", 1, M);
+        owner(post(BASE + "/payroll/loans/" + other + "/cancel"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/loans/" + other + "/payout"), ownerToken(), workspaceId, ok))).contains("CANCELLED");
+    }
 }
