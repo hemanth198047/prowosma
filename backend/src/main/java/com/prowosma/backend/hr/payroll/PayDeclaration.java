@@ -28,4 +28,6 @@ public class PayDeclaration {
     private String decisionNote;
     private Instant createdAt;
     private Instant decidedAt;
+    /** Proof documents (up to 5), added by the person while the declaration waits for a decision. */
+    private java.util.List<PayClaim.Receipt> proofs = new java.util.ArrayList<>();
 }

@@ -1294,6 +1294,7 @@ public class HrPayroll {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", d.getId()); m.put("employeeId", d.getEmployeeId()); m.put("yearLabel", d.getYearLabel()); m.put("category", d.getCategory()); m.put("note", d.getNote()); m.put("declaredAmount", d.getDeclaredAmount());
         m.put("status", d.getStatus()); m.put("verifiedAmount", d.getVerifiedAmount()); m.put("decisionNote", d.getDecisionNote());
+        m.put("proofs", d.getProofs() == null ? List.of() : d.getProofs().stream().map(r -> Map.of("id", r.getId(), "name", r.getName(), "size", r.getSize())).toList());
         return m;
     }
 
@@ -1317,6 +1318,29 @@ public class HrPayroll {
         if (c.employeeId() == null) return out;
         for (PayDeclaration d : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), PayDeclaration.class)) out.add(declView(d));
         return out;
+    }
+
+    public Map<String, Object> attachDeclarationProof(HrContext.Ctx c, String id, org.springframework.web.multipart.MultipartFile file) {
+        requireOn(c);
+        PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
+        if (d == null || !d.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("declaration");
+        if (!"SUBMITTED".equals(d.getStatus())) throw HrException.conflict("NOT_SUBMITTED", "A proof can only be added while the declaration is waiting for a decision.");
+        com.prowosma.backend.hr.app.HrDocuments.Stored st = files.storeFile(file);
+        PayClaim.Receipt r = new PayClaim.Receipt();
+        r.setId(UUID.randomUUID().toString()); r.setName(st.original()); r.setContentType(st.type()); r.setSize(file.getSize()); r.setStoredName(st.stored()); r.setBy(c.email()); r.setAt(Instant.now());
+        PayDeclaration done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED").and("proofs.4").exists(false)), new Update().push("proofs", r), FindAndModifyOptions.options().returnNew(true), PayDeclaration.class);
+        if (done == null) { files.discard(st.stored()); throw HrException.conflict("PROOF_REFUSED", "The declaration was decided meanwhile, or already carries 5 proofs."); }
+        return declView(done);
+    }
+
+    /** Only the person and payroll administrators may open a proof. */
+    public com.prowosma.backend.hr.app.HrDocuments.Download declarationProof(HrContext.Ctx c, String id, String fileId) {
+        requireOn(c);
+        PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
+        if (d == null || !(isPayrollAdmin(c) || d.getEmployeeId().equals(c.employeeId()))) throw HrException.notFound("declaration");
+        PayClaim.Receipt r = (d.getProofs() == null ? List.<PayClaim.Receipt>of() : d.getProofs()).stream().filter(x -> x.getId().equals(fileId)).findFirst().orElseThrow(() -> HrException.notFound("proof"));
+        try { return new com.prowosma.backend.hr.app.HrDocuments.Download(r.getName(), r.getContentType(), r.getSize(), storage.openStream(r.getStoredName())); }
+        catch (java.io.IOException ex) { throw new HrException(org.springframework.http.HttpStatus.NOT_FOUND, "FILE_MISSING", "The stored file couldn't be found."); }
     }
 
     public Map<String, Object> cancelDeclaration(HrContext.Ctx c, String id) {

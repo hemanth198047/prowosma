@@ -1410,4 +1410,22 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(csv)).startsWith("month,status,headcount,gross,deductions,net,").contains("2025-02,APPROVED,2,");
         assertThat(status(asMember(get(BASE + "/payroll/analytics.csv"), null))).isEqualTo(403);
     }
+
+    @Test void aTaxDeclarationCanCarryProofFilesOnlyWhileUndecidedAndOnlyItsOwnerAndAdministratorsOpenThem() throws Exception {
+        String id = json(asMember(post(BASE + "/payroll/declarations"), "{\"yearLabel\":\"2026-27\",\"category\":\"Rent\",\"declaredAmount\":\"1000.00\"}")).get("id").asText();
+        var up = multipart(BASE + "/payroll/declarations/" + id + "/proofs").file(new org.springframework.mock.web.MockMultipartFile("file", "rent.pdf", "application/pdf", "%PDF-1.4 x".getBytes()));
+        up.header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId);
+        MvcResult r = mvc.perform(up).andReturn();
+        assertThat(status(r)).as(raw(r)).isEqualTo(200);
+        String fid = json(r).get("proofs").get(0).get("id").asText();
+        assertThat(raw(call(get(BASE + "/payroll/declarations/" + id + "/proofs/" + fid), ownerToken(), workspaceId, null))).startsWith("%PDF");
+        assertThat(status(call(get(BASE + "/payroll/declarations/" + id + "/proofs/" + fid), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        var bad = multipart(BASE + "/payroll/declarations/" + id + "/proofs").file(new org.springframework.mock.web.MockMultipartFile("file", "x.exe", "application/octet-stream", "x".getBytes()));
+        bad.header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId);
+        assertThat(status(mvc.perform(bad).andReturn())).isEqualTo(400);
+        owner(post(BASE + "/payroll/declarations/" + id + "/verify"), "{\"verifiedAmount\":\"1000.00\"}", 200);
+        var late = multipart(BASE + "/payroll/declarations/" + id + "/proofs").file(new org.springframework.mock.web.MockMultipartFile("file", "again.pdf", "application/pdf", "%PDF-1.4 y".getBytes()));
+        late.header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId);
+        assertThat(status(mvc.perform(late).andReturn())).isEqualTo(409);
+    }
 }

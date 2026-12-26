@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), downloadSettlementStatement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  downloadPayAnalyticsCsv: vi.fn(), getPayClaimCategories: vi.fn(), addPayClaimCategory: vi.fn(), editPayClaimCategory: vi.fn(), attachPayClaimReceipt: vi.fn(), downloadPayClaimReceipt: vi.fn(), submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
+  attachPayDeclarationProof: vi.fn(), downloadPayDeclarationProof: vi.fn(), downloadPayAnalyticsCsv: vi.fn(), getPayClaimCategories: vi.fn(), addPayClaimCategory: vi.fn(), editPayClaimCategory: vi.fn(), attachPayClaimReceipt: vi.fn(), downloadPayClaimReceipt: vi.fn(), submitPayClaim: vi.fn(), getMyClaims: vi.fn(), getMyDeclarations: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock("../../../pages/crm/download", () => ({ saveBlob: saved }));
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show }) }));
 
 import HrLayout from "../../../pages/hr/HrLayout";
-import PayrollView, { MyClaimsView, MyPayslipsView } from "../../../pages/hr/PayrollView";
+import PayrollView, { MyClaimsView, MyDeclarationsView, MyPayslipsView } from "../../../pages/hr/PayrollView";
 
 const month = new Date().toISOString().slice(0, 7);
 const SLIP = { id: "s1", month, employee: "Asha Rao", currency: "INR", daysInMonth: 31, payableDays: 28, lopDays: 3, gross: "40600.00", totalDeductions: "4266.00", net: "36334.00", lines: [{ name: "Basic", kind: "EARNING", basis: "monthly basic 31000.00, payable 28 of 31 days", amount: "28000.00" }] };
@@ -25,7 +25,7 @@ function app(path, status) {
   api.hrStatus.mockResolvedValue({ enabled: true, allowed: true, admin: false, employeeId: "e1", payroll: { enabled: true, admin: false, workspaceAdmin: false }, ...status });
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Routes><Route path="/hr" element={<HrLayout />}><Route path="payroll" element={<PayrollView />} /><Route path="payslips" element={<MyPayslipsView />} /><Route path="claims" element={<MyClaimsView />} /></Route></Routes>
+      <Routes><Route path="/hr" element={<HrLayout />}><Route path="payroll" element={<PayrollView />} /><Route path="payslips" element={<MyPayslipsView />} /><Route path="claims" element={<MyClaimsView />} /><Route path="declarations" element={<MyDeclarationsView />} /></Route></Routes>
     </MemoryRouter>
   );
 }
@@ -419,6 +419,15 @@ describe("Payroll", () => {
     const file = new File(["x"], "bill.pdf", { type: "application/pdf" });
     fireEvent.change(screen.getByLabelText("Receipt for Travel 2025-03-01"), { target: { files: [file] } });
     await waitFor(() => expect(api.attachPayClaimReceipt).toHaveBeenCalledWith("c1", file));
+  });
+
+  it("lets an employee add a proof file to a declaration that is waiting", async () => {
+    api.getMyDeclarations.mockResolvedValue([{ id: "d1", yearLabel: "2026-27", category: "Rent", declaredAmount: "1000.00", status: "SUBMITTED", proofs: [] }]);
+    api.attachPayDeclarationProof.mockResolvedValue({});
+    app("/hr/declarations", {});
+    const file = new File(["x"], "rent.pdf", { type: "application/pdf" });
+    fireEvent.change(await screen.findByLabelText("Proof for Rent 2026-27"), { target: { files: [file] } });
+    await waitFor(() => expect(api.attachPayDeclarationProof).toHaveBeenCalledWith("d1", file));
   });
 
   it("approves a waiting claim into the chosen month", async () => {

@@ -1559,8 +1559,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "HrPayrollApiTest declarations test, pass; embedded in-memory database, no browser run",
-      "limitations": "Employees submit tax declarations by year and category; another payroll administrator verifies or rejects. Capture only: nothing in calculation reads them, no proof upload."
+      "evidence": "HrPayrollApiTest declaration tests incl. proof upload and access, Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run",
+      "limitations": "Employees submit tax declarations by year and category and can attach up to 5 proof files (PDF, image, Word, text) while the declaration waits; another payroll administrator verifies or rejects; only the person and payroll administrators open a proof. Capture only: nothing in calculation reads the declarations, because how a declaration changes tax needs official rules (section limits, regime choice) that are not adopted. No proof is required for verification, no reminders, no year-end lock. Proof files fall under KI-113."
     },
     {
       "id": "PAY-018",

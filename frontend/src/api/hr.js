@@ -112,6 +112,8 @@ export const reopenPayClaim = (id) => client.post(`/hr/payroll/claims/${id}/reop
 export const addPayOvertime = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/overtime`, body).then(unwrap);
 export const submitPayDeclaration = (body) => client.post("/hr/payroll/declarations", body).then(unwrap);
 export const getMyDeclarations = () => client.get("/hr/payroll/my-declarations").then(unwrap);
+export const attachPayDeclarationProof = (id, file) => { const form = new FormData(); form.append("file", file); return client.post(`/hr/payroll/declarations/${id}/proofs`, form).then(unwrap); };
+export const downloadPayDeclarationProof = (id, fileId) => client.get(`/hr/payroll/declarations/${id}/proofs/${fileId}`, { responseType: "blob" }).then((r) => r.data);
 export const cancelPayDeclaration = (id) => client.post(`/hr/payroll/declarations/${id}/cancel`).then(unwrap);
 export const getPayDeclarations = (status) => client.get("/hr/payroll/declarations", { params: status ? { status } : {} }).then(unwrap);
 export const verifyPayDeclaration = (id, body) => client.post(`/hr/payroll/declarations/${id}/verify`, body).then(unwrap);

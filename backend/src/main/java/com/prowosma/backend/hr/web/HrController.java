@@ -428,6 +428,14 @@ public class HrController {
     @PostMapping("/payroll/overtime-proposals/approve") public ResponseEntity<Map<String, Object>> approveOvertime(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(overtimeAtt.approve(ctx(a), b)); }
     @PostMapping("/payroll/employees/{id}/overtime") public ResponseEntity<Map<String, Object>> addOvertime(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addOvertime(ctx(a), id, b)); }
     @PostMapping("/payroll/declarations") public ResponseEntity<Map<String, Object>> submitDeclaration(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.submitDeclaration(ctx(a), b)); }
+    @PostMapping(value = "/payroll/declarations/{id}/proofs", consumes = "multipart/form-data") public Map<String, Object> declarationProof(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) { return pay.attachDeclarationProof(ctx(a), id, file); }
+    @GetMapping("/payroll/declarations/{id}/proofs/{fileId}")
+    public ResponseEntity<org.springframework.core.io.InputStreamResource> declarationProofDownload(Authentication a, @PathVariable String id, @PathVariable String fileId) {
+        com.prowosma.backend.hr.app.HrDocuments.Download d = pay.declarationProof(ctx(a), id, fileId);
+        String safe = d.name().replaceAll("[^A-Za-z0-9._ -]", "_");
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
+    }
     @GetMapping("/payroll/my-declarations") public List<Map<String, Object>> myDeclarations(Authentication a) { return pay.myDeclarations(ctx(a)); }
     @PostMapping("/payroll/declarations/{id}/cancel") public Map<String, Object> cancelDeclaration(Authentication a, @PathVariable String id) { return pay.cancelDeclaration(ctx(a), id); }
     @GetMapping("/payroll/declarations") public List<Map<String, Object>> declarations(Authentication a, @RequestParam(required = false) String status) { return pay.declarations(ctx(a), status); }
