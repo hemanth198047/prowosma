@@ -14,7 +14,8 @@ describe("Anonymous reports", () => {
   it("files a report, shows the code once with what is and isn't hidden, and clears the form", async () => {
     api.fileAnonymousReport.mockResolvedValue({ code: "ABCD-EFGH-JKLM-NPQR", notice: "Keep this code." });
     render(<AnonymousReportsSection admin={false} />);
-    expect(screen.getByText(/access logs can still show that your account was active/)).toBeTruthy();
+    expect(screen.getByText(/Server, proxy and access logs may still show that your account used this page, and when/)).toBeTruthy();
+    expect(screen.getByText(/HR is not emailed when a report arrives/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Conduct" } });
     fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Hours" } });
     fireEvent.change(screen.getByLabelText("What happened"), { target: { value: "Details" } });
@@ -47,11 +48,13 @@ describe("Anonymous reports", () => {
     expect(screen.queryByLabelText("Your report")).toBeNull();
   });
   it("shows HR the reports without any reporter identity and lets HR answer and close", async () => {
-    api.getAnonymousReports.mockResolvedValue([{ id: "a1", subject: "Hours", category: "Conduct", status: "OPEN", filedOn: "2026-12-26", description: "Details", thread: [] }]);
+    api.getAnonymousReports.mockResolvedValue([{ id: "a1", subject: "Hours", category: "Conduct", status: "OPEN", filedOn: "2026-12-26", description: "Details", thread: [], actions: [{ by: "hr@corp.test", what: "Replied to the reporter", at: "2026-12-26T10:00:00Z" }] }]);
     api.setAnonymousReportStatus.mockResolvedValue({});
     vi.spyOn(window, "prompt").mockReturnValue("Audit done");
     render(<AnonymousReportsSection admin />);
     expect(await screen.findByText("Conduct, filed on 2026-12-26")).toBeTruthy();
+    expect(screen.getByText("Anonymous reports received (1 open)")).toBeTruthy();
+    expect(screen.getByText(/Handled by: hr@corp.test \(replied to the reporter\)/)).toBeTruthy();
     fireEvent.click(screen.getByText("Close"));
     await waitFor(() => expect(api.setAnonymousReportStatus).toHaveBeenCalledWith("a1", { status: "CLOSED", resolution: "Audit done" }));
   });

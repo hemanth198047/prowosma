@@ -31,7 +31,7 @@ export default function AnonymousReportsSection({ admin }) {
   return (
     <section aria-label="Anonymous reports">
       <h3>Report something anonymously</h3>
-      <p className="muted">Nothing saved with the report says who sent it: not your account, your employee record or the time of day. You get a code to follow up. The platform's request counter and access logs can still show that your account was active at some moment, and files can't be attached.</p>
+      <p className="muted">Nothing saved with the report says who sent it: not your account, your employee record or the time of day. You get a code to follow up. Server, proxy and access logs may still show that your account used this page, and when, so don't rely on this to hide that you reported. HR is not emailed when a report arrives, and files can't be attached.</p>
       <form className="crm-panel acc-form-grid" aria-label="Anonymous report" onSubmit={file}>
         <label>Category<input required maxLength={60} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>
         <label>Subject<input required maxLength={120} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>
@@ -51,7 +51,7 @@ export default function AnonymousReportsSection({ admin }) {
         {look.report.status !== "CLOSED" && <><label>Your message<textarea rows={2} maxLength={2000} value={look.text} onChange={(e) => setLook({ ...look, text: e.target.value })} /></label><button className="btn" type="button" disabled={!look.text.trim()} onClick={answer}>Send message</button></>}
       </article>}
       {admin && <>
-        <h4>Anonymous reports received</h4>
+        <h4>Anonymous reports received{Array.isArray(reports) ? ` (${reports.filter((r) => r.status !== "CLOSED").length} open)` : ""}</h4>
         {reports === false ? <p role="alert">Couldn't load them.</p> : !reports ? <p role="status">Loading…</p> : reports.length === 0 ? <p className="muted">None.</p> : reports.map((r) => (
           <article key={r.id} className="crm-panel">
             <h4>{r.subject} ({r.status})</h4>
@@ -59,6 +59,7 @@ export default function AnonymousReportsSection({ admin }) {
             <p style={{ whiteSpace: "pre-wrap" }}>{r.description}</p>
             {r.resolution && <p><strong>Resolution:</strong> {r.resolution}</p>}
             {r.thread.map((m, i) => <p key={i} className="muted">{m.from === "HR" ? "HR" : "Reporter"} on {m.on}: {m.text}</p>)}
+            {r.actions?.length > 0 && <p className="muted">Handled by: {r.actions.map((a) => `${a.by} (${a.what.toLowerCase()})`).join(", ")}</p>}
             {r.status !== "CLOSED" && <>
               <button className="btn" type="button" onClick={() => { const t = window.prompt("Message to the reporter"); if (t) hrAct(() => hrReplyAnonymousReport(r.id, t), "Sent."); }}>Reply to reporter</button>
               {["INVESTIGATING", "RESOLVED", "CLOSED"].filter((s) => s !== r.status).map((s) => <button key={s} className="btn" type="button" onClick={() => { const res = s === "INVESTIGATING" ? null : window.prompt("How was it resolved?"); if (s !== "INVESTIGATING" && !res) return; hrAct(() => setAnonymousReportStatus(r.id, res ? { status: s, resolution: res } : { status: s }), "Updated."); }}>{s === "INVESTIGATING" ? "Start investigating" : s === "RESOLVED" ? "Mark resolved" : "Close"}</button>)}

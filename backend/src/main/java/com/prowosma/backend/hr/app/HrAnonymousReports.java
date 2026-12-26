@@ -22,7 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Anonymous reports (HR-021). A signed-in workspace member can file a concern without their name attached. The application stores nothing that says who filed it:
  * not the account, not the employee record, not the time of day. The reporter gets a follow-up code once and uses it to read replies and answer; only its hash is kept.
- * This does not hide the request from the network, the server's access logs or the platform's general per-account request counter (which records that an account was active in a minute, with no path and no content), and the screen says so. Files can't be attached, because storing a file records who uploaded it.
+ * This does not hide the request from the network or from server, proxy and access logs, which may show that the account used this page and when, and the screen says so. The platform's general per-account request counter records only that an account was active in a minute.
+ * HR is not emailed when a report or reply arrives: an email would give the minute it was sent. The Cases page shows how many reports are open. Files can't be attached, because storing a file records who uploaded it.
  * HR administrators see every report (an administrator who filed one can't be told apart, so they may see their own).
  */
 @Service
@@ -32,12 +33,10 @@ public class HrAnonymousReports {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int FILINGS_PER_HOUR = 5, LOOKUPS_PER_QUARTER_HOUR = 10;
     private final MongoTemplate mongo;
-    private final HrContext context;
-    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.prowosma.backend.service.EmailService email;
     /** Attempt times by a one-way key of the account. Held in memory only and never written anywhere. */
     private final Map<String, Deque<Long>> attempts = new ConcurrentHashMap<>();
 
-    public HrAnonymousReports(MongoTemplate mongo, HrContext context) { this.mongo = mongo; this.context = context; }
+    public HrAnonymousReports(MongoTemplate mongo) { this.mongo = mongo; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
     private static String today() { return LocalDate.now(ZoneOffset.UTC).toString(); }
@@ -75,6 +74,9 @@ public class HrAnonymousReports {
     private Map<String, Object> hrView(HrAnonymousReport r) {
         Map<String, Object> m = reporterView(r);
         m.put("id", r.getId()); m.put("description", r.getDescription()); m.put("updatedOn", r.getUpdatedOn());
+        List<Map<String, Object>> acts = new ArrayList<>();
+        for (HrAnonymousReport.Action a : r.getActions()) acts.add(Map.of("by", a.getBy(), "what", a.getWhat(), "at", a.getAt().toString()));
+        m.put("actions", acts);
         return m;
     }
 
@@ -90,9 +92,8 @@ public class HrAnonymousReports {
         HrAnonymousReport r = new HrAnonymousReport();
         r.setId(UUID.randomUUID().toString()); r.setOrganizationId(c.org()); r.setCodeHash(hash(code.toString())); r.setCategory(cat); r.setSubject(sub); r.setDescription(desc); r.setFiledOn(today()); r.setUpdatedOn(today());
         mongo.insert(r);
-        tellHr(c.org(), "A new anonymous report");
         String shown = code.substring(0, 4) + "-" + code.substring(4, 8) + "-" + code.substring(8, 12) + "-" + code.substring(12);
-        return Map.of("code", shown, "notice", "Keep this code. It is shown only now and can't be recovered. Nothing stored with the report says who sent it, but the platform's general request counter and the server's access logs can show that your account was active at some moment, and they don't record what you sent.");
+        return Map.of("code", shown, "notice", "Keep this code. It is shown only now and can't be recovered. Nothing stored with the report says who sent it, but server, proxy and access logs may show that your account used the anonymous reporting page, and when. Don't rely on this to hide that you reported.");
     }
 
     private HrAnonymousReport byCode(HrContext.Ctx c, String code) {
@@ -109,14 +110,19 @@ public class HrAnonymousReports {
         HrAnonymousReport r = byCode(c, code);
         String t = text == null ? "" : text.trim();
         if (t.isEmpty() || t.length() > 2000) throw HrException.invalid("INVALID_MESSAGE", "Write the message, up to 2,000 characters.");
-        HrAnonymousReport done = push(r.getId(), c.org(), "REPORTER", t);
-        tellHr(c.org(), "A reply on an anonymous report");
+        HrAnonymousReport done = push(r.getId(), c.org(), "REPORTER", t, null);
         return reporterView(done);
     }
 
-    private HrAnonymousReport push(String id, String org, String from, String t) {
+    private static HrAnonymousReport.Action act(String by, String what) {
+        HrAnonymousReport.Action a = new HrAnonymousReport.Action(); a.setBy(by); a.setWhat(what); a.setAt(Instant.now()); return a;
+    }
+
+    private HrAnonymousReport push(String id, String org, String from, String t, HrAnonymousReport.Action action) {
         HrAnonymousReport.Message m = new HrAnonymousReport.Message(); m.setFrom(from); m.setText(t); m.setOn(today());
-        HrAnonymousReport done = mongo.findAndModify(Query.query(org(org).and("_id").is(id).and("status").ne("CLOSED")), new Update().push("thread", m).set("updatedOn", today()), FindAndModifyOptions.options().returnNew(true), HrAnonymousReport.class);
+        Update u = new Update().push("thread", m).set("updatedOn", today());
+        if (action != null) u.push("actions", action);   // HR only: who answered. The reporter's own replies leave no actor.
+        HrAnonymousReport done = mongo.findAndModify(Query.query(org(org).and("_id").is(id).and("status").ne("CLOSED")), u, FindAndModifyOptions.options().returnNew(true), HrAnonymousReport.class);
         if (done == null) throw HrException.conflict("CLOSED", "This report is closed.");
         return done;
     }
@@ -142,7 +148,7 @@ public class HrAnonymousReports {
         hrLoad(c, id);
         String t = text == null ? "" : text.trim();
         if (t.isEmpty() || t.length() > 2000) throw HrException.invalid("INVALID_MESSAGE", "Write the message, up to 2,000 characters.");
-        return hrView(push(id, c.org(), "HR", t));
+        return hrView(push(id, c.org(), "HR", t, act(c.email(), "Replied to the reporter")));
     }
 
     public Map<String, Object> setStatus(HrContext.Ctx c, String id, Map<String, Object> b) {
@@ -152,20 +158,10 @@ public class HrAnonymousReports {
         String res = text(b, "resolution");
         if (("RESOLVED".equals(st) || "CLOSED".equals(st)) && res.isEmpty() && r.getResolution() == null) throw HrException.invalid("RESOLUTION_REQUIRED", "Say how it was resolved.");
         if (res.length() > 2000) throw HrException.invalid("INVALID_RESOLUTION", "The resolution can be at most 2,000 characters.");
-        Update u = new Update().set("status", st).set("updatedOn", today());
+        Update u = new Update().set("status", st).set("updatedOn", today()).push("actions", act(c.email(), "Set the status to " + st));
         if (!res.isEmpty()) u.set("resolution", res);
         HrAnonymousReport done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").ne("CLOSED")), u, FindAndModifyOptions.options().returnNew(true), HrAnonymousReport.class);
         if (done == null) throw HrException.conflict("CLOSED", "This report is closed.");
         return hrView(done);
-    }
-
-    /** Never says who sent it, and carries none of the text. */
-    private void tellHr(String org, String subject) {
-        if (email == null) return;
-        try {
-            for (String x : context.hrContacts(org)) {
-                try { email.sendHtmlEmailForWorkspace(org, x, "", subject, "<p>There is an anonymous report waiting. Open the Cases page to read it.</p>"); } catch (RuntimeException ignored) { }
-            }
-        } catch (RuntimeException ignored) { }
     }
 }

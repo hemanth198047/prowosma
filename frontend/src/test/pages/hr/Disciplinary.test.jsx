@@ -44,6 +44,24 @@ describe("DisciplinarySection", () => {
     await waitFor(() => expect(api.issueDisciplinary).toHaveBeenCalledWith("r2"));
   });
 
+  it("asks for the suspended days only for a suspension and sends them", async () => {
+    api.getMyDisciplinary.mockResolvedValue([]);
+    api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }] });
+    api.createDisciplinary.mockResolvedValue({});
+    render(<DisciplinarySection admin />);
+    fireEvent.change(await screen.findByLabelText("Person"), { target: { value: "e1" } });
+    expect(screen.queryByLabelText("Suspended from")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "SUSPENSION" } });
+    fireEvent.change(screen.getByLabelText("Suspended from"), { target: { value: "2026-03-10" } });
+    fireEvent.change(screen.getByLabelText("Suspended until"), { target: { value: "2026-03-12" } });
+    fireEvent.change(screen.getByLabelText("Incident date"), { target: { value: "2026-03-09" } });
+    fireEvent.change(screen.getByLabelText("What happened"), { target: { value: "x" } });
+    fireEvent.change(screen.getByLabelText("What was decided"), { target: { value: "Suspended" } });
+    fireEvent.change(screen.getByLabelText("Counts until (optional)"), { target: { value: "2027-03-09" } });
+    fireEvent.click(screen.getByText("Save draft"));
+    await waitFor(() => expect(api.createDisciplinary).toHaveBeenCalledWith(expect.objectContaining({ type: "SUSPENSION", suspendedFrom: "2026-03-10", suspendedTo: "2026-03-12", validUntil: "2027-03-09" })));
+  });
+
   it("says it could not load instead of claiming there are no records", async () => {
     api.getMyDisciplinary.mockRejectedValue({ response: { status: 500 } });
     render(<DisciplinarySection admin={false} />);

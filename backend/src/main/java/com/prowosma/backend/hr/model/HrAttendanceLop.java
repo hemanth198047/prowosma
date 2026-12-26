@@ -21,6 +21,8 @@ public class HrAttendanceLop {
     private String reason;
     /** What attendance suggested when HR confirmed. If it differs later (for example leave was approved for an absent day), the confirmation needs another look. */
     private BigDecimal suggestedWhenConfirmed;
+    /** Unpaid leave days in the month when HR confirmed. Used for people with no shift, whose suggestion cannot notice leave approved later. */
+    private BigDecimal unpaidLeaveWhenConfirmed;
     private String confirmedBy;
     private Instant confirmedAt;
 }

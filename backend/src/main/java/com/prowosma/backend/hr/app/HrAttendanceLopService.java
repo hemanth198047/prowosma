@@ -25,8 +25,9 @@ import java.util.*;
 public class HrAttendanceLopService {
     private final MongoTemplate mongo;
     private final HrAttendanceService att;
+    private final HrLeave leave;
 
-    public HrAttendanceLopService(MongoTemplate mongo, HrAttendanceService att) { this.mongo = mongo; this.att = att; }
+    public HrAttendanceLopService(MongoTemplate mongo, HrAttendanceService att, HrLeave leave) { this.mongo = mongo; this.att = att; this.leave = leave; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
@@ -40,6 +41,10 @@ public class HrAttendanceLopService {
 
     static final int MAX_PEOPLE = 1000;
 
+    private BigDecimal unpaidLeave(String org, HrEmployee e, YearMonth m) {
+        return leave.unpaidLeaveDays(org, e.getId(), m.atDay(1), m.atEndOfMonth());
+    }
+
     /** Confirmations for a month whose suggestion has since changed (leave approved, a correction made). Payroll won't approve while any exist, because the confirmed days could double up with leave. */
     public List<String> staleConfirmations(String org, YearMonth m) {
         List<HrAttendanceLop> docs = mongo.find(Query.query(org(org).and("month").is(m.toString())), HrAttendanceLop.class);
@@ -51,7 +56,11 @@ public class HrAttendanceLopService {
         List<String> out = new ArrayList<>();
         for (HrAttendanceLop l : docs) {
             HrEmployee e = emps.get(l.getEmployeeId());
-            if (e != null && l.getSuggestedWhenConfirmed() != null && l.getSuggestedWhenConfirmed().compareTo(suggested(e, m, bulk)) != 0) out.add(l.getEmployeeId());
+            if (e == null || l.getSuggestedWhenConfirmed() == null) continue;
+            boolean changed = l.getSuggestedWhenConfirmed().compareTo(suggested(e, m, bulk)) != 0;
+            // someone with no shift has no suggestion to change, so unpaid leave approved afterwards is compared directly
+            if (!changed && !bulk.assignments.containsKey(e.getId()) && l.getUnpaidLeaveWhenConfirmed() != null && l.getUnpaidLeaveWhenConfirmed().compareTo(unpaidLeave(org, e, m)) != 0) changed = true;
+            if (changed) out.add(l.getEmployeeId());
         }
         return out;
     }
@@ -68,13 +77,11 @@ public class HrAttendanceLopService {
         YearMonth m = month(ym);
         Set<String> withShift = new HashSet<>();
         for (HrShiftAssignment a : mongo.find(Query.query(org(c.org()).and("effectiveFrom").lte(m.atEndOfMonth().toString())), HrShiftAssignment.class)) withShift.add(a.getEmployeeId());
-        // issued suspensions that overlap the month are shown to HR beside the person; nothing is deducted for them automatically
+        // issued suspensions whose suspended days overlap the month are shown to HR beside the person; nothing is deducted for them automatically
         Map<String, List<String>> suspensions = new HashMap<>();
-        for (com.prowosma.backend.hr.model.HrDisciplinary d : mongo.find(Query.query(org(c.org()).and("type").is("SUSPENSION").and("status").in("ISSUED", "ACKNOWLEDGED", "UPHELD").and("incidentDate").lte(m.atEndOfMonth().toString())), com.prowosma.backend.hr.model.HrDisciplinary.class)) {
+        for (com.prowosma.backend.hr.model.HrDisciplinary d : mongo.find(Query.query(org(c.org()).and("type").is("SUSPENSION").and("status").in("ISSUED", "ACKNOWLEDGED", "UPHELD").and("suspendedFrom").lte(m.atEndOfMonth().toString()).and("suspendedTo").gte(m.atDay(1).toString())), com.prowosma.backend.hr.model.HrDisciplinary.class)) {
             if (d.getEmployeeId().equals(c.employeeId())) continue;
-            String until = d.getValidUntil() == null ? d.getIncidentDate() : d.getValidUntil();
-            if (until.compareTo(m.atDay(1).toString()) < 0) continue;
-            suspensions.computeIfAbsent(d.getEmployeeId(), k -> new ArrayList<>()).add(d.getIncidentDate() + (d.getValidUntil() == null ? "" : " to " + d.getValidUntil()));
+            suspensions.computeIfAbsent(d.getEmployeeId(), k -> new ArrayList<>()).add(d.getSuspendedFrom() + " to " + d.getSuspendedTo());
         }
         withShift.addAll(suspensions.keySet());
         Query q = Query.query(org(c.org()).and("joinDate").lte(m.atEndOfMonth().toString()).and("_id").in(withShift)).with(Sort.by("lastName"));
@@ -120,6 +127,7 @@ public class HrAttendanceLopService {
         // a zero is kept (not deleted) so payroll can tell that a calculated run predates the change
         HrAttendanceLop l = new HrAttendanceLop();
         l.setSuggestedWhenConfirmed(suggested(e, m, att.new Bulk(c.org(), m, List.of(e.getId()))));
+        l.setUnpaidLeaveWhenConfirmed(unpaidLeave(c.org(), e, m));
         l.setId(id); l.setOrganizationId(c.org()); l.setEmployeeId(e.getId()); l.setMonth(m.toString()); l.setDays(days.stripTrailingZeros().scale() < 0 ? days.setScale(0) : days); l.setReason(reason.isEmpty() ? null : reason); l.setConfirmedBy(c.email()); l.setConfirmedAt(Instant.now());
         mongo.save(l);
         return Map.of("employeeId", e.getId(), "month", m.toString(), "days", l.getDays().toPlainString());

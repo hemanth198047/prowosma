@@ -6,7 +6,7 @@ const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = [["VERBAL_WARNING", "Verbal warning"], ["WRITTEN_WARNING", "Written warning"], ["FINAL_WARNING", "Final warning"], ["SUSPENSION", "Suspension"], ["OTHER", "Other"]];
 const typeLabel = (t) => (TYPES.find(([v]) => v === t) || [t, t])[1];
 const STATUS = { DRAFT: "Draft", ISSUED: "Issued", ACKNOWLEDGED: "Acknowledged", APPEALED: "Appealed", UPHELD: "Upheld after appeal", WITHDRAWN: "Withdrawn" };
-const blank = { employeeId: "", type: "WRITTEN_WARNING", incidentDate: "", summary: "", action: "", validUntil: "" };
+const blank = { employeeId: "", type: "WRITTEN_WARNING", incidentDate: "", summary: "", action: "", validUntil: "", suspendedFrom: "", suspendedTo: "" };
 
 /** Disciplinary records. You see the ones issued to you; HR also writes and decides them. Managers and colleagues never see any. */
 export default function DisciplinarySection({ admin }) {
@@ -48,9 +48,10 @@ export default function DisciplinarySection({ admin }) {
       </>}
       {admin && <>
         {sep !== null && <label><input type="checkbox" checked={sep} onChange={async (e) => { try { const r = await saveDisciplinarySettings({ requireSeparateIssuer: e.target.checked }); setSep(r.requireSeparateIssuer); show("Saved.", "success"); } catch (x) { show(errText(x, "Couldn't save."), "error"); } }} /> A different HR administrator must issue each record (turn off if you have only one)</label>}
-        <form className="crm-panel acc-form-grid" aria-label="New disciplinary record" onSubmit={async (e) => { e.preventDefault(); if (await run(() => createDisciplinary({ ...f, validUntil: f.validUntil || null }), "Saved as a draft.")) setF(blank); }}>
+        <form className="crm-panel acc-form-grid" aria-label="New disciplinary record" onSubmit={async (e) => { e.preventDefault(); if (await run(() => createDisciplinary({ ...f, validUntil: f.validUntil || null, suspendedFrom: f.type === "SUSPENSION" ? f.suspendedFrom : undefined, suspendedTo: f.type === "SUSPENSION" ? f.suspendedTo : undefined }), "Saved as a draft.")) setF(blank); }}>
           <label>Person<select required value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
           <label>Type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          {f.type === "SUSPENSION" && <><label>Suspended from<input type="date" required value={f.suspendedFrom} onChange={(e) => setF({ ...f, suspendedFrom: e.target.value })} /></label><label>Suspended until<input type="date" required value={f.suspendedTo} onChange={(e) => setF({ ...f, suspendedTo: e.target.value })} /></label></>}
           <label>Incident date<input type="date" required value={f.incidentDate} onChange={(e) => setF({ ...f, incidentDate: e.target.value })} /></label>
           <label>What happened<textarea required rows={3} maxLength={3000} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} /></label>
           <label>What was decided<input required maxLength={500} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })} /></label>

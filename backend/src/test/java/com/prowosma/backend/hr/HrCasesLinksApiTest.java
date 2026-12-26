@@ -19,8 +19,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** HR-021: anonymous reports that store nothing about the reporter, drafter and issuer kept apart, and the link from a record to someone leaving. */
 class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_disciplinary", "hr_disciplinary_settings", "hr_anonymous_reports", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_disciplinary", "hr_disciplinary_settings", "hr_anonymous_reports", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_leave_requests"};
     @Autowired ObjectMapper om;
+    @Autowired com.prowosma.backend.hr.app.HrAttendanceLopService lop;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.prowosma.backend.service.EmailService email;
 
     MvcResult call(MockHttpServletRequestBuilder b, String token, String ws, String body) throws Exception {
@@ -66,7 +67,7 @@ class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
         JsonNode filed = mem(post(BASE + "/anonymous-reports"), "{\"category\":\"Conduct\",\"subject\":\"Pressure to falsify hours\",\"description\":\"My manager asks us to log hours we did not work.\"}", 201);
         String code = filed.get("code").asText();
         assertThat(code).matches("[A-Z2-9]{4}(-[A-Z2-9]{4}){3}");
-        assertThat(filed.get("notice").asText()).contains("access logs can show that your account was active");
+        assertThat(filed.get("notice").asText()).contains("server, proxy and access logs may show that your account used the anonymous reporting page");
         // nothing in the database says who filed it, and the code itself is not stored anywhere
         Map<String, Integer> after = occurrences(markers);
         // the platform's per-account request counter exists for every API call alike: a minute, a count and no path or content
@@ -75,10 +76,10 @@ class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
         for (org.bson.Document w : mongoTemplate.getCollection("rate_limit_windows").find()) assertThat(w.keySet()).as("the counter records no path").containsExactlyInAnyOrder("_id", "clientKey", "epochMinute", "count", "createdAt");
         assertThat(occurrences(List.of(code, code.replace("-", "")))).isEmpty();
         org.bson.Document stored = mongoTemplate.getCollection("hr_anonymous_reports").find().first();
-        assertThat(stored.keySet()).containsExactlyInAnyOrder("_id", "organizationId", "codeHash", "category", "subject", "description", "status", "thread", "filedOn", "updatedOn", "_class");
+        assertThat(stored.keySet()).containsExactlyInAnyOrder("_id", "organizationId", "codeHash", "category", "subject", "description", "status", "thread", "actions", "filedOn", "updatedOn", "_class");
         assertThat(stored.getString("filedOn")).hasSize(10);
         assertThat(stored.getString("codeHash")).hasSize(64).isNotEqualTo(code);
-        org.mockito.Mockito.verify(email, org.mockito.Mockito.atLeastOnce()).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.eq(workspaceId), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("A new anonymous report"), org.mockito.ArgumentMatchers.argThat(body -> !body.contains("falsify") && !body.contains(memberEmail)));
+        org.mockito.Mockito.verifyNoInteractions(email);                        // no email at filing: it would give HR the minute
         // the reporter follows up with the code; HR answers; no id or name appears on the reporter's side
         JsonNode seen = mem(post(BASE + "/anonymous-reports/lookup"), "{\"code\":\"" + code.toLowerCase() + "\"}", 200);
         assertThat(seen.get("subject").asText()).isEqualTo("Pressure to falsify hours");
@@ -87,6 +88,8 @@ class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(get(BASE + "/anonymous-reports"), null))).as("only HR lists them").isEqualTo(403);
         assertThat(status(asMember(post(BASE + "/anonymous-reports/" + id + "/status"), "{\"status\":\"INVESTIGATING\"}"))).isEqualTo(403);
         owner(post(BASE + "/anonymous-reports/" + id + "/reply"), "{\"text\":\"Thank you. Can you say which team?\"}", 200);
+        assertThat(owner(get(BASE + "/anonymous-reports"), null, 200).get(0).get("actions").get(0).get("by").asText()).as("HR sees who answered").isEqualTo(ownerEmail);
+        assertThat(mem(post(BASE + "/anonymous-reports/lookup"), "{\"code\":\"" + code + "\"}", 200).toString()).as("the reporter doesn't").doesNotContain(ownerEmail).doesNotContain("actions");
         mem(post(BASE + "/anonymous-reports/reply"), "{\"code\":\"" + code + "\",\"text\":\"The warehouse team.\"}", 200);
         JsonNode thread = mem(post(BASE + "/anonymous-reports/lookup"), "{\"code\":\"" + code + "\"}", 200).get("thread");
         assertThat(thread).hasSize(2);
@@ -95,6 +98,7 @@ class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(post(BASE + "/anonymous-reports/" + id + "/status"), ownerToken(), workspaceId, "{\"status\":\"RESOLVED\"}"))).contains("RESOLUTION_REQUIRED");
         owner(post(BASE + "/anonymous-reports/" + id + "/status"), "{\"status\":\"CLOSED\",\"resolution\":\"Hours audit done, manager coached\"}", 200);
         assertThat(raw(asMember(post(BASE + "/anonymous-reports/reply"), "{\"code\":\"" + code + "\",\"text\":\"more\"}"))).contains("CLOSED");
+        org.mockito.Mockito.verifyNoInteractions(email);                        // nor for replies
         assertThat(mem(post(BASE + "/anonymous-reports/lookup"), "{\"code\":\"" + code + "\"}", 200).get("resolution").asText()).contains("Hours audit");
         // another workspace can't read it with the code; a wrong code finds nothing; input is checked
         assertThat(status(call(post(BASE + "/anonymous-reports/lookup"), otherOwnerToken(), otherWorkspaceId, "{\"code\":\"" + code + "\"}"))).isEqualTo(404);
@@ -148,16 +152,43 @@ class HrCasesLinksApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(get(BASE + "/disciplinary?employeeId=" + worker), null, 200).toString()).contains("Named as a ground for the person leaving");
     }
 
-    @Test void anIssuedSuspensionIsShownBesideTheUnpaidDaysReviewButNothingIsDeductedByItself() throws Exception {
+    @Test void aSuspensionIsShownOnlyForTheMonthsItCoversNotForHowLongTheRecordCounts() throws Exception {
         owner(put(BASE + "/disciplinary-settings"), "{\"requireSeparateIssuer\":false}", 200);
         String worker = hire("Worker", "worker@corp.test");
-        String id = draft(worker, "SUSPENSION", ",\"validUntil\":\"2026-03-12\"");
+        assertThat(raw(call(post(BASE + "/disciplinary"), ownerToken(), workspaceId, "{\"employeeId\":\"" + worker + "\",\"type\":\"SUSPENSION\",\"incidentDate\":\"2026-03-09\",\"summary\":\"s\",\"action\":\"a\"}"))).as("a suspension needs its days").contains("INVALID_DATE");
+        assertThat(raw(call(post(BASE + "/disciplinary"), ownerToken(), workspaceId, "{\"employeeId\":\"" + worker + "\",\"type\":\"SUSPENSION\",\"incidentDate\":\"2026-03-09\",\"summary\":\"s\",\"action\":\"a\",\"suspendedFrom\":\"2026-03-12\",\"suspendedTo\":\"2026-03-10\"}"))).contains("INVALID_DATE");
+        String id = draft(worker, "SUSPENSION", ",\"validUntil\":\"2027-03-09\",\"suspendedFrom\":\"2026-03-10\",\"suspendedTo\":\"2026-03-12\"");
         assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows")).as("a draft is not shown").isEmpty();
         owner(post(BASE + "/disciplinary/" + id + "/issue"), null, 200);
         JsonNode row = owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0);
         assertThat(row.get("suspensions").get(0).asText()).isEqualTo("2026-03-10 to 2026-03-12");
         assertThat(row.get("suggestedDays").asText()).isEqualTo("0");
         assertThat(row.get("confirmedDays").isNull()).isTrue();
-        assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-05"), null, 200).get("rows")).as("another month").isEmpty();
+        assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-04"), null, 200).get("rows")).as("the record still counts, the suspension is over").isEmpty();
+        assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-02"), null, 200).get("rows")).isEmpty();
+    }
+
+    @Test void forSomeoneWithNoShiftUnpaidLeaveApprovedAfterHrConfirmedDaysStopsPayrollApproval() throws Exception {
+        mongoTemplate.remove(new Query(), "hr_leave_requests"); mongoTemplate.remove(new Query(), "hr_leave_types");
+        String worker = hire("Worker", "worker@corp.test");
+        String type = owner(post(BASE + "/leave-types"), "{\"name\":\"Unpaid\",\"daysPerYear\":0,\"paid\":false}", 201).get("id").asText();
+        owner(put(BASE + "/disciplinary-settings"), "{\"requireSeparateIssuer\":false}", 200);
+        String id = draft(worker, "SUSPENSION", ",\"suspendedFrom\":\"2026-03-10\",\"suspendedTo\":\"2026-03-11\"");
+        owner(post(BASE + "/disciplinary/" + id + "/issue"), null, 200);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + worker + "\",\"month\":\"2026-03\",\"days\":\"2\",\"reason\":\"Unpaid suspension\"}", 200);
+        assertThat(lop.staleConfirmations(workspaceId, java.time.YearMonth.parse("2026-03"))).isEmpty();
+        var lr = new com.prowosma.backend.hr.model.HrLeaveRequest(); lr.setOrganizationId(workspaceId); lr.setEmployeeId(worker); lr.setTypeId(type); lr.setFromDate("2026-03-10"); lr.setToDate("2026-03-10"); lr.setHalves(2); lr.setStatus("APPROVED");
+        mongoTemplate.save(lr);   // the same day, taken as unpaid leave too: it would be deducted twice
+        assertThat(lop.staleConfirmations(workspaceId, java.time.YearMonth.parse("2026-03"))).containsExactly(worker);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + worker + "\",\"month\":\"2026-03\",\"days\":\"1\",\"reason\":\"One day left after the leave\"}", 200);
+        assertThat(lop.staleConfirmations(workspaceId, java.time.YearMonth.parse("2026-03"))).as("confirming again clears it").isEmpty();
+    }
+
+    @Test void recordingAnExitReturnsTheLinkAtOnce() throws Exception {
+        owner(put(BASE + "/disciplinary-settings"), "{\"requireSeparateIssuer\":false}", 200);
+        String worker = hire("Worker", "worker@corp.test");
+        String live = draft(worker, "FINAL_WARNING", "");
+        owner(post(BASE + "/disciplinary/" + live + "/issue"), null, 200);
+        assertThat(owner(post(BASE + "/employees/" + worker + "/terminate"), "{\"exitDate\":\"2026-12-20\",\"reason\":\"Misconduct\",\"disciplinaryId\":\"" + live + "\"}", 200).get("exitDisciplinaryId").asText()).isEqualTo(live);
     }
 }

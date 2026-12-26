@@ -26,6 +26,9 @@ public class HrDisciplinary {
     private String action;
     /** Optional date after which the warning no longer counts. */
     private String validUntil;
+    /** For a suspension: the days the person was suspended. Not the same as how long the record counts. */
+    private String suspendedFrom;
+    private String suspendedTo;
     /** DRAFT, ISSUED, ACKNOWLEDGED, APPEALED, UPHELD or WITHDRAWN. */
     private String status = "DRAFT";
     private String createdBy;

@@ -94,7 +94,7 @@ public class HrController {
         String ground = b.get("disciplinaryId") == null || String.valueOf(b.get("disciplinaryId")).isBlank() ? null : String.valueOf(b.get("disciplinaryId"));
         if (ground != null) discipline.checkCitable(c, id, ground);   // refuse before anything changes
         Map<String, Object> out = new java.util.LinkedHashMap<>(hr.terminate(c, id, b));
-        if (ground != null) discipline.citeInExit(c, id, ground);
+        if (ground != null) { discipline.citeInExit(c, id, ground); out.put("exitDisciplinaryId", ground); }
         Object tpl = b.get("offboardingTemplateId");
         if (tpl != null && !String.valueOf(tpl).isBlank()) {
             try {

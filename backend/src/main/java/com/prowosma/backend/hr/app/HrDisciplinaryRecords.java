@@ -40,7 +40,7 @@ public class HrDisciplinaryRecords {
     private Map<String, Object> view(HrDisciplinary d, HrContext.Ctx c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", d.getId()); m.put("employeeId", d.getEmployeeId()); m.put("type", d.getType()); m.put("incidentDate", d.getIncidentDate()); m.put("summary", d.getSummary());
-        m.put("action", d.getAction()); m.put("validUntil", d.getValidUntil()); m.put("status", d.getStatus());
+        m.put("action", d.getAction()); m.put("suspendedFrom", d.getSuspendedFrom()); m.put("suspendedTo", d.getSuspendedTo()); m.put("validUntil", d.getValidUntil()); m.put("status", d.getStatus());
         m.put("issuedAt", d.getIssuedAt() == null ? null : d.getIssuedAt().toString()); m.put("acknowledgedAt", d.getAcknowledgedAt() == null ? null : d.getAcknowledgedAt().toString());
         m.put("appealStatement", d.getAppealStatement()); m.put("decisionReason", d.getDecisionReason());
         if (c.admin() && !d.getEmployeeId().equals(c.employeeId())) {
@@ -68,7 +68,13 @@ public class HrDisciplinaryRecords {
         if (action.isEmpty() || action.length() > 500) throw HrException.invalid("INVALID_ACTION", "Say what was decided, in up to 500 characters.");
         String until = date(text(b, "validUntil"), "valid-until date", false);
         if (until != null && until.compareTo(incident) < 0) throw HrException.invalid("INVALID_DATE", "The valid-until date can't be before the incident.");
+        String susFrom = null, susTo = null;
+        if ("SUSPENSION".equals(type)) {
+            susFrom = date(text(b, "suspendedFrom"), "first day of the suspension", true); susTo = date(text(b, "suspendedTo"), "last day of the suspension", true);
+            if (susTo.compareTo(susFrom) < 0) throw HrException.invalid("INVALID_DATE", "The suspension can't end before it starts.");
+        }
         HrDisciplinary d = new HrDisciplinary();
+        d.setSuspendedFrom(susFrom); d.setSuspendedTo(susTo);
         d.setId(UUID.randomUUID().toString()); d.setOrganizationId(c.org()); d.setEmployeeId(empId); d.setType(type); d.setIncidentDate(incident); d.setSummary(summary); d.setAction(action); d.setValidUntil(until);
         d.setCreatedBy(c.email()); d.setCreatedAt(Instant.now()); d.getTrail().add("Drafted by " + c.email() + " · " + Instant.now());
         mongo.insert(d);
