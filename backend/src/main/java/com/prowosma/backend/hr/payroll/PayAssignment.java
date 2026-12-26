@@ -28,6 +28,10 @@ public class PayAssignment {
     /** The person who proposed it, and the pay change or import batch it came from; both null for a version saved directly. */
     private String proposedBy;
     private String changeId;
+    /** The salary grade the basic was checked against, the structure it was copied from (provenance only), and the reason when the basic is outside the grade. */
+    private String gradeId;
+    private String structureId;
+    private String gradeException;
     private Instant createdAt;
 
     @Data

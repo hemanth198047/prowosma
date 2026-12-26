@@ -62,14 +62,14 @@ export default function PayChangesSection({ approvalOn, onApplied, refreshKey })
         <table className="crm-table"><thead><tr><th>Person</th><th>From</th><th>Now</th><th>Proposed</th><th>Proposed by</th><th /></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td>{r.employeeName}</td><td>{r.effectiveMonth}</td>
             <td>{r.current ? `${money(r.current.monthlyBasic)}; ${lines(r.current.items)}` : "no pay yet"}</td>
-            <td>{money(r.monthlyBasic)}; {lines(r.items)}{r.currentChanged && <span role="note" className="crm-error"> Pay changed since this was proposed. Reject it and propose again.</span>}{r.note ? ` (${r.note})` : ""}</td><td>{r.proposedBy}</td>
+            <td>{money(r.monthlyBasic)}; {lines(r.items)}{r.structureName ? ` (from structure ${r.structureName})` : ""}{r.gradeName ? ` Grade ${r.gradeName} (${r.gradeRange}).` : ""}{r.gradeException ? ` Outside the grade: ${r.gradeException}.` : ""}{r.currentChanged && <span role="note" className="crm-error"> Pay changed since this was proposed. Reject it and propose again.</span>}{r.note ? ` (${r.note})` : ""}</td><td>{r.proposedBy}</td>
             <td><button className="btn" type="button" disabled={busy} onClick={() => run(() => approvePayChange(r.id), "Change approved and applied.")}>Approve</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => reject(r)}>Reject</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => run(() => withdrawPayChange(r.id), "Change withdrawn.")}>Withdraw</button></td></tr>)}</tbody></table>}
       <details>
         <summary>Revise basic pay for many people at once</summary>
         <form aria-label="Import pay changes" onSubmit={submit}>
-          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic[,note]. People keep their current components (none if they have no pay yet). To state components, start with a header row such as employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport: a fixed component takes its monthly amount, any other takes yes, blank leaves it out. Quote a note that contains a comma. Up to 500 rows. If any row is wrong, nothing is saved.</p>
+          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic[,note]. People keep their current components (none if they have no pay yet). To state components, start with a header row such as employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport: a fixed component takes its monthly amount, any other takes yes, blank leaves it out. Other header columns: grade, structure (by name) and gradeException (the reason when the basic is outside the grade). Quote a note that contains a comma. Up to 500 rows. If any row is wrong, nothing is saved.</p>
           <label>Pay rows<textarea required rows={5} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
           <button className="btn" type="submit" disabled={busy}>{approvalOn ? "Send for approval" : "Import"}</button>
         </form>

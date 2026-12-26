@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, within, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  getPayGrades: vi.fn(), getPayStructures: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -36,6 +36,7 @@ beforeEach(() => {
   api.getPaySettlement.mockRejectedValue({ response: { data: { message: "Settlement is only for someone whose exit has been recorded." } } });
   api.getPayClaims.mockResolvedValue([]); api.getMyClaims.mockResolvedValue([]);
   api.getPayAnalytics.mockResolvedValue({ from: "2025-01", to: "2025-03", currency: "INR", months: [], departments: [] });
+  api.getPayGrades.mockResolvedValue([]); api.getPayStructures.mockResolvedValue([]);
   api.getPayAdjustments.mockResolvedValue([]); api.getPayLoans.mockResolvedValue([]);
   api.getPayRuns.mockResolvedValue([RUN]); api.getPayComponents.mockResolvedValue([{ id: "c1", name: "HRA", kind: "EARNING", calc: "PERCENT_OF_BASIC", percent: 40, active: true }]);
   api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true }); api.getPayAdmins.mockResolvedValue(["p@x.test"]);
@@ -105,13 +106,28 @@ describe("Payroll", () => {
     await waitFor(() => expect(show).toHaveBeenCalledWith("Deductions are more than earnings for: E1 Asha.", "error"));
   });
 
+  it("saves a pay version from a salary structure with its grade and the reason for a basic outside it", async () => {
+    api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }]);
+    api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", gradeId: "g1", items: [], timesUsed: 0, active: true }]);
+    api.addPayAssignment.mockResolvedValue({});
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText(/Monthly basic/), { target: { value: "60000.00" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Salary structure" }), { target: { value: "s1" } });
+    expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe("g1");
+    fireEvent.change(screen.getByLabelText("Reason if outside the grade"), { target: { value: "Retention" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
+    await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "60000.00", structureId: "s1", gradeId: "g1", gradeException: "Retention" }));
+  });
+
   it("saves a new pay version with the chosen components, and grants access only for workspace admins", async () => {
     api.addPayAssignment.mockResolvedValue({}); api.setPayAdmin.mockResolvedValue({});
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     await screen.findByRole("option", { name: "Asha Rao" });
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
     fireEvent.change(await screen.findByLabelText(/Monthly basic/), { target: { value: "31000.00" } });
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /HRA/ })[0]);
+    fireEvent.click(within(screen.getByRole("form", { name: "New pay version" })).getByRole("checkbox", { name: /HRA/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
     await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "31000.00", items: [{ componentId: "c1" }] }));
     fireEvent.change(screen.getByLabelText("Grant payroll access to (email)"), { target: { value: "n@x.test" } });

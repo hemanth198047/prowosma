@@ -97,7 +97,7 @@ public class HrPromotions {
         m.put("toDesignation", n.designation(p.getToDesignationId())); m.put("toDepartment", n.department(p.getToDepartmentId())); m.put("toManager", n.employee(p.getToManagerId()));
         m.put("reason", p.getReason()); m.put("status", p.getStatus()); m.put("proposedBy", p.getProposedBy()); m.put("decidedBy", p.getDecidedBy()); m.put("decisionNote", p.getDecisionNote()); m.put("failure", p.getFailure());
         m.put("hasPayRevision", p.getNewMonthlyBasic() != null);
-        if (payAdmin && p.getNewMonthlyBasic() != null) { m.put("newMonthlyBasic", p.getNewMonthlyBasic()); m.put("payEffectiveMonth", p.getPayEffectiveMonth()); }
+        if (payAdmin && p.getNewMonthlyBasic() != null) { m.put("newMonthlyBasic", p.getNewMonthlyBasic()); m.put("payEffectiveMonth", p.getPayEffectiveMonth()); m.put("payGradeId", p.getPayGradeId()); m.put("gradeException", p.getPayGradeException()); }
         m.put("payNote", p.getPayNote());
         return m;
     }
@@ -160,7 +160,7 @@ public class HrPromotions {
     }
 
     /** HR decides. The proposer and the person concerned can't. Approving a proposal dated today or earlier applies it straight away. A payroll administrator can attach a new basic salary from a month. */
-    public Map<String, Object> decide(HrContext.Ctx c, String id, boolean approve, String note, Object newBasic, Object payMonth) {
+    public Map<String, Object> decide(HrContext.Ctx c, String id, boolean approve, String note, Object newBasic, Object payMonth, Object gradeId, Object gradeException) {
         c.requireAdmin();
         HrPromotionProposal p = proposal(c, id);
         if (c.email().equalsIgnoreCase(p.getProposedBy())) throw HrException.forbidden("You can't decide a change you proposed.");
@@ -172,9 +172,10 @@ public class HrPromotions {
         if (withPay) {
             if (payMonth == null || String.valueOf(payMonth).isBlank()) throw HrException.invalid("INVALID_MONTH", "Choose the month the new pay starts.");
             pay.checkRevision(c, p.getEmployeeId(), payMonth, newBasic);   // refuses before anything changes
+            payChanges.checkRevision(c, p.getEmployeeId(), payMonth, newBasic, HrPayrollText.of(gradeId), HrPayrollText.of(gradeException));
         }
         Update u = new Update().set("status", approve ? "APPROVED" : "REJECTED").set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", why.isEmpty() ? null : why);
-        if (withPay) u.set("newMonthlyBasic", String.valueOf(newBasic).trim()).set("payEffectiveMonth", String.valueOf(payMonth).trim());
+        if (withPay) u.set("newMonthlyBasic", String.valueOf(newBasic).trim()).set("payEffectiveMonth", String.valueOf(payMonth).trim()).set("payGradeId", HrPayrollText.of(gradeId)).set("payGradeException", HrPayrollText.of(gradeException));
         HrPromotionProposal won = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("PROPOSED")), u, FindAndModifyOptions.options().returnNew(true), HrPromotionProposal.class);
         if (won == null) throw HrException.conflict("NOT_PROPOSED", "This proposal has already been decided or withdrawn.");
         if (!approve) { release(c.org(), p.getEmployeeId()); return proposalView(c, won, hr.names(c.org()), true); }
@@ -213,11 +214,13 @@ public class HrPromotions {
         }
         Update u = new Update().set("status", "APPLIED").set("appliedAt", Instant.now()).set("promotionId", String.valueOf(done.get("id")));
         if (claimed.getNewMonthlyBasic() != null) {
-            try { Map<String, Object> rev = payChanges.reviseBasic(c, claimed.getEmployeeId(), claimed.getPayEffectiveMonth(), claimed.getNewMonthlyBasic(), "Promotion " + done.get("id")); u.set("payNote", Boolean.TRUE.equals(rev.get("pending")) ? "The new pay from " + claimed.getPayEffectiveMonth() + " is waiting for a second payroll administrator to approve it under Payroll, pay changes." : "New pay applied from " + claimed.getPayEffectiveMonth() + ".");
+            try { Map<String, Object> rev = payChanges.reviseBasic(c, claimed.getEmployeeId(), claimed.getPayEffectiveMonth(), claimed.getNewMonthlyBasic(), "Promotion " + done.get("id"), claimed.getPayGradeId(), claimed.getPayGradeException()); u.set("payNote", Boolean.TRUE.equals(rev.get("pending")) ? "The new pay from " + claimed.getPayEffectiveMonth() + " is waiting for a second payroll administrator to approve it under Payroll, pay changes." : "New pay applied from " + claimed.getPayEffectiveMonth() + ".");
             } catch (RuntimeException ex) { u.set("payNote", "The role changed but the pay revision was not applied: " + (ex instanceof HrException ? ex.getMessage() : "it failed") + " Revise pay in payroll."); }
         }
         mongo.updateFirst(Query.query(Criteria.where("_id").is(claimed.getId())), u, HrPromotionProposal.class);
         release(c.org(), claimed.getEmployeeId());
         return mongo.findOne(Query.query(Criteria.where("_id").is(claimed.getId())), HrPromotionProposal.class);
     }
+
+    private static final class HrPayrollText { static String of(Object o) { if (o == null) return null; String t = String.valueOf(o).trim(); return t.isEmpty() ? null : t; } }
 }

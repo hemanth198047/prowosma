@@ -165,7 +165,7 @@ public class HrPayroll {
         return getSettings(c);
     }
 
-    private String currency(String org) {
+    String currency(String org) {
         String cur = settings(org).getCurrency();
         if (cur == null || cur.isBlank()) throw HrException.conflict("CURRENCY_MISSING", "Set the payroll currency in payroll settings first.");
         return cur;
@@ -248,7 +248,7 @@ public class HrPayroll {
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
         List<Map<String, Object>> items = new ArrayList<>();
         for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
-        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId());
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException());
         return m;
     }
 
@@ -262,6 +262,8 @@ public class HrPayroll {
     }
 
     @SuppressWarnings("unchecked")
+    static String text(Object o) { if (o == null) return null; String t = String.valueOf(o).trim(); return t.isEmpty() ? null : t; }
+
     private PayAssignment buildAssignment(HrContext.Ctx c, String cur, String employeeId, YearMonth ym, Map<String, Object> b) {
         String from = ym.atDay(1).toString();
         PayAssignment a = new PayAssignment();
@@ -271,7 +273,31 @@ public class HrPayroll {
         if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
         a.setNote(note == null || note.isEmpty() ? null : note);
         Set<String> seen = new HashSet<>();
-        if (b.get("items") instanceof List<?> raw) {
+        String structureId = text(b.get("structureId")), gradeId = text(b.get("gradeId")), ref = text(b.get("structureRef"));
+        Object rawItems = b.get("items");
+        if (structureId != null) {
+            PayStructure st = mongo.findOne(Query.query(org(c.org()).and("_id").is(structureId)), PayStructure.class);
+            if (st == null) throw HrException.invalid("STRUCTURE_NOT_FOUND", "That salary structure doesn't exist.");
+            if (!st.isActive()) throw HrException.invalid("STRUCTURE_INACTIVE", "\"" + st.getName() + "\" is switched off.");
+            if (rawItems instanceof List<?> given && !given.isEmpty()) throw HrException.invalid("STRUCTURE_AND_ITEMS", "Use either a salary structure or components, not both.");
+            List<Map<String, Object>> copied = new ArrayList<>();
+            for (PayAssignment.Item i : st.getItems()) { Map<String, Object> m = new LinkedHashMap<>(); m.put("componentId", i.getComponentId()); if (i.getAmount() != null) m.put("amount", i.getAmount().toPlainString()); copied.add(m); }
+            rawItems = copied; ref = structureId;
+            if (gradeId == null) gradeId = st.getGradeId();
+        } else if (ref != null && !mongo.exists(Query.query(org(c.org()).and("_id").is(ref)), PayStructure.class)) ref = null;
+        a.setStructureId(ref);
+        if (gradeId != null) {
+            PayGrade g = mongo.findOne(Query.query(org(c.org()).and("_id").is(gradeId)), PayGrade.class);
+            if (g == null) throw HrException.invalid("GRADE_NOT_FOUND", "That salary grade doesn't exist.");
+            if (!g.isActive()) throw HrException.invalid("GRADE_INACTIVE", "Grade \"" + g.getName() + "\" is switched off.");
+            a.setGradeId(gradeId);
+            if (a.getMonthlyBasic().compareTo(g.getMinBasic()) < 0 || a.getMonthlyBasic().compareTo(g.getMaxBasic()) > 0) {
+                String why = text(b.get("gradeException"));
+                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("OUTSIDE_GRADE", "The basic " + a.getMonthlyBasic().toPlainString() + " is outside grade \"" + g.getName() + "\" (" + g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString() + "). Choose another grade, or give the reason in 3 to 300 characters.");
+                a.setGradeException(why);
+            }
+        }
+        if (rawItems instanceof List<?> raw) {
             if (raw.size() > 50) throw HrException.invalid("INVALID_ITEMS", "At most 50 components.");
             for (Object o : raw) {
                 if (!(o instanceof Map<?, ?> m)) throw HrException.invalid("INVALID_ITEMS", "Each component needs an id.");
@@ -335,7 +361,7 @@ public class HrPayroll {
     }
 
     /** The pay version a basic revision would add: the components in force with a new basic. Checks everything first. */
-    Map<String, Object> revisionBody(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
+    Map<String, Object> revisionBody(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note, String gradeId, String gradeException) {
         checkRevision(c, employeeId, effectiveMonth, newBasic);
         YearMonth ym = month(effectiveMonth, "The pay month");
         PayAssignment latest = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
@@ -343,6 +369,7 @@ public class HrPayroll {
         for (PayAssignment.Item it : latest.getItems()) { Map<String, Object> m = new LinkedHashMap<>(); m.put("componentId", it.getComponentId()); if (it.getAmount() != null) m.put("amount", it.getAmount().toPlainString()); items.add(m); }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("effectiveMonth", ym.toString()); body.put("monthlyBasic", String.valueOf(newBasic)); body.put("items", items); body.put("note", note);
+        body.put("gradeId", gradeId != null ? gradeId : latest.getGradeId()); body.put("gradeException", gradeException); body.put("structureRef", latest.getStructureId());
         return body;
     }
 

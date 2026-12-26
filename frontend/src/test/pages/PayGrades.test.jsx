@@ -1,0 +1,52 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+
+const api = vi.hoisted(() => ({ getPayGrades: vi.fn(), savePayGrade: vi.fn(), getPayStructures: vi.fn(), savePayStructure: vi.fn() }));
+vi.mock("../../api/hr", () => api);
+import PayGradesSection from "../../pages/hr/PayGradesSection";
+
+const comps = [{ id: "c1", name: "HRA", calc: "PERCENT_OF_BASIC", active: true }, { id: "c2", name: "Transport", calc: "FIXED", active: true }, { id: "c3", name: "Old", calc: "FIXED", active: false }];
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000.00", maxBasic: "40000.00", active: true }]);
+  api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", items: [{ name: "HRA", amount: null }, { name: "Transport", amount: "1000.00" }], timesUsed: 2, active: true }]);
+});
+
+describe("Grades and structures", () => {
+  it("lists grades and structures with how often a structure was used", async () => {
+    render(<PayGradesSection components={comps} />);
+    expect(await screen.findByRole("cell", { name: "G1" })).toBeTruthy();
+    expect(screen.getByText("HRA, Transport 1000.00")).toBeTruthy();
+  });
+  it("adds a grade and shows the server's refusal", async () => {
+    api.savePayGrade.mockResolvedValueOnce({}).mockRejectedValueOnce({ response: { data: { message: "A grade with that name already exists." } } });
+    const changed = vi.fn();
+    render(<PayGradesSection components={comps} onChanged={changed} />);
+    await screen.findByRole("cell", { name: "G1" });
+    const fill = () => { fireEvent.change(screen.getByLabelText("Grade name"), { target: { value: "G2" } }); fireEvent.change(screen.getByLabelText("Lowest basic"), { target: { value: "1" } }); fireEvent.change(screen.getByLabelText("Highest basic"), { target: { value: "2" } }); fireEvent.submit(screen.getByRole("form", { hidden: true, name: "New grade" })); };
+    fill();
+    await waitFor(() => expect(api.savePayGrade).toHaveBeenCalledWith(null, { name: "G2", minBasic: "1", maxBasic: "2" }));
+    expect(await screen.findByText("Grade added.")).toBeTruthy(); expect(changed).toHaveBeenCalled();
+    fill();
+    expect(await screen.findByText(/already exists/)).toBeTruthy();
+  });
+  it("builds a structure from the switched-on components only", async () => {
+    api.savePayStructure.mockResolvedValue({});
+    render(<PayGradesSection components={comps} />);
+    await screen.findByRole("cell", { name: "G1" });
+    expect(screen.queryByLabelText(/Old/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Structure name"), { target: { value: "Analyst" } });
+    fireEvent.click(screen.getByLabelText("HRA"));
+    fireEvent.change(screen.getByLabelText("Transport (monthly)"), { target: { value: "500" } });
+    fireEvent.change(screen.getByLabelText("Default grade"), { target: { value: "g1" } });
+    fireEvent.submit(screen.getByRole("form", { hidden: true, name: "New structure" }));
+    await waitFor(() => expect(api.savePayStructure).toHaveBeenCalledWith(null, { name: "Analyst", gradeId: "g1", items: [{ componentId: "c1" }, { componentId: "c2", amount: "500" }] }));
+  });
+  it("switches a grade off", async () => {
+    api.savePayGrade.mockResolvedValue({});
+    render(<PayGradesSection components={comps} />);
+    await screen.findByRole("cell", { name: "G1" });
+    fireEvent.click(screen.getAllByText("Switch off")[0]);
+    await waitFor(() => expect(api.savePayGrade).toHaveBeenCalledWith("g1", { active: false }));
+  });
+});

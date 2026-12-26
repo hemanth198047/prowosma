@@ -333,3 +333,7 @@ export const rejectPayChange = (id, reason) => client.post(`/hr/payroll/pay-chan
 export const withdrawPayChange = (id) => client.post(`/hr/payroll/pay-changes/${id}/withdraw`).then(unwrap);
 export const approvePayChangeBatch = (batchId) => client.post(`/hr/payroll/pay-changes/batches/${batchId}/approve`).then(unwrap);
 export const rejectPayChangeBatch = (batchId, reason) => client.post(`/hr/payroll/pay-changes/batches/${batchId}/reject`, { reason }).then(unwrap);
+export const getPayGrades = () => client.get("/hr/payroll/grades").then(unwrap);
+export const savePayGrade = (id, body) => (id ? client.put(`/hr/payroll/grades/${id}`, body) : client.post("/hr/payroll/grades", body)).then(unwrap);
+export const getPayStructures = () => client.get("/hr/payroll/structures").then(unwrap);
+export const savePayStructure = (id, body) => (id ? client.put(`/hr/payroll/structures/${id}`, body) : client.post("/hr/payroll/structures", body)).then(unwrap);

@@ -32,6 +32,9 @@ public class HrPromotionProposal {
     private String payEffectiveMonth;
     /** Set by a payroll administrator at approval; never shown to anyone else. */
     private String newMonthlyBasic;
+    /** The salary grade the new basic is checked against, and the reason when it is outside the grade. Payroll administrators only. */
+    private String payGradeId;
+    private String payGradeException;
     private String payNote;
     private String promotionId;
     private String failure;

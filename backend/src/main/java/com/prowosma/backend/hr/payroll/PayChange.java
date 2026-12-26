@@ -25,6 +25,10 @@ public class PayChange {
     /** SINGLE, IMPORT or PROMOTION. */
     private String source = "SINGLE";
     private String batchId;
+    /** The salary grade the basic was checked against, the structure it was copied from (provenance only), and the reason when the basic is outside the grade. */
+    private String gradeId;
+    private String structureId;
+    private String gradeException;
     private String proposedBy;
     private Instant proposedAt;
     private String decidedBy;

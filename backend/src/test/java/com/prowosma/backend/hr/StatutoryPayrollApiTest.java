@@ -300,4 +300,17 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/payroll/statutory/bonus-preview"), bn))).isEqualTo(403);
         assertThat(status(asMember(post(BASE + "/payroll/statutory/gratuity-preview"), g))).isEqualTo(403);
     }
+
+    @Test void anEarningMarkedNotTaxableIsLeftOutOfTheEarningsProfessionalTaxIsWorkedOutOn() throws Exception {
+        accounts();
+        flags("{\"ptOn\":true}");
+        profile(emp, false, false, "IN-XX", "NONE");
+        rule("PT", "IN-XX", "2025-01", null, "{\"slab1_from\":\"10000\",\"slab1_amount\":\"100\",\"slab2_from\":\"25000\",\"slab2_amount\":\"200\",\"slab3_from\":\"50000\",\"slab3_amount\":\"300\"}");
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "300.00");      // 20,000 + 40,000 = 60,000
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"taxable\":false}", 200);
+        calc(M);
+        JsonNode s = slips(M).get(emp);                                           // only the 20,000 basic counts now
+        eq(line(s, "Professional tax"), "amount", "100.00"); eq(s, "gross", "60000.00");
+    }
 }

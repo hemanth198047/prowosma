@@ -1317,10 +1317,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrPayrollApiTest hand-worked amounts test, pass; backend only, no browser run",
-      "limitations": "Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction) exist; no salary grades or reusable structure templates."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPayrollApiTest (32 tests incl. grades and structures; hand-worked amounts), StatutoryPayrollApiTest (13, incl. non-taxable earning lowers the professional tax base), HrPromotionProposalApiTest (14, grade check on promotion pay), PayGrades.test.jsx (4), Payroll.test.jsx (25), PromotionProposals.test.jsx; in-memory DB only, no browser run, screens not viewed on a display",
+      "limitations": "Components: fixed amount, % of basic, % of gross (deductions only); the taxable flag is used (a non-taxable earning is left out of the earnings professional tax and income tax are worked out on, and of the taxable gross on payslips; both need official rules the user has not supplied, so statutory results are not verified). Salary grades: a band for the monthly basic; a basic outside the band is refused unless a reason of 3 to 300 characters is recorded, on the pay screen, in a bulk file (grade, gradeException columns), in approval, and on a promotion's pay revision; editing a band changes later versions only. Salary structures: named component sets with fixed amounts and an optional default grade, copied into each pay version (provenance kept, later edits never change history); a version uses a structure or components, not both. Not offered: grade-based eligibility rules for allowances, automatic placement of a person into a grade, structure-level percentages other than the components' own, structure change propagation to people already on it (by design), and deleting grades or structures (they are switched off). Not exercised in a browser or against real MongoDB."
     },
     {
       "id": "PAY-002",

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import OvertimeFromAttendanceSection from "./OvertimeFromAttendanceSection";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
 import PayChangesSection from "./PayChangesSection";
+import PayGradesSection from "./PayGradesSection";
 import { saveBlob } from "../crm/download";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -113,7 +114,11 @@ export default function PayrollView() {
   const [history, setHistory] = useState([]);
   const [error, setError] = useState(false);
   const [cf, setCf] = useState({ name: "", kind: "EARNING", calc: "FIXED", percent: "" });
-  const [pa, setPa] = useState({ effectiveMonth: monthNow(), monthlyBasic: "", amounts: {} });
+  const [pa, setPa] = useState({ effectiveMonth: monthNow(), monthlyBasic: "", amounts: {}, structureId: "", gradeId: "", gradeException: "" });
+  const [grades, setGrades] = useState([]);
+  const [structures, setStructures] = useState([]);
+  const loadSetup = useCallback(async () => { try { const g = await getPayGrades(); setGrades(Array.isArray(g) ? g : []); } catch { setGrades([]); } try { const t = await getPayStructures(); setStructures(Array.isArray(t) ? t : []); } catch { setStructures([]); } }, []);
+  useEffect(() => { loadSetup(); }, [loadSetup]);
   const [newAdmin, setNewAdmin] = useState("");
   const [currency, setCurrency] = useState("");
   const [accts, setAccts] = useState([]);
@@ -227,22 +232,27 @@ export default function PayrollView() {
           <tbody>{comps.map((c) => <tr key={c.id}><td>{c.name}{!c.active && <span className="muted"> (off)</span>}</td><td>{c.kind === "EARNING" ? "Earning" : "Deduction"}</td><td>{c.calc === "FIXED" ? "Fixed" : `${c.percent}% of ${c.calc === "PERCENT_OF_BASIC" ? "basic" : "gross"}`}</td>
             <td><button className="btn" type="button" onClick={() => act(() => savePayComponent(c.id, { active: !c.active }), c.active ? "Switched off." : "Switched on.")}>{c.active ? "Switch off" : "Switch on"}</button></td></tr>)}</tbody></table>
       </section>
+      <PayGradesSection components={comps} onChanged={loadSetup} />
       <section>
         <h3>Pay setup</h3>
         <p className="muted">Pay is never edited. To change someone's pay, add a new version effective from a later month. It can't take effect in a month whose payroll is approved.</p>
         <PayChangesSection refreshKey={history} approvalOn={!!settings?.requirePayChangeApproval} onApplied={() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => {}); }} />
         <label>Person<select aria-label="Person" value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
         {emp && <>
-          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, items }), settings?.requirePayChangeApproval ? "Sent for approval." : "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {} }); getPayAssignments(emp).then((h) => setHistory([...h])); } }}>
+          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, ...(pa.structureId ? { structureId: pa.structureId } : { items }), ...(pa.gradeId ? { gradeId: pa.gradeId } : {}), ...(pa.gradeException ? { gradeException: pa.gradeException } : {}) }), settings?.requirePayChangeApproval ? "Sent for approval." : "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {}, gradeException: "" }); getPayAssignments(emp).then((h) => setHistory([...h])); } }}>
             <label>Effective from<input aria-label="Effective from" type="month" value={pa.effectiveMonth} onChange={(e) => setPa({ ...pa, effectiveMonth: e.target.value })} /></label>
             <label>Monthly basic<input required inputMode="decimal" value={pa.monthlyBasic} onChange={(e) => setPa({ ...pa, monthlyBasic: e.target.value })} /></label>
-            {fixed.map((c) => c.calc === "FIXED"
+            <label>Salary structure<select aria-label="Salary structure" value={pa.structureId} onChange={(e) => { const st = structures.find((x) => x.id === e.target.value); setPa({ ...pa, structureId: e.target.value, gradeId: st?.gradeId || pa.gradeId }); }}><option value="">None (choose components below)</option>{structures.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            <label>Salary grade<select aria-label="Salary grade" value={pa.gradeId} onChange={(e) => setPa({ ...pa, gradeId: e.target.value })}><option value="">None</option>{grades.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.minBasic} to {x.maxBasic})</option>)}</select></label>
+            {pa.gradeId && <label>Reason if the basic is outside the grade<input aria-label="Reason if outside the grade" maxLength={300} value={pa.gradeException} onChange={(e) => setPa({ ...pa, gradeException: e.target.value })} /></label>}
+            {pa.structureId && <p className="muted">The components come from the structure and are copied into this pay version.</p>}
+            {!pa.structureId && fixed.map((c) => c.calc === "FIXED"
               ? <label key={c.id}>{c.name} (monthly)<input inputMode="decimal" value={pa.amounts[c.id] || ""} onChange={(e) => setPa({ ...pa, amounts: { ...pa.amounts, [c.id]: e.target.value } })} /></label>
               : <label key={c.id}><input type="checkbox" checked={pa.amounts[c.id] === "on"} onChange={(e) => setPa({ ...pa, amounts: { ...pa.amounts, [c.id]: e.target.checked ? "on" : "" } })} /> {c.name} ({c.percent}% of {c.calc === "PERCENT_OF_BASIC" ? "basic" : "gross"})</label>)}
             <button className="btn" type="submit">Save pay</button>
           </form>
-          <table className="crm-table"><thead><tr><th>Effective from</th><th className="acc-num">Basic</th><th>Components</th><th>By</th></tr></thead>
-            <tbody>{history.map((h) => <tr key={h.id}><td>{h.effectiveFrom}</td><td className="acc-num">{h.monthlyBasic}</td><td>{h.items.length}</td><td>{h.createdBy}</td></tr>)}</tbody></table>
+          <table className="crm-table"><thead><tr><th>Effective from</th><th className="acc-num">Basic</th><th>Components</th><th>Grade</th><th>By</th></tr></thead>
+            <tbody>{history.map((h) => <tr key={h.id}><td>{h.effectiveFrom}</td><td className="acc-num">{h.monthlyBasic}</td><td>{h.items.length}</td><td>{grades.find((x) => x.id === h.gradeId)?.name || ""}{h.gradeException ? ` (outside: ${h.gradeException})` : ""}</td><td>{h.createdBy}</td></tr>)}</tbody></table>
           <form className="crm-panel acc-form-grid" aria-label="Bank details" onSubmit={async (e) => { e.preventDefault(); if (await act(() => savePayBank(emp, bk), "Bank details saved.")) setBk({ holderName: "", accountNumber: "", bankCode: "" }); }}>
             <p className="muted">{banks.find((b) => b.employeeId === emp) ? `On file: ${banks.find((b) => b.employeeId === emp).accountMasked}. Saving replaces it.` : "No bank details yet. They are used only to build the bank file."}</p>
             <label>Account holder<input required value={bk.holderName} onChange={(e) => setBk({ ...bk, holderName: e.target.value })} /></label>

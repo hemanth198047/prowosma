@@ -83,3 +83,13 @@ describe("Pay changes", () => {
     expect(await screen.findByText("Nothing is waiting.")).toBeTruthy();
   });
 });
+
+describe("Pay changes with grades", () => {
+  it("shows the approver the grade, its range and the reason for a basic outside it", async () => {
+    api.getPayChanges.mockResolvedValue({ changes: [{ ...row, gradeName: "G1", gradeRange: "20000.00 to 40000.00", gradeException: "Market", structureName: "Engineer" }], total: 1, truncated: false });
+    render(<PayChangesSection approvalOn />);
+    expect(await screen.findByText(/Grade G1 \(20000.00 to 40000.00\)/)).toBeTruthy();
+    expect(screen.getByText(/Outside the grade: Market/)).toBeTruthy();
+    expect(screen.getByText(/from structure Engineer/)).toBeTruthy();
+  });
+});

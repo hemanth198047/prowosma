@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"pay_grades", "pay_structures", "pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -822,5 +822,82 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         String id4 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-05\",\"monthlyBasic\":\"29000\",\"items\":[]}", 201).get("id").asText();
         assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id4 + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
         assertThat(raw(call(post(BASE + "/payroll/runs/2025-07/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+    }
+
+    String grade(String name, String min, String max) throws Exception {
+        return owner(post(BASE + "/payroll/grades"), "{\"name\":\"" + name + "\",\"minBasic\":\"" + min + "\",\"maxBasic\":\"" + max + "\"}", 201).get("id").asText();
+    }
+
+    @Test void gradesAreValidatedAdminOnlyAndABasicOutsideTheBandNeedsARecordedReason() throws Exception {
+        String x = hire("Ann", "ann.g@corp.test", "2020-01-05");
+        String g1 = grade("G1", "20000", "40000");
+        owner(post(BASE + "/payroll/grades"), "{\"name\":\"Bad\",\"minBasic\":\"50\",\"maxBasic\":\"10\"}", 400);
+        owner(post(BASE + "/payroll/grades"), "{\"name\":\"G1\",\"minBasic\":\"1\",\"maxBasic\":\"2\"}", 409);
+        assertThat(status(asMember(get(BASE + "/payroll/grades"), null))).isGreaterThanOrEqualTo(400);
+        assertThat(status(asMember(post(BASE + "/payroll/grades"), "{\"name\":\"Z\",\"minBasic\":\"1\",\"maxBasic\":\"2\"}"))).isGreaterThanOrEqualTo(400);
+        assertThat(status(call(get(BASE + "/payroll/grades"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(200);
+        assertThat(raw(call(get(BASE + "/payroll/grades"), otherOwnerToken(), otherWorkspaceId, null))).doesNotContain("G1");
+        // inside the band: saved with the grade; a stray reason is not kept
+        JsonNode in = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"gradeException\":\"not needed\",\"items\":[]}", 201);
+        assertThat(in.get("gradeId").asText()).isEqualTo(g1); assertThat(in.get("gradeException").isNull()).isTrue();
+        // outside: refused without a reason, saved with one
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"45000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).contains("OUTSIDE_GRADE");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"45000\",\"gradeId\":\"" + g1 + "\",\"gradeException\":\"x\",\"items\":[]}"))).contains("OUTSIDE_GRADE");
+        JsonNode out = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"45000\",\"gradeId\":\"" + g1 + "\",\"gradeException\":\"Scarce skill\",\"items\":[]}", 201);
+        assertThat(out.get("gradeException").asText()).isEqualTo("Scarce skill");
+        // the same rule through the bulk file (whole file refused), carried grade on a revision, and the approval view
+        String num = numOf(x);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,grade\n" + num + ",2025-06,60000,G1")))).contains("IMPORT_REJECTED").contains("outside grade");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,grade\n" + num + ",2025-06,35000,Nope")))).contains("No grade is named");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,grade,gradeException\n" + num + ",2025-06,60000,G1,Retention offer")))).contains("imported");
+        // carried revision keeps the grade and is checked against it
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(num + ",2025-07,90000")))).contains("outside grade");
+        JsonNode keep = owner(post(BASE + "/payroll/pay-changes/import"), q(num + ",2025-07,30000"), 200);
+        assertThat(keep.get("imported").asInt()).isEqualTo(1);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0).get("gradeId").asText()).isEqualTo(g1);
+        // a switched-off grade is refused; editing the band never touches history
+        owner(put(BASE + "/payroll/grades/" + g1), "{\"maxBasic\":\"100000\"}", 200);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(2).get("gradeException").asText()).isEqualTo("Scarce skill");
+        owner(put(BASE + "/payroll/grades/" + g1), "{\"active\":false}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-09\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).contains("GRADE_INACTIVE");
+        // a proposal shows the grade and the reason to the approver
+        owner(put(BASE + "/payroll/grades/" + g1), "{\"active\":true,\"maxBasic\":\"40000\"}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        JsonNode prop = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-10\",\"monthlyBasic\":\"42000\",\"gradeId\":\"" + g1 + "\",\"gradeException\":\"Market\",\"items\":[]}", 201);
+        assertThat(prop.get("gradeName").asText()).isEqualTo("G1"); assertThat(prop.get("gradeRange").asText()).isEqualTo("20000.00 to 40000.00"); assertThat(prop.get("gradeException").asText()).isEqualTo("Market");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + prop.get("id").asText() + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0).get("gradeException").asText()).isEqualTo("Market");
+    }
+
+    @Test void aStructureIsCopiedIntoPayVersionsSoLaterEditsNeverChangeHistoryAndSetsTheGrade() throws Exception {
+        String x = hire("Ann", "ann.s@corp.test", "2020-01-05"), y = hire("Bob", "bob.s@corp.test", "2020-01-05");
+        String g = grade("Band A", "10000", "50000");
+        JsonNode st = owner(post(BASE + "/payroll/structures"), "{\"name\":\"Engineer\",\"gradeId\":\"" + g + "\",\"items\":[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + transport + "\",\"amount\":\"1000\"}]}", 201);
+        String sid = st.get("id").asText();
+        owner(post(BASE + "/payroll/structures"), "{\"name\":\"Engineer\",\"items\":[]}", 409);
+        owner(post(BASE + "/payroll/structures"), "{\"name\":\"Bad\",\"items\":[{\"componentId\":\"" + transport + "\"}]}", 400);       // a fixed component needs its amount
+        assertThat(status(asMember(get(BASE + "/payroll/structures"), null))).isGreaterThanOrEqualTo(400);
+        JsonNode v = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"structureId\":\"" + sid + "\"}", 201);
+        assertThat(v.get("items")).hasSize(2); assertThat(v.get("structureId").asText()).isEqualTo(sid); assertThat(v.get("gradeId").asText()).as("the template's grade is the default").isEqualTo(g);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + y + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"structureId\":\"" + sid + "\",\"items\":[{\"componentId\":\"" + hra + "\"}]}"))).contains("STRUCTURE_AND_ITEMS");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + y + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"structureId\":\"nope\"}"))).contains("STRUCTURE_NOT_FOUND");
+        // edit the template: the earlier version is unchanged; a new version gets the new components
+        owner(put(BASE + "/payroll/structures/" + sid), "{\"items\":[{\"componentId\":\"" + hra + "\"}]}", 200);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0).get("items")).hasSize(2);
+        JsonNode v2 = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"structureId\":\"" + sid + "\"}", 201);
+        assertThat(v2.get("items")).hasSize(1);
+        assertThat(owner(get(BASE + "/payroll/structures"), null, 200).get(0).get("timesUsed").asInt()).isEqualTo(2);
+        // a bulk file can name the structure; a carried revision keeps the grade
+        String num = numOf(x);
+        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), q("employeeNumber,effectiveMonth,monthlyBasic,structure\n" + num + ",2025-06,31000,Engineer"), 200);
+        assertThat(imp.get("imported").asInt()).isEqualTo(1);
+        JsonNode v3 = owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0);
+        assertThat(v3.get("items")).as("copied from the template as it is now").hasSize(1); assertThat(v3.get("gradeId").asText()).isEqualTo(g);
+        // a switched-off structure can't be applied, and a salary from a structure is calculated like any other
+        owner(put(BASE + "/payroll/structures/" + sid), "{\"active\":false}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + y + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"30000\",\"structureId\":\"" + sid + "\"}"))).contains("STRUCTURE_INACTIVE");
+        calc("2025-03");
+        eq(line(slips("2025-03").get(y), "HRA"), "amount", "12000.00");
     }
 }

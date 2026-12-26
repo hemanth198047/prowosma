@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getPromotionProposals: vi.fn(), approvePromotionProposal: vi.fn(), rejectPromotionProposal: vi.fn(), withdrawPromotionProposal: vi.fn(), applyDuePromotions: vi.fn(), getEmployeePromotions: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), proposePromotion: vi.fn(), recordPromotion: vi.fn() }));
+const api = vi.hoisted(() => ({ getPayGrades: vi.fn(() => Promise.resolve([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }])), getPromotionProposals: vi.fn(), approvePromotionProposal: vi.fn(), rejectPromotionProposal: vi.fn(), withdrawPromotionProposal: vi.fn(), applyDuePromotions: vi.fn(), getEmployeePromotions: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), proposePromotion: vi.fn(), recordPromotion: vi.fn() }));
 vi.mock("../../../api/hr", () => api);
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 import PromotionProposalsSection from "../../../pages/hr/PromotionProposalsSection";
@@ -20,6 +20,17 @@ describe("PromotionProposalsSection", () => {
     fireEvent.change(screen.getByLabelText("Pay month for p1"), { target: { value: "2027-02" } });
     fireEvent.click(screen.getByText("Approve"));
     await waitFor(() => expect(api.approvePromotionProposal).toHaveBeenCalledWith("p1", { note: "Agreed", newMonthlyBasic: "36000.00", payEffectiveMonth: "2027-02" }));
+  });
+
+  it("sends a chosen grade and the reason for a basic outside it", async () => {
+    api.approvePromotionProposal.mockResolvedValue({});
+    render(<PromotionProposalsSection admin />);
+    fireEvent.change(await screen.findByLabelText("New basic for p1"), { target: { value: "60000.00" } });
+    fireEvent.change(screen.getByLabelText("Pay month for p1"), { target: { value: "2027-02" } });
+    fireEvent.change(await screen.findByLabelText("Pay grade for p1"), { target: { value: "g1" } });
+    fireEvent.change(screen.getByLabelText("Reason if outside the grade for p1"), { target: { value: "Two levels" } });
+    fireEvent.click(screen.getByText("Approve"));
+    await waitFor(() => expect(api.approvePromotionProposal).toHaveBeenCalledWith("p1", { newMonthlyBasic: "60000.00", payEffectiveMonth: "2027-02", payGradeId: "g1", gradeException: "Two levels" }));
   });
 
   it("approves without pay when no basic is typed", async () => {
