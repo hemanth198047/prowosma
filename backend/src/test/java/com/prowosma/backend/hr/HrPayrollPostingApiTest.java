@@ -568,4 +568,34 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/payroll/settings"), "{\"bankLayout\":null}", 200);
         assertThat(raw(call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null))).isEqualTo(before);
     }
+
+    @Test void aLeaverIsNotChargedBenefitsForMonthsAfterTheyLeft() throws Exception {
+        accounts();
+        String lea = hire("Lea", "lea@corp.test", "2020-01-05");
+        assign(lea, "2025-01", "10000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"benefitsInPayroll\":true}", 200);
+        String plan = owner(post(BASE + "/benefits/plans"), "{\"name\":\"Health\",\"type\":\"HEALTH_INSURANCE\",\"employeeMonthlyCost\":\"100.00\",\"employerMonthlyCost\":\"500.00\"}", 201).get("id").asText();
+        assertThat(status(call(post(BASE + "/benefits/plans/" + plan + "/enrol"), ownerToken(), workspaceId, "{\"employeeId\":\"" + lea + "\",\"startDate\":\"2025-01-01\"}"))).isEqualTo(201);
+        owner(post(BASE + "/employees/" + lea + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        owner(post(BASE + "/payroll/employees/" + lea + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"bonus\":\"1000.00\"}", 200);
+        calc(M);
+        JsonNode s = slips(M).get(lea);
+        eq(s, "gross", "1000.00"); eq(s, "net", "1000.00");
+        assertThat(s.get("lines").toString()).doesNotContain("Benefit");
+        assertThat(s.get("employerLines")).isEmpty();
+    }
+
+    @Test void onlyAPayrollAdministratorOtherThanTheClaimantOpensAReceipt() throws Exception {
+        com.prowosma.backend.hr.payroll.PayClaim cl = new com.prowosma.backend.hr.payroll.PayClaim();
+        cl.setOrganizationId(workspaceId); cl.setEmployeeId(a1); cl.setCategory("Travel"); cl.setDescription("x"); cl.setExpenseDate("2025-03-01"); cl.setAmount(new BigDecimal("10.00")); cl.setStatus("SUBMITTED"); cl.setCreatedAt(java.time.Instant.now());
+        mongoTemplate.insert(cl);
+        var rc = new com.prowosma.backend.hr.payroll.PayClaim.Receipt(); rc.setId("r1"); rc.setName("x.pdf"); rc.setContentType("application/pdf"); rc.setSize(1); rc.setStoredName("missing-file"); cl.getReceipts().add(rc);
+        mongoTemplate.save(cl);
+        String url = BASE + "/payroll/claims/" + cl.getId() + "/receipts/r1";
+        assertThat(status(asMember(get(url), null))).as("a colleague who is not a payroll administrator is told the claim doesn't exist").isEqualTo(404);
+        assertThat(raw(asMember(get(url), null))).doesNotContain("FILE_MISSING");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        assertThat(status(asMember(get(url), null))).as("a delegated payroll administrator gets past the access check (the stored file is not there)").isEqualTo(404);
+        assertThat(raw(asMember(get(url), null))).contains("FILE_MISSING");
+    }
 }

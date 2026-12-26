@@ -504,6 +504,7 @@ public class HrPayroll {
         }
         String before = claimed.getStatus();
         try {
+            String stamp0 = benefitsStamp(c.org(), ym);     // taken before any payslip is built, so a change made during the calculation shows up as stale
             List<Payslip> slips = new ArrayList<>();
             List<PayrollRun.Skip> skipped = new ArrayList<>();
             List<String> negatives = new ArrayList<>();
@@ -514,7 +515,7 @@ public class HrPayroll {
             for (Payslip p : slips) { mongo.insert(p); for (Payslip.Line ln : p.getLines()) if ("LOAN".equals(ln.getSource())) { lr = lr.add(ln.getAmount()); if (ln.getInterest() != null) li = li.add(ln.getInterest()); } g = g.add(p.getGross()); ec = ec.add(p.getEmployerTotal() == null ? BigDecimal.ZERO : p.getEmployerTotal()); d = d.add(p.getTotalDeductions()); n = n.add(p.getNet()); }
             PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATING")),
                     new Update().set("status", "CALCULATED").set("calculatedBy", c.email()).set("calculatedAt", Instant.now()).set("employeeCount", slips.size()).set("currency", cur)
-                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("totalLoanRecovery", lr).set("totalLoanInterest", li).set("totalEmployerContrib", ec).set("benefitsStamp", benefitsStamp(c.org(), ym)).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
+                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("totalLoanRecovery", lr).set("totalLoanInterest", li).set("totalEmployerContrib", ec).set("benefitsStamp", stamp0).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
                     FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
             if (done == null) throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " was changed by someone else while calculating.");
             return runView(done);
@@ -597,7 +598,7 @@ public class HrPayroll {
         }
         for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (Boolean.TRUE.equals(adj.getReimbursementTaxable())) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
-        if (extras) { PaySettings st = settings(org); stat.apply(org, ym, cur, st, e, p, comps); if (st.isBenefitsInPayroll()) addBenefits(org, ym, cur, e, p); }
+        if (extras) { PaySettings st = settings(org); stat.apply(org, ym, cur, st, e, p, comps); if (st.isBenefitsInPayroll() && employed > 0) addBenefits(org, ym, cur, e, p); }
         return p;
     }
 
@@ -894,7 +895,7 @@ public class HrPayroll {
     /** Active categories are visible to everyone who can submit a claim (so the form can offer them); inactive ones only to payroll administrators. */
     public List<Map<String, Object>> claimCategories(HrContext.Ctx c) {
         requireOn(c);
-        boolean admin = c.admin() || c.workspaceAdmin();
+        boolean admin = isPayrollAdmin(c);
         List<Map<String, Object>> out = new ArrayList<>();
         for (PayClaimCategory k : mongo.find(Query.query(org(c.org())).with(Sort.by("name")), PayClaimCategory.class)) if (k.isActive() || admin) out.add(categoryView(k));
         return out;
@@ -987,7 +988,7 @@ public class HrPayroll {
     public com.prowosma.backend.hr.app.HrDocuments.Download receipt(HrContext.Ctx c, String id, String receiptId) {
         requireOn(c);
         PayClaim cl = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaim.class);
-        if (cl == null || !(c.admin() || cl.getEmployeeId().equals(c.employeeId()))) throw HrException.notFound("claim");
+        if (cl == null || !(isPayrollAdmin(c) || cl.getEmployeeId().equals(c.employeeId()))) throw HrException.notFound("claim");
         PayClaim.Receipt r = (cl.getReceipts() == null ? List.<PayClaim.Receipt>of() : cl.getReceipts()).stream().filter(x -> x.getId().equals(receiptId)).findFirst().orElseThrow(() -> HrException.notFound("receipt"));
         try { return new com.prowosma.backend.hr.app.HrDocuments.Download(r.getName(), r.getContentType(), r.getSize(), storage.openStream(r.getStoredName())); }
         catch (java.io.IOException ex) { throw new HrException(org.springframework.http.HttpStatus.NOT_FOUND, "FILE_MISSING", "The stored file couldn't be found."); }

@@ -11,7 +11,7 @@ import java.time.Instant;
 
 /**
  * A kind of expense claim the company accepts, with its limits. While at least one category is active, a claim must name one of them.
- * Limits are checked when a claim is submitted (a limit changed later does not touch claims already in).
+ * Limits are checked when a claim is submitted and again at approval, against the limit in force then (lowering a limit can block a claim already submitted).
  */
 @Data
 @Document("pay_claim_categories")

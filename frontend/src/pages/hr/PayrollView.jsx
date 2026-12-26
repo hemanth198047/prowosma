@@ -58,6 +58,8 @@ function BankLayoutEditor({ settings, onSave }) {
   const [dateFormat, setDateFormat] = useState(cur.dateFormat || "yyyy-MM-dd");
   const [decimalSeparator, setDecimalSeparator] = useState(cur.decimalSeparator || ".");
   const [quoteAll, setQuoteAll] = useState(cur.quoteAll !== false);
+  const [labels, setLabels] = useState(cur.labels || {});
+  const cols = columns.split(",").map((x) => x.trim()).filter(Boolean);
   return (
     <fieldset className="acc-form-grid">
       <legend>Bank payment file layout</legend>
@@ -66,9 +68,10 @@ function BankLayoutEditor({ settings, onSave }) {
       <label>Delimiter<select aria-label="Bank file delimiter" value={delimiter} onChange={(e) => setDelimiter(e.target.value)}>{["COMMA", "SEMICOLON", "TAB", "PIPE"].map((d) => <option key={d} value={d}>{d.toLowerCase()}</option>)}</select></label>
       <label>Date format<select aria-label="Bank file date format" value={dateFormat} onChange={(e) => setDateFormat(e.target.value)}>{(settings.bankDateFormats || ["yyyy-MM-dd"]).map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
       <label>Decimal separator<select aria-label="Bank file decimal separator" value={decimalSeparator} onChange={(e) => setDecimalSeparator(e.target.value)}><option value=".">.</option><option value=",">,</option></select></label>
+      {header && cols.filter((c) => allowed.includes(c)).map((c) => <label key={c}>Header text for {c}<input aria-label={`Header text for ${c}`} maxLength={40} placeholder={c} value={labels[c] || ""} onChange={(e) => setLabels({ ...labels, [c]: e.target.value })} /></label>)}
       <label><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} /> Include a header row</label>
       <label><input type="checkbox" checked={quoteAll} onChange={(e) => setQuoteAll(e.target.checked)} /> Put every text value in quotes</label>
-      <button className="btn" type="button" onClick={() => onSave({ columns: columns.split(",").map((x) => x.trim()).filter(Boolean), delimiter, header, dateFormat, decimalSeparator, quoteAll })}>Save bank file layout</button>{" "}
+      <button className="btn" type="button" onClick={() => onSave({ columns: cols, labels: Object.fromEntries(Object.entries(labels).filter(([k, v]) => cols.includes(k) && v.trim())), delimiter, header, dateFormat, decimalSeparator, quoteAll })}>Save bank file layout</button>{" "}
       <button className="btn" type="button" onClick={() => onSave(null)}>Use the built-in layout</button>
     </fieldset>
   );
@@ -381,7 +384,7 @@ export default function PayrollView() {
             <td><button className="btn" type="button" onClick={async () => { try { await approvePayClaim(c.id, claimMonth); show("Approved. Recalculate that month to include it.", "success"); loadClaims(); loadAdj(); } catch (x) { show(errText(x, "Couldn't approve."), "error"); } }}>Approve</button>{" "}
               <button className="btn" type="button" onClick={async () => { const reason = window.prompt("Why is it being rejected?"); if (!reason) return; try { await rejectPayClaim(c.id, reason); loadClaims(); } catch (x) { show(errText(x, "Couldn't reject."), "error"); } }}>Reject</button></td></tr>; })}</tbody></table>}
         <h4>Claim categories</h4>
-        <p className="muted">With at least one active category, claims must use one. Limits are checked when a claim is submitted. Mark a category taxable only if your tax adviser says that reimbursement counts as income. A category that needs a receipt can't be approved until one is attached.</p>
+        <p className="muted">With at least one active category, claims must use one. Limits are checked when a claim is submitted and again when it is approved, against the limit in force then. Mark a category taxable only if your tax adviser says that reimbursement counts as income. A category that needs a receipt can't be approved until one is attached.</p>
         {claimCats.length > 0 && <table className="crm-table"><thead><tr><th>Name</th><th className="acc-num">Per claim</th><th className="acc-num">Per month</th><th>Taxable</th><th>Receipt</th><th /></tr></thead>
           <tbody>{claimCats.map((k) => <tr key={k.id}><td>{k.name}{k.active ? "" : " (off)"}</td><td className="acc-num">{k.perClaimLimit || "none"}</td><td className="acc-num">{k.monthlyLimit || "none"}</td><td>{k.taxable ? "Yes" : "No"}</td><td>{k.receiptRequired ? "Required" : "Optional"}</td>
             <td><button className="btn" type="button" onClick={() => setKf({ id: k.id, name: k.name, perClaimLimit: k.perClaimLimit || "", monthlyLimit: k.monthlyLimit || "", taxable: !!k.taxable, receiptRequired: !!k.receiptRequired })}>Edit</button>{" "}<button className="btn" type="button" onClick={async () => { try { await editPayClaimCategory(k.id, { active: !k.active }); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't change the category."), "error"); } }}>{k.active ? "Turn off" : "Turn on"}</button></td></tr>)}</tbody></table>}
@@ -453,7 +456,7 @@ export default function PayrollView() {
           <p className="muted">After this day (in the pay month, or the month after when pay is in the next month) only a workspace administrator can add or change one-offs, overtime and their approvals for that month.</p>
           <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours, inputCutoffDay: cal.inputCutoffDay }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
-          <BankLayoutEditor settings={settings} onSave={(bankLayout) => act(() => savePaySettings({ bankLayout }), bankLayout ? "Bank file layout saved." : "Bank file layout reset.")} />
+          <BankLayoutEditor key={JSON.stringify(settings.bankLayout || null)} settings={settings} onSave={(bankLayout) => act(() => savePaySettings({ bankLayout }), bankLayout ? "Bank file layout saved." : "Bank file layout reset.")} />
           <label><input type="checkbox" checked={!!settings.benefitsInPayroll} onChange={(e) => act(() => savePaySettings({ benefitsInPayroll: e.target.checked }), "Settings saved.")} /> Charge benefit plan enrolments on payslips (employee share deducted, employer share booked as cost; a whole month is charged for any month the enrolment covers)</label>
           <label><input type="checkbox" checked={!!settings.requireOneOffApproval} onChange={(e) => act(() => savePaySettings({ requireOneOffApproval: e.target.checked }), "Settings saved.")} /> One-off earnings and deductions need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>

@@ -445,7 +445,7 @@ describe("Payroll", () => {
     fireEvent.change(screen.getByLabelText("Bank file delimiter"), { target: { value: "SEMICOLON" } });
     fireEvent.change(screen.getByLabelText("Bank file date format"), { target: { value: "dd/MM/yyyy" } });
     fireEvent.click(screen.getByRole("button", { name: "Save bank file layout" }));
-    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ bankLayout: { columns: ["account_number", "amount"], delimiter: "SEMICOLON", header: true, dateFormat: "dd/MM/yyyy", decimalSeparator: ".", quoteAll: true } }));
+    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ bankLayout: { columns: ["account_number", "amount"], labels: {}, delimiter: "SEMICOLON", header: true, dateFormat: "dd/MM/yyyy", decimalSeparator: ".", quoteAll: true } }));
     fireEvent.click(screen.getByRole("button", { name: "Use the built-in layout" }));
     await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ bankLayout: null }));
   });
