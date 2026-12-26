@@ -338,9 +338,10 @@ export default function PayrollView() {
           <button className="btn" type="submit">Work out arrears</button>
         </form> : <p className="muted">Choose a person under Pay setup first.</p>}
         {arPrev && <div className="crm-panel" aria-label="Arrears result">
-          <table className="crm-table"><thead><tr><th>Month</th><th className="acc-num">Net paid</th><th className="acc-num">Net on revised pay</th><th className="acc-num">Difference</th></tr></thead>
-            <tbody>{arPrev.months.map((m) => <tr key={m.month}><td>{m.month}</td>{m.skipped ? <td colSpan="3" className="muted">Not included: {m.skipped === "NOT_PAID_THIS_MONTH" ? "no approved payslip" : "not employed"}</td> : <><td className="acc-num">{m.oldNet}</td><td className="acc-num">{m.revisedNet}</td><td className="acc-num">{m.difference}</td></>}</tr>)}</tbody></table>
+          <table className="crm-table"><thead><tr><th>Month</th><th className="acc-num">Net paid</th><th className="acc-num">Net on revised pay</th><th className="acc-num">Taxable earnings</th><th className="acc-num">Non-taxable earnings</th><th className="acc-num">Deductions</th><th className="acc-num">Difference</th></tr></thead>
+            <tbody>{arPrev.months.map((m) => <tr key={m.month}><td>{m.month}</td>{m.skipped ? <td colSpan="6" className="muted">Not included: {m.skipped === "NOT_PAID_THIS_MONTH" ? "no approved payslip" : "not employed"}</td> : <><td className="acc-num">{m.oldNet}</td><td className="acc-num">{m.revisedNet}</td><td className="acc-num">{m.taxableEarnings ?? "–"}</td><td className="acc-num">{m.nonTaxableEarnings ?? "–"}</td><td className="acc-num">{m.deductions ?? "–"}</td><td className="acc-num">{m.difference}</td></>}</tr>)}</tbody></table>
           <p><strong>Total {arPrev.totalNet}</strong></p>
+          {arPrev.limits && <p className="muted">{arPrev.limits}</p>}
           {arPrev.applied ? <p role="status">Added to {arPrev.targetMonth}. Recalculate that month to include it.</p>
             : <button className="btn" type="button" onClick={async () => { try { setArPrev(await applyPayArrears(emp, arBody())); loadAdj(); show("Arrears added.", "success"); } catch (x) { show(errText(x, "Couldn't add arrears."), "error"); } }}>Add to {arPrev.targetMonth}</button>}
         </div>}

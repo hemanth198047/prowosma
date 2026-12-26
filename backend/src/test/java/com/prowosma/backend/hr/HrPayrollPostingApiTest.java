@@ -598,4 +598,49 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(get(url), null))).as("a delegated payroll administrator gets past the access check (the stored file is not there)").isEqualTo(404);
         assertThat(raw(asMember(get(url), null))).contains("FILE_MISSING");
     }
+
+    @Test void recoveryOfUnservedNoticeReducesSalaryExpenseAndIsNotOwedToAnyone() throws Exception {
+        accounts();
+        String lea = hire("Lea", "lea@corp.test", "2020-01-05");
+        assign(lea, M, "31000.00", "[]");
+        owner(post(BASE + "/employees/" + lea + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        owner(post(BASE + "/payroll/employees/" + lea + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"noticeRecoveryDays\":3}", 200);
+        approvedRun();
+        JsonNode slip = slips(M).get(lea);
+        eq(line(slip, "Notice period recovery"), "amount", "3000.00");
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal dr = BigDecimal.ZERO, cr = BigDecimal.ZERO, ded = BigDecimal.ZERO, expCr = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) {
+            dr = dr.add(l.get("debit").decimalValue()); cr = cr.add(l.get("credit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("2200"))) ded = ded.add(l.get("credit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("5200"))) expCr = expCr.add(l.get("credit").decimalValue());
+        }
+        assertThat(dr).isEqualByComparingTo(cr);
+        assertThat(expCr).as("the recovery takes back salary expense").isEqualByComparingTo("3000.00");
+        assertThat(ded).as("only the real deductions are owed on").isEqualByComparingTo("4669.50");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+    }
+
+    @Test void deductionsGivenBackAreClearedAgainstDeductionsPayableNotExpensed() throws Exception {
+        accounts();
+        // March pays 4 days of retirement-fund deductions back (a refund line) on top of the normal pay
+        com.prowosma.backend.hr.payroll.PayAdjustment r = new com.prowosma.backend.hr.payroll.PayAdjustment();
+        r.setOrganizationId(workspaceId); r.setEmployeeId(a2); r.setMonth(M); r.setKind("EARNING"); r.setName("Arrears deductions given back for 2025-01"); r.setAmount(new BigDecimal("200.00")); r.setTaxable(false); r.setArrears(true); r.setDeductionRefund(true); r.setArrearsKey("x:y:z"); r.setCreatedAt(java.time.Instant.now());
+        mongoTemplate.insert(r);
+        approvedRun();
+        eq(slips(M).get(a2), "gross", "20200.00");
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal dr = BigDecimal.ZERO, cr = BigDecimal.ZERO, expDr = BigDecimal.ZERO, dedDr = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) {
+            dr = dr.add(l.get("debit").decimalValue()); cr = cr.add(l.get("credit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("5200"))) expDr = expDr.add(l.get("debit").decimalValue());
+            if (l.get("accountId").asText().equals(ids.get("2200"))) dedDr = dedDr.add(l.get("debit").decimalValue());
+        }
+        assertThat(dr).isEqualByComparingTo(cr);
+        assertThat(expDr).as("salary expense is the pay without the refund").isEqualByComparingTo("64950.00");
+        assertThat(dedDr).isEqualByComparingTo("200.00");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+    }
 }

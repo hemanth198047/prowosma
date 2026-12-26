@@ -577,9 +577,10 @@ public class HrPayroll {
             p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
         }
         List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource("ONEOFF"); ol.setTaxable(adj.isTaxable()); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); }
+        BigDecimal arrearsEarn = BigDecimal.ZERO;      // arrears earnings are not in the base for percentage-of-gross deductions: the arrears tool already took those per month
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); else if (isSalaryRecoveryLine(adj)) dl.setSource("RECOVERY"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
         for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
             PayLoan loan = mongo.findOne(Query.query(Criteria.where("_id").is(li.getLoanId())), PayLoan.class);
             if (loan == null) continue;
@@ -593,7 +594,7 @@ public class HrPayroll {
             BigDecimal amt; String basis;
             if (pc.getCalc().equals("FIXED")) { amt = round(i.getAmount(), cur); basis = "fixed " + i.getAmount().toPlainString() + " (not prorated)"; }
             else if (pc.getCalc().equals("PERCENT_OF_BASIC")) { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
-            else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
+            else { BigDecimal base = gross.subtract(arrearsEarn); amt = round(base.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + base.toPlainString() + (arrearsEarn.signum() > 0 ? " (arrears left out)" : ""); }
             p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
         }
         for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (Boolean.TRUE.equals(adj.getReimbursementTaxable())) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
@@ -1716,7 +1717,7 @@ public class HrPayroll {
             boolean waits = settings(c.org()).isRequireOneOffApproval();       // the amounts an administrator chooses wait for a second person, like any other one-off
             if (noticeAmount.signum() > 0) {
                 boolean pay = payDays.signum() > 0; BigDecimal days = pay ? payDays : recoverDays;
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind(pay ? "EARNING" : "DEDUCTION"); a.setName(pay ? "Notice pay in lieu" : "Notice period recovery");
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind(pay ? "EARNING" : "DEDUCTION"); a.setName(pay ? "Notice pay in lieu" : "Notice period recovery"); a.setSalaryRecovery(!pay);
                 a.setAmount(noticeAmount); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
                 mongo.insert(a);
             }
@@ -1757,6 +1758,11 @@ public class HrPayroll {
     private static final String SETTLEMENT_LOAN_LINE = "Loan and advance balance recovered at exit";
 
     /** Settlements made before the flag existed are recognised by their key and name. */
+    /** A deduction that takes back overpaid pay or unserved notice. Older notice recoveries (before the flag existed) are recognised by name. */
+    static boolean isSalaryRecoveryLine(PayAdjustment a) {
+        return a.isSalaryRecovery() || ("DEDUCTION".equals(a.getKind()) && "Notice period recovery".equals(a.getName()) && a.getArrearsKey() != null && a.getArrearsKey().startsWith("settlement:"));
+    }
+
     private static boolean isLoanRecoveryLine(PayAdjustment a) {
         return a.isLoanRecovery() || ("DEDUCTION".equals(a.getKind()) && SETTLEMENT_LOAN_LINE.equals(a.getName()) && a.getArrearsKey() != null && a.getArrearsKey().startsWith("settlement:"));
     }
@@ -1818,10 +1824,51 @@ public class HrPayroll {
     }
 
     // ───────────────────────── arrears ─────────────────────────
+    /** Earnings of a payslip that count as taxable income by the component's own flag (basic always does). */
+    private static BigDecimal taxableEarnings(Payslip p, Map<String, PayComponent> comps) {
+        BigDecimal t = BigDecimal.ZERO;
+        for (Payslip.Line l : p.getLines()) {
+            if (!"EARNING".equals(l.getKind())) continue;
+            PayComponent pc = l.getComponentId() == null ? null : comps.get(l.getComponentId());
+            if ("BASIC".equals(l.getSource()) || pc == null || pc.isTaxable()) t = t.add(l.getAmount());
+        }
+        return t;
+    }
+
+    /** What earlier arrears already paid (or took back) for one past month, by part: positive means paid to the person. Lines that were voided or rejected don't count. */
+    private Map<String, BigDecimal> arrearsAlreadyPaid(String org, String employeeId, String month) {
+        Map<String, BigDecimal> paid = new HashMap<>(Map.of("TAXABLE", BigDecimal.ZERO, "NONTAXABLE", BigDecimal.ZERO, "DEDUCTIONS", BigDecimal.ZERO));
+        for (PayAdjustment a : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("arrears").is(true).and("arrearsMonth").is(month).and("voided").is(false).and("status").ne("REJECTED")), PayAdjustment.class)) {
+            if (a.getArrearsPart() == null) continue;
+            boolean toPerson = "EARNING".equals(a.getKind());
+            BigDecimal signed = "DEDUCTIONS".equals(a.getArrearsPart()) ? (toPerson ? a.getAmount().negate() : a.getAmount()) : (toPerson ? a.getAmount() : a.getAmount().negate());
+            paid.merge(a.getArrearsPart(), signed, BigDecimal::add);
+        }
+        return paid;
+    }
+
+    private PayAdjustment arrearsLine(HrContext.Ctx c, String employeeId, YearMonth target, String key, String month, String part, BigDecimal signed, String note, boolean waits) {
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString());
+        boolean ded = "DEDUCTIONS".equals(part);
+        // TAXABLE / NONTAXABLE: a positive difference is paid, a negative one taken back. DEDUCTIONS: a positive difference is taken (more deducted), a negative one given back.
+        boolean toPerson = ded ? signed.signum() < 0 : signed.signum() > 0;
+        a.setKind(toPerson ? "EARNING" : "DEDUCTION"); a.setAmount(signed.abs());
+        String nt = "NONTAXABLE".equals(part) ? " (not taxable)" : "";
+        a.setName(ded ? (toPerson ? "Arrears deductions given back for " + month : "Arrears deductions for " + month) : (toPerson ? "Arrears for " + month + nt : "Arrears recovery for " + month + nt));
+        a.setArrears(true); a.setArrearsMonth(month); a.setArrearsPart(part); a.setArrearsKey(key);
+        a.setTaxable("TAXABLE".equals(part));
+        if (toPerson && ded) a.setDeductionRefund(true);
+        if (!toPerson && !ded) a.setSalaryRecovery(true);
+        a.setNote(note); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        if (waits) a.setStatus("PENDING");
+        return a;
+    }
+
     /**
      * Pay revised back to an earlier month after those months were approved. For each paid month from effectiveFrom up to the month before targetMonth, works the month out
-     * again with the revised pay and with the pay version actually used, ignoring one-offs and loans on both sides, and turns the difference in net pay into a one-off in targetMonth.
-     * Nothing already approved is touched. The revised pay for months from targetMonth on is set separately as a normal pay version.
+     * again with the revised pay and with the pay version actually used, ignoring one-offs and loans on both sides, and turns the differences into one-off lines in targetMonth:
+     * taxable earnings, non-taxable earnings (by each component's own flag) and deductions, separately. Anything earlier arrears already paid for that month is taken off first,
+     * so a second revision doesn't pay the first again. Nothing already approved is touched. Leave and attendance corrections are not part of this.
      */
     public Map<String, Object> arrears(HrContext.Ctx c, String employeeId, Map<String, Object> b, boolean apply) {
         requireAdmin(c);
@@ -1830,7 +1877,11 @@ public class HrPayroll {
         YearMonth from = month(b.get("effectiveFrom"), "effectiveFrom"), target = month(b.get("targetMonth"), "targetMonth");
         if (!from.isBefore(target)) throw HrException.invalid("INVALID_RANGE", "The arrears must be paid in a month after the first revised month.");
         if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
-        requireOpenMonth(c, target.toString());
+        boolean approval = settings(c.org()).isRequireOneOffApproval();
+        if (apply) {
+            requireInputOpen(c, target.toString());
+            if (approval && employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't add arrears to your own pay while approval is on.");
+        } else requireOpenMonth(c, target.toString());
         PayAssignment revised = buildAssignment(c, cur, employeeId, from, b);
         Map<String, PayComponent> comps = new HashMap<>();
         for (PayComponent p : mongo.find(Query.query(org(c.org())), PayComponent.class)) comps.put(p.getId(), p);
@@ -1846,23 +1897,39 @@ public class HrPayroll {
             if (run == null || old == null || !("APPROVED".equals(run.getStatus()) || "POSTED".equals(run.getStatus()))) { row.put("skipped", "NOT_PAID_THIS_MONTH"); rows.add(row); continue; }
             Payslip was = buildSlip(c.org(), m, cur, run.getId(), e, old, comps, false), now = buildSlip(c.org(), m, cur, run.getId(), e, revised, comps, false);
             if (was == null || now == null) { row.put("skipped", "NOT_EMPLOYED"); rows.add(row); continue; }
-            BigDecimal delta = now.getNet().subtract(was.getNet());
-            row.put("oldNet", was.getNet()); row.put("revisedNet", now.getNet()); row.put("difference", delta);
+            BigDecimal tNow = taxableEarnings(now, comps), tWas = taxableEarnings(was, comps);
+            BigDecimal dTax = tNow.subtract(tWas), dNon = now.getGross().subtract(was.getGross()).subtract(dTax), dDed = now.getTotalDeductions().subtract(was.getTotalDeductions());
+            Map<String, BigDecimal> paid = arrearsAlreadyPaid(c.org(), employeeId, m.toString());
+            dTax = dTax.subtract(paid.get("TAXABLE")); dNon = dNon.subtract(paid.get("NONTAXABLE")); dDed = dDed.subtract(paid.get("DEDUCTIONS"));
+            BigDecimal delta = dTax.add(dNon).subtract(dDed);
+            row.put("oldNet", was.getNet()); row.put("revisedNet", now.getNet()); row.put("oldGross", was.getGross()); row.put("revisedGross", now.getGross());
+            row.put("taxableEarnings", dTax); row.put("nonTaxableEarnings", dNon); row.put("deductions", dDed); row.put("alreadyPaid", paid); row.put("difference", delta);
             rows.add(row); total = total.add(delta);
-            if (delta.signum() != 0) {
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString());
-                a.setKind(delta.signum() > 0 ? "EARNING" : "DEDUCTION"); a.setName((delta.signum() > 0 ? "Arrears for " : "Arrears recovery for ") + m); a.setAmount(delta.abs());
-                a.setNote("Pay revised from " + from + ": net " + was.getNet().toPlainString() + " became " + now.getNet().toPlainString()); a.setArrearsKey(key); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-                toAdd.add(a);
-            }
+            String note = "Pay revised from " + from + ": net " + was.getNet().toPlainString() + " became " + now.getNet().toPlainString();
+            if (dTax.signum() != 0) toAdd.add(arrearsLine(c, employeeId, target, key, m.toString(), "TAXABLE", dTax, note, approval));
+            if (dNon.signum() != 0) toAdd.add(arrearsLine(c, employeeId, target, key, m.toString(), "NONTAXABLE", dNon, note, approval));
+            if (dDed.signum() != 0) toAdd.add(arrearsLine(c, employeeId, target, key, m.toString(), "DEDUCTIONS", dDed, note, approval));
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("employeeId", employeeId); out.put("targetMonth", target.toString()); out.put("months", rows); out.put("totalNet", total); out.put("applied", false);
+        out.put("limits", "Statutory effects are not worked out: arrears stay out of the provident fund and ESI wage, and a back-dated change to income tax across tax years is not recalculated. Leave and attendance corrections to past months are not included.");
         if (apply) {
             if (mongo.exists(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(false)), PayAdjustment.class))
                 throw HrException.conflict("ARREARS_EXIST", "These arrears are already in " + target + ". Void them first if they need redoing.");
             if (toAdd.isEmpty()) throw HrException.conflict("NO_DIFFERENCE", "The revised pay makes no difference to any paid month.");
-            for (PayAdjustment a : toAdd) mongo.insert(a);
+            // the lines go in as one set with fixed ids: two people applying the same arrears at once collide on the first id, and a failure part-way takes back what went in
+            long generation = mongo.count(Query.query(org(c.org()).and("arrearsKey").is(key)), PayAdjustment.class);
+            List<String> inserted = new ArrayList<>();
+            try {
+                int n = 0;
+                for (PayAdjustment a : toAdd) { a.setId(c.org() + ":arrears:" + key + ":" + generation + ":" + (n++)); mongo.insert(a); inserted.add(a.getId()); }
+            } catch (DuplicateKeyException dup) {
+                if (!inserted.isEmpty()) mongo.remove(Query.query(Criteria.where("_id").in(inserted)), PayAdjustment.class);
+                throw HrException.conflict("ARREARS_EXIST", "These arrears were just added by someone else. Reload to see them.");
+            } catch (RuntimeException ex) {
+                if (!inserted.isEmpty()) mongo.remove(Query.query(Criteria.where("_id").in(inserted)), PayAdjustment.class);
+                throw ex;
+            }
             out.put("applied", true); out.put("adjustments", toAdd.size());
         }
         return out;
@@ -1872,7 +1939,7 @@ public class HrPayroll {
     private Map<String, Object> adjView(PayAdjustment a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("kind", a.getKind()); m.put("name", a.getName()); m.put("amount", a.getAmount()); m.put("note", a.getNote()); m.put("voided", a.isVoided()); m.put("createdBy", a.getCreatedBy());
-        m.put("category", a.getCategory()); m.put("taxable", a.isTaxable()); m.put("status", a.getStatus() == null ? "APPROVED" : a.getStatus()); m.put("decidedBy", a.getDecidedBy()); m.put("decisionNote", a.getDecisionNote());
+        m.put("category", a.getCategory()); m.put("taxable", a.isTaxable()); m.put("arrears", a.isArrears()); m.put("status", a.getStatus() == null ? "APPROVED" : a.getStatus()); m.put("decidedBy", a.getDecidedBy()); m.put("decisionNote", a.getDecisionNote());
         return m;
     }
 
@@ -2003,6 +2070,9 @@ public class HrPayroll {
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(a.getId()).and("status").is("PENDING").and("voided").is(false)),
                 new Update().set("status", to).set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", note), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
         if (done == null) throw HrException.conflict("WRONG_STATE", "That one-off has already been decided or voided. Reload it.");
+        if (done.isArrears() && done.getArrearsKey() != null)      // the lines of one arrears set are decided together
+            mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").is(done.getArrearsKey()).and("arrears").is(true).and("status").is("PENDING").and("voided").is(false)),
+                    new Update().set("status", to).set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", note), PayAdjustment.class);
         return adjView(done);
     }
 
@@ -2043,6 +2113,8 @@ public class HrPayroll {
         requireInputOpen(c, a.getMonth());
         if (settings(c.org()).isRequireOneOffApproval() && a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay while approval is on.");
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
+        if (a.isArrears() && a.getArrearsKey() != null)        // taking back one line of an arrears set takes back the whole set, so it can't be left half-paid
+            mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").is(a.getArrearsKey()).and("arrears").is(true).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
         return adjView(done != null ? done : a);
     }
 
@@ -2105,7 +2177,15 @@ public class HrPayroll {
             if (sepEmp) lines.add(new JournalRules.LineIn(s.getEmployerContribExpenseAccountId(), emp, BigDecimal.ZERO, label + " employer contributions"));
             if (r.getTotalNet().signum() > 0) lines.add(new JournalRules.LineIn(s.getNetPayableAccountId(), BigDecimal.ZERO, r.getTotalNet(), label + " net pay"));
             BigDecimal interestTotal = r.getTotalLoanInterest() == null ? BigDecimal.ZERO : r.getTotalLoanInterest();
-            BigDecimal otherDed = r.getTotalDeductions().subtract(r.getTotalLoanRecovery()).add(emp);
+            BigDecimal recovery = BigDecimal.ZERO, refund = BigDecimal.ZERO;
+            for (Payslip ps : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class))
+                for (Payslip.Line ln : ps.getLines()) { if ("RECOVERY".equals(ln.getSource())) recovery = recovery.add(ln.getAmount()); else if ("DEDREFUND".equals(ln.getSource())) refund = refund.add(ln.getAmount()); }
+            if (refund.signum() > 0) {      // deductions given back were cleared against deductions payable, not expensed as salary
+                lines.set(0, new JournalRules.LineIn(s.getExpenseAccountId(), lines.get(0).debit().subtract(refund), BigDecimal.ZERO, lines.get(0).description()));
+                lines.add(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), refund, BigDecimal.ZERO, label + " deductions given back"));
+            }
+            if (recovery.signum() > 0) lines.add(new JournalRules.LineIn(s.getExpenseAccountId(), BigDecimal.ZERO, recovery, label + " recovery of overpaid pay and notice"));
+            BigDecimal otherDed = r.getTotalDeductions().subtract(r.getTotalLoanRecovery()).subtract(recovery).add(emp);
             if (otherDed.signum() > 0) lines.add(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), BigDecimal.ZERO, otherDed, label + " deductions"));
             if (r.getTotalLoanRecovery().subtract(interestTotal).signum() > 0) lines.add(new JournalRules.LineIn(s.getLoanRecoveryAccountId(), BigDecimal.ZERO, r.getTotalLoanRecovery().subtract(interestTotal), label + " loan and advance recovery"));
             if (interestTotal.signum() > 0) lines.add(new JournalRules.LineIn(s.getLoanInterestAccountId(), BigDecimal.ZERO, interestTotal, label + " loan interest"));
@@ -2174,8 +2254,8 @@ public class HrPayroll {
     public Map<String, Object> reconciliation(HrContext.Ctx c, String monthText) {
         requireAdmin(c);
         PayrollRun r = loadRun(c, monthText);
-        BigDecimal slipNet = BigDecimal.ZERO, slipGross = BigDecimal.ZERO, slipDed = BigDecimal.ZERO, payable = BigDecimal.ZERO;
-        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) { slipNet = slipNet.add(p.getNet()); slipGross = slipGross.add(p.getGross()); slipDed = slipDed.add(p.getTotalDeductions()); if (p.getNet().signum() != 0) payable = payable.add(p.getNet()); }
+        BigDecimal slipNet = BigDecimal.ZERO, slipGross = BigDecimal.ZERO, slipDed = BigDecimal.ZERO, payable = BigDecimal.ZERO, slipRecovery = BigDecimal.ZERO, slipRefund = BigDecimal.ZERO;
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) { for (Payslip.Line ln : p.getLines()) { if ("RECOVERY".equals(ln.getSource())) slipRecovery = slipRecovery.add(ln.getAmount()); else if ("DEDREFUND".equals(ln.getSource())) slipRefund = slipRefund.add(ln.getAmount()); } slipNet = slipNet.add(p.getNet()); slipGross = slipGross.add(p.getGross()); slipDed = slipDed.add(p.getTotalDeductions()); if (p.getNet().signum() != 0) payable = payable.add(p.getNet()); }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("month", r.getMonth()); m.put("status", r.getStatus());
         m.put("payslipNet", slipNet); m.put("runNet", r.getTotalNet()); m.put("payslipGross", slipGross); m.put("payslipDeductions", slipDed);
@@ -2183,15 +2263,15 @@ public class HrPayroll {
         PaySettings s = settings(c.org());
         if (r.getEntryId() != null) {
             AccJournalEntry e = mongo.findOne(Query.query(org(c.org()).and("_id").is(r.getEntryId())), AccJournalEntry.class);
-            BigDecimal net = BigDecimal.ZERO, ded = BigDecimal.ZERO, exp = BigDecimal.ZERO, loan = BigDecimal.ZERO;
+            BigDecimal net = BigDecimal.ZERO, ded = BigDecimal.ZERO, exp = BigDecimal.ZERO, loan = BigDecimal.ZERO, expCredit = BigDecimal.ZERO, dedDebit = BigDecimal.ZERO;
             if (e != null) for (AccJournalEntry.Line l : e.getLines()) {
                 if (l.getAccountId().equals(s.getNetPayableAccountId())) net = net.add(l.getCredit());
-                else if (l.getAccountId().equals(s.getDeductionsPayableAccountId())) ded = ded.add(l.getCredit());
+                else if (l.getAccountId().equals(s.getDeductionsPayableAccountId())) { ded = ded.add(l.getCredit()); dedDebit = dedDebit.add(l.getDebit()); }
                 else if (l.getAccountId().equals(s.getLoanRecoveryAccountId()) || l.getAccountId().equals(s.getLoanInterestAccountId())) loan = loan.add(l.getCredit());
-                else exp = exp.add(l.getDebit());
+                else { exp = exp.add(l.getDebit()); expCredit = expCredit.add(l.getCredit()); }
             }
             m.put("journalExpense", exp); m.put("journalNetPayable", net); m.put("journalDeductionsPayable", ded);
-            ok = ok && e != null && exp.compareTo(slipGross.add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && net.compareTo(slipNet) == 0 && ded.add(loan).compareTo(slipDed.add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && loan.compareTo(r.getTotalLoanRecovery()) == 0;
+            ok = ok && e != null && exp.compareTo(slipGross.subtract(slipRefund).add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && expCredit.compareTo(slipRecovery) == 0 && dedDebit.compareTo(slipRefund) == 0 && net.compareTo(slipNet) == 0 && ded.add(loan).add(expCredit).compareTo(slipDed.add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && loan.compareTo(r.getTotalLoanRecovery()) == 0;
         } else m.put("journalExpense", null);
         if (r.getBankFileTotal() != null) { m.put("bankFileTotal", r.getBankFileTotal()); ok = ok && r.getBankFileTotal().compareTo(payable) == 0; }
         m.put("reconciled", ok);

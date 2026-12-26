@@ -28,6 +28,15 @@ public class PayAdjustment {
     private boolean reimbursement;
     /** A deduction that clears a loan or advance balance (final settlement): it shows as a loan line and credits the loan account, not deductions payable. */
     private boolean loanRecovery;
+    /** A line of back pay worked out by the arrears tool. Stays out of the base for percentage-of-gross deductions (the arrears tool already worked those out per month) and is approved, rejected and voided together with the other lines of the same set. */
+    private boolean arrears;
+    /** For arrears: the past month this line is the difference for, and which part (TAXABLE, NONTAXABLE or DEDUCTIONS), so a later revision can start from what was already paid. */
+    private String arrearsMonth;
+    private String arrearsPart;
+    /** A deduction that takes back pay the company overpaid (or notice the person owed): it reduces the salary expense instead of being owed to anybody, so it must not credit deductions payable. */
+    private boolean salaryRecovery;
+    /** An earning that gives back deductions taken too much earlier: it is cleared against deductions payable, not expensed as salary. */
+    private boolean deductionRefund;
     /** For a manual earning: INCENTIVE, BONUS, COMMISSION or OTHER (null counts as OTHER). */
     private String category;
     /** Whether an earning counts toward income tax and the earnings professional tax is worked out on. Stored per one-off. */

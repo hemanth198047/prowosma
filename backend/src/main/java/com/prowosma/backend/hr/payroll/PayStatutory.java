@@ -55,6 +55,7 @@ class PayStatutory {
         BigDecimal basicDa = BigDecimal.ZERO, excluded = BigDecimal.ZERO, taxable = BigDecimal.ZERO, recurring = BigDecimal.ZERO;
         for (Payslip.Line l : p.getLines()) {
             if (!"EARNING".equals(l.getKind())) continue;
+            if ("DEDREFUND".equals(l.getSource())) continue;     // deductions given back are not wages and not taxable income
             if ("REIMBURSEMENT".equals(l.getSource())) { if (Boolean.TRUE.equals(l.getTaxable())) taxable = taxable.add(l.getAmount()); continue; }     // only a reimbursement the company marked taxable counts, and only toward tax
             String cls; boolean tax = true;
             if ("BASIC".equals(l.getSource())) cls = "BASIC_DA";

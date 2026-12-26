@@ -444,7 +444,7 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         // a revision downward is recovered as a deduction
         String down = "{\"effectiveFrom\":\"2025-01\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"9000.00\",\"items\":" + items + "}";
         JsonNode d = owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), down, 200);
-        eq(d, "totalNet", "-2560.00");                                            // 9,000 + 3,600 - 1,080 = 11,520: 1,280 less in each month
+        eq(d, "totalNet", "-7680.00");                                            // 11,520 is 1,280 less than the 12,800 first paid, but the earlier arrears already paid 2,560 more for each month: 3,840 comes back for each
         owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), "{\"effectiveFrom\":\"2025-03\",\"targetMonth\":\"2025-03\",\"monthlyBasic\":\"1.00\"}", 400);
         assertThat(status(asMember(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), down))).isEqualTo(403);
         owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
@@ -1312,5 +1312,60 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(json(asMember(get(BASE + "/payroll/claim-categories"), null)).size()).as("an inactive category is hidden from the claim form").isEqualTo(0);
         assertThat(json(call(get(BASE + "/payroll/claim-categories"), ownerToken(), workspaceId, null)).size()).isEqualTo(1);
         assertThat(month).isNotEmpty();
+    }
+
+    @Test void arrearsAreSplitIntoTaxableNonTaxableAndDeductionLinesAndAreNotTakenTwice() throws Exception {
+        String phone = comp("Phone", "EARNING", "FIXED", null);
+        owner(put(BASE + "/payroll/components/" + phone), "{\"taxable\":false}", 200);
+        String a = hire("Split", "s@corp.test", "2020-01-05");
+        String items = "[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + phone + "\",\"amount\":\"500.00\"},{\"componentId\":\"" + welfare + "\"}]";
+        String revisedItems = "[{\"componentId\":\"" + hra + "\"},{\"componentId\":\"" + phone + "\",\"amount\":\"800.00\"},{\"componentId\":\"" + welfare + "\"}]";
+        assign(a, "2025-01", "10000.00", items);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        for (String m : List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        eq(slips("2025-01").get(a), "net", "14355.00");                    // 10,000 + 4,000 + 500 - 1% of 14,500
+        String body = "{\"effectiveFrom\":\"2025-01\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"12000.00\",\"items\":" + revisedItems + "}";
+        JsonNode prev = owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), body, 200);
+        JsonNode jan = prev.get("months").get(0);                           // revised: 12,000 + 4,800 + 800 = 17,600 gross, welfare 176
+        eq(jan, "taxableEarnings", "2800.00"); eq(jan, "nonTaxableEarnings", "300.00"); eq(jan, "deductions", "31.00"); eq(jan, "difference", "3069.00");
+        owner(post(BASE + "/payroll/employees/" + a + "/arrears"), body, 200);
+        assign(a, M, "10000.00", items);                                    // March itself stays on the old pay so the arrears stand out
+        calc(M);
+        JsonNode s = slips(M).get(a);
+        eq(line(s, "Arrears for 2025-01"), "amount", "2800.00"); assertThat(line(s, "Arrears for 2025-01").get("taxable").asBoolean()).isTrue();
+        eq(line(s, "Arrears for 2025-01 (not taxable)"), "amount", "300.00"); assertThat(line(s, "Arrears for 2025-01 (not taxable)").get("taxable").asBoolean()).isFalse();
+        eq(line(s, "Arrears deductions for 2025-01"), "amount", "31.00");
+        // the 1% welfare deduction is worked on March's own pay only: the arrears already carry their own difference, so it is not taken twice
+        eq(line(s, "Welfare"), "amount", "145.00");
+        eq(s, "gross", "20700.00"); eq(s, "net", "20493.00");                // 14,500 + 2 x 3,100 - (145 + 2 x 31)
+        // a second revision starts from what was already paid
+        JsonNode again = owner(post(BASE + "/payroll/employees/" + a + "/arrears/preview"), "{\"effectiveFrom\":\"2025-02\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"12000.00\",\"items\":" + revisedItems + "}", 200);
+        eq(again.get("months").get(0), "difference", "0.00");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, "{\"effectiveFrom\":\"2025-02\",\"targetMonth\":\"" + M + "\",\"monthlyBasic\":\"12000.00\",\"items\":" + revisedItems + "}"))).contains("NO_DIFFERENCE");
+        // voiding one line takes back the whole set, and the arrears can then be worked out and added again
+        JsonNode adj = owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200);
+        String firstId = null; for (JsonNode n : adj) if (n.get("arrears").asBoolean()) { firstId = n.get("id").asText(); break; }
+        owner(post(BASE + "/payroll/adjustments/" + firstId + "/void"), null, 200);
+        for (JsonNode n : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) assertThat(n.get("voided").asBoolean()).as(n.get("name").asText()).isTrue();
+        owner(post(BASE + "/payroll/employees/" + a + "/arrears"), body, 200);
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).size()).isEqualTo(12);      // 6 voided, 6 new
+    }
+
+    @Test void arrearsWaitForApprovalWhenItIsOnAndNobodyAddsThemToTheirOwnPay() throws Exception {
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String a = hire("Appr", "ap@corp.test", "2020-01-05");
+        assign(a, "2025-01", "10000.00", "[]"); assign(me, "2025-01", "10000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc("2025-01"); owner(post(BASE + "/payroll/runs/2025-01/approve"), null, 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        String body = "{\"effectiveFrom\":\"2025-01\",\"targetMonth\":\"2025-02\",\"monthlyBasic\":\"11000.00\",\"items\":[]}";
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + me + "/arrears"), body))).as("not on your own pay").isEqualTo(403);
+        owner(post(BASE + "/payroll/employees/" + a + "/arrears"), body, 200);
+        JsonNode adj = owner(get(BASE + "/payroll/adjustments?month=2025-02"), null, 200);
+        assertThat(adj.get(0).get("status").asText()).isEqualTo("PENDING");
+        assertThat(raw(call(post(BASE + "/payroll/runs/2025-02/calculate"), ownerToken(), workspaceId, null))).isNotEmpty();
+        assertThat(raw(call(post(BASE + "/payroll/runs/2025-02/approve"), ownerToken(), workspaceId, null))).contains("ONEOFFS_PENDING");
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + adj.get(0).get("id").asText() + "/approve"), null))).isEqualTo(200);
+        for (JsonNode n : owner(get(BASE + "/payroll/adjustments?month=2025-02"), null, 200)) assertThat(n.get("status").asText()).isEqualTo("APPROVED");
     }
 }

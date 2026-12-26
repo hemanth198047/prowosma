@@ -169,3 +169,6 @@ From 2026-12-19 batches add code without tests (user decision; tests in T1 to T3
 
 ## KI-116 Earlier settlement loan recoveries posted to deductions payable (found 2026-12-26)
 Before this fix a final settlement recovered the loan balance as an ordinary deduction, so a posted run credited deductions payable and the loan asset account was never reduced. The code is fixed for new and not-yet-posted runs (old settlement lines are recognised by key and name). Entries ALREADY POSTED before the fix are not corrected and need a correcting journal (Dr deductions payable, Cr loan account) made by an accountant. Status: open, needs the user.
+
+## KI-117 Earlier notice-period and arrears recoveries posted to deductions payable (found 2026-12-26)
+Before this fix a deduction that takes back overpaid pay (the "Notice period recovery" line of a final settlement, and "Arrears recovery" lines from a downward pay revision) was credited to deductions payable like a statutory deduction, although nobody is owed that money. Payroll runs already posted keep that journal (posted entries are immutable). New runs credit salary expense instead (payslip lines marked RECOVERY) and the reconciliation checks it. An accountant may want a correcting journal for earlier posted months. Needs the user.
