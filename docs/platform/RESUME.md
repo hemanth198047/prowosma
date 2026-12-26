@@ -324,4 +324,4 @@ Outstanding defects: KI-108 (intermittent RecordMeetingPanel test), KI-109, KI-1
 Immediate next task: user decisions above, then real MongoDB/browser run.
 
 ## Checkpoint 2026-12-26 (late)
-AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now fire (TaskService, new service/TaskOverdueJob, Task.overdueFiredFor). Test TaskAssignedAutomationTest 2 pass. Full suites NOT re-run since the 22:11 push; targeted only.
+AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now fire (TaskService, new service/TaskOverdueJob, Task.overdueFiredFor). Test TaskAssignedAutomationTest 2 pass. Full backend re-run: 233/1,962/0 failures. Frontend untouched.
