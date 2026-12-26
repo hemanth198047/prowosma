@@ -1912,13 +1912,13 @@ public class HrPayroll {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("employeeId", employeeId); out.put("targetMonth", target.toString()); out.put("months", rows); out.put("totalNet", total); out.put("applied", false);
-        out.put("limits", "Statutory effects are not worked out: arrears stay out of the provident fund and ESI wage, and a back-dated change to income tax across tax years is not recalculated. Leave and attendance corrections to past months are not included.");
+        out.put("limits", "Statutory effects are not worked out. In the month they are paid, arrears count as an excluded payment (which the statutory wage rules can add back above their threshold, so large arrears can raise that month\'s provident fund or ESI), and taxable arrears are taxed in that month. A recovery of overpaid pay does not reduce that month\'s professional tax or income tax base. Nothing is apportioned to the months or tax year the arrears relate to. Leave and attendance corrections to past months are not included.");
         if (apply) {
             if (mongo.exists(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(false)), PayAdjustment.class))
                 throw HrException.conflict("ARREARS_EXIST", "These arrears are already in " + target + ". Void them first if they need redoing.");
             if (toAdd.isEmpty()) throw HrException.conflict("NO_DIFFERENCE", "The revised pay makes no difference to any paid month.");
             // the lines go in as one set with fixed ids: two people applying the same arrears at once collide on the first id, and a failure part-way takes back what went in
-            long generation = mongo.count(Query.query(org(c.org()).and("arrearsKey").is(key)), PayAdjustment.class);
+            long generation = mongo.count(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(true).and("_id").regex(":0$")), PayAdjustment.class);   // one first line per taken-back set   // only taken-back sets count, so two people applying at once pick the same ids and collide
             List<String> inserted = new ArrayList<>();
             try {
                 int n = 0;
@@ -2091,7 +2091,11 @@ public class HrPayroll {
         for (Object o : new java.util.LinkedHashSet<>(ids)) {
             String id = String.valueOf(o);
             try { approveAdjustment(c, id); approved++; }
-            catch (HrException ex) { skipped.add(Map.of("id", id, "reason", String.valueOf(ex.getMessage()))); }
+            catch (HrException ex) {
+                PayAdjustment now = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
+                if (now != null && now.isArrears() && "APPROVED".equals(now.getStatus()) && c.email().equalsIgnoreCase(now.getDecidedBy())) approved++;     // approved a moment ago together with the rest of its arrears set
+                else skipped.add(Map.of("id", id, "reason", String.valueOf(ex.getMessage())));
+            }
         }
         return Map.of("approved", approved, "skipped", skipped);
     }

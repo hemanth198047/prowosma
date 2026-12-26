@@ -1368,4 +1368,21 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + adj.get(0).get("id").asText() + "/approve"), null))).isEqualTo(200);
         for (JsonNode n : owner(get(BASE + "/payroll/adjustments?month=2025-02"), null, 200)) assertThat(n.get("status").asText()).isEqualTo("APPROVED");
     }
+
+    @Test void arrearsAppliedAtTheSameTimeAreOnlyPaidOnce() throws Exception {
+        String a = hire("Race", "r@corp.test", "2020-01-05");
+        assign(a, "2025-01", "10000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc("2025-01"); owner(post(BASE + "/payroll/runs/2025-01/approve"), null, 200);
+        String body = "{\"effectiveFrom\":\"2025-01\",\"targetMonth\":\"2025-02\",\"monthlyBasic\":\"11000.00\",\"items\":[]}";
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        List<java.util.concurrent.Future<MvcResult>> fs = new ArrayList<>();
+        for (int i = 0; i < 6; i++) fs.add(pool.submit(() -> call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, body)));
+        int ok = 0;
+        for (java.util.concurrent.Future<MvcResult> f : fs) { MvcResult r = f.get(60, java.util.concurrent.TimeUnit.SECONDS); if (status(r) == 200) ok++; else assertThat(status(r)).as(raw(r)).isEqualTo(409); }
+        pool.shutdown();
+        assertThat(ok).as("exactly one of the simultaneous requests is accepted").isEqualTo(1);
+        long live = owner(get(BASE + "/payroll/adjustments?month=2025-02"), null, 200).size();
+        assertThat(live).isEqualTo(1);                  // one line: only taxable earnings changed
+    }
 }
