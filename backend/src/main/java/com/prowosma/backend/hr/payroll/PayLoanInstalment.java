@@ -23,5 +23,7 @@ public class PayLoanInstalment {
     /** PENDING, DEDUCTED, DEFERRED or CANCELLED. */
     private String status = "PENDING";
     private String runId;
+    /** Set when a final settlement cancelled this instalment, so undoing the settlement can bring it back. */
+    private String settlementId;
     private Instant changedAt;
 }

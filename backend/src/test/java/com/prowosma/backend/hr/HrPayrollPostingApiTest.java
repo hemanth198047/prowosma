@@ -281,4 +281,47 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         loan(a2, "ADVANCE", "50000.00", 1, M);
         assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/calculate"), ownerToken(), workspaceId, null))).contains("NEGATIVE_NET");
     }
+
+    @Test void aSettlementRecoversTheLoanThroughTheLoanAccountAndCanBeUndoneAsAWhole() throws Exception {
+        String leaver = hire("Leaver", "leaver@corp.test", "2020-01-05");
+        assign(leaver, "2025-01", "31000.00", "[]");
+        String loanId = loan(leaver, "LOAN", "6000.00", 3, M);
+        owner(post(BASE + "/employees/" + leaver + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        String settle = BASE + "/payroll/employees/" + leaver + "/settlement";
+        assertThat(raw(call(post(settle + "/undo"), ownerToken(), workspaceId, null))).contains("NOT_SETTLED");
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\"}", 200);
+        // a single line cannot be voided: it would lose the debt
+        String adjId = null; for (JsonNode a : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) if (a.get("employeeId").asText().equals(leaver)) adjId = a.get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/adjustments/" + adjId + "/void"), ownerToken(), workspaceId, null))).contains("USE_UNDO");
+        assertThat(status(asMember(post(settle + "/undo"), null))).isEqualTo(403);
+        // undo: the loan is active again with all three instalments, and the line is gone
+        owner(post(settle + "/undo"), null, 200);
+        JsonNode back = loanOf(loanId);
+        assertThat(back.get("status").asText()).isEqualTo("ACTIVE"); eq(back, "outstanding", "6000.00");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).get(0).get("voided").asBoolean()).isTrue();
+        assertThat(mongoTemplate.getCollection("pay_settlements").countDocuments()).isZero();
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\"}", 200);                    // and it can be done again
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal loanCredit = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) if (l.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(l.get("credit").decimalValue());
+        assertThat(loanCredit).as("the whole balance clears the loan asset").isEqualByComparingTo("6000.00");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+        assertThat(raw(call(post(settle + "/undo"), ownerToken(), workspaceId, null))).contains("PAYROLL_LOCKED");
+    }
+
+    @Test void anInstalmentForSomeoneNotPaidThatMonthMovesToTheEndOfTheLoanInsteadOfBeingStranded() throws Exception {
+        String nopay = hire("Nopay", "nopay@corp.test", "2020-01-05");
+        String id = loan(nopay, "LOAN", "1000.00", 2, M);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode l = loanOf(id);
+        assertThat(l.get("lastMonth").asText()).isEqualTo("2025-05"); assertThat(l.get("count").asInt()).isEqualTo(3);
+        eq(l, "outstanding", "1000.00");
+        assertThat(l.get("instalments").get(0).get("status").asText()).isEqualTo("DEFERRED");
+        assertThat(l.get("instalments").get(2).get("month").asText()).isEqualTo("2025-05");
+    }
 }

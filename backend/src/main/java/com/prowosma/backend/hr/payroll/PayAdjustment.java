@@ -26,6 +26,8 @@ public class PayAdjustment {
     private String arrearsKey;
     /** True for an expense reimbursement: paid out in full, outside gross for percentage deductions. */
     private boolean reimbursement;
+    /** A deduction that clears a loan or advance balance (final settlement): it shows as a loan line and credits the loan account, not deductions payable. */
+    private boolean loanRecovery;
     /** For a manual earning: INCENTIVE, BONUS, COMMISSION or OTHER (null counts as OTHER). */
     private String category;
     /** Whether an earning counts toward income tax and the earnings professional tax is worked out on. Stored per one-off. */

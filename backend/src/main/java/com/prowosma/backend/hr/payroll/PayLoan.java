@@ -25,6 +25,8 @@ public class PayLoan {
     /** ACTIVE, CLOSED or CANCELLED. */
     private String status = "ACTIVE";
     private String note;
+    /** Set when a final settlement closed this loan, so undoing the settlement can reopen it. */
+    private String closedBySettlementId;
     private String createdBy;
     private Instant createdAt;
 }
