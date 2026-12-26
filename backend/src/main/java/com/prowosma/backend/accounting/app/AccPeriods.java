@@ -151,6 +151,31 @@ public class AccPeriods {
         return saved;
     }
 
+    /** Chooses the cash flow section for named accounts, overriding the classification by account type. An empty map clears every override. */
+    public AccSettings setCashFlowClasses(AccContext.Ctx c, java.util.Map<String, String> classes) {
+        c.require(AccAction.MANAGE_PERIODS);
+        java.util.Map<String, String> clean = new java.util.LinkedHashMap<>();
+        if (classes != null) {
+            if (classes.size() > 500) throw AccException.invalid("CASH_FLOW_CLASS", "Choose at most 500 overrides.");
+            AccSettings cur = settings(c);
+            for (java.util.Map.Entry<String, String> e : classes.entrySet()) {
+                String k = e.getValue() == null ? "" : e.getValue().trim().toUpperCase(java.util.Locale.ROOT);
+                if (e.getKey() == null || k.isEmpty() || k.equals("DEFAULT")) continue;
+                if (!java.util.List.of("OPERATING", "INVESTING", "FINANCING").contains(k)) throw AccException.invalid("CASH_FLOW_CLASS", "A section must be OPERATING, INVESTING or FINANCING.");
+                com.prowosma.backend.accounting.model.AccAccount a = mongo.findOne(Query.query(org(c).and("_id").is(e.getKey())), com.prowosma.backend.accounting.model.AccAccount.class);
+                if (a == null) throw AccException.invalid("ACCOUNT_UNKNOWN", "Choose accounts from this workspace's chart.");
+                if (a.isGroup()) throw AccException.invalid("CASH_FLOW_CLASS", a.getCode() + " is a group, not an account that carries postings.");
+                if (cur.getCashAccountIds() != null && cur.getCashAccountIds().contains(a.getId())) throw AccException.invalid("CASH_FLOW_CLASS", a.getCode() + " is a cash account, so it is not a section of the statement.");
+                clean.put(a.getId(), k);
+            }
+        }
+        AccSettings s = settings(c);
+        s.setCashFlowClasses(clean);
+        AccSettings saved = saveSettings(c, s);
+        audit.record(c, "CASH_FLOW_CLASSES_SET", "SETTINGS", saved.getId(), mapOf("count", String.valueOf(clean.size()), "", ""));
+        return saved;
+    }
+
     public AccSettings setPayablesAccount(AccContext.Ctx c, String accountId) {
         c.require(AccAction.MANAGE_PERIODS);
         AccSettings s = settings(c);

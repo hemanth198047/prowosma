@@ -24,6 +24,8 @@ public class AccSettings {
     private String payablesAccountId;
     /** The asset accounts that count as cash for the cash flow statement (bank accounts, cash in hand). */
     private java.util.List<String> cashAccountIds = new java.util.ArrayList<>();
+    /** Per-account choice of cash flow section (OPERATING, INVESTING, FINANCING) that overrides the classification by account type. */
+    private java.util.Map<String, String> cashFlowClasses = new java.util.HashMap<>();
     private String updatedBy;
     private Instant updatedAt;
     @Version private Long version;

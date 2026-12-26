@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setPayablesAccount, setCashAccounts, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import { setCashFlowClasses, closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setPayablesAccount, setCashAccounts, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -10,11 +10,13 @@ export default function SetupView() {
   const { show } = useToast();
   const [apAccount, setApAccount] = useState("");
   const [cashIds, setCashIds] = useState([]);
+  const [flowClasses, setFlowClasses] = useState({});
   const [years, setYears] = useState([]);
   const [settings, setSettings] = useState(null);
   const [members, setMembers] = useState([]);
   const [equity, setEquity] = useState([]);
   const [assets, setAssets] = useState([]);
+  const [flowCandidates, setFlowCandidates] = useState([]);
   const [liabilities, setLiabilities] = useState([]);
   const [arAccount, setArAccount] = useState("");
   const [closing, setClosing] = useState({ yearId: "", accountId: "" });
@@ -30,8 +32,8 @@ export default function SetupView() {
     try {
       setError(false);
       const [y, s] = await Promise.all([getFiscalYears(), getAccSettings()]);
-      if (manage) { try { const all = await getAccounts(); setEquity(all.filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); setAssets(all.filter((a) => a.rootType === "ASSET" && !a.group && a.active)); setLiabilities(all.filter((a) => a.rootType === "LIABILITY" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
-      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setArAccount(s.receivablesAccountId || ""); setApAccount(s.payablesAccountId || ""); setCashIds(s.cashAccountIds || []); setCurrency(s.baseCurrency || "");
+      if (manage) { try { const all = await getAccounts(); setEquity(all.filter((a) => a.rootType === "EQUITY" && !a.group && a.active)); setFlowCandidates(all.filter((a) => !a.group && a.active && ["ASSET", "LIABILITY", "EQUITY"].includes(a.rootType))); setAssets(all.filter((a) => a.rootType === "ASSET" && !a.group && a.active)); setLiabilities(all.filter((a) => a.rootType === "LIABILITY" && !a.group && a.active)); } catch { /* the list is only needed for closing a year */ } }
+      setYears(y); setSettings(s); setLock(s.periodLockDate || ""); setArAccount(s.receivablesAccountId || ""); setApAccount(s.payablesAccountId || ""); setCashIds(s.cashAccountIds || []); setFlowClasses(s.cashFlowClasses || {}); setCurrency(s.baseCurrency || "");
       if (people) setMembers(await getAccMembers());
     } catch { setError(true); }
   }, [people, manage]);
@@ -151,6 +153,23 @@ export default function SetupView() {
             <button className="btn btn-primary" type="submit" style={{ marginTop: 8 }}>Save cash accounts</button>
           </form>
         ) : <p>{(settings?.cashAccountIds || []).length ? `${settings.cashAccountIds.length} chosen` : "Not set"}</p>}
+      </section>
+
+      <section className="crm-panel" aria-label="Cash flow sections">
+        <h3>Cash flow sections</h3>
+        <p className="crm-muted">Each account is placed in operating, investing or financing by its type. Choose a section here to override that for one account. Cash accounts are not listed.</p>
+        {manage ? (
+          <form onSubmit={(e) => { e.preventDefault(); run(() => setCashFlowClasses(flowClasses), "Cash flow sections saved."); }}>
+            {flowCandidates.filter((a) => !cashIds.includes(a.id)).map((a) => (
+              <label key={a.id} style={{ display: "block" }}>{a.code} &mdash; {a.name}{" "}
+                <select aria-label={`Section for ${a.code}`} value={flowClasses[a.id] || "DEFAULT"} onChange={(e) => setFlowClasses((m) => ({ ...m, [a.id]: e.target.value }))}>
+                  <option value="DEFAULT">By account type</option><option value="OPERATING">Operating</option><option value="INVESTING">Investing</option><option value="FINANCING">Financing</option>
+                </select>
+              </label>
+            ))}
+            <button className="btn btn-primary" type="submit" style={{ marginTop: 8 }}>Save cash flow sections</button>
+          </form>
+        ) : <p>{Object.keys(settings?.cashFlowClasses || {}).length} overrides</p>}
       </section>
 
       <section className="crm-panel" aria-label="Draft approval">

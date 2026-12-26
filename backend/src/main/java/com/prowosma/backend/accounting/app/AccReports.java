@@ -199,7 +199,9 @@ public class AccReports {
             BigDecimal v = byAccount.get(a.getId());
             if (v == null || v.signum() == 0) continue;
             String k;
-            if (operatingControl.contains(a.getId()) || "INCOME".equals(a.getRootType()) || "EXPENSE".equals(a.getRootType())) k = "OPERATING";
+            String forced = settings.getCashFlowClasses() == null ? null : settings.getCashFlowClasses().get(a.getId());
+            if (forced != null) k = forced;
+            else if (operatingControl.contains(a.getId()) || "INCOME".equals(a.getRootType()) || "EXPENSE".equals(a.getRootType())) k = "OPERATING";
             else if ("ASSET".equals(a.getRootType())) k = "INVESTING";
             else k = "FINANCING";
             rows.get(k).add(new CashRow(a.getId(), a.getCode(), a.getName(), AccMoney.fit(v, cur)));

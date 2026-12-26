@@ -209,6 +209,10 @@ public class AccountingController {
         List<String> ids = new ArrayList<>();
         if (b.get("accountIds") instanceof List<?> l) for (Object o : l) ids.add(o == null ? null : o.toString());
         return periods.setCashAccounts(ctx(a), ids); }
+    @PutMapping("/settings/cash-flow-classes") public AccSettings cashFlowClasses(Authentication a, @RequestBody Map<String, Object> b) {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        if (b.get("classes") instanceof Map<?, ?> mm) for (Map.Entry<?, ?> e : mm.entrySet()) m.put(e.getKey() == null ? null : e.getKey().toString(), e.getValue() == null ? null : e.getValue().toString());
+        return periods.setCashFlowClasses(ctx(a), m); }
     @GetMapping("/reports/tax-summary") public AccTax.Summary taxSummary(Authentication a, @RequestParam String from, @RequestParam String to) { return tax.summary(ctx(a), from, to); }
 
     // ── credit and debit notes ──

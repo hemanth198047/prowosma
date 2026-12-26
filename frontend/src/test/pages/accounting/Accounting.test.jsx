@@ -6,7 +6,7 @@ import { ToastContext } from "../../../components/ToastContext";
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), scheduleReversal: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
   getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
-  getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), getReceivablesByCurrency: vi.fn(), setReceivablesAccount: vi.fn(), setCashAccounts: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
+  setCashFlowClasses: vi.fn(), getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), getReceivablesByCurrency: vi.fn(), setReceivablesAccount: vi.fn(), setCashAccounts: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
 
@@ -312,6 +312,18 @@ describe("year-end closing", () => {
     fireEvent.change(await screen.findByLabelText(/Equity account/), { target: { value: "q1" } });
     fireEvent.click(screen.getByText("Post closing entry and close year"));
     await waitFor(() => expect(show).toHaveBeenCalledWith("There are no income or expense postings in this year.", "error"));
+  });
+});
+
+describe("cash flow sections setup", () => {
+  it("saves a chosen section for one account and leaves the rest by type", async () => {
+    api.getAccSettings.mockResolvedValue({ baseCurrency: "INR", cashAccountIds: ["a1"], cashFlowClasses: {} });
+    api.getAccounts.mockResolvedValue([...ACCOUNTS, { id: "a9", code: "1500", name: "Equipment", rootType: "ASSET", group: false, active: true }]);
+    api.setCashFlowClasses.mockResolvedValue({});
+    app("/accounting/setup");
+    fireEvent.change(await screen.findByLabelText("Section for 1500"), { target: { value: "FINANCING" } });
+    fireEvent.click(screen.getByText("Save cash flow sections"));
+    await waitFor(() => expect(api.setCashFlowClasses).toHaveBeenCalledWith({ a9: "FINANCING" }));
   });
 });
 

@@ -753,8 +753,8 @@
       "research_confidence": "medium: vendor/partner help pages read via search snippets, paraphrased; Zoho URL carried from an earlier search, not re-fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "UNVERIFIED",
-      "evidence": "backend AccountingApiTest and AccountingCashFlowApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting",
-      "limitations": "Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and no per-account override. CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entries in memory (50,000 cap, KI-012); stored period balances not built. Ageing (receivables and payables) and the tax summary got CSV buttons 2026-12-24 (AgeingCsv.test.jsx)."
+      "evidence": "backend AccountingApiTest and AccountingCashFlowApiTest passed 2026-12-18 against in-memory Mongo; frontend vitest src/test/pages/accounting; AccountingCashFlowApiTest override test and Accounting.test.jsx setup test pass (embedded in-memory database, jsdom, no browser run)",
+      "limitations": "Cash flow is the direct method over accounts chosen in Setup, with counterpart classification by account type (operating/investing/financing) and a per-account override (Setup, managers only: an account can be placed in operating, investing or financing; cash accounts and groups refused; cleared with \"By account type\"; every change audited; statement still reconciles). CSV export is client-side from the loaded report (not PDF/XLSX). Reports still read entries in memory (50,000 cap, KI-012); stored period balances not built. Ageing (receivables and payables) and the tax summary got CSV buttons 2026-12-24 (AgeingCsv.test.jsx)."
     },
     {
       "id": "ACC-013",

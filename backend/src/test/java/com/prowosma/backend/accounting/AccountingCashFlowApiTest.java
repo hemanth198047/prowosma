@@ -66,6 +66,27 @@ class AccountingCashFlowApiTest extends TwoWorkspaceTestBase {
         throw new AssertionError(key);
     }
 
+    @Test void anAccountCanBeMovedToAnotherSectionAndStillReconciles() throws Exception {
+        cash("1120", "1110");
+        posted(entry("2026-01-05", "1120", "4100", "1000.00"));
+        posted(entry("2026-01-12", "1500", "1120", "800.00"));       // equipment: investing by default
+        String eq = ids.get("1500");
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"" + eq + "\":\"FINANCING\"}}", 200);
+        JsonNode f = flow("2026-01-01", "2026-01-31");
+        assertThat(section(f, "INVESTING")).isEqualByComparingTo("0");
+        assertThat(section(f, "FINANCING")).isEqualByComparingTo("-800");
+        assertThat(f.get("reconciled").asBoolean()).isTrue();
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"" + eq + "\":\"NONSENSE\"}}", 400);
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"nope\":\"OPERATING\"}}", 400);
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"" + ids.get("1120") + "\":\"OPERATING\"}}", 400);     // a cash account
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"" + ids.get("1100") + "\":\"OPERATING\"}}", 400);     // a group
+        assertThat(status(call(put(BASE + "/settings/cash-flow-classes"), memberToken(), workspaceId, "{\"classes\":{}}"))).isEqualTo(403);
+        // a refused change leaves the earlier choice in place; DEFAULT removes it
+        assertThat(section(flow("2026-01-01", "2026-01-31"), "FINANCING")).isEqualByComparingTo("-800");
+        owner(put(BASE + "/settings/cash-flow-classes"), "{\"classes\":{\"" + eq + "\":\"DEFAULT\"}}", 200);
+        assertThat(section(flow("2026-01-01", "2026-01-31"), "INVESTING")).isEqualByComparingTo("-800");
+    }
+
     @Test void theStatementNeedsCashAccountsAndValidatesThem() throws Exception {
         owner(get(BASE + "/reports/cash-flow?from=2026-01-01&to=2026-12-31"), null, 409);
         owner(put(BASE + "/settings/cash-accounts"), "{\"accountIds\":[\"" + ids.get("4100") + "\"]}", 400);   // income isn't cash
