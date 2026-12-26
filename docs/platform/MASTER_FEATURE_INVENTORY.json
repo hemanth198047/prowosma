@@ -1587,10 +1587,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrPayrollApiTest analytics test, pass; embedded in-memory database, no browser run",
-      "limitations": "Cost and headcount by month, by department (current department, not at pay time) and by component, from approved/posted runs only, up to 24 months, payroll admins only. No attrition, overtime or variance analysis, no export, no tax or statutory views."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPayrollApiTest analytics tests (department at pay time, attrition, variance, CSV, access), Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run",
+      "limitations": "Cost and headcount by month, by department (the department when the payslip was worked out; payslips from before this change use the current department), by component; joiners, leavers and attrition per month (by joining and exit date over the headcount paid), overtime (earning lines named Overtime), statutory employee and employer totals, employer cost, month-on-month change, biggest per-person net changes between the last two months, CSV export of the monthly table; approved/posted runs only, up to 24 months, payroll admins only. Not built: forecasting, budget comparison, charts beyond the bar, export of the department and component tables, tax-year views."
     },
     {
       "id": "PAY-020",

@@ -389,6 +389,11 @@ public class HrController {
     }
     @PostMapping("/payroll/employees/{id}/settlement/undo") public Map<String, Object> undoPaySettlement(Authentication a, @PathVariable String id) { return pay.undoSettlement(ctx(a), id); }
     @PostMapping("/payroll/employees/{id}/settlement") public Map<String, Object> settlePay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settle(ctx(a), id, b); }
+    @GetMapping("/payroll/analytics.csv")
+    public ResponseEntity<byte[]> payAnalyticsCsv(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) {
+        com.prowosma.backend.hr.payroll.HrPayroll.BankFile f = pay.analyticsCsv(ctx(a), from, to);
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + f.name() + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store").contentType(org.springframework.http.MediaType.parseMediaType("text/csv; charset=utf-8")).body(f.bytes());
+    }
     @GetMapping("/payroll/analytics") public Map<String, Object> payAnalytics(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return pay.analytics(ctx(a), from, to); }
     @PostMapping("/payroll/claims") public ResponseEntity<Map<String, Object>> submitClaim(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.submitClaim(ctx(a), b)); }
     @GetMapping("/payroll/claim-categories") public List<Map<String, Object>> claimCategories(Authentication a) { return pay.claimCategories(ctx(a)); }

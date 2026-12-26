@@ -1385,4 +1385,29 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         long live = owner(get(BASE + "/payroll/adjustments?month=2025-02"), null, 200).size();
         assertThat(live).isEqualTo(1);                  // one line: only taxable earnings changed
     }
+
+    @Test void analyticsShowDepartmentAtPayTimeAttritionVarianceAndExportToCsv() throws Exception {
+        String eng = owner(post(BASE + "/departments"), "{\"name\":\"Eng\"}", 201).get("id").asText(), ops = owner(post(BASE + "/departments"), "{\"name\":\"Ops\"}", 201).get("id").asText();
+        String a = hire("Ann", "ann@corp.test", "2020-01-05"), b = hire("Bob", "bob@corp.test", "2020-01-05");
+        owner(put(BASE + "/employees/" + a), "{\"departmentId\":\"" + eng + "\"}", 200);
+        assign(a, "2025-01", "20000.00", "[]"); assign(b, "2025-01", "20000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc("2025-01"); owner(post(BASE + "/payroll/runs/2025-01/approve"), null, 200);
+        assign(b, "2025-02", "25000.00", "[]");
+        owner(post(BASE + "/employees/" + b + "/terminate"), "{\"exitDate\":\"2025-02-27\"}", 200);
+        calc("2025-02"); owner(post(BASE + "/payroll/runs/2025-02/approve"), null, 200);
+        owner(put(BASE + "/employees/" + a), "{\"departmentId\":\"" + ops + "\"}", 200);       // moved after being paid
+        JsonNode r = owner(get(BASE + "/payroll/analytics?from=2025-01&to=2025-02"), null, 200);
+        boolean eng2 = false; for (JsonNode d : r.get("departments")) if (d.get("department").asText().equals("Eng")) { eng2 = true; eq(d, "gross", "40000.00"); }
+        assertThat(eng2).as("Ann stays in Eng for the months she was paid there").isTrue();
+        JsonNode feb = r.get("months").get(1);
+        assertThat(feb.get("leavers").asInt()).isEqualTo(1); eq(feb, "attritionPercent", "50.00");
+        assertThat(feb.get("headcountChange").asInt()).isZero();
+        JsonNode v = r.get("variance");
+        assertThat(v).isNotEmpty(); assertThat(v.get(0).get("employee").asText()).contains("Bob"); eq(v.get(0), "previousNet", "20000.00");
+        MvcResult csv = call(get(BASE + "/payroll/analytics.csv?from=2025-01&to=2025-02"), ownerToken(), workspaceId, null);
+        assertThat(status(csv)).isEqualTo(200);
+        assertThat(raw(csv)).startsWith("month,status,headcount,gross,deductions,net,").contains("2025-02,APPROVED,2,");
+        assertThat(status(asMember(get(BASE + "/payroll/analytics.csv"), null))).isEqualTo(403);
+    }
 }

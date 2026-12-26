@@ -22,6 +22,8 @@ public class Payslip {
     private String employeeId;
     private String employeeNumber;
     private String employeeName;
+    /** The person's department when this payslip was worked out (null on older payslips). */
+    private String departmentId;
     private int daysInMonth;
     private int employedDays;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal lopDays = BigDecimal.ZERO;

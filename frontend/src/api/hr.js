@@ -95,6 +95,7 @@ export const previewPayArrears = (employeeId, body) => client.post(`/hr/payroll/
 export const applyPayArrears = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/arrears`, body).then(unwrap);
 export const getPaySettlement = (employeeId) => client.get(`/hr/payroll/employees/${employeeId}/settlement`).then(unwrap);
 export const settlePay = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/settlement`, body).then(unwrap);
+export const downloadPayAnalyticsCsv = (from, to) => client.get("/hr/payroll/analytics.csv", { params: { from, to }, responseType: "blob" }).then((r) => r.data);
 export const getPayAnalytics = (from, to) => client.get("/hr/payroll/analytics", { params: { from, to } }).then(unwrap);
 export const submitPayClaim = (body) => client.post("/hr/payroll/claims", body).then(unwrap);
 export const getMyClaims = () => client.get("/hr/payroll/my-claims").then(unwrap);

@@ -558,7 +558,7 @@ public class HrPayroll {
         }
         BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
         Payslip p = new Payslip();
-        p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
+        p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setDepartmentId(e.getDepartmentId()); p.setEmployeeName(name);
         p.setDaysInMonth(dim); p.setEmployedDays(employed); p.setLopDays(lop); p.setPayableDays(payable); p.setAssignmentId(a.getId());
         BigDecimal factor = payable;
         String proration = "payable " + payable.stripTrailingZeros().toPlainString() + " of " + dim + " days";
@@ -1593,9 +1593,20 @@ public class HrPayroll {
         for (PayrollRun r : runs) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("headcount", r.getEmployeeCount()); m.put("gross", r.getTotalGross()); m.put("deductions", r.getTotalDeductions()); m.put("net", r.getTotalNet()); m.put("loanRecovery", r.getTotalLoanRecovery());
+            BigDecimal ot = BigDecimal.ZERO, statEe = BigDecimal.ZERO, statEr = BigDecimal.ZERO;
+            for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) {
+                for (Payslip.Line l : p.getLines()) { if ("EARNING".equals(l.getKind()) && l.getName() != null && l.getName().startsWith("Overtime")) ot = ot.add(l.getAmount()); if (l.getSource() != null && l.getSource().startsWith("STAT_")) statEe = statEe.add(l.getAmount()); }
+                for (Payslip.Line l : p.getEmployerLines()) if (l.getSource() != null && l.getSource().startsWith("STAT_")) statEr = statEr.add(l.getAmount());
+            }
+            String first = YearMonth.parse(r.getMonth()).atDay(1).toString(), last = YearMonth.parse(r.getMonth()).atEndOfMonth().toString();
+            long joiners = mongo.count(Query.query(org(c.org()).and("joinDate").gte(first).lte(last)), HrEmployee.class), leavers = mongo.count(Query.query(org(c.org()).and("exitDate").gte(first).lte(last)), HrEmployee.class);
+            m.put("joiners", joiners); m.put("leavers", leavers);
+            m.put("attritionPercent", r.getEmployeeCount() > 0 ? BigDecimal.valueOf(leavers).multiply(HUNDRED).divide(BigDecimal.valueOf(r.getEmployeeCount()), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+            m.put("overtime", ot); m.put("statutoryEmployee", statEe); m.put("statutoryEmployer", statEr); m.put("employerCost", r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib());
+            if (!months.isEmpty()) { Map<String, Object> prev = months.get(months.size() - 1); m.put("grossChange", r.getTotalGross().subtract((BigDecimal) prev.get("gross"))); m.put("headcountChange", r.getEmployeeCount() - (Integer) prev.get("headcount")); }
             months.add(m); tg = tg.add(r.getTotalGross()); td = td.add(r.getTotalDeductions()); tn = tn.add(r.getTotalNet());
             for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) {
-                String d = empDept.getOrDefault(p.getEmployeeId(), "No department");
+                String d = p.getDepartmentId() != null ? deptNames.getOrDefault(p.getDepartmentId(), "No department") : empDept.getOrDefault(p.getEmployeeId(), "No department");
                 add(deptGross, d, p.getGross()); add(deptNet, d, p.getNet()); deptPeople.computeIfAbsent(d, k -> new HashSet<>()).add(p.getEmployeeId());
                 for (Payslip.Line l : p.getLines()) add(comp, l.getKind() + ":" + l.getName(), l.getAmount());
             }
@@ -1607,8 +1618,43 @@ public class HrPayroll {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("from", from.toString()); out.put("to", to.toString()); out.put("currency", settings(c.org()).getCurrency());
         out.put("months", months); out.put("departments", depts); out.put("components", comps);
+        out.put("variance", variance(c.org(), runs));
+        out.put("notes", "Joiners and leavers are by joining and exit date in the month. Attrition is leavers over the headcount paid that month. Overtime is the earning lines named Overtime. Department is the person's department when the payslip was worked out (older payslips use the current one).");
         out.put("totalGross", tg); out.put("totalDeductions", td); out.put("totalNet", tn);
         return out;
+    }
+
+    /** Biggest changes in net pay between the last two months of the range, per person. */
+    private List<Map<String, Object>> variance(String org, List<PayrollRun> runs) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (runs.size() < 2) return out;
+        PayrollRun now = runs.get(runs.size() - 1), was = runs.get(runs.size() - 2);
+        Map<String, Payslip> before = new HashMap<>();
+        for (Payslip p : mongo.find(Query.query(org(org).and("runId").is(was.getId())), Payslip.class)) before.put(p.getEmployeeId(), p);
+        for (Payslip p : mongo.find(Query.query(org(org).and("runId").is(now.getId())), Payslip.class)) {
+            Payslip b = before.remove(p.getEmployeeId());
+            BigDecimal prev = b == null ? BigDecimal.ZERO : b.getNet();
+            BigDecimal ch = p.getNet().subtract(prev);
+            if (ch.signum() != 0) out.add(varianceRow(p.getEmployeeNumber(), p.getEmployeeName(), prev, p.getNet(), ch, b == null ? "NEW_IN_MONTH" : "CHANGED"));
+        }
+        for (Payslip b : before.values()) out.add(varianceRow(b.getEmployeeNumber(), b.getEmployeeName(), b.getNet(), BigDecimal.ZERO, b.getNet().negate(), "NOT_PAID_THIS_MONTH"));
+        out.sort((x, y) -> ((BigDecimal) y.get("change")).abs().compareTo(((BigDecimal) x.get("change")).abs()));
+        return out.size() > 20 ? new ArrayList<>(out.subList(0, 20)) : out;
+    }
+
+    private static Map<String, Object> varianceRow(String no, String name, BigDecimal prev, BigDecimal now, BigDecimal change, String why) {
+        Map<String, Object> x = new LinkedHashMap<>(); x.put("employeeNumber", no); x.put("employee", name); x.put("previousNet", prev); x.put("net", now); x.put("change", change); x.put("reason", why); return x;
+    }
+
+    /** The monthly table as a CSV, for payroll administrators. Names starting like a formula are neutralised. */
+    public BankFile analyticsCsv(HrContext.Ctx c, String from, String to) {
+        Map<String, Object> a = analytics(c, from, to);
+        StringBuilder sb = new StringBuilder("month,status,headcount,gross,deductions,net,loan_recovery,joiners,leavers,attrition_percent,overtime,statutory_employee,statutory_employer,employer_cost\r\n");
+        for (Object o : (List<?>) a.get("months")) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            sb.append(java.util.stream.Stream.of("month", "status", "headcount", "gross", "deductions", "net", "loanRecovery", "joiners", "leavers", "attritionPercent", "overtime", "statutoryEmployee", "statutoryEmployer", "employerCost").map(k -> csv(String.valueOf(m.get(k)), ',', false)).collect(java.util.stream.Collectors.joining(","))).append("\r\n");
+        }
+        return new BankFile("payroll-analytics-" + a.get("from") + "-to-" + a.get("to") + ".csv", sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     // ───────────────────────── full and final settlement ─────────────────────────
