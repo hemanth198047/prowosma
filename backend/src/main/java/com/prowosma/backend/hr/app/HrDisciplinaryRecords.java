@@ -9,6 +9,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.bson.Document;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -112,8 +113,43 @@ public class HrDisciplinaryRecords {
         return view(done, c);
     }
 
+    /** The person who drafted a record must not also issue it, unless the workspace has turned that rule off. A workspace with one HR administrator turns it off. */
+    public Map<String, Object> settings(HrContext.Ctx c) {
+        c.requireAdmin();
+        return Map.of("requireSeparateIssuer", separateIssuer(c.org()));
+    }
+    private boolean separateIssuer(String org) {
+        Document d = mongo.findOne(Query.query(Criteria.where("_id").is(org)), Document.class, "hr_disciplinary_settings");
+        return d == null || !Boolean.FALSE.equals(d.get("requireSeparateIssuer"));
+    }
+    public Map<String, Object> saveSettings(HrContext.Ctx c, Map<String, Object> b) {
+        c.requireAdmin();
+        if (!c.workspaceAdmin()) throw HrException.forbidden("Only a workspace owner or admin can change this rule.");
+        boolean on = !b.containsKey("requireSeparateIssuer") || Boolean.parseBoolean(String.valueOf(b.get("requireSeparateIssuer")));
+        mongo.upsert(Query.query(Criteria.where("_id").is(c.org())), new Update().set("requireSeparateIssuer", on).set("changedBy", c.email()), "hr_disciplinary_settings");
+        return Map.of("requireSeparateIssuer", on);
+    }
+
+    private static final Set<String> CITABLE = Set.of("ISSUED", "ACKNOWLEDGED", "UPHELD");
+
+    /** A record can be named as the ground for someone leaving only if it is about that person and stands: issued, acknowledged or upheld, not a draft, withdrawn or under appeal. */
+    public void checkCitable(HrContext.Ctx c, String employeeId, String recordId) {
+        c.requireAdmin();
+        HrDisciplinary d = mongo.findOne(Query.query(org(c.org()).and("_id").is(recordId)), HrDisciplinary.class);
+        if (d == null || !d.getEmployeeId().equals(employeeId) || employeeId.equals(c.employeeId())) throw HrException.invalid("INVALID_DISCIPLINARY", "That record doesn't exist for this person.");
+        if (!CITABLE.contains(d.getStatus())) throw HrException.conflict("RECORD_NOT_STANDING", "That record is " + d.getStatus().toLowerCase(Locale.ROOT).replace('_', ' ') + ". Only an issued, acknowledged or upheld record can be named as a ground for leaving.");
+    }
+
+    public void citeInExit(HrContext.Ctx c, String employeeId, String recordId) {
+        mongo.updateFirst(Query.query(org(c.org()).and("_id").is(employeeId)), new Update().set("exitDisciplinaryId", recordId), HrEmployee.class);
+        Update u = new Update(); trail(u, "Named as a ground for the person leaving, by " + c.email());
+        mongo.updateFirst(Query.query(org(c.org()).and("_id").is(recordId)), u, HrDisciplinary.class);
+    }
+
     public Map<String, Object> issue(HrContext.Ctx c, String id) {
-        adminLoad(c, id);
+        HrDisciplinary rec = adminLoad(c, id);
+        if (separateIssuer(c.org()) && c.email().equalsIgnoreCase(rec.getCreatedBy()))
+            throw HrException.conflict("SAME_ISSUER", "You drafted this record, so another HR administrator has to issue it. A workspace owner or admin can turn this rule off in the disciplinary settings.");
         Update u = new Update().set("status", "ISSUED").set("issuedBy", c.email()).set("issuedAt", Instant.now());
         trail(u, "Issued by " + c.email());
         return move(c, id, Set.of("DRAFT"), u);

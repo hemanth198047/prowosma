@@ -36,6 +36,8 @@ public class HrEmployee {
     private String confirmedOn;
     private String exitDate;
     private String exitReason;
+    /** The disciplinary record named as a ground for leaving, if any. */
+    private String exitDisciplinaryId;
     /** Who the person reported to when they left (managerId is cleared on exit). Empty for people who left before this was recorded. */
     private String exitManagerId;
     /** The workspace member this person logs in as, when they have a login (matched by work email). */

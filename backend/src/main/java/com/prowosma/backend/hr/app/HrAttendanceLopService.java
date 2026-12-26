@@ -68,6 +68,15 @@ public class HrAttendanceLopService {
         YearMonth m = month(ym);
         Set<String> withShift = new HashSet<>();
         for (HrShiftAssignment a : mongo.find(Query.query(org(c.org()).and("effectiveFrom").lte(m.atEndOfMonth().toString())), HrShiftAssignment.class)) withShift.add(a.getEmployeeId());
+        // issued suspensions that overlap the month are shown to HR beside the person; nothing is deducted for them automatically
+        Map<String, List<String>> suspensions = new HashMap<>();
+        for (com.prowosma.backend.hr.model.HrDisciplinary d : mongo.find(Query.query(org(c.org()).and("type").is("SUSPENSION").and("status").in("ISSUED", "ACKNOWLEDGED", "UPHELD").and("incidentDate").lte(m.atEndOfMonth().toString())), com.prowosma.backend.hr.model.HrDisciplinary.class)) {
+            if (d.getEmployeeId().equals(c.employeeId())) continue;
+            String until = d.getValidUntil() == null ? d.getIncidentDate() : d.getValidUntil();
+            if (until.compareTo(m.atDay(1).toString()) < 0) continue;
+            suspensions.computeIfAbsent(d.getEmployeeId(), k -> new ArrayList<>()).add(d.getIncidentDate() + (d.getValidUntil() == null ? "" : " to " + d.getValidUntil()));
+        }
+        withShift.addAll(suspensions.keySet());
         Query q = Query.query(org(c.org()).and("joinDate").lte(m.atEndOfMonth().toString()).and("_id").in(withShift)).with(Sort.by("lastName"));
         long total = mongo.count(q, HrEmployee.class);
         List<HrEmployee> people = new ArrayList<>();
@@ -86,7 +95,8 @@ public class HrAttendanceLopService {
             r.put("absentDays", sum.get("absentDays")); r.put("halfDays", sum.get("halfDays")); r.put("shortDays", sum.get("shortDays")); r.put("suggestedDays", sug.toPlainString());
             r.put("confirmedDays", l == null ? null : l.getDays().toPlainString()); r.put("reason", l == null ? null : l.getReason());
             r.put("changedSinceConfirmed", l != null && l.getSuggestedWhenConfirmed() != null && l.getSuggestedWhenConfirmed().compareTo(sug) != 0);
-            if (sug.signum() > 0 || l != null) rows.add(r);
+            r.put("suspensions", suspensions.getOrDefault(e.getId(), List.of()));
+            if (sug.signum() > 0 || l != null || suspensions.containsKey(e.getId())) rows.add(r);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("month", m.toString()); out.put("locked", locked(c.org(), m)); out.put("rows", rows); out.put("truncated", total > MAX_PEOPLE);

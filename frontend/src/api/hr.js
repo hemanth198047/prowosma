@@ -314,3 +314,11 @@ export const getShiftRotations = () => client.get("/hr/shift-rotations").then(un
 export const saveShiftRotation = (id, body) => (id ? client.put(`/hr/shift-rotations/${id}`, body) : client.post("/hr/shift-rotations", body)).then(unwrap);
 export const getUnpaidDays = (month) => client.get("/hr/attendance/unpaid-days", { params: { month } }).then(unwrap);
 export const confirmUnpaidDays = (body) => client.put("/hr/attendance/unpaid-days", body).then(unwrap);
+export const fileAnonymousReport = (body) => client.post("/hr/anonymous-reports", body).then(unwrap);
+export const lookupAnonymousReport = (code) => client.post("/hr/anonymous-reports/lookup", { code }).then(unwrap);
+export const replyAnonymousReport = (code, text) => client.post("/hr/anonymous-reports/reply", { code, text }).then(unwrap);
+export const getAnonymousReports = () => client.get("/hr/anonymous-reports").then(unwrap);
+export const hrReplyAnonymousReport = (id, text) => client.post(`/hr/anonymous-reports/${id}/reply`, { text }).then(unwrap);
+export const setAnonymousReportStatus = (id, body) => client.post(`/hr/anonymous-reports/${id}/status`, body).then(unwrap);
+export const getDisciplinarySettings = () => client.get("/hr/disciplinary-settings").then(unwrap);
+export const saveDisciplinarySettings = (body) => client.put("/hr/disciplinary-settings", body).then(unwrap);

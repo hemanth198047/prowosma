@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { acknowledgeDisciplinary, appealDisciplinary, createDisciplinary, decideDisciplinary, discardDisciplinary, getDisciplinary, getMyDisciplinary, issueDisciplinary, listEmployees } from "../../api/hr";
+import { acknowledgeDisciplinary, appealDisciplinary, createDisciplinary, decideDisciplinary, discardDisciplinary, getDisciplinary, getDisciplinarySettings, saveDisciplinarySettings, getMyDisciplinary, issueDisciplinary, listEmployees } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -16,6 +16,7 @@ export default function DisciplinarySection({ admin }) {
   const [people, setPeople] = useState([]);
   const [f, setF] = useState(blank);
   const [failed, setFailed] = useState(false);
+  const [sep, setSep] = useState(null);
   const load = useCallback(async () => {
     let bad = false;
     try { setMine(await getMyDisciplinary()); } catch { bad = true; }
@@ -23,6 +24,7 @@ export default function DisciplinarySection({ admin }) {
     setFailed(bad);
   }, [admin]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (admin) Promise.resolve(getDisciplinarySettings()).then((x) => setSep(x?.requireSeparateIssuer ?? null)).catch(() => {}); }, [admin]);
   useEffect(() => { if (admin) listEmployees({ size: 100 }).then((r) => setPeople(r?.items || [])).catch(() => {}); }, [admin]);
   async function run(fn, ok) { try { await fn(); show(ok, "success"); load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } }
   if (failed) return <section aria-label="Disciplinary records"><h3>Disciplinary records</h3><p role="alert">Couldn't load disciplinary records.</p><button className="btn" type="button" onClick={load}>Retry</button></section>;
@@ -45,6 +47,7 @@ export default function DisciplinarySection({ admin }) {
           </article>))}
       </>}
       {admin && <>
+        {sep !== null && <label><input type="checkbox" checked={sep} onChange={async (e) => { try { const r = await saveDisciplinarySettings({ requireSeparateIssuer: e.target.checked }); setSep(r.requireSeparateIssuer); show("Saved.", "success"); } catch (x) { show(errText(x, "Couldn't save."), "error"); } }} /> A different HR administrator must issue each record (turn off if you have only one)</label>}
         <form className="crm-panel acc-form-grid" aria-label="New disciplinary record" onSubmit={async (e) => { e.preventDefault(); if (await run(() => createDisciplinary({ ...f, validUntil: f.validUntil || null }), "Saved as a draft.")) setF(blank); }}>
           <label>Person<select required value={f.employeeId} onChange={(e) => setF({ ...f, employeeId: e.target.value })}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
           <label>Type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>

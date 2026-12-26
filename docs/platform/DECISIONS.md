@@ -70,3 +70,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - A confirmation records what attendance suggested at the time and is flagged when it later differs. Zero confirmations are stored, so payroll can refuse approval of a run calculated before any later confirmation (same STALE_RUN pattern as adjustments).
 - An assigned rotation's pattern is frozen (rename and deactivate only), because the pattern is resolved by date and an edit would rewrite past days.
 - Advisor review round 2: leave approved after a short or half day covers the whole day; assigned shifts keep their days worked (SHIFT_IN_USE); payroll approval also refuses when a confirmation no longer matches attendance (UNPAID_DAYS_CHANGED) so confirmed days cannot double up with unpaid leave; the unpaid-days screen says when the list was cut at 1,000 people.
+
+## 2026-12-26 HR-021
+- Anonymous reports store only the date and a hashed one-time code; the application never writes the reporter's account, employee id or time of day. The platform's generic per-account request counter (rate_limit_windows) still records that an account was active in a minute, with no path or content; this is stated on screen and in the test.
+- Drafter and issuer must differ by default (HrDisciplinarySettings keyed by workspace id, `requireSeparateIssuer`), changeable only by a workspace owner or admin so a one-person HR team isn't locked out.
+- Disciplinary records never create deductions. A suspension is shown beside the HR-confirmed unpaid-days step; HR decides the days.

@@ -54,7 +54,7 @@ public final class HrViews {
         }
         if (tier.atLeast(Tier.FULL)) {
             m.put("nationalId", e.getNationalId());
-            m.put("exitReason", e.getExitReason());
+            m.put("exitReason", e.getExitReason()); m.put("exitDisciplinaryId", e.getExitDisciplinaryId());
         }
         return m;
     }

@@ -4,6 +4,7 @@ import { addGrievanceNote, getGrievances, raiseGrievance, setGrievanceStatus } f
 import { useToast } from "../../components/ToastContext";
 import DisciplinarySection from "./DisciplinarySection";
 import HelpdeskSection from "./HelpdeskSection";
+import AnonymousReportsSection from "./AnonymousReportsSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 
@@ -42,6 +43,7 @@ export default function CasesView() {
       <h3>Your concerns</h3>
       {mine.length === 0 ? <p className="muted">None raised.</p> : mine.map((g) => <Case key={g.id} g={g} />)}
       {admin && <><h3>Raised by others</h3>{all.length === 0 ? <p className="muted">None.</p> : all.map((g) => <Case key={g.id} g={g} hr />)}</>}
+      <AnonymousReportsSection admin={admin} />
       <HelpdeskSection admin={admin} />
       <DisciplinarySection admin={admin} />
     </div>

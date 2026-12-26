@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Disciplinary records (HR-021): HR-only drafting, the employee sees issued records only, acknowledge, appeal, decision. */
 class HrDisciplinaryApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_documents", "hr_disciplinary", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_documents", "hr_disciplinary", "hr_disciplinary_settings", "workspace_configs"};
     @Autowired ObjectMapper om;
     @Autowired com.prowosma.backend.service.FileStorageService storage;
     String me, report;
@@ -51,6 +51,7 @@ class HrDisciplinaryApiTest extends TwoWorkspaceTestBase {
     @BeforeEach
     void reset() throws Exception {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
+        mongoTemplate.save(new org.bson.Document("_id", workspaceId).append("requireSeparateIssuer", false), "hr_disciplinary_settings");   // these tests use one HR administrator for both steps
         me = hire("Me", memberEmail, null);
         report = hire("Report", "report@corp.test", "\"managerId\":\"" + me + "\"");
     }

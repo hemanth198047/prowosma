@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({
   getMyDisciplinary: vi.fn(), getDisciplinary: vi.fn(), listEmployees: vi.fn(), createDisciplinary: vi.fn(), issueDisciplinary: vi.fn(),
-  discardDisciplinary: vi.fn(), acknowledgeDisciplinary: vi.fn(), appealDisciplinary: vi.fn(), decideDisciplinary: vi.fn(),
+  discardDisciplinary: vi.fn(), acknowledgeDisciplinary: vi.fn(), appealDisciplinary: vi.fn(), decideDisciplinary: vi.fn(), getDisciplinarySettings: vi.fn(), saveDisciplinarySettings: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
@@ -12,7 +12,7 @@ import DisciplinarySection from "../../../pages/hr/DisciplinarySection";
 const REC = { id: "r1", type: "WRITTEN_WARNING", status: "ISSUED", incidentDate: "2026-12-01", summary: "Late deliveries", action: "Written warning", validUntil: "2027-12-01" };
 
 describe("DisciplinarySection", () => {
-  beforeEach(() => { vi.clearAllMocks(); api.getDisciplinary.mockResolvedValue([]); api.listEmployees.mockResolvedValue({ items: [] }); });
+  beforeEach(() => { vi.clearAllMocks(); api.getDisciplinary.mockResolvedValue([]); api.listEmployees.mockResolvedValue({ items: [] }); api.getDisciplinarySettings.mockResolvedValue({ requireSeparateIssuer: true }); });
   it("shows nothing to someone with no records who is not HR", async () => {
     api.getMyDisciplinary.mockResolvedValue([]);
     const { container } = render(<DisciplinarySection admin={false} />);
@@ -49,5 +49,14 @@ describe("DisciplinarySection", () => {
     render(<DisciplinarySection admin={false} />);
     expect(await screen.findByText("Couldn't load disciplinary records.")).toBeTruthy();
     expect(screen.queryByText("No records.")).toBeNull();
+  });
+  it("shows the issuer rule to HR and saves a change", async () => {
+    api.getMyDisciplinary.mockResolvedValue([]); api.saveDisciplinarySettings.mockResolvedValue({ requireSeparateIssuer: false });
+    render(<DisciplinarySection admin />);
+    const box = await screen.findByLabelText(/A different HR administrator must issue/);
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(api.saveDisciplinarySettings).toHaveBeenCalledWith({ requireSeparateIssuer: false }));
+    await waitFor(() => expect(screen.getByLabelText(/A different HR administrator must issue/).checked).toBe(false));
   });
 });

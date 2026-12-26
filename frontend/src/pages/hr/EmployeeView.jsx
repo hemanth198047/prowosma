@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { confirmEmployee, getEmployee, getEmployeeHistory, getChecklistTemplates, getHrDepartments, getHrDesignations, listEmployees, terminateEmployee, updateEmployee } from "../../api/hr";
+import { confirmEmployee, getEmployee, getEmployeeHistory, getChecklistTemplates, getDisciplinary, getHrDepartments, getHrDesignations, listEmployees, terminateEmployee, updateEmployee } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import { statusLabel } from "./DirectoryView";
 import ChecklistsSection from "./ChecklistsSection";
@@ -30,6 +30,7 @@ export default function EmployeeView() {
   const [formError, setFormError] = useState("");
   const [lists, setLists] = useState({ departments: [], designations: [], people: [] });
   const [leaving, setLeaving] = useState(null);
+  const [grounds, setGrounds] = useState([]);
   const [offTemplates, setOffTemplates] = useState([]);
   const [ck, setCk] = useState(0);
   const own = myEmployeeId === id;
@@ -92,7 +93,7 @@ export default function EmployeeView() {
         {row("Status", statusLabel(p.status))}{row("Designation", p.designation)}{row("Department", p.department)}
         {row("Manager", p.manager && <Link to={`/hr/employees/${p.managerId}`}>{p.manager}</Link>)}
         {row("Work email", p.workEmail)}{row("Employment type", TYPES[p.employmentType])}{row("Location", p.location)}{row("Country", p.country)}{row("Joined", p.joinDate)}
-        {row("Probation ends", p.probationEndDate)}{row("Confirmed on", p.confirmedOn)}{row("Left on", p.exitDate)}{row("Reason for leaving", p.exitReason)}
+        {row("Probation ends", p.probationEndDate)}{row("Confirmed on", p.confirmedOn)}{row("Left on", p.exitDate)}{row("Reason for leaving", p.exitReason)}{p.exitDisciplinaryId && row("Followed from", "A disciplinary record (see Cases)")}
         {p.dateOfBirth !== undefined && <>
           {row("Date of birth", p.dateOfBirth)}{row("Personal phone", p.personalPhone)}{row("Address", p.address)}
           {row("Emergency contact", [p.emergencyContactName, p.emergencyContactPhone].filter(Boolean).join(" · "))}
@@ -102,7 +103,7 @@ export default function EmployeeView() {
       <div className="crm-toolbar">
         {canEdit && !editing && <button className="btn" type="button" onClick={startEdit}>{admin ? "Edit" : "Edit my contact details"}</button>}
         {admin && p.status === "PROBATION" && <button className="btn" type="button" onClick={confirm}>Confirm employment</button>}
-        {admin && p.status !== "TERMINATED" && <button className="btn" type="button" onClick={() => { setFormError(""); setLeaving({ exitDate: "", reason: "" }); Promise.resolve(getChecklistTemplates()).then((t) => setOffTemplates((t || []).filter((x) => x.kind === "OFFBOARDING" && x.active !== false))).catch(() => setOffTemplates([])); }}>Record exit</button>}
+        {admin && p.status !== "TERMINATED" && <button className="btn" type="button" onClick={() => { setFormError(""); setLeaving({ exitDate: "", reason: "" }); Promise.resolve(getDisciplinary(id)).then((r) => setGrounds((r || []).filter((d) => ["ISSUED", "ACKNOWLEDGED", "UPHELD"].includes(d.status)))).catch(() => setGrounds([])); Promise.resolve(getChecklistTemplates()).then((t) => setOffTemplates((t || []).filter((x) => x.kind === "OFFBOARDING" && x.active !== false))).catch(() => setOffTemplates([])); }}>Record exit</button>}
       </div>
       {editing && (
         <form className="crm-panel acc-form-grid" onSubmit={save} aria-label="Edit employee">
@@ -129,6 +130,7 @@ export default function EmployeeView() {
           <label>Last working day<input required type="date" value={leaving.exitDate} onChange={(e) => setLeaving({ ...leaving, exitDate: e.target.value })} /></label>
           <label>Reason<input value={leaving.reason} onChange={(e) => setLeaving({ ...leaving, reason: e.target.value })} /></label>
           {offTemplates.length > 0 && <label>Start clearance checklist<select value={leaving.offboardingTemplateId || ""} onChange={(e) => { const { offboardingTemplateId, ...rest } = leaving; setLeaving(e.target.value ? { ...rest, offboardingTemplateId: e.target.value } : rest); }}><option value="">None</option>{offTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+          {grounds.length > 0 && <label>Disciplinary record this follows from (optional)<select value={leaving.disciplinaryId || ""} onChange={(e) => { const { disciplinaryId, ...rest } = leaving; setLeaving(e.target.value ? { ...rest, disciplinaryId: e.target.value } : rest); }}><option value="">None</option>{grounds.map((d) => <option key={d.id} value={d.id}>{d.type.replace("_", " ").toLowerCase()} for the incident on {d.incidentDate}</option>)}</select></label>}
           <button className="btn" type="submit">Record exit</button>
           <button className="btn" type="button" onClick={() => setLeaving(null)}>Cancel</button>
           {formError && <div role="alert" className="acc-error">{formError}</div>}

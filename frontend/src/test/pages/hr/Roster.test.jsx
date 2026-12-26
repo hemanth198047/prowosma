@@ -41,6 +41,12 @@ describe("Unpaid days from attendance", () => {
     render(<UnpaidDaysSection />);
     expect(await screen.findByText(/Attendance changed since you confirmed/)).toBeTruthy();
   });
+  it("shows a suspension on record without deducting anything", async () => {
+    api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, rows: [{ ...ROW, absentDays: 0, shortDays: 0, halfDays: 0, suggestedDays: "0", suspensions: ["2026-03-10 to 2026-03-12"] }] });
+    render(<UnpaidDaysSection />);
+    expect(await screen.findByText(/Suspension on record: 2026-03-10 to 2026-03-12\. Nothing is deducted for it automatically/)).toBeTruthy();
+    expect(screen.getByLabelText("Unpaid days for Sam Lee").value).toBe("0");
+  });
   it("says when the list was cut short", async () => {
     api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, truncated: true, rows: [ROW] });
     render(<UnpaidDaysSection />);

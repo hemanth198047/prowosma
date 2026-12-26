@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   hrStatus: vi.fn(), listEmployees: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn(), createEmployee: vi.fn(), getEmployee: vi.fn(),
-  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), getAssetsHeld: vi.fn().mockResolvedValue([]), getPaySettlement: vi.fn().mockRejectedValue({ response: { status: 403 } }), getAssets: vi.fn().mockResolvedValue([]), getAssetsUnreturned: vi.fn().mockResolvedValue([]), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
+  getEmployeeHistory: vi.fn(), updateEmployee: vi.fn(), confirmEmployee: vi.fn(), terminateEmployee: vi.fn(), getHrOrgChart: vi.fn(), saveHrDepartment: vi.fn(), saveHrDesignation: vi.fn(), getEmployeeChecklists: vi.fn(), getEmployeeDocuments: vi.fn(), getAssetsHeld: vi.fn().mockResolvedValue([]), getPaySettlement: vi.fn().mockRejectedValue({ response: { status: 403 } }), getAssets: vi.fn().mockResolvedValue([]), getAssetsUnreturned: vi.fn().mockResolvedValue([]), uploadEmployeeDocument: vi.fn(), downloadEmployeeDocument: vi.fn(), deleteEmployeeDocument: vi.fn(), getChecklistTemplates: vi.fn(), getDisciplinary: vi.fn(), startChecklist: vi.fn(), cancelChecklist: vi.fn(), completeTask: vi.fn(), reopenTask: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => api);
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   api.getEmployeeHistory.mockResolvedValue([]);
   api.getEmployeeDocuments.mockRejectedValue({ response: { status: 404 } });
   api.getEmployeeChecklists.mockResolvedValue([]);
-  api.getChecklistTemplates.mockResolvedValue([]);
+  api.getChecklistTemplates.mockResolvedValue([]); api.getDisciplinary.mockResolvedValue([]);
 });
 
 describe("HR layout", () => {
@@ -140,6 +140,17 @@ describe("Employee profile", () => {
     fireEvent.change(screen.getByLabelText("Start clearance checklist"), { target: { value: "t1" } });
     fireEvent.click(screen.getAllByText("Record exit").pop());
     await waitFor(() => expect(api.terminateEmployee).toHaveBeenCalledWith("e1", { exitDate: "2026-06-30", reason: "", offboardingTemplateId: "t1" }));
+  });
+  it("offers only standing disciplinary records as the ground for leaving and sends the one chosen", async () => {
+    api.getDisciplinary.mockResolvedValue([{ id: "d1", type: "FINAL_WARNING", status: "ISSUED", incidentDate: "2026-03-10" }, { id: "d2", type: "WRITTEN_WARNING", status: "DRAFT", incidentDate: "2026-02-01" }, { id: "d3", type: "VERBAL_WARNING", status: "WITHDRAWN", incidentDate: "2026-01-01" }]);
+    api.terminateEmployee.mockResolvedValue({ ...PERSON, status: "TERMINATED" });
+    app("/hr/employees/e1"); fireEvent.click(await screen.findByText("Record exit"));
+    const sel = await screen.findByLabelText("Disciplinary record this follows from (optional)");
+    expect([...sel.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["None", "final warning for the incident on 2026-03-10"]);
+    fireEvent.change(screen.getByLabelText("Last working day"), { target: { value: "2026-06-30" } });
+    fireEvent.change(sel, { target: { value: "d1" } });
+    fireEvent.click(screen.getAllByText("Record exit").pop());
+    await waitFor(() => expect(api.terminateEmployee).toHaveBeenCalledWith("e1", { exitDate: "2026-06-30", reason: "", disciplinaryId: "d1" }));
   });
   it("says plainly when the person can't be found", async () => {
     api.getEmployee.mockRejectedValue({ response: { status: 404 } });
