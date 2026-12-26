@@ -188,4 +188,4 @@ Backend full: 229 classes, 1,880 tests, 0 failures, 2 skipped (pre-existing). Fr
 Full backend 229 classes / 1,885 tests / 0 failures / 2 skipped (pre-existing); full frontend 188 files / 1,790 tests / 0 failures; vite build OK. New: HrAttendanceRosterApiTest 7 (holiday, half-day leave, check-in on half leave, stale flag and kept zero, rotation lock and shift edit), HrPayrollApiTest stale-approval test, AttendanceRules +2, Roster +1. In-memory Mongo and jsdom only.
 
 ## 2026-12-26 (HR-016 round 2, HR-021)
-Full backend 230 classes / 1,891 tests / 0 failures / 2 skipped (pre-existing); full frontend 189 files / 1,799 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only; mail mocked.
+Full backend 231 classes / 1,894 tests / 0 failures / 2 skipped (pre-existing); full frontend 189 files / 1,800 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only; mail mocked.

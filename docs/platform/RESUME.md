@@ -266,3 +266,10 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests (in-memory Mongo, jsdom, mocked mail only): full backend 230 classes / 1,891 tests / 0 failures / 2 pre-existing skips; full frontend 189 files / 1,799 tests / 0 failures; vite build OK. New: HrCasesLinksApiTest 5, AnonymousReports.test.jsx 5, plus additions in Hr, Disciplinary, Roster, AttendanceRules, HrPayrollApiTest, HrAttendanceRosterApiTest.
 - Not done: no browser, real MongoDB, live Stripe, load or security run; no new screen viewed on a display; KI-108/109/111/113 open. The invoice hotfix to main is NOT pushed and needs the user's yes.
 - Next: remaining PARTIAL rows (63), one at a time.
+
+## Checkpoint 2026-12-26 (HR-021 re-closed after review)
+- Review found: suspension dates were taken from the record's validity (now explicit suspendedFrom/suspendedTo); notice understated what logs show (now says server, proxy and access logs may show the account used the page and when); instant email to HR gave away the filing minute (removed; Cases page shows an open count); HR actor not recorded (now recorded, HR-only); no-shift people's confirmed days could double with later unpaid leave (payroll now compares leave days at confirmation); exit response now returns the link.
+- Rows closed since the last report: 2 (HR-016, HR-021) after two review rounds each. IMPLEMENTED_UNVERIFIED 72, PARTIAL 63.
+- Tests (in-memory Mongo, jsdom, mail mocked except one scan class with the real mail service): full backend 231 classes / 1,894 tests / 0 failures / 2 pre-existing skips; full frontend 189 files / 1,800 tests / 0 failures; vite build OK.
+- Not done: no browser, real MongoDB, live Stripe, load or security run; no screen viewed; KI-108/109/111/113 open. Invoice hotfix to main NOT pushed, needs the user's yes.
+- Next: the next PARTIAL HR row, one at a time.
