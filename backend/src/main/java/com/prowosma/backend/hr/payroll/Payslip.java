@@ -60,6 +60,8 @@ public class Payslip {
         private String basis;
         /** Only set on one-off earnings: false when the earning does not count for income tax. */
         private Boolean taxable;
+        /** True on an earning made from approved overtime (set when the slip is built; slips from before this change are read by name). */
+        private Boolean overtime;
         /** On a loan recovery line: how much of the amount is interest (the rest is principal). */
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal interest;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;

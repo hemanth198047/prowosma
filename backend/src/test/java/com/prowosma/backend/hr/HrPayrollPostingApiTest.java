@@ -154,6 +154,13 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.getCollection("acc_journal_entries").countDocuments(new org.bson.Document("kind", "PAYROLL"))).isEqualTo(1);
     }
 
+    private void expenseTiesToJournal(JsonNode entry) throws Exception {
+        BigDecimal net = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) if (l.get("accountId").asText().equals(ids.get("5200"))) net = net.add(l.get("debit").decimalValue()).subtract(l.get("credit").decimalValue());
+        JsonNode an = owner(get(BASE + "/payroll/analytics?from=" + M + "&to=" + M), null, 200);
+        assertThat(an.get("months").get(0).get("payrollExpense").decimalValue()).as("analytics payroll expense equals the journal's expense").isEqualByComparingTo(net);
+    }
+
     @Test void aBankStatementIsCheckedAgainstTheRunAndOnlyReportsDifferences() throws Exception {
         approvedRun();
         String stmt = "Date,Narration,Debit,Credit\n01-04-2025,NEFT salary Ann T,\"40,280.50\",\n01-04-2025,Transfer 9911,20000.00,\n02-04-2025,Rent,5000.00,\n03-04-2025,Deposit,,900.00\n04-04-2025,Odd,abc,\n";
@@ -552,6 +559,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(dr).as("balanced").isEqualByComparingTo(cr);
         assertThat(dr).isEqualByComparingTo("76184.50");                       // gross 74,950.00 + employer benefit 1,234.50
         assertThat(ded).isEqualByComparingTo("6154.50");                       // 4,669.50 + 250.50 employee benefit + 1,234.50 employer benefit
+        expenseTiesToJournal(entry);
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
 
@@ -650,6 +658,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(dr).isEqualByComparingTo(cr);
         assertThat(expCr).as("the recovery takes back salary expense").isEqualByComparingTo("3000.00");
         assertThat(ded).as("only the real deductions are owed on").isEqualByComparingTo("4669.50");
+        expenseTiesToJournal(entry);
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
 
@@ -672,6 +681,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(dr).isEqualByComparingTo(cr);
         assertThat(expDr).as("salary expense is the pay without the refund").isEqualByComparingTo("64950.00");
         assertThat(dedDr).isEqualByComparingTo("200.00");
+        expenseTiesToJournal(entry);
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
 }

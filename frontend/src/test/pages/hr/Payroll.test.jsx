@@ -92,7 +92,7 @@ describe("Payroll", () => {
 
   it("checks a bank statement against an approved run and says what is missing", async () => {
     api.getPayRuns.mockResolvedValue([{ ...RUN, status: "APPROVED", approvedBy: "p@x.test" }]);
-    api.matchPayBankStatement.mockResolvedValue({ matched: [{ employeeNumber: "E1", how: "AMOUNT_ONLY" }], matchedTotal: "100.00", notFoundInStatement: [{ employeeNumber: "E2", employee: "Bob T", amount: "50.00" }], notInPayroll: [{ statementRow: 4, text: "Rent", amount: "5000.00" }], problems: [] });
+    api.matchPayBankStatement.mockResolvedValue({ month: RUN.month, notes: [], lumpSumLines: [{ statementRow: 9 }], possibleReturnedPayments: [], matched: [{ employeeNumber: "E1", employee: "Ann T", statementRow: 2, amount: "100.00", how: "AMOUNT_ONLY" }], matchedTotal: "100.00", notFoundInStatement: [{ employeeNumber: "E2", employee: "Bob T", amount: "50.00" }], notInPayroll: [{ statementRow: 4, text: "Rent", amount: "5000.00" }], problems: [] });
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     await screen.findByText(/approved by p@x.test/);
     const file = new File(["a"], "s.csv", { type: "text/csv" });
@@ -100,7 +100,7 @@ describe("Payroll", () => {
     await screen.findByText(/statement lines not in payroll/);
     expect(api.matchPayBankStatement).toHaveBeenCalledWith(expect.any(String), file);
     expect(screen.getByText("Bob T")).toBeTruthy(); expect(screen.getByText("Rent")).toBeTruthy();
-    expect(screen.getByText(/matched by amount alone/)).toBeTruthy();
+    expect(screen.getByText(/Ann T \(statement row 2, 100.00\)/)).toBeTruthy(); expect(screen.getByText(/equals the whole run total/)).toBeTruthy();
   });
 
   it("disables calculate and approve once a run is approved", async () => {

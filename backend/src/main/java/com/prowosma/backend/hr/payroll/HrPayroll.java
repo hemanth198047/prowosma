@@ -465,7 +465,7 @@ public class HrPayroll {
         m.put("totalGross", r.getTotalGross()); m.put("totalDeductions", r.getTotalDeductions()); m.put("totalNet", r.getTotalNet()); m.put("totalLoanRecovery", r.getTotalLoanRecovery()); m.put("totalLoanInterest", r.getTotalLoanInterest()); m.put("totalEmployerContrib", r.getTotalEmployerContrib());
         m.put("calculatedBy", r.getCalculatedBy()); m.put("approvedBy", r.getApprovedBy());
         m.put("postedBy", r.getPostedBy()); m.put("entryId", r.getEntryId()); m.put("entryLabel", r.getEntryLabel()); m.put("postedDate", r.getPostedDate());
-        m.put("bankFileStatus", r.getBankFileStatus()); m.put("bankFileCount", r.getBankFileCount()); m.put("bankFileTotal", r.getBankFileTotal());
+        m.put("bankMatchAt", r.getBankMatchAt()); m.put("bankMatchBy", r.getBankMatchBy()); m.put("bankMatchedCount", r.getBankMatchedCount()); m.put("bankNotFoundCount", r.getBankNotFoundCount()); m.put("bankFileStatus", r.getBankFileStatus()); m.put("bankFileCount", r.getBankFileCount()); m.put("bankFileTotal", r.getBankFileTotal());
         List<Map<String, Object>> sk = new ArrayList<>();
         for (PayrollRun.Skip s : r.getSkipped()) sk.add(Map.of("employeeId", s.getEmployeeId(), "name", s.getName(), "reason", s.getReason()));
         m.put("skipped", sk);
@@ -578,7 +578,7 @@ public class HrPayroll {
         }
         List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
         BigDecimal arrearsEarn = BigDecimal.ZERO;      // arrears earnings are not in the base for percentage-of-gross deductions: the arrears tool already took those per month
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("overtime")) ol.setOvertime(true); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); else if (isSalaryRecoveryLine(adj)) dl.setSource("RECOVERY"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
         for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
@@ -1617,16 +1617,16 @@ public class HrPayroll {
         for (PayrollRun r : runs) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("month", r.getMonth()); m.put("status", r.getStatus()); m.put("headcount", r.getEmployeeCount()); m.put("gross", r.getTotalGross()); m.put("deductions", r.getTotalDeductions()); m.put("net", r.getTotalNet()); m.put("loanRecovery", r.getTotalLoanRecovery());
-            BigDecimal ot = BigDecimal.ZERO, statEe = BigDecimal.ZERO, statEr = BigDecimal.ZERO;
+            BigDecimal ot = BigDecimal.ZERO, statEe = BigDecimal.ZERO, statEr = BigDecimal.ZERO, refund = BigDecimal.ZERO, recov = BigDecimal.ZERO, empContrib = r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib();
             for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) {
-                for (Payslip.Line l : p.getLines()) { if ("EARNING".equals(l.getKind()) && l.getName() != null && l.getName().startsWith("Overtime")) ot = ot.add(l.getAmount()); if (l.getSource() != null && l.getSource().startsWith("STAT_")) statEe = statEe.add(l.getAmount()); }
+                for (Payslip.Line l : p.getLines()) { if ("RECOVERY".equals(l.getSource())) recov = recov.add(l.getAmount()); else if ("DEDREFUND".equals(l.getSource())) refund = refund.add(l.getAmount()); if ("EARNING".equals(l.getKind()) && (Boolean.TRUE.equals(l.getOvertime()) || l.getOvertime() == null && "ONEOFF".equals(l.getSource()) && l.getName() != null && l.getName().startsWith("Overtime "))) ot = ot.add(l.getAmount()); if (l.getSource() != null && l.getSource().startsWith("STAT_")) statEe = statEe.add(l.getAmount()); }
                 for (Payslip.Line l : p.getEmployerLines()) if (l.getSource() != null && l.getSource().startsWith("STAT_")) statEr = statEr.add(l.getAmount());
             }
             String first = YearMonth.parse(r.getMonth()).atDay(1).toString(), last = YearMonth.parse(r.getMonth()).atEndOfMonth().toString();
             long joiners = mongo.count(Query.query(org(c.org()).and("joinDate").gte(first).lte(last)), HrEmployee.class), leavers = mongo.count(Query.query(org(c.org()).and("exitDate").gte(first).lte(last)), HrEmployee.class);
             m.put("joiners", joiners); m.put("leavers", leavers);
             m.put("attritionPercent", r.getEmployeeCount() > 0 ? BigDecimal.valueOf(leavers).multiply(HUNDRED).divide(BigDecimal.valueOf(r.getEmployeeCount()), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
-            m.put("overtime", ot); m.put("statutoryEmployee", statEe); m.put("statutoryEmployer", statEr); m.put("employerCost", r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib());
+            m.put("overtime", ot); m.put("statutoryEmployee", statEe); m.put("statutoryEmployer", statEr); m.put("employerContributions", empContrib); m.put("payrollExpense", r.getTotalGross().subtract(refund).add(empContrib).subtract(recov));
             if (!months.isEmpty()) { Map<String, Object> prev = months.get(months.size() - 1); m.put("grossChange", r.getTotalGross().subtract((BigDecimal) prev.get("gross"))); m.put("headcountChange", r.getEmployeeCount() - (Integer) prev.get("headcount")); }
             months.add(m); tg = tg.add(r.getTotalGross()); td = td.add(r.getTotalDeductions()); tn = tn.add(r.getTotalNet());
             for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())), Payslip.class)) {
@@ -1676,7 +1676,7 @@ public class HrPayroll {
         StringBuilder sb = new StringBuilder("month,status,headcount,gross,deductions,net,loan_recovery,joiners,leavers,attrition_percent,overtime,statutory_employee,statutory_employer,employer_cost\r\n");
         for (Object o : (List<?>) a.get("months")) {
             Map<?, ?> m = (Map<?, ?>) o;
-            sb.append(java.util.stream.Stream.of("month", "status", "headcount", "gross", "deductions", "net", "loanRecovery", "joiners", "leavers", "attritionPercent", "overtime", "statutoryEmployee", "statutoryEmployer", "employerCost").map(k -> csv(String.valueOf(m.get(k)), ',', false)).collect(java.util.stream.Collectors.joining(","))).append("\r\n");
+            sb.append(java.util.stream.Stream.of("month", "status", "headcount", "gross", "deductions", "net", "loanRecovery", "joiners", "leavers", "attritionPercent", "overtime", "statutoryEmployee", "statutoryEmployer", "employerContributions", "payrollExpense").map(k -> csv(String.valueOf(m.get(k)), ',', false)).collect(java.util.stream.Collectors.joining(","))).append("\r\n");
         }
         return new BankFile("payroll-analytics-" + a.get("from") + "-to-" + a.get("to") + ".csv", sb.toString().getBytes(StandardCharsets.UTF_8));
     }
@@ -2330,9 +2330,9 @@ public class HrPayroll {
         PayrollRun r = loadRun(c, monthText);
         if (!"APPROVED".equals(r.getStatus()) && !"POSTED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "A bank statement can only be matched to an approved run.");
         List<String> problems = new ArrayList<>();
-        PayBankMatch.Result res;
+        PayBankMatch.Result res; PayBankMatch.Statement lines;
         try {
-            List<PayBankMatch.Line> lines = PayBankMatch.parse(csv, problems);
+            lines = PayBankMatch.parse(csv, problems);
             List<PayBankMatch.Slip> slips = new ArrayList<>();
             for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) if (p.getNet().signum() > 0) slips.add(new PayBankMatch.Slip(p.getEmployeeId(), p.getEmployeeNumber(), p.getEmployeeName(), p.getNet()));
             res = PayBankMatch.match(slips, lines, problems);
@@ -2347,7 +2347,10 @@ public class HrPayroll {
         for (PayBankMatch.Line x : res.unexplained()) extra.add(Map.of("statementRow", x.row(), "date", x.date(), "text", x.text(), "amount", x.amount()));
         m.put("month", r.getMonth()); m.put("matched", matched); m.put("notFoundInStatement", missing); m.put("notInPayroll", extra); m.put("problems", problems); m.put("matchedTotal", matchedTotal);
         m.put("complete", missing.isEmpty() && problems.isEmpty());
-        m.put("limits", "A match by amount alone is a guess when the statement text names nobody: check those lines. This reports differences; it does not mark anyone as paid, and the statement is not stored.");
+        m.put("notes", lines.notes());
+        m.put("possibleReturnedPayments", res.possibleReturns().stream().map(x -> Map.of("statementRow", (Object) x.row(), "date", x.date(), "text", x.text(), "amount", x.amount())).toList());
+        m.put("lumpSumLines", res.lumpSum().stream().map(x -> Map.of("statementRow", (Object) x.row(), "date", x.date(), "text", x.text(), "amount", x.amount())).toList());
+        m.put("limits", "A match by amount alone (line names nobody in this run) is a guess: check those lines. One debit for the whole run total is listed separately, and credits equal to someone's pay are listed as possible returned payments. This reports differences; it does not mark anyone as paid, and the statement is not stored.");
         mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("bankMatchAt", Instant.now()).set("bankMatchBy", c.email()).set("bankMatchedCount", matched.size()).set("bankNotFoundCount", missing.size()), PayrollRun.class);
         return m;
     }
