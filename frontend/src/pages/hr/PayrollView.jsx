@@ -166,7 +166,10 @@ export default function PayrollView() {
   const loadAdj = useCallback(() => getPayAdjustments(month).then(setAdjs).catch(() => setAdjs([])), [month]);
   useEffect(() => { if (payroll?.admin) loadAdj(); }, [payroll, loadAdj]);
   useEffect(() => { setFnf(null); setFnfErr(""); if (emp) getPaySettlement(emp).then(setFnf).catch((e) => setFnfErr(errText(e, "Couldn't load settlement."))); }, [emp]);
-  useEffect(() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => setHistory([])); else setHistory([]); }, [emp]);
+  useEffect(() => {   // a new person starts from their own pay in force, never from the last person's choices
+    setPa((p) => ({ ...p, monthlyBasic: "", amounts: {}, structureId: "", gradeId: "", gradeException: "" }));
+    if (emp) getPayAssignments(emp).then((h) => { setHistory(h); setPa((p) => ({ ...p, gradeId: h?.[0]?.gradeId || "" })); }).catch(() => setHistory([])); else setHistory([]);
+  }, [emp]);
 
   if (!payroll?.admin) return <div className="crm-page"><div className="empty-state"><h2>No payroll access</h2><p>Only payroll administrators can use this. HR administrators don't automatically have it.</p></div></div>;
   const act = async (fn, ok) => { try { const r = await fn(); show(ok, "success"); load(); return r; } catch (e) { show(errText(e, "That didn't work."), "error"); return null; } };
@@ -228,8 +231,9 @@ export default function PayrollView() {
           {cf.calc !== "FIXED" && <label>Percent<input required inputMode="decimal" value={cf.percent} onChange={(e) => setCf({ ...cf, percent: e.target.value })} /></label>}
           <button className="btn" type="submit">Add component</button>
         </form>
-        <table className="crm-table"><thead><tr><th>Name</th><th>Kind</th><th>Worked out as</th><th /></tr></thead>
+        <table className="crm-table"><thead><tr><th>Name</th><th>Kind</th><th>Worked out as</th><th>Counts for income tax</th><th /></tr></thead>
           <tbody>{comps.map((c) => <tr key={c.id}><td>{c.name}{!c.active && <span className="muted"> (off)</span>}</td><td>{c.kind === "EARNING" ? "Earning" : "Deduction"}</td><td>{c.calc === "FIXED" ? "Fixed" : `${c.percent}% of ${c.calc === "PERCENT_OF_BASIC" ? "basic" : "gross"}`}</td>
+            <td>{c.kind === "EARNING" ? <label><input type="checkbox" aria-label={`${c.name} counts for income tax`} checked={c.taxable !== false} onChange={(e) => act(() => savePayComponent(c.id, { taxable: e.target.checked }), "Saved.")} /> Taxable</label> : <span className="muted">n/a</span>}</td>
             <td><button className="btn" type="button" onClick={() => act(() => savePayComponent(c.id, { active: !c.active }), c.active ? "Switched off." : "Switched on.")}>{c.active ? "Switch off" : "Switch on"}</button></td></tr>)}</tbody></table>
       </section>
       <PayGradesSection components={comps} onChanged={loadSetup} />
@@ -239,7 +243,7 @@ export default function PayrollView() {
         <PayChangesSection refreshKey={history} approvalOn={!!settings?.requirePayChangeApproval} onApplied={() => { if (emp) getPayAssignments(emp).then(setHistory).catch(() => {}); }} />
         <label>Person<select aria-label="Person" value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
         {emp && <>
-          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, ...(pa.structureId ? { structureId: pa.structureId } : { items }), ...(pa.gradeId ? { gradeId: pa.gradeId } : {}), ...(pa.gradeException ? { gradeException: pa.gradeException } : {}) }), settings?.requirePayChangeApproval ? "Sent for approval." : "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {}, gradeException: "" }); getPayAssignments(emp).then((h) => setHistory([...h])); } }}>
+          <form className="crm-panel acc-form-grid" aria-label="New pay version" onSubmit={async (e) => { e.preventDefault(); const items = fixed.filter((c) => c.calc !== "FIXED" ? pa.amounts[c.id] === "on" : pa.amounts[c.id] !== undefined && pa.amounts[c.id] !== "").map((c) => c.calc === "FIXED" ? { componentId: c.id, amount: pa.amounts[c.id] } : { componentId: c.id }); if (await act(() => addPayAssignment(emp, { effectiveMonth: pa.effectiveMonth, monthlyBasic: pa.monthlyBasic, ...(pa.structureId ? { structureId: pa.structureId } : { items }), ...(pa.gradeId ? { gradeId: pa.gradeId } : {}), ...(pa.gradeException ? { gradeException: pa.gradeException } : {}) }), settings?.requirePayChangeApproval ? "Sent for approval." : "Pay saved.")) { setPa({ ...pa, monthlyBasic: "", amounts: {}, structureId: "", gradeException: "" }); getPayAssignments(emp).then((h) => { setHistory([...h]); setPa((p) => ({ ...p, structureId: "", gradeException: "", gradeId: h?.[0]?.gradeId || "" })); }); } }}>
             <label>Effective from<input aria-label="Effective from" type="month" value={pa.effectiveMonth} onChange={(e) => setPa({ ...pa, effectiveMonth: e.target.value })} /></label>
             <label>Monthly basic<input required inputMode="decimal" value={pa.monthlyBasic} onChange={(e) => setPa({ ...pa, monthlyBasic: e.target.value })} /></label>
             <label>Salary structure<select aria-label="Salary structure" value={pa.structureId} onChange={(e) => { const st = structures.find((x) => x.id === e.target.value); setPa({ ...pa, structureId: e.target.value, gradeId: st?.gradeId || pa.gradeId }); }}><option value="">None (choose components below)</option>{structures.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>

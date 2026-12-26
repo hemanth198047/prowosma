@@ -9,7 +9,7 @@ const comps = [{ id: "c1", name: "HRA", calc: "PERCENT_OF_BASIC", active: true }
 beforeEach(() => {
   vi.clearAllMocks();
   api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000.00", maxBasic: "40000.00", active: true }]);
-  api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", items: [{ name: "HRA", amount: null }, { name: "Transport", amount: "1000.00" }], timesUsed: 2, active: true }]);
+  api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", gradeId: "g1", items: [{ componentId: "c1", name: "HRA", amount: null }, { componentId: "c2", name: "Transport", amount: "1000.00" }], timesUsed: 2, active: true }]);
 });
 
 describe("Grades and structures", () => {
@@ -48,5 +48,25 @@ describe("Grades and structures", () => {
     await screen.findByRole("cell", { name: "G1" });
     fireEvent.click(screen.getAllByText("Switch off")[0]);
     await waitFor(() => expect(api.savePayGrade).toHaveBeenCalledWith("g1", { active: false }));
+  });
+  it("edits a grade's band in place", async () => {
+    api.savePayGrade.mockResolvedValue({});
+    render(<PayGradesSection components={comps} />);
+    fireEvent.click(await screen.findByLabelText("Edit grade G1"));
+    expect(screen.getByLabelText("Grade name").value).toBe("G1");
+    fireEvent.change(screen.getByLabelText("Highest basic"), { target: { value: "45000" } });
+    fireEvent.submit(screen.getByRole("form", { hidden: true, name: "New grade" }));
+    await waitFor(() => expect(api.savePayGrade).toHaveBeenCalledWith("g1", { name: "G1", minBasic: "20000.00", maxBasic: "45000" }));
+    expect(await screen.findByText("Grade saved.")).toBeTruthy();
+  });
+  it("edits a structure's components and default grade", async () => {
+    api.savePayStructure.mockResolvedValue({});
+    render(<PayGradesSection components={comps} />);
+    fireEvent.click(await screen.findByLabelText("Edit structure Engineer"));
+    expect(screen.getByLabelText("Structure name").value).toBe("Engineer");
+    expect(screen.getByLabelText("HRA").checked).toBe(true);
+    fireEvent.change(screen.getByLabelText("Transport (monthly)"), { target: { value: "1500" } });
+    fireEvent.submit(screen.getByRole("form", { hidden: true, name: "New structure" }));
+    await waitFor(() => expect(api.savePayStructure).toHaveBeenCalledWith("s1", { name: "Engineer", gradeId: "g1", items: [{ componentId: "c1" }, { componentId: "c2", amount: "1500" }] }));
   });
 });

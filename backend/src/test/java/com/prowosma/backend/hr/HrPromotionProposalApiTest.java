@@ -223,4 +223,31 @@ class HrPromotionProposalApiTest extends TwoWorkspaceTestBase {
         JsonNode v = owner(get(BASE + "/payroll/employees/" + me + "/assignments"), null, 200).get(0);
         assertThat(v.get("gradeException").asText()).isEqualTo("Promoted two levels"); assertThat(v.get("gradeId").asText()).isEqualTo(g);
     }
+
+    @Test void whoeverDecidedAPromotionCannotApproveItsPayChangeEvenWhenAnotherAdministratorAppliedIt() throws Exception {
+        owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        owner(put(BASE + "/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String later = java.time.LocalDate.now().plusDays(10).toString();
+        String id = propose(me, "{\"designationId\":\"" + des2 + "\",\"reason\":\"x\",\"effectiveDate\":\"" + later + "\"}");
+        owner(post(BASE + "/promotion-proposals/" + id + "/approve"), "{\"newMonthlyBasic\":\"36000.00\",\"payEffectiveMonth\":\"2025-04\"}", 200);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().set("effectiveDate", today()), "hr_promotion_proposals");
+        assertThat(asMember(post(BASE + "/promotion-proposals/apply-due"), null).getResponse().getStatus()).isEqualTo(200);
+        JsonNode waiting = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200).get("changes");
+        assertThat(waiting).hasSize(1); assertThat(waiting.get(0).get("proposedBy").asText()).isEqualTo(ownerEmail);
+        String cid = waiting.get(0).get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + cid + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + cid + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+    }
+
+    @Test void aPromotionIsRefusedBeforeTheRoleChangesWhenAPayChangeIsAlreadyWaitingForThatMonth() throws Exception {
+        owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"33000.00\",\"items\":[]}", 201);
+        String id = propose(me, "{\"designationId\":\"" + des2 + "\",\"reason\":\"x\"}");
+        assertThat(raw(call(post(BASE + "/promotion-proposals/" + id + "/approve"), ownerToken(), workspaceId, "{\"newMonthlyBasic\":\"36000.00\",\"payEffectiveMonth\":\"2025-04\"}"))).contains("CHANGE_PENDING");
+        assertThat(emp(me).get("designationId").asText()).isEqualTo(des);
+        assertThat(owner(get(BASE + "/promotion-proposals?status=PROPOSED"), null, 200)).hasSize(1);
+    }
 }

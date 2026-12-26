@@ -50,7 +50,7 @@ public class HrPayChanges {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", p.getId()); m.put("employeeId", p.getEmployeeId()); m.put("effectiveMonth", p.getEffectiveMonth());
         m.put("monthlyBasic", p.getMonthlyBasic() == null ? null : p.getMonthlyBasic().toPlainString()); m.put("items", itemsView(p.getOrganizationId(), cache, p.getItems())); m.put("note", p.getNote());
-        m.put("gradeId", p.getGradeId()); m.put("gradeException", p.getGradeException());
+        m.put("gradeId", p.getGradeId()); m.put("gradeException", p.getGradeException()); m.put("gradeRemoved", p.isGradeRemoved());
         PayGrade g = p.getGradeId() == null ? null : mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getGradeId())), PayGrade.class);
         m.put("gradeName", g == null ? null : g.getName()); m.put("gradeRange", g == null ? null : g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString());
         m.put("structureName", p.getStructureId() == null ? null : Optional.ofNullable(mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getStructureId())), PayStructure.class)).map(PayStructure::getName).orElse(null));
@@ -59,20 +59,20 @@ public class HrPayChanges {
         HrEmployee e = mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getEmployeeId())), HrEmployee.class);
         m.put("employeeName", e == null ? null : (e.getFirstName() + " " + e.getLastName()).trim());
         PayAssignment cur = "PENDING".equals(p.getStatus()) ? pay.versionInForce(p.getOrganizationId(), p.getEmployeeId(), YearMonth.parse(p.getEffectiveMonth())) : null;
-        if (cur != null) { Map<String, Object> c = new LinkedHashMap<>(); c.put("effectiveFrom", cur.getEffectiveFrom()); c.put("monthlyBasic", cur.getMonthlyBasic() == null ? null : cur.getMonthlyBasic().toPlainString()); c.put("items", itemsView(p.getOrganizationId(), cache, cur.getItems())); m.put("current", c); }
+        if (cur != null) { Map<String, Object> c = new LinkedHashMap<>(); c.put("effectiveFrom", cur.getEffectiveFrom()); c.put("monthlyBasic", cur.getMonthlyBasic() == null ? null : cur.getMonthlyBasic().toPlainString()); c.put("items", itemsView(p.getOrganizationId(), cache, cur.getItems())); PayGrade cg = cur.getGradeId() == null ? null : mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(cur.getGradeId())), PayGrade.class); c.put("gradeName", cg == null ? null : cg.getName()); m.put("current", c); }
         else m.put("current", null);
         m.put("currentChanged", "PENDING".equals(p.getStatus()) && !Objects.equals(cur == null ? null : cur.getId(), p.getBaseId()));
         return m;
     }
 
     // ───────────────────────── proposing ─────────────────────────
-    private PayChange toChange(HrContext.Ctx c, String employeeId, PayAssignment a, String source, String batchId) {
+    private PayChange toChange(HrContext.Ctx c, String employeeId, PayAssignment a, String source, String batchId, String proposer) {
         String month = a.getEffectiveFrom().substring(0, 7);
         PayAssignment base = pay.versionInForce(c.org(), employeeId, YearMonth.parse(month));
         PayChange p = new PayChange();
         p.setId(UUID.randomUUID().toString()); p.setOrganizationId(c.org()); p.setEmployeeId(employeeId); p.setEffectiveMonth(month);
-        p.setMonthlyBasic(a.getMonthlyBasic()); p.setItems(a.getItems()); p.setNote(a.getNote()); p.setGradeId(a.getGradeId()); p.setStructureId(a.getStructureId()); p.setGradeException(a.getGradeException()); p.setBaseId(base == null ? null : base.getId());
-        p.setSource(source); p.setBatchId(batchId); p.setProposedBy(c.email()); p.setProposedAt(Instant.now());
+        p.setMonthlyBasic(a.getMonthlyBasic()); p.setItems(a.getItems()); p.setNote(a.getNote()); p.setGradeId(a.getGradeId()); p.setStructureId(a.getStructureId()); p.setGradeException(a.getGradeException()); p.setGradeRemoved(a.isGradeRemoved()); p.setBaseId(base == null ? null : base.getId());
+        p.setSource(source); p.setBatchId(batchId); p.setProposedBy(proposer); p.setProposedAt(Instant.now());
         return p;
     }
 
@@ -89,44 +89,57 @@ public class HrPayChanges {
     }
 
     /** A pay version from the pay screen: applied straight away when approval is off, otherwise proposed. */
-    public Map<String, Object> submit(HrContext.Ctx c, String employeeId, Map<String, Object> body) { return submit(c, employeeId, body, "SINGLE"); }
+    public Map<String, Object> submit(HrContext.Ctx c, String employeeId, Map<String, Object> body) {
+        Map<String, Object> clean = new LinkedHashMap<>(body); clean.remove("structureRef");   // provenance is set by the server, never by the caller
+        return submit(c, employeeId, clean, "SINGLE", c.email());
+    }
 
-    private Map<String, Object> submit(HrContext.Ctx c, String employeeId, Map<String, Object> body, String source) {
+    private Map<String, Object> submit(HrContext.Ctx c, String employeeId, Map<String, Object> body, String source, String proposer) {
         pay.requireAdminAccess(c);
         if (!pay.payChangeApprovalRequired(c.org())) return pay.versionView(pay.insertVersion(c, employeeId, body, null, null));
         PayAssignment a = pay.prepareVersion(c, employeeId, body);
         if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't propose a change to your own pay.");
         refuseIfPending(c.org(), employeeId, a.getEffectiveFrom().substring(0, 7));
-        PayChange p = toChange(c, employeeId, a, source, null);
+        PayChange p = toChange(c, employeeId, a, source, null, proposer);
         mongo.insert(p);
         return view(p, new HashMap<>());
     }
 
     /** Everything a promotion's pay revision needs, without writing: payroll administrator, valid month and basic, month not locked, grade range (or a recorded reason). */
     public void checkRevision(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String gradeId, String gradeException) {
-        pay.prepareVersion(c, employeeId, pay.revisionBody(c, employeeId, effectiveMonth, newBasic, null, gradeId, gradeException));
+        PayAssignment a = pay.prepareVersion(c, employeeId, pay.revisionBody(c, employeeId, effectiveMonth, newBasic, null, gradeId, gradeException));
+        if (pay.payChangeApprovalRequired(c.org())) refuseIfPending(c.org(), employeeId, a.getEffectiveFrom().substring(0, 7));
     }
 
-    /** A new basic with the components in force, for a promotion. Returns the pay version, or the pending change when approval is on (key "pending"). */
-    public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note, String gradeId, String gradeException) {
+    /** A new basic with the components in force, for a promotion. The proposer is whoever decided the promotion, not whoever happened to apply it, so the decider can't then approve their own amount. Returns the pay version, or the pending change when approval is on (key "pending"). */
+    public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note, String gradeId, String gradeException, String proposer) {
         Map<String, Object> body = pay.revisionBody(c, employeeId, effectiveMonth, newBasic, note, gradeId, gradeException);
-        Map<String, Object> out = new LinkedHashMap<>(submit(c, employeeId, body, "PROMOTION"));
+        Map<String, Object> out = new LinkedHashMap<>(submit(c, employeeId, body, "PROMOTION", proposer == null ? c.email() : proposer));
         out.put("pending", pay.payChangeApprovalRequired(c.org()));
         return out;
     }
 
     // ───────────────────────── deciding ─────────────────────────
+    private static Criteria waiting() { return Criteria.where("status").in("PENDING", "APPLYING"); }
+
     public Map<String, Object> list(HrContext.Ctx c, String status, String batchId) {
         pay.requireAdminAccess(c);
         Query q = Query.query(org(c.org()));
-        if (status != null && !status.isBlank()) q.addCriteria(Criteria.where("status").is(status));
-        if (batchId != null && !batchId.isBlank()) q.addCriteria(Criteria.where("batchId").is(batchId));
+        if (status != null && !status.isBlank()) q.addCriteria("PENDING".equals(status) ? waiting() : Criteria.where("status").is(status));   // an interrupted apply is still waiting
+        boolean oneFile = batchId != null && !batchId.isBlank();
+        if (oneFile) q.addCriteria(Criteria.where("batchId").is(batchId));
         long total = mongo.count(q, PayChange.class);
+        int cap = oneFile ? 500 : 300;
         Map<String, PayComponent> cache = new HashMap<>();
         List<Map<String, Object>> out = new ArrayList<>();
-        for (PayChange p : mongo.find(q.with(Sort.by(Sort.Direction.DESC, "proposedAt")).limit(300), PayChange.class)) out.add(view(p, cache));
+        for (PayChange p : mongo.find(q.with(Sort.by(Sort.Direction.DESC, "proposedAt")).limit(cap), PayChange.class)) out.add(view(p, cache));
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("changes", out); m.put("total", total); m.put("truncated", total > out.size());
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (String b : mongo.findDistinct(Query.query(org(c.org()).andOperator(waiting(), Criteria.where("batchId").ne(null))), "batchId", PayChange.class, String.class)) {
+            Map<String, Object> f = new LinkedHashMap<>(); f.put("batchId", b); f.put("count", mongo.count(Query.query(org(c.org()).and("batchId").is(b).andOperator(waiting())), PayChange.class)); files.add(f);
+        }
+        m.put("files", files);
         return m;
     }
 
@@ -164,7 +177,7 @@ public class HrPayChanges {
                 new Update().set("status", "APPLYING").set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayChange.class);
         if (claimed == null) throw HrException.conflict("WRONG_STATE", "That change is being applied or has been decided. Reload it.");
         if (!applied) {
-            try { pay.insertVersion(c, claimed.getEmployeeId(), bodyOf(claimed.getEffectiveMonth(), claimed.getMonthlyBasic() == null ? null : claimed.getMonthlyBasic().toPlainString(), itemMaps(claimed.getItems()), claimed.getNote(), claimed.getGradeId(), claimed.getGradeException(), claimed.getStructureId()), claimed.getId(), claimed.getProposedBy()); }
+            try { pay.insertVersion(c, claimed.getEmployeeId(), bodyOf(claimed.getEffectiveMonth(), claimed.getMonthlyBasic() == null ? null : claimed.getMonthlyBasic().toPlainString(), itemMaps(claimed.getItems()), claimed.getNote(), claimed.isGradeRemoved() ? "NONE" : claimed.getGradeId(), claimed.getGradeException(), claimed.getStructureId()), claimed.getId(), claimed.getProposedBy()); }
             catch (RuntimeException ex) {
                 PayAssignment now = pay.findVersion(c.org() + ":" + claimed.getEmployeeId() + ":" + ym);
                 if (now == null || !claimed.getId().equals(now.getChangeId())) {   // not applied by an earlier attempt: put it back so nothing is lost
@@ -204,12 +217,13 @@ public class HrPayChanges {
     /** Approves every waiting change in an import file, one by one; the ones that can't be applied stay waiting and are listed. */
     public Map<String, Object> approveBatch(HrContext.Ctx c, String batchId) {
         pay.requireAdminAccess(c);
-        List<PayChange> rows = mongo.find(Query.query(org(c.org()).and("batchId").is(batchId).and("status").is("PENDING")), PayChange.class);
+        Criteria claimable = new Criteria().orOperator(Criteria.where("status").is("PENDING"), Criteria.where("status").is("APPLYING").and("decidedAt").lt(Instant.now().minusMillis(CLAIM_MS)));
+        List<PayChange> rows = mongo.find(Query.query(org(c.org()).and("batchId").is(batchId).andOperator(claimable)), PayChange.class);
         if (rows.isEmpty()) throw HrException.notFound("pay change batch");
         int applied = 0; List<String> failed = new ArrayList<>();
         for (PayChange p : rows) {
             try { approveOne(c, p.getId()); applied++; }
-            catch (HrException ex) { failed.add(p.getEmployeeId() + ": " + ex.getMessage()); }
+            catch (HrException ex) { HrEmployee who = mongo.findOne(Query.query(org(c.org()).and("_id").is(p.getEmployeeId())), HrEmployee.class); failed.add((who == null ? "someone" : (who.getFirstName() + " " + who.getLastName()).trim()) + ": " + ex.getMessage()); }
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("applied", applied); m.put("failed", failed.size()); m.put("messages", failed.subList(0, Math.min(failed.size(), 10)));
@@ -252,14 +266,14 @@ public class HrPayChanges {
         String batch = UUID.randomUUID().toString();
         List<String> errors = new ArrayList<>(); Set<String> seen = new HashSet<>();
         List<Object[]> ready = new ArrayList<>();   // employeeId, PayAssignment
-        int noteCol = -1, gradeCol = -1, structCol = -1, exCol = -1; List<PayComponent> cols = new ArrayList<>(); boolean explicit = false;
+        int headerSize = 0, noteCol = -1, gradeCol = -1, structCol = -1, exCol = -1; Set<String> seenPerson = new HashSet<>(); List<PayComponent> cols = new ArrayList<>(); boolean explicit = false;
         int rowNo = 0, data = 0; boolean headerSeen = false;
         for (String raw : csv.split("\\r?\\n")) {
             rowNo++;
             if (raw.isBlank()) continue;
             List<String> f = csvSplit(raw);
             if (!headerSeen && data == 0 && f.get(0).equalsIgnoreCase("employeeNumber")) {
-                headerSeen = true;
+                headerSeen = true; headerSize = f.size();
                 for (int i = 3; i < f.size(); i++) {
                     String h = f.get(i);
                     if (h.equalsIgnoreCase("note")) { noteCol = i; continue; }
@@ -278,11 +292,13 @@ public class HrPayChanges {
             if (++data > 500) throw HrException.invalid("TOO_MANY_ROWS", "Import at most 500 rows at a time.");
             try {
                 if (f.size() < 3) throw HrException.invalid("INVALID_ROW", "Expected employeeNumber,effectiveMonth,monthlyBasic[,note][,components].");
+                if (headerSeen && f.size() > headerSize) throw HrException.invalid("INVALID_ROW", "This row has more cells than the header. Put quotes around a note that contains a comma.");
                 if (!headerSeen && f.size() > 4) throw HrException.invalid("INVALID_ROW", "Add a header row to use component columns.");
                 if (!headerSeen && f.size() == 4) noteCol = 3;
                 HrEmployee e = mongo.findOne(Query.query(org(c.org()).and("employeeNumber").is(f.get(0))), HrEmployee.class);
                 if (e == null) throw HrException.invalid("UNKNOWN_EMPLOYEE", "No employee has the number '" + f.get(0) + "'.");
                 if (!seen.add(e.getId() + "|" + f.get(1))) throw HrException.invalid("DUPLICATE_ROW", "The same person and month appear twice in this file.");
+                if (approval && !seenPerson.add(e.getId())) throw HrException.invalid("DUPLICATE_PERSON", "With approval on, a file can have one change per person. Send the later month in a second file.");
                 if (e.getId().equals(c.employeeId()) && approval) throw HrException.forbidden("You can't propose a change to your own pay.");
                 List<Map<String, Object>> items = new ArrayList<>();
                 if (explicit) {
@@ -302,15 +318,11 @@ public class HrPayChanges {
                 }
                 String note = cell(f, noteCol);
                 String gradeName = cell(f, gradeCol), structName = cell(f, structCol);
-                String gradeId = gradeName == null ? null : byName(c.org(), PayGrade.class, gradeName, "grade");
+                String gradeId = gradeName == null ? null : gradeName.equalsIgnoreCase("NONE") ? "NONE" : byName(c.org(), PayGrade.class, gradeName, "grade");
                 String structId = structName == null ? null : byName(c.org(), PayStructure.class, structName, "structure");
                 if (structId != null && !items.isEmpty() && explicit) throw HrException.invalid("INVALID_ROW", "Use either a structure or component cells in a row, not both.");
                 Map<String, Object> body = bodyOf(f.get(1), f.get(2), structId != null ? new ArrayList<>() : items, note, gradeId, cell(f, exCol), null);
                 if (structId != null) body.put("structureId", structId);
-                if (gradeId == null && structId == null && gradeCol < 0 && !explicit) {   // carried components keep the grade in force
-                    PayAssignment base = pay.versionInForce(c.org(), e.getId(), YearMonthParse.of(f.get(1)));
-                    if (base != null) { body.put("gradeId", base.getGradeId()); body.put("structureRef", base.getStructureId()); }
-                }
                 PayAssignment a = pay.prepareVersion(c, e.getId(), body);
                 if (approval) refuseIfPending(c.org(), e.getId(), a.getEffectiveFrom().substring(0, 7));
                 ready.add(new Object[]{e.getId(), a});
@@ -321,7 +333,7 @@ public class HrPayChanges {
         try {
             if (approval) {
                 List<PayChange> out = new ArrayList<>();
-                for (Object[] r : ready) out.add(toChange(c, (String) r[0], (PayAssignment) r[1], "IMPORT", batch));
+                for (Object[] r : ready) out.add(toChange(c, (String) r[0], (PayAssignment) r[1], "IMPORT", batch, c.email()));
                 mongo.insertAll(out);
             } else {
                 List<PayAssignment> out = new ArrayList<>();

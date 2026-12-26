@@ -900,4 +900,72 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         calc("2025-03");
         eq(line(slips("2025-03").get(y), "HRA"), "amount", "12000.00");
     }
+
+    @Test void leavingTheGradeBlankKeepsTheGradeInForceAndTakingSomeoneOutOfItNeedsAReason() throws Exception {
+        String x = hire("Ann", "ann.k@corp.test", "2020-01-05");
+        String g1 = grade("G1", "20000", "40000");
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}", 201);
+        String num = numOf(x);
+        // no grade in the request: the one in force still applies, on the pay form path and in every file shape
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"90000\",\"items\":[]}"))).contains("OUTSIDE_GRADE");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,HRA\n" + num + ",2025-04,90000,yes")))).contains("outside grade");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,grade\n" + num + ",2025-04,90000,")))).contains("outside grade");
+        assertThat(versions(x)).isEqualTo(1);
+        // taking them out of the grade is explicit and needs a reason
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"90000\",\"gradeId\":\"NONE\",\"items\":[]}"))).contains("GRADE_REMOVAL_REASON");
+        JsonNode gone = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"90000\",\"gradeId\":\"NONE\",\"gradeException\":\"Moved to management scale\",\"items\":[]}", 201);
+        assertThat(gone.get("gradeRemoved").asBoolean()).isTrue(); assertThat(gone.get("gradeId").isNull()).isTrue();
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"95000\",\"items\":[]}", 201);   // no grade any more, so nothing to check
+        // the approver sees the grade in force beside the proposal
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String y = hire("Bob", "bob.k@corp.test", "2020-01-05");
+        owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}", 201);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        JsonNode prop = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-05\",\"monthlyBasic\":\"35000\",\"items\":[]}", 201);
+        assertThat(prop.get("gradeName").asText()).as("the grade in force is carried").isEqualTo("G1");
+        assertThat(pending().get(0).get("current").get("gradeName").asText()).isEqualTo("G1");
+    }
+
+    @Test void importRulesCoverRowsThatShiftColumnsDuplicatePeopleAndAFileBiggerThanTheListCanShow() throws Exception {
+        String x = hire("Ann", "ann.f@corp.test", "2020-01-05"), y = hire("Bob", "bob.f@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]"); assign(y, "2025-01", "40000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        // an unquoted comma in a note would shift cells: refused, not misread
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,note,Transport\n" + numOf(x) + ",2025-06,31000,joined, fast,1000")))).contains("more cells than the header");
+        // a client can't dress a version up as copied from a structure
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        String sid = owner(post(BASE + "/payroll/structures"), "{\"name\":\"Engineer\",\"items\":[]}", 201).get("id").asText();
+        JsonNode p = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"31000\",\"structureRef\":\"" + sid + "\",\"items\":[]}", 201);
+        assertThat(p.get("structureName").isNull()).isTrue();
+        owner(post(BASE + "/payroll/pay-changes/" + p.get("id").asText() + "/withdraw"), null, 200);
+        // one change per person per file when approval is on
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(numOf(x) + ",2025-06,31000\n" + numOf(x) + ",2025-07,32000")))).contains("one change per person");
+        assertThat(pending()).isEmpty();
+        // a file of 305: the list reports the real count and the file view returns every row
+        for (int i = 0; i < 305; i++) mongoTemplate.insert(new org.bson.Document("_id", "f" + i).append("organizationId", workspaceId).append("employeeId", x).append("effectiveMonth", "2031-01").append("status", "PENDING").append("batchId", "big").append("proposedBy", "z@z.test").append("proposedAt", new Date()).append("items", List.of()), "pay_changes");
+        JsonNode all = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200);
+        assertThat(all.get("changes")).hasSize(300);
+        JsonNode file = all.get("files").get(0); assertThat(file.get("batchId").asText()).isEqualTo("big"); assertThat(file.get("count").asInt()).isEqualTo(305);
+        assertThat(owner(get(BASE + "/payroll/pay-changes?status=PENDING&batchId=big"), null, 200).get("changes")).hasSize(305);
+    }
+
+    @Test void anInterruptedApplyShowsAsWaitingAndAFileApprovalNamesPeopleNotIds() throws Exception {
+        String x = hire("Ann", "ann.w@corp.test", "2020-01-05"), y = hire("Bob", "bob.w@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]"); assign(y, "2025-01", "40000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), q(numOf(x) + ",2025-06,31000\n" + numOf(y) + ",2025-06,41000"), 200);
+        String batch = imp.get("batchId").asText();
+        JsonNode rows = pending();
+        String stuck = rows.get(0).get("id").asText();
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(stuck)), new org.springframework.data.mongodb.core.query.Update().set("status", "APPLYING").set("decidedBy", memberEmail).set("decidedAt", new Date(0)), "pay_changes");
+        assertThat(pending()).as("an interrupted apply still shows").hasSize(2);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(numOf(x) + ",2025-06,1")))).as("and still blocks a duplicate").contains("already waiting");
+        JsonNode done = json(call(post(BASE + "/payroll/pay-changes/batches/" + batch + "/approve"), memberToken(), workspaceId, null));
+        assertThat(done.get("applied").asInt()).isEqualTo(2);
+        // the proposer's own file approval fails per person, by name
+        JsonNode imp2 = owner(post(BASE + "/payroll/pay-changes/import"), q(numOf(x) + ",2025-07,32000"), 200);
+        String msg = raw(call(post(BASE + "/payroll/pay-changes/batches/" + imp2.get("batchId").asText() + "/approve"), ownerToken(), workspaceId, null));
+        assertThat(msg).contains("Ann T").contains("proposed this change").doesNotContain(x);
+    }
 }

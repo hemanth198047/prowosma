@@ -248,7 +248,7 @@ public class HrPayroll {
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
         List<Map<String, Object>> items = new ArrayList<>();
         for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
-        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException());
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException()); m.put("gradeRemoved", a.isGradeRemoved());
         return m;
     }
 
@@ -286,14 +286,23 @@ public class HrPayroll {
             if (gradeId == null) gradeId = st.getGradeId();
         } else if (ref != null && !mongo.exists(Query.query(org(c.org()).and("_id").is(ref)), PayStructure.class)) ref = null;
         a.setStructureId(ref);
-        if (gradeId != null) {
+        boolean remove = "NONE".equalsIgnoreCase(gradeId), carried = false;
+        if (gradeId == null) {   // nothing chosen: the grade the person is in keeps applying, so a graded person can't be paid outside it by leaving the field blank
+            PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
+            if (inForce != null && inForce.getGradeId() != null) { gradeId = inForce.getGradeId(); carried = true; }
+        }
+        if (remove) {
+            String why = text(b.get("gradeException"));
+            if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("GRADE_REMOVAL_REASON", "Taking someone out of their grade needs a reason of 3 to 300 characters.");
+            a.setGradeRemoved(true); a.setGradeException(why);
+        } else if (gradeId != null) {
             PayGrade g = mongo.findOne(Query.query(org(c.org()).and("_id").is(gradeId)), PayGrade.class);
             if (g == null) throw HrException.invalid("GRADE_NOT_FOUND", "That salary grade doesn't exist.");
-            if (!g.isActive()) throw HrException.invalid("GRADE_INACTIVE", "Grade \"" + g.getName() + "\" is switched off.");
+            if (!g.isActive() && !carried) throw HrException.invalid("GRADE_INACTIVE", "Grade \"" + g.getName() + "\" is switched off.");
             a.setGradeId(gradeId);
             if (a.getMonthlyBasic().compareTo(g.getMinBasic()) < 0 || a.getMonthlyBasic().compareTo(g.getMaxBasic()) > 0) {
                 String why = text(b.get("gradeException"));
-                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("OUTSIDE_GRADE", "The basic " + a.getMonthlyBasic().toPlainString() + " is outside grade \"" + g.getName() + "\" (" + g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString() + "). Choose another grade, or give the reason in 3 to 300 characters.");
+                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("OUTSIDE_GRADE", "The basic " + a.getMonthlyBasic().toPlainString() + " is outside grade \"" + g.getName() + "\" (" + g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString() + "). Choose another grade, take the person out of their grade, or give the reason in 3 to 300 characters.");
                 a.setGradeException(why);
             }
         }
@@ -369,7 +378,7 @@ public class HrPayroll {
         for (PayAssignment.Item it : latest.getItems()) { Map<String, Object> m = new LinkedHashMap<>(); m.put("componentId", it.getComponentId()); if (it.getAmount() != null) m.put("amount", it.getAmount().toPlainString()); items.add(m); }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("effectiveMonth", ym.toString()); body.put("monthlyBasic", String.valueOf(newBasic)); body.put("items", items); body.put("note", note);
-        body.put("gradeId", gradeId != null ? gradeId : latest.getGradeId()); body.put("gradeException", gradeException); body.put("structureRef", latest.getStructureId());
+        body.put("gradeId", gradeId); body.put("gradeException", gradeException); body.put("structureRef", latest.getStructureId());
         return body;
     }
 

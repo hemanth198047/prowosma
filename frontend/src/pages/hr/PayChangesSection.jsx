@@ -7,16 +7,18 @@ const say = (x, fallback) => x?.response?.data?.message || fallback;
 export default function PayChangesSection({ approvalOn, onApplied, refreshKey }) {
   const [rows, setRows] = useState([]);
   const [cut, setCut] = useState({ total: 0, truncated: false });
+  const [files, setFiles] = useState([]);
+  const [reviewing, setReviewing] = useState("");
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => getPayChanges("PENDING").then((r) => {
+  const load = useCallback(() => getPayChanges("PENDING", reviewing || undefined).then((r) => {
     const list = Array.isArray(r) ? r : Array.isArray(r?.changes) ? r.changes : [];
     setRows(list); setCut({ total: r?.total ?? list.length, truncated: !!r?.truncated });
-  }).catch(() => { setRows([]); setCut({ total: 0, truncated: false }); }), []);
+    setFiles(Array.isArray(r?.files) ? r.files : []);
+  }).catch(() => { setRows([]); setFiles([]); setCut({ total: 0, truncated: false }); }), [reviewing]);
   useEffect(() => { load(); }, [load, refreshKey]);
-  const batches = [...new Set(rows.filter((r) => r.batchId).map((r) => r.batchId))];
   const money = (b) => (b == null ? "none" : b);
   const lines = (items) => (items || []).map((i) => `${i.name}${i.amount != null ? ` ${i.amount}` : i.percent ? ` ${i.percent}%` : ""}`).join(", ") || "no components";
 
@@ -27,7 +29,7 @@ export default function PayChangesSection({ approvalOn, onApplied, refreshKey })
   }
   async function batchApprove(id) {
     setError(""); setOk(""); setBusy(true);
-    try { const r = await approvePayChangeBatch(id); setOk(`${r.applied} applied, ${r.failed} left waiting.${r.messages?.length ? " " + r.messages.join(" | ") : ""}`); await load(); onApplied?.(); }
+    try { const r = await approvePayChangeBatch(id); setOk(`${r.applied} applied, ${r.failed} left waiting.${r.messages?.length ? " " + r.messages.join(" | ") : ""}`); if (!r.failed) setReviewing(""); await load(); onApplied?.(); }
     catch (x) { setError(say(x, "That didn't work.")); } finally { setBusy(false); }
   }
   async function batchReject(id) {
@@ -54,15 +56,17 @@ export default function PayChangesSection({ approvalOn, onApplied, refreshKey })
       {!approvalOn && <p className="muted">Approval is off, so pay versions apply as soon as they are saved. Turn on "pay changes need a second approver" in settings to require it.</p>}
       {error && <p role="alert" className="crm-error">{error}</p>}
       {ok && <p role="status">{ok}</p>}
-      {batches.map((id) => <p key={id}>File of {rows.filter((r) => r.batchId === id).length} change(s):{" "}
-        <button className="btn" type="button" disabled={busy} onClick={() => batchApprove(id)}>Approve whole file</button>{" "}
-        <button className="btn" type="button" disabled={busy} onClick={() => batchReject(id)}>Reject whole file</button></p>)}
+      {!reviewing && files.map((f) => <p key={f.batchId}>A file of {f.count} change(s) is waiting. <button className="btn" type="button" onClick={() => setReviewing(f.batchId)}>Review this file</button></p>)}
+      {reviewing && <p>Reviewing one file of {cut.total} change(s). Check the rows below, then decide the whole file.{" "}
+        <button className="btn" type="button" disabled={busy} onClick={() => batchApprove(reviewing)}>Approve whole file</button>{" "}
+        <button className="btn" type="button" disabled={busy} onClick={() => batchReject(reviewing)}>Reject whole file</button>{" "}
+        <button className="btn" type="button" onClick={() => setReviewing("")}>Back to all changes</button></p>}
       {cut.truncated && <p role="status" className="muted">Showing {rows.length} of {cut.total} waiting changes. Decide these, then reload to see the rest.</p>}
       {rows.length === 0 ? <p className="muted">Nothing is waiting.</p> :
         <table className="crm-table"><thead><tr><th>Person</th><th>From</th><th>Now</th><th>Proposed</th><th>Proposed by</th><th /></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.id}><td>{r.employeeName}</td><td>{r.effectiveMonth}</td>
-            <td>{r.current ? `${money(r.current.monthlyBasic)}; ${lines(r.current.items)}` : "no pay yet"}</td>
-            <td>{money(r.monthlyBasic)}; {lines(r.items)}{r.structureName ? ` (from structure ${r.structureName})` : ""}{r.gradeName ? ` Grade ${r.gradeName} (${r.gradeRange}).` : ""}{r.gradeException ? ` Outside the grade: ${r.gradeException}.` : ""}{r.currentChanged && <span role="note" className="crm-error"> Pay changed since this was proposed. Reject it and propose again.</span>}{r.note ? ` (${r.note})` : ""}</td><td>{r.proposedBy}</td>
+            <td>{r.current ? `${money(r.current.monthlyBasic)}; ${lines(r.current.items)}${r.current.gradeName ? `; grade ${r.current.gradeName}` : ""}` : "no pay yet"}</td>
+            <td>{money(r.monthlyBasic)}; {lines(r.items)}{r.structureName ? ` (from structure ${r.structureName})` : ""}{r.gradeName ? ` Grade ${r.gradeName} (${r.gradeRange}).` : ""}{r.gradeRemoved ? ` Taken out of their grade: ${r.gradeException}.` : r.gradeException ? ` Outside the grade: ${r.gradeException}.` : ""}{r.currentChanged && <span role="note" className="crm-error"> Pay changed since this was proposed. Reject it and propose again.</span>}{r.note ? ` (${r.note})` : ""}</td><td>{r.proposedBy}</td>
             <td><button className="btn" type="button" disabled={busy} onClick={() => run(() => approvePayChange(r.id), "Change approved and applied.")}>Approve</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => reject(r)}>Reject</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => run(() => withdrawPayChange(r.id), "Change withdrawn.")}>Withdraw</button></td></tr>)}</tbody></table>}

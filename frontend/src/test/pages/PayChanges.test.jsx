@@ -66,14 +66,21 @@ describe("Pay changes", () => {
     render(<PayChangesSection approvalOn />);
     expect(await screen.findByText(/Pay changed since this was proposed/)).toBeTruthy();
   });
-  it("says when the list is cut and decides a whole file at once", async () => {
-    api.getPayChanges.mockResolvedValue({ changes: [{ ...row, batchId: "b1" }], total: 301, truncated: true });
-    api.approvePayChangeBatch.mockResolvedValue({ applied: 1, failed: 0, messages: [] });
+  it("shows the real size of a file, reviews all its rows first, then decides the whole file", async () => {
+    api.getPayChanges.mockImplementation((status, batch) => Promise.resolve(batch
+      ? { changes: [{ ...row, batchId: "b1" }], total: 305, truncated: false, files: [{ batchId: "b1", count: 305 }] }
+      : { changes: [{ ...row, batchId: "b1" }], total: 305, truncated: true, files: [{ batchId: "b1", count: 305 }] }));
+    api.approvePayChangeBatch.mockResolvedValue({ applied: 305, failed: 0, messages: [] });
     render(<PayChangesSection approvalOn />);
-    expect(await screen.findByText(/Showing 1 of 301/)).toBeTruthy();
+    expect(await screen.findByText(/A file of 305 change\(s\) is waiting/)).toBeTruthy();
+    expect(screen.getByText(/Showing 1 of 305/)).toBeTruthy();
+    expect(screen.queryByText("Approve whole file")).toBeNull();
+    fireEvent.click(screen.getByText("Review this file"));
+    expect(await screen.findByText(/Reviewing one file of 305/)).toBeTruthy();
+    expect(api.getPayChanges).toHaveBeenCalledWith("PENDING", "b1");
     fireEvent.click(screen.getByText("Approve whole file"));
     await waitFor(() => expect(api.approvePayChangeBatch).toHaveBeenCalledWith("b1"));
-    expect(await screen.findByText(/1 applied, 0 left waiting/)).toBeTruthy();
+    expect(await screen.findByText(/305 applied, 0 left waiting/)).toBeTruthy();
   });
   it("reloads when told a pay version was just sent for approval", async () => {
     const { rerender } = render(<PayChangesSection approvalOn refreshKey={1} />);
@@ -91,5 +98,14 @@ describe("Pay changes with grades", () => {
     expect(await screen.findByText(/Grade G1 \(20000.00 to 40000.00\)/)).toBeTruthy();
     expect(screen.getByText(/Outside the grade: Market/)).toBeTruthy();
     expect(screen.getByText(/from structure Engineer/)).toBeTruthy();
+  });
+});
+
+describe("Pay changes, grade removal", () => {
+  it("shows the grade in force beside the proposal and a removal with its reason", async () => {
+    api.getPayChanges.mockResolvedValue({ changes: [{ ...row, current: { monthlyBasic: "30000", items: [], gradeName: "G1" }, gradeRemoved: true, gradeException: "Management scale" }], total: 1, truncated: false });
+    render(<PayChangesSection approvalOn />);
+    expect(await screen.findByText(/30000; no components; grade G1/)).toBeTruthy();
+    expect(screen.getByText(/Taken out of their grade: Management scale/)).toBeTruthy();
   });
 });

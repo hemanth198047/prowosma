@@ -3,7 +3,7 @@ import { render, within, screen, waitFor, fireEvent } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  getPayGrades: vi.fn(), getPayStructures: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -119,6 +119,23 @@ describe("Payroll", () => {
     fireEvent.change(screen.getByLabelText("Reason if outside the grade"), { target: { value: "Retention" } });
     fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
     await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "60000.00", structureId: "s1", gradeId: "g1", gradeException: "Retention" }));
+  });
+
+  it("prefills the grade in force, drops the last person's choices when the person changes, and sets whether an earning is taxable", async () => {
+    api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }]);
+    api.getPayAssignments.mockImplementation((id) => Promise.resolve(id === "e1" ? [{ id: "v", effectiveFrom: "2025-01-01", monthlyBasic: "30000", items: [], gradeId: "g1", createdBy: "a" }] : []));
+    api.savePayComponent.mockResolvedValue({});
+    api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }, { id: "e2", firstName: "Ben", lastName: "Roy" }], total: 2 });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe("g1"));
+    fireEvent.change(screen.getByLabelText("Reason if outside the grade"), { target: { value: "Retention" } });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e2" } });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe(""));
+    expect(screen.queryByLabelText("Reason if outside the grade")).toBeNull();
+    fireEvent.click(screen.getByLabelText("HRA counts for income tax"));
+    await waitFor(() => expect(api.savePayComponent).toHaveBeenCalledWith("c1", { taxable: false }));
   });
 
   it("saves a new pay version with the chosen components, and grants access only for workspace admins", async () => {

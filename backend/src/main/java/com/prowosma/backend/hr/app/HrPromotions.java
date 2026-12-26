@@ -214,7 +214,7 @@ public class HrPromotions {
         }
         Update u = new Update().set("status", "APPLIED").set("appliedAt", Instant.now()).set("promotionId", String.valueOf(done.get("id")));
         if (claimed.getNewMonthlyBasic() != null) {
-            try { Map<String, Object> rev = payChanges.reviseBasic(c, claimed.getEmployeeId(), claimed.getPayEffectiveMonth(), claimed.getNewMonthlyBasic(), "Promotion " + done.get("id"), claimed.getPayGradeId(), claimed.getPayGradeException()); u.set("payNote", Boolean.TRUE.equals(rev.get("pending")) ? "The new pay from " + claimed.getPayEffectiveMonth() + " is waiting for a second payroll administrator to approve it under Payroll, pay changes." : "New pay applied from " + claimed.getPayEffectiveMonth() + ".");
+            try { Map<String, Object> rev = payChanges.reviseBasic(c, claimed.getEmployeeId(), claimed.getPayEffectiveMonth(), claimed.getNewMonthlyBasic(), "Promotion " + done.get("id"), claimed.getPayGradeId(), claimed.getPayGradeException(), claimed.getDecidedBy()); u.set("payNote", Boolean.TRUE.equals(rev.get("pending")) ? "The new pay from " + claimed.getPayEffectiveMonth() + " is waiting for a second payroll administrator to approve it under Payroll, pay changes." : "New pay applied from " + claimed.getPayEffectiveMonth() + ".");
             } catch (RuntimeException ex) { u.set("payNote", "The role changed but the pay revision was not applied: " + (ex instanceof HrException ? ex.getMessage() : "it failed") + " Revise pay in payroll."); }
         }
         mongo.updateFirst(Query.query(Criteria.where("_id").is(claimed.getId())), u, HrPromotionProposal.class);

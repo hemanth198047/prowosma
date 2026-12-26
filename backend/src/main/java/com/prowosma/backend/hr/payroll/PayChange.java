@@ -29,6 +29,8 @@ public class PayChange {
     private String gradeId;
     private String structureId;
     private String gradeException;
+    /** True when the person was taken out of their grade; gradeException then holds the reason. */
+    private boolean gradeRemoved;
     private String proposedBy;
     private Instant proposedAt;
     private String decidedBy;
