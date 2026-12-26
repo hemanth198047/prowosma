@@ -808,6 +808,10 @@ public class HrPayroll {
         if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setName("Overtime " + hours.stripTrailingZeros().toPlainString() + " h at " + mult.stripTrailingZeros().toPlainString() + "x");
         a.setAmount(amount); a.setNote("monthly basic " + pa.getMonthlyBasic().toPlainString() + " / " + s.getStandardMonthlyHours().stripTrailingZeros().toPlainString() + " standard hours"); a.setArrearsKey("overtime"); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        if (settings(c.org()).isRequireOneOffApproval()) {
+            if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't add overtime to your own pay while approval is on.");
+            a.setStatus("PENDING");
+        }
         mongo.insert(a);
         return adjView(a);
     }
@@ -1521,9 +1525,15 @@ public class HrPayroll {
             if (raw.isBlank()) continue;
             String[] f = raw.split(",", hdr == null && !(data == 0 && raw.toLowerCase(Locale.ROOT).startsWith("employeenumber")) ? 6 : -1); for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
             if (data == 0 && f[0].equalsIgnoreCase("employeeNumber")) {
-                // A header naming "category" and/or "taxable" switches to named columns (the note must then have no commas).
                 java.util.List<String> names = new ArrayList<>(); for (String h : f) names.add(h.toLowerCase(Locale.ROOT));
-                if (names.contains("category") || names.contains("taxable")) hdr = names;
+                java.util.List<String> first = java.util.List.of("employeenumber", "month", "kind", "name", "amount");
+                boolean legacy = names.equals(first) || names.equals(java.util.List.of("employeenumber", "month", "kind", "name", "amount", "note"));
+                if (!legacy) {
+                    boolean ok = names.size() >= 5 && names.subList(0, 5).equals(first) && new java.util.HashSet<>(names).size() == names.size();
+                    for (String h : names.subList(Math.min(5, names.size()), names.size())) if (!java.util.Set.of("category", "taxable", "note").contains(h)) ok = false;
+                    if (!ok) throw HrException.invalid("INVALID_HEADER", "Row " + rowNo + ": the header must start employeeNumber,month,kind,name,amount and may then add category, taxable and note, each once. Nothing was saved.");
+                    hdr = names;
+                }
                 continue;
             }
             if (++data > 500) throw HrException.invalid("TOO_MANY_ROWS", "Import at most 500 rows at a time.");
@@ -1545,7 +1555,7 @@ public class HrPayroll {
         if (data == 0) throw HrException.invalid("EMPTY_FILE", "Paste at least one row.");
         if (!errors.isEmpty()) throw HrException.invalid("IMPORT_REJECTED", "Nothing was saved. " + String.join(" | ", errors.subList(0, Math.min(errors.size(), 10))) + (errors.size() > 10 ? " | and " + (errors.size() - 10) + " more" : ""));
         mongo.insertAll(ready);
-        return Map.of("imported", ready.size());
+        return Map.of("imported", ready.size(), "pendingApproval", settings(c.org()).isRequireOneOffApproval());
     }
 
     private PayAdjustment buildAdjustment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
@@ -1604,6 +1614,19 @@ public class HrPayroll {
         return decideOneOff(c, a, "APPROVED", null);
     }
 
+    /** Approves exactly the listed one-offs, each with the single-item checks. Anything refused is reported with the reason; the rest still go through. */
+    public Map<String, Object> approveAdjustments(HrContext.Ctx c, List<?> ids) {
+        requireAdmin(c);
+        if (ids == null || ids.isEmpty() || ids.size() > 500) throw HrException.invalid("INVALID_IDS", "Send between 1 and 500 one-off ids.");
+        int approved = 0; List<Map<String, Object>> skipped = new ArrayList<>();
+        for (Object o : new java.util.LinkedHashSet<>(ids)) {
+            String id = String.valueOf(o);
+            try { approveAdjustment(c, id); approved++; }
+            catch (HrException ex) { skipped.add(Map.of("id", id, "reason", String.valueOf(ex.getMessage()))); }
+        }
+        return Map.of("approved", approved, "skipped", skipped);
+    }
+
     public Map<String, Object> rejectAdjustment(HrContext.Ctx c, String id, String reason) {
         PayAdjustment a = waitingOneOff(c, id);
         String r = reason == null ? "" : reason.trim();
@@ -1617,6 +1640,7 @@ public class HrPayroll {
         if (a == null) throw HrException.notFound("adjustment");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("encash:")) throw HrException.conflict("USE_REVERSE", "This earning is a leave pay-out. Reverse the pay-out instead so the days go back to the balance.");
         requireOpenMonth(c, a.getMonth());
+        if (settings(c.org()).isRequireOneOffApproval() && a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay while approval is on.");
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
         return adjView(done != null ? done : a);
     }

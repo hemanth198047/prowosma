@@ -81,7 +81,7 @@ public class HrOvertimeFromAttendance {
 
     /** Overtime entered by hand for the month and still counting: it would be paid on top of an approval from attendance. */
     private long manualOvertime(String org, String emp, YearMonth m, HrOvertimeApproval mine) {
-        Criteria cr = org(org).and("employeeId").is(emp).and("month").is(m.toString()).and("arrearsKey").is("overtime").and("voided").is(false);
+        Criteria cr = org(org).and("employeeId").is(emp).and("month").is(m.toString()).and("arrearsKey").is("overtime").and("voided").is(false).and("status").ne("REJECTED");
         if (mine != null && !mine.getAdjustmentIds().isEmpty()) cr = cr.and("_id").nin(mine.getAdjustmentIds());
         return mongo.count(Query.query(cr), PayAdjustment.class);
     }

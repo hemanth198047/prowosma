@@ -1437,10 +1437,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "code only, not tested | HrPayrollApiTest import test and OneOffImport.test.jsx passed 2026-12-24 (in-memory Mongo; never viewed in a browser)",
-      "limitations": "One-off earnings and deductions per person and month (voidable, locked after approval, stale-run guard). no approval workflow, no tax treatment (taxable flag not stored). Bulk CSV import added 2026-12-24 (employeeNumber,month,kind,name,amount[,note]; all or nothing; up to 500 rows; same checks as one at a time; duplicate rows in a file refused)."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPayrollApiTest (41), StatutoryPayrollApiTest (16), Payroll.test.jsx and OneOffImport.test.jsx passed 2026-12-26 (in-memory Mongo, jsdom; never viewed in a browser); full suites pending at end of batch",
+      "limitations": "One-off earnings and deductions per person and month, voidable, locked after approval, stale-run guard. Each earning has a type (incentive, bonus, commission or other) and a stored taxable flag that feeds the professional-tax and income-tax base. Optional approval (setting, only a workspace admin can change it): manual one-offs, hand-typed overtime and CSV rows wait as PENDING and reach no payslip until another payroll administrator approves; adder cannot approve their own; nobody can add, approve or void on their own pay; reject needs a reason; bulk approve takes the explicit ids shown; a month with waiting items cannot be approved. CSV import (employeeNumber,month,kind,name,amount[,note], or a validated header adding category, taxable, note; all or nothing; up to 500 rows). NOT DONE: commission is a label only, nothing is calculated from sales or targets; one administrator can still void another person's approved one-off (recorded as voidedBy); bonus rules (statutory bonus) are other rows; income-tax treatment of a taxable one-off rests on the existing TDS projection, not verified against an official source (KI-114 related)."
     },
     {
       "id": "PAY-010",

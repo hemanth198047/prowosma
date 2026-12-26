@@ -1043,15 +1043,72 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(rej.get("status").asText()).isEqualTo("REJECTED"); assertThat(rej.get("decisionNote").asText()).isEqualTo("Not agreed");
         calc(M);
         JsonNode s = slips(M).get(a);
-        eq(s, "gross", s.get("gross").decimalValue().toPlainString()); assertThat(line(s, "Spot bonus").get("amount").decimalValue()).isEqualByComparingTo("5000.00");
+        eq(s, "gross", "35000.00"); assertThat(line(s, "Spot bonus").get("amount").decimalValue()).isEqualByComparingTo("5000.00");
         for (JsonNode l : s.get("lines")) assertThat(l.get("name").asText()).isNotEqualTo("Extra");
         // approving a decided one-off after a calculation makes the run stale; a waiting one blocks approval
         JsonNode three = owner(post(url), body.replace("Spot bonus", "Late"), 201);
         assertThat(raw(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null))).contains("ONEOFFS_PENDING");
         asMember(post(BASE + "/payroll/adjustments/" + three.get("id").asText() + "/approve"), null);
         assertThat(raw(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null))).contains("STALE_RUN");
-        // another workspace cannot touch it
-        assertThat(status(call(post(BASE + "/payroll/adjustments/" + id + "/void"), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404);
+        // another workspace cannot touch it, whatever the action
+        JsonNode four = owner(post(url), body.replace("Spot bonus", "Other ws"), 201);
+        for (String act : new String[]{"/void", "/approve"}) assertThat(status(call(post(BASE + "/payroll/adjustments/" + four.get("id").asText() + act), otherOwnerToken(), otherWorkspaceId, null))).as(act).isIn(403, 404);
+        assertThat(status(call(post(BASE + "/payroll/adjustments/" + four.get("id").asText() + "/reject"), otherOwnerToken(), otherWorkspaceId, "{\"reason\":\"x\"}"))).isIn(403, 404);
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).toString()).contains("Other ws");
+    }
+
+    @Test void manualOvertimeAndImportedRowsAlsoWaitAndOneAdministratorCannotVoidOrApproveTheirOwn() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "30000.00", "[]");
+        assign(me, "2025-01", "30000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true,\"standardMonthlyHours\":\"160\",\"requireSeparateApprover\":false}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        // hand-typed overtime waits like any other one-off, and cannot be put on your own pay
+        JsonNode ot = owner(post(BASE + "/payroll/employees/" + a + "/overtime"), "{\"month\":\"" + M + "\",\"hours\":\"4\",\"multiplier\":\"1.5\"}", 201);
+        assertThat(ot.get("status").asText()).isEqualTo("PENDING");
+        assertThat(status(asMember(post(BASE + "/payroll/employees/" + me + "/overtime"), "{\"month\":\"" + M + "\",\"hours\":\"4\",\"multiplier\":\"1.5\"}"))).isEqualTo(403);
+        // CSV rows land as waiting, and a row for the administrator's own pay stops the whole file
+        String num = owner(get(BASE + "/employees/" + a), null, 200).path("employeeNumber").asText();
+        String myNum = owner(get(BASE + "/employees/" + me), null, 200).path("employeeNumber").asText();
+        String imp = BASE + "/payroll/adjustments/import";
+        String good = "employeeNumber,month,kind,name,amount,category\n" + num + "," + M + ",EARNING,Diwali,1000.00,BONUS\n" + num + "," + M + ",DEDUCTION,Recovery,200.00,\n";
+        assertThat(status(asMember(post(imp), om.writeValueAsString(Map.of("csv", good.replace(num, myNum)))))).isEqualTo(400);
+        JsonNode done = json(asMember(post(imp), om.writeValueAsString(Map.of("csv", good))));
+        assertThat(done.get("imported").asInt()).isEqualTo(2); assertThat(done.get("pendingApproval").asBoolean()).isTrue();
+        List<String> ids = new ArrayList<>();
+        for (JsonNode x : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) { assertThat(x.get("status").asText()).isEqualTo("PENDING"); ids.add(x.get("id").asText()); }
+        assertThat(ids).hasSize(3);
+        calc(M);
+        for (JsonNode l : slips(M).get(a).get("lines")) assertThat(l.get("name").asText()).doesNotContain("Overtime").isNotEqualTo("Diwali");
+        // approve exactly these; the adder's own are skipped with a reason and the rest go through
+        JsonNode mine = json(call(post(BASE + "/payroll/adjustments/approve"), ownerToken(), workspaceId, om.writeValueAsString(Map.of("ids", ids))));
+        assertThat(mine.get("approved").asInt()).isEqualTo(2);                                  // the member added the two CSV rows; the owner's own overtime is skipped
+        assertThat(mine.get("skipped")).hasSize(1);
+        assertThat(mine.get("skipped").get(0).get("reason").asText()).contains("another payroll administrator");
+        JsonNode rest = json(asMember(post(BASE + "/payroll/adjustments/approve"), om.writeValueAsString(Map.of("ids", ids))));
+        assertThat(rest.get("approved").asInt()).isEqualTo(1); assertThat(rest.get("skipped")).hasSize(2);
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/approve"), "{\"ids\":[]}"))).isEqualTo(400);
+        // an approved item on your own pay cannot be voided by you; someone else can still void it
+        String ownId = owner(post(BASE + "/payroll/employees/" + me + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"DEDUCTION\",\"name\":\"Advance\",\"amount\":\"500.00\"}", 201).get("id").asText();
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + ownId + "/approve"), null))).isEqualTo(403);
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":false}", 200);
+        String free = owner(post(BASE + "/payroll/employees/" + me + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"DEDUCTION\",\"name\":\"Free\",\"amount\":\"5.00\"}", 201).get("id").asText();
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + free + "/void"), null))).isEqualTo(403);
+        owner(post(BASE + "/payroll/adjustments/" + free + "/void"), null, 200);
+    }
+
+    @Test void aMisspeltOrIncompleteCsvHeaderRejectsTheFileInsteadOfChangingTaxTreatment() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        String num = owner(get(BASE + "/employees/" + a), null, 200).path("employeeNumber").asText();
+        String imp = BASE + "/payroll/adjustments/import";
+        String row = num + "," + M + ",EARNING,Gift,100.00,BONUS,false\n";
+        for (String head : new String[]{"employeeNumber,month,kind,name,amount,category,taxible", "employeeNumber,month,kind,amount,name,category,taxable", "employeeNumber,month,kind,name,amount,category,category", "employeeNumber,month,kind,name"}) {
+            String msg = raw(call(post(imp), ownerToken(), workspaceId, om.writeValueAsString(Map.of("csv", head + "\n" + row))));
+            assertThat(msg).as(head).contains("INVALID_HEADER");
+        }
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).isEmpty();
+        assertThat(owner(post(imp), om.writeValueAsString(Map.of("csv", "employeeNumber,month,kind,name,amount,category,taxable\n" + row)), 200).get("imported").asInt()).isEqualTo(1);
     }
 
     @Test void oneOffsAreAddedStraightAwayWhenApprovalIsOff() throws Exception {

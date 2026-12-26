@@ -3,7 +3,7 @@ import { render, within, screen, waitFor, fireEvent } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  approvePayAdjustment: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  approvePayAdjustment: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -266,6 +266,20 @@ describe("Payroll", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reject Spot bonus" }));
     await waitFor(() => expect(api.rejectPayAdjustment).toHaveBeenCalledWith("j1", "Not agreed"));
     prompt.mockRestore();
+  });
+
+  it("approves every waiting one-off shown in one go and reports the ones that were skipped", async () => {
+    api.approvePayAdjustments.mockResolvedValue({ approved: 1, skipped: [{ id: "j2", reason: "You added this one-off" }] });
+    api.getPayAdjustments.mockResolvedValue([
+      { id: "j1", employeeId: "e1", name: "Spot bonus", kind: "EARNING", amount: "5.00", voided: false, status: "PENDING", createdBy: "a@x.test", note: "good work" },
+      { id: "j2", employeeId: "e1", name: "Mine", kind: "EARNING", amount: "1.00", voided: false, status: "PENDING", createdBy: "p@x.test" },
+      { id: "j3", employeeId: "e1", name: "Gone", kind: "EARNING", amount: "1.00", voided: true, status: "PENDING" }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(/added by a@x.test: good work/)).toBeTruthy();
+    expect(screen.getAllByText("Waiting for approval")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /Approve all waiting \(2\)/ }));
+    await waitFor(() => expect(api.approvePayAdjustments).toHaveBeenCalledWith(["j1", "j2"]));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(expect.stringContaining("1 skipped"), "error"));
   });
 
   it("records a loan for the chosen person, and defers or cancels an active one", async () => {

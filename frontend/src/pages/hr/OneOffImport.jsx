@@ -9,7 +9,7 @@ export default function OneOffImport({ onDone }) {
   const [busy, setBusy] = useState(false);
   async function submit(e) {
     e.preventDefault(); setError(""); setOk(""); setBusy(true);
-    try { const r = await importPayAdjustments({ csv }); setOk(`${r.imported} one-off(s) added. Recalculate to include them.`); setCsv(""); onDone?.(); }
+    try { const r = await importPayAdjustments({ csv }); setOk(r.pendingApproval ? `${r.imported} one-off(s) added. They count once another payroll administrator approves them.` : `${r.imported} one-off(s) added. Recalculate to include them.`); setCsv(""); onDone?.(); }
     catch (x) { setError(x?.response?.data?.message || "The file wasn't imported."); } finally { setBusy(false); }
   }
   return (

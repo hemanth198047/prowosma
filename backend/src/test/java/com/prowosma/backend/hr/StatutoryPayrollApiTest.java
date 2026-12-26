@@ -354,4 +354,22 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(post(imp), ownerToken(), workspaceId, om.writeValueAsString(Map.of("csv", wrongWidth))))).contains("IMPORT_REJECTED").contains("columns");
         assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).hasSize(2);
     }
+
+    @Test void aOneOffMarkedNotTaxableIsLeftOutOfIncomeTaxToo() throws Exception {
+        accounts();
+        flags("{\"tdsOn\":true}");
+        profile(emp, false, false, "", "NONE");
+        String ben = hire("Ben", "ben@corp.test", "2025-12-01");
+        assign(ben, M, "100000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"100000.00\"}]");
+        profile(ben, false, false, "", "NEW");
+        rule("TDS_SLABS", "IN", "2025-04", null, TDS);
+        String url = BASE + "/payroll/employees/" + ben + "/adjustments";
+        String free = owner(post(url), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Voucher\",\"amount\":\"500000.00\",\"taxable\":false}", 201).get("id").asText();
+        calc(M);
+        eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");                // same tax as without it
+        owner(post(BASE + "/payroll/adjustments/" + free + "/void"), null, 200);
+        owner(post(url), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Bonus\",\"amount\":\"500000.00\"}", 201);
+        calc(M);
+        assertThat(line(slips(M).get(ben), "Income tax (TDS)").get("amount").decimalValue()).isGreaterThan(new BigDecimal("4225.00"));
+    }
 }
