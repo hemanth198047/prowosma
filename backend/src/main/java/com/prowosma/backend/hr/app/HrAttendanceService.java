@@ -385,7 +385,7 @@ public class HrAttendanceService {
             String st;
             if (a != null && a.getCheckIn() != null) {
                 st = a.getLateMinutes() > 0 && working ? "LATE" : "PRESENT"; present++; if (a.getLateMinutes() > 0 && working) late++; worked += a.getWorkedMinutes();
-                row.put("workedMinutes", a.getWorkedMinutes()); if (a.getCheckOut() == null) row.put("open", true);
+                row.put("workedMinutes", a.getWorkedMinutes()); row.put("lateMinutes", a.getLateMinutes()); row.put("open", a.getCheckOut() == null && d.isBefore(todayUtc.minusDays(1)));
                 if (working) {
                     row.put("dayType", a.getDayType()); row.put("earlyLeaveMinutes", a.getEarlyLeaveMinutes());
                     if (a.getEarlyLeaveMinutes() > 0) earlyDays++;

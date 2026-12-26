@@ -64,3 +64,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Attendance reaches payroll only through unpaid days HR confirms per person and month (with a reason, never for themselves); the suggestion counts absent and short days as 1 and half days as 0.5. Payroll adds confirmed days to unpaid leave; changes are refused once payroll for that month or a later one is approved.
 - A rotation is a cycle of shifts counted from an anchor date, also backwards before it; assignments stay effective-dated.
 - Geo and device capture was left out on purpose: it needs a privacy and consent decision from the user.
+
+## 2026-12-26 HR-016 review fixes
+- Attendance only suggests unpaid days; HR confirms. A holiday or day off never counts. Approved half-day leave covers one half of that day; a full-day leave suggests nothing.
+- A confirmation records what attendance suggested at the time and is flagged when it later differs. Zero confirmations are stored, so payroll can refuse approval of a run calculated before any later confirmation (same STALE_RUN pattern as adjustments).
+- An assigned rotation's pattern is frozen (rename and deactivate only), because the pattern is resolved by date and an edit would rewrite past days.

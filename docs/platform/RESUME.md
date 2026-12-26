@@ -250,3 +250,11 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests: HrAttendanceRosterApiTest 3, HrPayrollApiTest +1, Roster.test.jsx 6, AttendanceRules.test.jsx 3. Full backend 229 classes / 1,880 tests / 0 failures / 2 skipped (pre-existing). Full frontend 188 files / 1,787 tests / 0 failures. vite build run. In-memory Mongo and jsdom only; no browser run.
 - Open: invoice hotfix to main awaits approval; KI-108, KI-109, KI-111, KI-113.
 - Next: HR-021, then the other PARTIAL rows.
+
+## Checkpoint 2026-12-26 (HR-016 reopened by review, fixed, closed again)
+- Rows closed since the previous report: HR-016 only (closed earlier the same day, reopened on review, now re-closed as IMPLEMENTED_UNVERIFIED). Counts: IMPLEMENTED_UNVERIFIED 71, PARTIAL 64.
+- Fixes: holidays and days off excluded from day-type counts; approved half-day leave covers half a day in the suggestion and check-in is allowed on half-day leave (full-day leave still refuses); confirmations store what attendance suggested and are flagged when it changes; a zero confirmation is kept (not deleted) so payroll approval refuses a run calculated before it (STALE_RUN); month data loaded once (Bulk) so the review list no longer queries per day; truncation reported above 1,000 people; assigned rotations can only be renamed or deactivated (ROTATION_IN_USE); shift edit in the screen, and edits that omit day lengths keep them; My month shows shift names and upcoming days.
+- Tests (in-memory Mongo, jsdom, mocked mail only): full backend 229 classes / 1,885 tests / 0 failures / 2 pre-existing skips; full frontend 188 files / 1,790 tests / 0 failures; vite build OK. Caught on the way: my month rewrite dropped lateMinutes; HrAttendanceApiTest failed in the first full run, fixed and re-run.
+- Not done: geo/device capture, overtime from attendance, old standalone Attendance page unlinked, no browser/real MongoDB/Stripe/load/security run, no screen viewed. Known flaky: RecordMeetingPanel (KI-108).
+- Invoice hotfix to main is NOT pushed; needs the user's yes.
+- Next: HR-021 (grievances and disciplinary: anonymous reports with no reporter identity stored, single-approver separation like payroll's setting).
