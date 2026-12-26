@@ -32,6 +32,8 @@ public class PayAdjustment {
     private String category;
     /** Whether an earning counts toward income tax and the earnings professional tax is worked out on. Stored per one-off. */
     private boolean taxable = true;
+    /** Only for reimbursements: true when the claim category was marked taxable. Absent or false (every older row) means the reimbursement stays out of the tax base. Not the same as {@link #taxable}, which defaults to true for one-offs. */
+    private Boolean reimbursementTaxable;
     /** Null or APPROVED counts; PENDING and REJECTED never reach a payslip. Only manual one-offs wait for approval, and only when the workspace turns it on. */
     private String status;
     private String decidedBy;

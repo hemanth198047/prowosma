@@ -372,4 +372,30 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         calc(M);
         assertThat(line(slips(M).get(ben), "Income tax (TDS)").get("amount").decimalValue()).isGreaterThan(new BigDecimal("4225.00"));
     }
+
+    void reimbursement(Boolean taxableCategory) {
+        com.prowosma.backend.hr.payroll.PayAdjustment a = new com.prowosma.backend.hr.payroll.PayAdjustment();
+        a.setOrganizationId(workspaceId); a.setEmployeeId(emp); a.setMonth(M); a.setKind("EARNING"); a.setName("Reimbursement: Travel"); a.setAmount(new java.math.BigDecimal("1000.00"));
+        a.setReimbursement(true); a.setReimbursementTaxable(taxableCategory); a.setCreatedAt(java.time.Instant.now());
+        mongoTemplate.insert(a);
+    }
+
+    @Test void onlyAReimbursementFromATaxableCategoryEntersTheTaxBase() throws Exception {
+        accounts();
+        flags("{\"ptOn\":true}");
+        profile(emp, false, false, "IN-XX", "NONE");
+        rule("PT", "IN-XX", "2025-01", null, "{\"slab1_from\":\"10000\",\"slab1_amount\":\"100\",\"slab2_from\":\"60500\",\"slab2_amount\":\"200\"}");
+        reimbursement(null);                                    // an older or uncategorised reimbursement (the field is absent)
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "100.00");
+        mongoTemplate.remove(new Query(), "pay_adjustments");
+        reimbursement(false);
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "100.00");
+        mongoTemplate.remove(new Query(), "pay_adjustments");
+        reimbursement(true);                                    // 60,000 + 1,000 reaches the 60,500 slab
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "200.00");
+        eq(slips(M).get(emp), "gross", "61000.00");
+    }
 }

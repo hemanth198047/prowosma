@@ -1482,10 +1482,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrPayrollApiTest claim tests (2), pass; embedded in-memory database, no browser run",
-      "limitations": "Expense claims: employee submits, another payroll administrator approves into an open month (or rejects with a reason, or takes it back); paid in full as a payslip line outside gross for percentage deductions; marked PAID when that month is approved. No receipts/attachments, no policy limits or categories, no tax treatment, no benefits (only reimbursements)."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPayrollApiTest (claims incl. categories, limits, receipts, taxable flag, over-limit race), HrPayrollPostingApiTest (benefit charge, once-per-plan, stale run, journal and reconciliation), StatutoryPayrollApiTest (only taxable-category reimbursements enter the PT base), HrBenefitsApiTest, Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run, no real MongoDB",
+      "limitations": "Claims: payroll administrators define categories (per-claim and monthly-per-person limits, taxable flag, receipt required); while any category is active a claim must use one; limits checked at submission and again at approval; receipts (up to 5, claimant only while undecided, claimant and payroll administrators can open) use HR file storage. A category's taxable flag is a company decision: a reimbursement counts toward professional tax / income tax only when its category is marked taxable (older and uncategorised reimbursements stay out). Benefits: with the new setting 'Charge benefit plan enrolments on payslips' (off by default) each enrolment that covers any part of the month is charged once per plan: employee share as a deduction line, employer share as an employer cost, posted through the payroll journal (employer share shares the deductions-payable account with statutory dues unless an employer-contribution expense account is set) and included in reconciliation. A change to enrolments, plan costs or the setting after calculation makes the run stale. Not built: proration for part months (whole month always charged); an enrolment backdated into an already approved month is not recovered; no tax treatment of employer-paid benefits or of the employee deduction (needs an official rule); receipt files fall under KI-113 (not exported or deleted with the workspace); benefit claims under HrBenefits are separate from payroll reimbursements."
     },
     {
       "id": "PAY-013",

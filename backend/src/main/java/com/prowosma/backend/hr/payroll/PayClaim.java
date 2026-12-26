@@ -19,8 +19,6 @@ public class PayClaim {
     private String employeeEmail;
     private String category;
     private String categoryId;
-    /** Copied from the category when approved: whether the reimbursement counts toward tax. */
-    private boolean taxable;
     private java.util.List<Receipt> receipts = new java.util.ArrayList<>();
     private String description;
     private String expenseDate;

@@ -1293,9 +1293,15 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(receiptUp(c1, "other.pdf", pdf, true))).as("only the claimant adds receipts").isEqualTo(404);
         String rid = json(asMember(get(BASE + "/payroll/my-claims"), null)).get(0).get("receipts").get(0).get("id").asText();
         assertThat(raw(call(get(BASE + "/payroll/claims/" + c1 + "/receipts/" + rid), ownerToken(), workspaceId, null))).startsWith("%PDF");
-        // someone else in the workspace who is not a payroll administrator can't open it, and another workspace can't either
+        // another workspace can't open it (a payroll administrator and the claimant can; the test users have no third role)
         assertThat(status(call(get(BASE + "/payroll/claims/" + c1 + "/receipts/" + rid), otherOwnerToken(), otherWorkspaceId, null))).isGreaterThanOrEqualTo(400);
+        // two submissions that raced past the monthly limit are caught when the second is approved
+        com.prowosma.backend.hr.payroll.PayClaim race = new com.prowosma.backend.hr.payroll.PayClaim();
+        race.setOrganizationId(workspaceId); race.setEmployeeId(me); race.setCategory("Travel"); race.setCategoryId(tid); race.setDescription("Raced"); race.setExpenseDate(date); race.setAmount(new java.math.BigDecimal("900.00")); race.setStatus("SUBMITTED"); com.prowosma.backend.hr.payroll.PayClaim.Receipt rr = new com.prowosma.backend.hr.payroll.PayClaim.Receipt(); rr.setId("r1"); rr.setName("x.pdf"); race.getReceipts().add(rr); race.setCreatedAt(java.time.Instant.now());
+        mongoTemplate.insert(race);
         owner(post(BASE + "/payroll/claims/" + c1 + "/approve"), "{\"targetMonth\":\"" + M + "\"}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/claims/" + race.getId() + "/approve"), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\"}"))).contains("OVER_LIMIT");
+        mongoTemplate.remove(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(race.getId())), com.prowosma.backend.hr.payroll.PayClaim.class);
         assertThat(status(receiptUp(c1, "late.pdf", pdf, false))).as("no receipts after the decision").isEqualTo(409);
         calc(M);
         JsonNode l = line(slips(M).get(me), "Reimbursement: Travel");

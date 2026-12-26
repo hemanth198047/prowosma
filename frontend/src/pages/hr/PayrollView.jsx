@@ -166,7 +166,7 @@ export default function PayrollView() {
   useEffect(() => { if (payroll?.admin) getPayAnalytics().then(setAn).catch(() => setAn(null)); }, [payroll]);
   const loadClaims = useCallback(() => getPayClaims("SUBMITTED").then(setPending).catch(() => setPending([])), []);
   const [claimCats, setClaimCats] = useState([]);
-  const [kf, setKf] = useState({ name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false });
+  const [kf, setKf] = useState({ id: null, name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false });
   const loadClaimCats = useCallback(() => getPayClaimCategories().then(setClaimCats).catch(() => setClaimCats([])), []);
   useEffect(() => { if (payroll?.admin) { loadClaims(); loadClaimCats(); } }, [payroll, loadClaims, loadClaimCats]);
   const loadDecls = useCallback(() => getPayDeclarations("SUBMITTED").then(setDecls).catch(() => setDecls([])), []);
@@ -358,14 +358,14 @@ export default function PayrollView() {
         <p className="muted">With at least one active category, claims must use one. Limits are checked when a claim is submitted. Mark a category taxable only if your tax adviser says that reimbursement counts as income. A category that needs a receipt can't be approved until one is attached.</p>
         {claimCats.length > 0 && <table className="crm-table"><thead><tr><th>Name</th><th className="acc-num">Per claim</th><th className="acc-num">Per month</th><th>Taxable</th><th>Receipt</th><th /></tr></thead>
           <tbody>{claimCats.map((k) => <tr key={k.id}><td>{k.name}{k.active ? "" : " (off)"}</td><td className="acc-num">{k.perClaimLimit || "none"}</td><td className="acc-num">{k.monthlyLimit || "none"}</td><td>{k.taxable ? "Yes" : "No"}</td><td>{k.receiptRequired ? "Required" : "Optional"}</td>
-            <td><button className="btn" type="button" onClick={async () => { try { await editPayClaimCategory(k.id, { active: !k.active }); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't change the category."), "error"); } }}>{k.active ? "Turn off" : "Turn on"}</button></td></tr>)}</tbody></table>}
-        <form className="acc-form-grid" aria-label="New claim category" onSubmit={async (e) => { e.preventDefault(); try { await addPayClaimCategory({ name: kf.name, ...(kf.perClaimLimit ? { perClaimLimit: kf.perClaimLimit } : {}), ...(kf.monthlyLimit ? { monthlyLimit: kf.monthlyLimit } : {}), taxable: kf.taxable, receiptRequired: kf.receiptRequired }); setKf({ name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false }); show("Category added.", "success"); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't add the category."), "error"); } }}>
+            <td><button className="btn" type="button" onClick={() => setKf({ id: k.id, name: k.name, perClaimLimit: k.perClaimLimit || "", monthlyLimit: k.monthlyLimit || "", taxable: !!k.taxable, receiptRequired: !!k.receiptRequired })}>Edit</button>{" "}<button className="btn" type="button" onClick={async () => { try { await editPayClaimCategory(k.id, { active: !k.active }); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't change the category."), "error"); } }}>{k.active ? "Turn off" : "Turn on"}</button></td></tr>)}</tbody></table>}
+        <form className="acc-form-grid" aria-label="New claim category" onSubmit={async (e) => { e.preventDefault(); try { if (kf.id) await editPayClaimCategory(kf.id, { name: kf.name, perClaimLimit: kf.perClaimLimit, monthlyLimit: kf.monthlyLimit, taxable: kf.taxable, receiptRequired: kf.receiptRequired }); else await addPayClaimCategory({ name: kf.name, ...(kf.perClaimLimit ? { perClaimLimit: kf.perClaimLimit } : {}), ...(kf.monthlyLimit ? { monthlyLimit: kf.monthlyLimit } : {}), taxable: kf.taxable, receiptRequired: kf.receiptRequired }); setKf({ id: null, name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false }); show(kf.id ? "Category saved." : "Category added.", "success"); loadClaimCats(); } catch (x) { show(errText(x, "Couldn't add the category."), "error"); } }}>
           <label>Category name<input required maxLength={40} value={kf.name} onChange={(e) => setKf({ ...kf, name: e.target.value })} /></label>
           <label>Limit per claim<input inputMode="decimal" value={kf.perClaimLimit} onChange={(e) => setKf({ ...kf, perClaimLimit: e.target.value })} /></label>
           <label>Limit per person per month<input inputMode="decimal" value={kf.monthlyLimit} onChange={(e) => setKf({ ...kf, monthlyLimit: e.target.value })} /></label>
           <label><input type="checkbox" checked={kf.taxable} onChange={(e) => setKf({ ...kf, taxable: e.target.checked })} /> Counts as taxable income</label>
           <label><input type="checkbox" checked={kf.receiptRequired} onChange={(e) => setKf({ ...kf, receiptRequired: e.target.checked })} /> Receipt required</label>
-          <button className="btn" type="submit">Add category</button>
+          <button className="btn" type="submit">{kf.id ? "Save category" : "Add category"}</button>{kf.id && <button className="btn" type="button" onClick={() => setKf({ id: null, name: "", perClaimLimit: "", monthlyLimit: "", taxable: false, receiptRequired: false })}>Cancel edit</button>}
         </form>
       </section>
       <section>

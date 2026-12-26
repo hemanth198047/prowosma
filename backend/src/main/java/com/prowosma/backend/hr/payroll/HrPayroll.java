@@ -463,7 +463,7 @@ public class HrPayroll {
             for (Payslip p : slips) { mongo.insert(p); for (Payslip.Line ln : p.getLines()) if ("LOAN".equals(ln.getSource())) { lr = lr.add(ln.getAmount()); if (ln.getInterest() != null) li = li.add(ln.getInterest()); } g = g.add(p.getGross()); ec = ec.add(p.getEmployerTotal() == null ? BigDecimal.ZERO : p.getEmployerTotal()); d = d.add(p.getTotalDeductions()); n = n.add(p.getNet()); }
             PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATING")),
                     new Update().set("status", "CALCULATED").set("calculatedBy", c.email()).set("calculatedAt", Instant.now()).set("employeeCount", slips.size()).set("currency", cur)
-                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("totalLoanRecovery", lr).set("totalLoanInterest", li).set("totalEmployerContrib", ec).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
+                            .set("totalGross", g).set("totalDeductions", d).set("totalNet", n).set("totalLoanRecovery", lr).set("totalLoanInterest", li).set("totalEmployerContrib", ec).set("benefitsStamp", benefitsStamp(c.org(), ym)).set("skipped", skipped).unset("approvedBy").unset("approvedAt"),
                     FindAndModifyOptions.options().returnNew(true), PayrollRun.class);
             if (done == null) throw HrException.conflict("RUN_BUSY", "Payroll for " + ym + " was changed by someone else while calculating.");
             return runView(done);
@@ -544,7 +544,7 @@ public class HrPayroll {
             else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
             p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
         }
-        for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (adj.isTaxable()) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
+        for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (Boolean.TRUE.equals(adj.getReimbursementTaxable())) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
         if (extras) { PaySettings st = settings(org); stat.apply(org, ym, cur, st, e, p, comps); if (st.isBenefitsInPayroll()) addBenefits(org, ym, cur, e, p); }
         return p;
@@ -554,12 +554,27 @@ public class HrPayroll {
      * Charges the person's benefit enrolments that cover any part of the month: the employee share is a deduction line, the employer share goes into the employer cost.
      * Whole monthly cost, no proration for a part month. The deduction does not reduce the tax base (no rule is assumed that it should).
      */
+    /** A fingerprint of everything addBenefits reads for the month, so a run calculated before an enrolment or plan cost changed can be told apart. Empty when benefits are not charged. */
+    private String benefitsStamp(String org, YearMonth ym) {
+        if (!settings(org).isBenefitsInPayroll()) return "";
+        String first = ym.atDay(1).toString(), last = ym.atEndOfMonth().toString();
+        List<String> parts = new ArrayList<>();
+        for (com.prowosma.backend.hr.model.HrBenefitEnrolment en : mongo.find(Query.query(org(org).and("startDate").lte(last).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(first))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class))
+            parts.add(en.getId() + "|" + en.getEmployeeId() + "|" + en.getPlanId() + "|" + en.getStatus() + "|" + en.getStartDate() + "|" + en.getEndDate());
+        for (com.prowosma.backend.hr.model.HrBenefitPlan pl : mongo.find(Query.query(org(org)), com.prowosma.backend.hr.model.HrBenefitPlan.class))
+            parts.add(pl.getId() + "|" + pl.getEmployeeMonthlyCost() + "|" + pl.getEmployerMonthlyCost() + "|" + pl.getCurrency());
+        java.util.Collections.sort(parts);
+        try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(String.join(";", parts).getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
+        catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
+
     private void addBenefits(String org, YearMonth ym, String cur, HrEmployee e, Payslip p) {
         String first = ym.atDay(1).toString(), last = ym.atEndOfMonth().toString();
         List<com.prowosma.backend.hr.model.HrBenefitEnrolment> enrols = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("startDate").lte(last).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(first))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
         BigDecimal emp = BigDecimal.ZERO, er = BigDecimal.ZERO;
+        Set<String> charged = new HashSet<>();      // one charge per plan per month, even if the person left and re-joined inside it
         for (com.prowosma.backend.hr.model.HrBenefitEnrolment en : enrols) {
-            if ("CANCELLED".equals(en.getStatus())) continue;
+            if ("CANCELLED".equals(en.getStatus()) || !charged.add(en.getPlanId())) continue;
             com.prowosma.backend.hr.model.HrBenefitPlan plan = mongo.findOne(Query.query(org(org).and("_id").is(en.getPlanId())), com.prowosma.backend.hr.model.HrBenefitPlan.class);
             if (plan == null) continue;
             if (plan.getCurrency() != null && !plan.getCurrency().equals(cur)) throw HrException.conflict("BENEFIT_CURRENCY", "The benefit plan \"" + plan.getName() + "\" is priced in " + plan.getCurrency() + " but payroll is in " + cur + ".");
@@ -599,6 +614,8 @@ public class HrPayroll {
         PaySettings ps = settings(c.org());
         if ((ps.isEpfOn() || ps.isEsiOn() || ps.isPtOn() || ps.isTdsOn()) && (mongo.exists(Query.query(org(c.org()).and("updatedAt").gt(r.getCalculatedAt())), PayStatProfile.class) || mongo.exists(Query.query(org(c.org()).and("createdAt").gt(r.getCalculatedAt())), PayStatutoryRule.class)))
             throw HrException.conflict("STALE_RUN", "A statutory profile or rule changed after this run was calculated. Recalculate before approving.");
+        if (!java.util.Objects.equals(r.getBenefitsStamp() == null ? "" : r.getBenefitsStamp(), benefitsStamp(c.org(), YearMonth.parse(r.getMonth()))))
+            throw HrException.conflict("STALE_RUN", "Benefit enrolments, plan costs or the benefits setting changed after this run was calculated. Recalculate before approving.");
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("changedAt").gt(r.getCalculatedAt())), PayLoanInstalment.class))
             throw HrException.conflict("STALE_RUN", "A loan or advance changed after this run was calculated. Recalculate before approving.");
         PayrollRun done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("CALCULATED").and("calculatedAt").is(r.getCalculatedAt())),
@@ -958,13 +975,18 @@ public class HrPayroll {
         HrEmployee e = employee(c, cl.getEmployeeId());
         PayClaimCategory kat = cl.getCategoryId() == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(cl.getCategoryId())), PayClaimCategory.class);
         if (kat != null && kat.isReceiptRequired() && (cl.getReceipts() == null || cl.getReceipts().isEmpty())) throw HrException.conflict("RECEIPT_REQUIRED", kat.getName() + " claims need a receipt before they can be approved.");
+        if (kat != null && kat.getMonthlyLimit() != null) {
+            BigDecimal soFar = cl.getAmount();
+            for (PayClaim o : mongo.find(Query.query(org(c.org()).and("employeeId").is(cl.getEmployeeId()).and("categoryId").is(kat.getId()).and("status").in("APPROVED", "PAID").and("expenseDate").regex("^" + cl.getExpenseDate().substring(0, 7)).and("_id").ne(cl.getId())), PayClaim.class)) soFar = soFar.add(o.getAmount());
+            if (soFar.compareTo(kat.getMonthlyLimit()) > 0) throw HrException.conflict("OVER_LIMIT", "Approving this would take " + kat.getName() + " claims for " + cl.getExpenseDate().substring(0, 7) + " to " + soFar.toPlainString() + ", above the monthly limit of " + kat.getMonthlyLimit().toPlainString() + ".");
+        }
         if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
         requireOpenMonth(c, ym.toString());
         PayClaim claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "APPROVED").set("targetMonth", ym.toString()).set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
         if (claimed == null) throw HrException.conflict("NOT_SUBMITTED", "This claim has already been decided.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(cl.getEmployeeId()); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setReimbursement(true);
-        a.setName("Reimbursement: " + cl.getCategory()); if (kat != null && kat.isTaxable()) a.setTaxable(true); a.setAmount(cl.getAmount()); a.setNote(cl.getDescription()); a.setArrearsKey("claim:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        a.setName("Reimbursement: " + cl.getCategory()); if (kat != null && kat.isTaxable()) a.setReimbursementTaxable(true); a.setAmount(cl.getAmount()); a.setNote(cl.getDescription()); a.setArrearsKey("claim:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
         try { mongo.insert(a); } catch (RuntimeException ex) { mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "SUBMITTED").unset("targetMonth"), PayClaim.class); throw ex; }
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("adjustmentId", a.getId()), PayClaim.class);
         return claimView(mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayClaim.class));

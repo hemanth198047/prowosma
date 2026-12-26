@@ -24,6 +24,8 @@ public class PayrollRun {
     private long calculatingSince;
     private String calculatedBy;
     private Instant calculatedAt;
+    /** Fingerprint of the benefit enrolments and plan costs used when this run was calculated; a different one at approval means the run is stale. */
+    private String benefitsStamp;
     private String approvedBy;
     private Instant approvedAt;
     private int employeeCount;

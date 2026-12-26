@@ -523,4 +523,25 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(ded).isEqualByComparingTo("6154.50");                       // 4,669.50 + 250.50 employee benefit + 1,234.50 employer benefit
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
     }
+
+    @Test void benefitsAreChargedOncePerPlanAndAChangeAfterCalculationMakesTheRunStale() throws Exception {
+        accounts();
+        assign(me, M, "10000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"benefitsInPayroll\":true}", 200);
+        String plan = owner(post(BASE + "/benefits/plans"), "{\"name\":\"Meal card\",\"type\":\"MEAL\",\"employeeMonthlyCost\":\"100.00\",\"employerMonthlyCost\":\"0\"}", 201).get("id").asText();
+        String first = json(call(post(BASE + "/benefits/plans/" + plan + "/enrol"), ownerToken(), workspaceId, "{\"employeeId\":\"" + me + "\",\"startDate\":\"2025-03-01\"}")).get("id").asText();
+        owner(post(BASE + "/benefits/enrolments/" + first + "/end"), "{\"endDate\":\"2025-03-10\"}", 200);
+        assertThat(status(call(post(BASE + "/benefits/plans/" + plan + "/enrol"), ownerToken(), workspaceId, "{\"employeeId\":\"" + me + "\",\"startDate\":\"2025-03-15\"}"))).isEqualTo(201);
+        calc(M);
+        eq(slips(M).get(me), "net", "9900.00");                 // left on the 10th, back on the 15th: one month of the plan, not two
+        // changing the plan's cost after the run was calculated blocks approval until it is recalculated
+        owner(put(BASE + "/benefits/plans/" + plan), "{\"employeeMonthlyCost\":\"150.00\"}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        calc(M);
+        eq(slips(M).get(me), "net", "9850.00");
+        owner(put(BASE + "/payroll/settings"), "{\"benefitsInPayroll\":false}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        owner(put(BASE + "/payroll/settings"), "{\"benefitsInPayroll\":true}", 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+    }
 }

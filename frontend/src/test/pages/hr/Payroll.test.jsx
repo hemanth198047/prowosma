@@ -425,8 +425,14 @@ describe("Payroll", () => {
     fireEvent.change(within(form).getByLabelText("Category name"), { target: { value: "Meals" } });
     fireEvent.change(within(form).getByLabelText("Limit per claim"), { target: { value: "500.00" } });
     fireEvent.click(within(form).getByLabelText("Receipt required"));
+    api.getPayClaimCategories.mockResolvedValue([{ id: "k1", name: "Meals", perClaimLimit: "500.00", monthlyLimit: null, taxable: false, receiptRequired: true, active: true }]);
+    api.editPayClaimCategory.mockResolvedValue({});
     fireEvent.click(within(form).getByRole("button", { name: "Add category" }));
     await waitFor(() => expect(api.addPayClaimCategory).toHaveBeenCalledWith({ name: "Meals", perClaimLimit: "500.00", taxable: false, receiptRequired: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(within(form).getByLabelText("Limit per claim"), { target: { value: "800.00" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save category" }));
+    await waitFor(() => expect(api.editPayClaimCategory).toHaveBeenCalledWith("k1", { name: "Meals", perClaimLimit: "800.00", monthlyLimit: "", taxable: false, receiptRequired: true }));
     fireEvent.click(screen.getByLabelText(/Charge benefit plan enrolments on payslips/));
     await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ benefitsInPayroll: true }));
   });
