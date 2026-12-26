@@ -76,3 +76,10 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Drafter and issuer must differ by default (HrDisciplinarySettings keyed by workspace id, `requireSeparateIssuer`), changeable only by a workspace owner or admin so a one-person HR team isn't locked out.
 - Disciplinary records never create deductions. A suspension is shown beside the HR-confirmed unpaid-days step; HR decides the days.
 - Suspensions carry their own suspended-from/to dates; `validUntil` only says how long the record counts. For people with no shift, payroll approval also compares unpaid leave days at confirmation with now (UNPAID_DAYS_CHANGED).
+
+## 2026-12-26 PAY-002 / PAY-001
+- Every way of adding a pay version (pay screen, bulk file, promotion) goes through HrPayChanges; HrPayroll.insertVersion is package-private so approval cannot be bypassed. Approval is a workspace setting (`requirePayChangeApproval`, off by default; only a workspace administrator can change it). The proposer never approves: for a promotion the proposer is whoever decided it, not whoever applied it. Approval refuses when the pay version in force changed since proposing.
+- Applying is resumable: APPLYING is claimed with a 60-second lease, the pay version carries the change id, a retry is a no-op. An interrupted apply still shows as waiting.
+- Bulk files are all-or-nothing, up to 500 rows, with optional component, grade, structure and gradeException columns; with approval on, one change per person per file and a file can be reviewed in full then approved or rejected as a whole (applied row by row).
+- Salary grades are bands for the basic. A version with no grade named keeps the grade in force, so a graded person can't be paid outside the band by leaving the field blank; outside the band needs a recorded reason, leaving a grade needs the word NONE and a reason. Structures are copied into each version (provenance only), never linked, so editing one never rewrites pay.
+- A pay version applied after a run is calculated makes approving that run STALE_RUN.

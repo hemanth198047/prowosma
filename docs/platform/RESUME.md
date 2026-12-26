@@ -280,3 +280,14 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests: full backend 231 classes / 1,895 tests / 0 failures / 2 pre-existing skips; full frontend 190 files / 1,805 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only.
 - Not done: breaks not deducted; no pre-approval or manager layer; no browser/real MongoDB/Stripe/load/security run; no screen viewed. Invoice hotfix to main NOT pushed, needs the user's yes.
 - Next: next buildable PARTIAL row; statutory rows (PAY-020 to 027) need official sources.
+
+## Checkpoint 2026-12-26 (PAY-010, PAY-002, PAY-001)
+- Rows closed since the last report: 3 (PAY-010 overtime from attendance, PAY-002 pay changes, PAY-001 grades and structures; all IMPLEMENTED_UNVERIFIED, each after one or two advisor rounds). With HR-009, HR-008, HR-015, HR-016, HR-021 earlier in this request that is 8 rows. Counts: see inventory (IMPLEMENTED_UNVERIFIED 75, PARTIAL 60).
+- PAY-002: HrPayChanges is the only route to a pay version (pay screen, CSV file, promotion). Approval is a workspace setting (off by default, workspace admin only): proposer never approves (promotion proposer = whoever decided it), base-version check, resumable APPLYING, batch review/approve/reject, component/grade/structure columns in files, STALE_RUN after a late pay change.
+- PAY-001: grades (bands; kept when none named; reason needed outside; NONE needs reason), structures (copied, never linked), on-screen edit, taxable flag control; taxable flag is used for statutory earnings (KI-114 open statutory question).
+- Files: hr/payroll/HrPayChanges, PayChange, HrPayStructures, PayGrade, PayStructure; HrPayroll (prepareVersion/insertVersion), HrPromotions (grade fields), HrController endpoints /payroll/pay-changes, /grades, /structures; frontend PayChangesSection, PayGradesSection, PayrollView, PromotionProposalsSection.
+- Database: new collections pay_changes, pay_grades, pay_structures (unique name indexes on the last two); new fields on pay_assignments (proposedBy, changeId, gradeId, structureId, gradeException, gradeRemoved) and hr_promotion_proposals (payGradeId, payGradeException).
+- Tests (in-memory Mongo, jsdom, mail mocked): full backend 231 classes / 1,910 tests / 0 failures / 2 pre-existing skips; full frontend 192 files / 1,827 tests / 0 failures; vite build OK.
+- Not done: no browser, real MongoDB, live Stripe, load or security run; no screen viewed on a display; KI-108/109/111/113/114/115 open. Statutory rows PAY-018/020-027 need official sources. Invoice hotfix to main NOT pushed, needs the user's yes.
+- Next: remaining PARTIAL rows without external input (Payroll PAY-003/008/009/011-013/015-017/019, CRM 7, Accounting 2, singles in other modules).
+
