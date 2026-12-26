@@ -287,7 +287,7 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - PAY-001: grades (bands; kept when none named; reason needed outside; NONE needs reason), structures (copied, never linked), on-screen edit, taxable flag control; taxable flag is used for statutory earnings (KI-114 open statutory question).
 - Files: hr/payroll/HrPayChanges, PayChange, HrPayStructures, PayGrade, PayStructure; HrPayroll (prepareVersion/insertVersion), HrPromotions (grade fields), HrController endpoints /payroll/pay-changes, /grades, /structures; frontend PayChangesSection, PayGradesSection, PayrollView, PromotionProposalsSection.
 - Database: new collections pay_changes, pay_grades, pay_structures (unique name indexes on the last two); new fields on pay_assignments (proposedBy, changeId, gradeId, structureId, gradeException, gradeRemoved) and hr_promotion_proposals (payGradeId, payGradeException).
-- Tests (in-memory Mongo, jsdom, mail mocked): full backend 231 classes / 1,910 tests / 0 failures / 2 pre-existing skips; full frontend 192 files / 1,827 tests / 0 failures; vite build OK.
+- Tests (in-memory Mongo, jsdom, mail mocked): full backend 231 classes / 1,912 tests / 0 failures / 2 pre-existing skips; full frontend 192 files / 1,828 tests / 0 failures; vite build OK.
 - Not done: no browser, real MongoDB, live Stripe, load or security run; no screen viewed on a display; KI-108/109/111/113/114/115 open. Statutory rows PAY-018/020-027 need official sources. Invoice hotfix to main NOT pushed, needs the user's yes.
 - Next: remaining PARTIAL rows without external input (Payroll PAY-003/008/009/011-013/015-017/019, CRM 7, Accounting 2, singles in other modules).
 
