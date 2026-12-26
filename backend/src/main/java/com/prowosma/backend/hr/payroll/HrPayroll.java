@@ -52,11 +52,12 @@ public class HrPayroll {
     private final AccPeriods periods;
     private final PayStatutory stat;
 
-    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods, com.prowosma.backend.hr.app.HrAttendanceLopService unpaid) {
-        this.unpaid = unpaid; this.mongo = mongo; this.feature = feature; this.leave = leave; this.accCtx = accCtx; this.journals = journals; this.periods = periods; this.stat = new PayStatutory(mongo);
+    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods, com.prowosma.backend.hr.app.HrAttendanceLopService unpaid, com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt) {
+        this.overtimeAtt = overtimeAtt; this.unpaid = unpaid; this.mongo = mongo; this.feature = feature; this.leave = leave; this.accCtx = accCtx; this.journals = journals; this.periods = periods; this.stat = new PayStatutory(mongo);
     }
 
     private final com.prowosma.backend.hr.app.HrAttendanceLopService unpaid;
+    private final com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt;
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
@@ -496,6 +497,8 @@ public class HrPayroll {
             throw HrException.conflict("STALE_RUN", "Unpaid days from attendance changed after this run was calculated. Recalculate before approving.");
         if (!unpaid.staleConfirmations(c.org(), java.time.YearMonth.parse(r.getMonth())).isEmpty())
             throw HrException.conflict("UNPAID_DAYS_CHANGED", "Attendance or leave changed for someone whose unpaid days HR confirmed, so the days could be counted twice. Open Unpaid days from attendance, check them, confirm again, then recalculate.");
+        if (!overtimeAtt.staleApprovals(c.org(), java.time.YearMonth.parse(r.getMonth())).isEmpty())
+            throw HrException.conflict("OVERTIME_CHANGED", "Attendance now shows less overtime than was approved for someone this month. Open Overtime from attendance, void the approved overtime one-offs, approve again, then recalculate.");
         PaySettings ps = settings(c.org());
         if ((ps.isEpfOn() || ps.isEsiOn() || ps.isPtOn() || ps.isTdsOn()) && (mongo.exists(Query.query(org(c.org()).and("updatedAt").gt(r.getCalculatedAt())), PayStatProfile.class) || mongo.exists(Query.query(org(c.org()).and("createdAt").gt(r.getCalculatedAt())), PayStatutoryRule.class)))
             throw HrException.conflict("STALE_RUN", "A statutory profile or rule changed after this run was calculated. Recalculate before approving.");

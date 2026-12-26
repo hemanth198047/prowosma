@@ -44,7 +44,7 @@ export default function OvertimeFromAttendanceSection({ month, onApproved }) {
         {data.rows.length === 0 ? <p className="muted">No overtime in attendance for {month}.</p> : (
           <table className="crm-table"><thead><tr><th>Person</th><th>Working-day hours</th><th>Holiday and day-off hours</th><th /></tr></thead>
             <tbody>{data.rows.map((r) => (
-              <tr key={r.employeeId}><td>{r.name}</td>
+              <tr key={r.employeeId}><td>{r.name}{r.manualOvertimeEntries > 0 && <span className="acc-error" role="note"> Overtime was also entered by hand ({r.manualOvertimeEntries}). Void it before approving from attendance.</span>}{r.attendanceNowShowsLess && <span className="acc-error" role="note"> Attendance now shows less than was approved. Void the approved overtime and approve again; payroll approval is refused until then.</span>}{r.attendanceNowShowsMore && <span className="muted" role="note"> Attendance now shows more than was approved. Void and approve again to include it.</span>}</td>
                 {r.approvedWorkdayHours != null && !r.approvalVoided ? <><td colSpan={2}>Approved: {r.approvedWorkdayHours} h and {r.approvedRestDayHours} h by {r.approvedBy}</td><td /></> : <>
                   <td><input aria-label={`Working-day hours for ${r.name}`} inputMode="decimal" value={edit[r.employeeId]?.workday ?? r.workdayHours} onChange={(e) => set(r.employeeId, "workday", e.target.value)} /></td>
                   <td><input aria-label={`Holiday and day-off hours for ${r.name}`} inputMode="decimal" value={edit[r.employeeId]?.rest ?? r.restDayHours} onChange={(e) => set(r.employeeId, "rest", e.target.value)} /></td>

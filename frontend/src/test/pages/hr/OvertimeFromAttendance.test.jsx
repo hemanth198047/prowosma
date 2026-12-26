@@ -49,4 +49,10 @@ describe("Overtime from attendance", () => {
     fireEvent.click(screen.getByText("Save policy"));
     await waitFor(() => expect(api.saveOvertimePolicy).toHaveBeenCalledWith({ workdayMultiplier: "1.75", restDayMultiplier: "2", minDailyMinutes: "30" }));
   });
+  it("warns about hand-entered overtime and about attendance changing after approval", async () => {
+    api.getOvertimeProposals.mockResolvedValue({ month: "2025-03", rows: [{ ...ROW, manualOvertimeEntries: 1 }, { ...ROW, employeeId: "e2", name: "Ravi K", approvedWorkdayHours: "2", approvedRestDayHours: "0", approvedBy: "p", approvalVoided: false, attendanceNowShowsLess: true }] });
+    render(<OvertimeFromAttendanceSection month="2025-03" />);
+    expect(await screen.findByText(/Overtime was also entered by hand \(1\)\. Void it before approving/)).toBeTruthy();
+    expect(screen.getByText(/Attendance now shows less than was approved/)).toBeTruthy();
+  });
 });

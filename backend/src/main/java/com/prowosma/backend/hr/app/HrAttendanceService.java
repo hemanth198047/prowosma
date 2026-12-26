@@ -70,8 +70,8 @@ public class HrAttendanceService {
         } catch (NumberFormatException e) { throw HrException.invalid("INVALID_DAY_RULE", "Day lengths are whole numbers of minutes."); }
         if (full != 0 && (full < 60 || full > 1440)) throw HrException.invalid("INVALID_DAY_RULE", "A full day is between 60 and 1440 minutes, or leave it empty for no rule.");
         if (half != 0 && (full == 0 || half < 30 || half >= full)) throw HrException.invalid("INVALID_DAY_RULE", "A half day needs a full-day length, and is at least 30 minutes and shorter than the full day.");
-        if (id != null && s.getWorkdays() != null && !days.equals(s.getWorkdays()) && shiftInUse(c.org(), id))
-            throw HrException.conflict("SHIFT_IN_USE", "This shift is already assigned, so changing the days worked would rewrite past days. Make a new shift and assign it from a date. You can still change the name, times, grace and day lengths.");
+        if (id != null && s.getWorkdays() != null && (!days.equals(s.getWorkdays()) || !st.toString().equals(s.getStartTime()) || !en.toString().equals(s.getEndTime())) && shiftInUse(c.org(), id))
+            throw HrException.conflict("SHIFT_IN_USE", "This shift is already assigned, so changing the days worked or the start and end times would rewrite past days and past overtime. Make a new shift and assign it from a date. You can still change the name, grace and day lengths.");
         s.setFullDayMinutes(full); s.setHalfDayMinutes(half);
         s.setName(name); s.setStartTime(st.toString()); s.setEndTime(en.toString()); s.setGraceMinutes(grace); s.setWorkdays(days); s.setTimezone(tz);
         if (b.containsKey("active")) s.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
@@ -402,7 +402,7 @@ public class HrAttendanceService {
             if (a != null && a.getCheckIn() != null) {
                 st = a.getLateMinutes() > 0 && working ? "LATE" : "PRESENT"; present++; if (a.getLateMinutes() > 0 && working) late++; worked += a.getWorkedMinutes();
                 // time beyond the shift's own length counts as overtime on a working day; all time on a holiday or day off is rest-day time. Breaks are not taken off.
-                long over = working ? Math.max(0, a.getWorkedMinutes() - scheduledMinutes(s)) : 0, rest = working ? 0 : a.getWorkedMinutes();
+                long over = working ? Math.max(0, a.getWorkedMinutes() - scheduledMinutes(s)) : 0, rest = working || s == null ? 0 : a.getWorkedMinutes();   // no shift on that date: not overtime of any kind
                 if (over > 0) { overtimeMin += over; row.put("overtimeMinutes", over); }
                 if (rest > 0) { restDayMin += rest; row.put("restDayMinutes", rest); }
                 row.put("workedMinutes", a.getWorkedMinutes()); row.put("lateMinutes", a.getLateMinutes()); row.put("open", a.getCheckOut() == null && d.isBefore(todayUtc.minusDays(1)));

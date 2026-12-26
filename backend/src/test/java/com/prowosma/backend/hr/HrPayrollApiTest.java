@@ -606,12 +606,50 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(after.get("approvedWorkdayHours").asText()).isEqualTo("1.5");
         assertThat(after.get("approvalVoided").asBoolean()).isFalse();
         owner(post(BASE + "/payroll/adjustments/" + made.get(1).get("id").asText() + "/void"), null, 200);
-        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("approvalVoided").asBoolean()).isTrue();
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("approvalVoided").asBoolean()).as("one still counts").isFalse();
         owner(post(BASE + "/payroll/adjustments/" + made.get(0).get("id").asText() + "/void"), null, 200);
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("approvalVoided").asBoolean()).isTrue();
         owner(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"2\"}", 201);     // after voiding it can be approved again
         calc(M);
         eq(slips(M).get(a), "gross", "32600.00");                              // 32,000 + 2 h at 1.5x of 200
         assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, "{\"employeeId\":\"" + a + "\",\"month\":\"2025-02\",\"workdayHours\":\"1\"}"))).contains("NO_OVERTIME_IN_ATTENDANCE");
+    }
+
+    @Test void overtimeApprovalsStaySafeWhenOneOffsAreVoidedAttendanceFallsOrOvertimeWasEnteredByHand() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05"), boss = hire("Boss", ownerEmail, "2020-01-05");
+        assign(a, M, "32000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"standardMonthlyHours\":\"160\",\"requireSeparateApprover\":false}", 200);
+        owner(put(BASE + "/payroll/overtime-policy"), "{\"workdayMultiplier\":\"1.5\",\"restDayMultiplier\":\"2\",\"minDailyMinutes\":\"0\"}", 200);
+        String shift = owner(post(BASE + "/shifts"), "{\"name\":\"Mon\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\"}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + a + "/shift"), "{\"shiftId\":\"" + shift + "\",\"effectiveFrom\":\"2025-03-10\"}", 201);   // assigned part-way through the month
+        worked(a, "2025-03-03", 900);      // before the first assignment: no shift, so not overtime of any kind
+        worked(a, "2025-03-10", 600);      // Monday, 120 min over
+        worked(a, "2025-03-09", 120);      // Sunday before the assignment: still no shift
+        worked(a, "2025-03-16", 120);      // Sunday after: rest-day time
+        JsonNode r = owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0);
+        assertThat(r.get("workdayMinutes").asLong()).isEqualTo(120);
+        assertThat(r.get("restDayMinutes").asLong()).isEqualTo(120);
+        String body = "{\"employeeId\":\"" + a + "\",\"month\":\"" + M + "\",";
+        // overtime already entered by hand blocks an approval from attendance
+        JsonNode manual = owner(post(BASE + "/payroll/employees/" + a + "/overtime"), "{\"month\":\"" + M + "\",\"hours\":\"1\",\"multiplier\":\"1.5\"}", 201);
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("manualOvertimeEntries").asLong()).isEqualTo(1);
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, body + "\"workdayHours\":\"2\"}"))).contains("MANUAL_OVERTIME_EXISTS");
+        owner(post(BASE + "/payroll/adjustments/" + manual.get("id").asText() + "/void"), null, 200);
+        JsonNode made = owner(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"2\",\"restDayHours\":\"2\"}", 201).get("adjustments");
+        // voiding only one of the two does not allow a second approval while the other still counts
+        owner(post(BASE + "/payroll/adjustments/" + made.get(1).get("id").asText() + "/void"), null, 200);
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, body + "\"workdayHours\":\"2\",\"restDayHours\":\"2\"}"))).contains("ALREADY_APPROVED");
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("approvalVoided").asBoolean()).isFalse();
+        // attendance later shows less (the Monday is corrected down): payroll approval is refused until the approval is redone
+        mongoTemplate.remove(new Query(org.springframework.data.mongodb.core.query.Criteria.where("date").is("2025-03-10")), "hr_attendance");
+        worked(a, "2025-03-10", 540);      // only 60 min over now
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("attendanceNowShowsLess").asBoolean()).isTrue();
+        calc(M);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("OVERTIME_CHANGED");
+        owner(post(BASE + "/payroll/adjustments/" + made.get(0).get("id").asText() + "/void"), null, 200);
+        owner(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"1\"}", 201);
+        calc(M);
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
     }
 
     @Test void overtimeIsHoursTimesMultiplierTimesTheHourlyRateAndIsValidated() throws Exception {

@@ -201,6 +201,7 @@ class HrAttendanceRosterApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(put(BASE + "/shift-rotations/" + rot), ownerToken(), workspaceId, "{\"name\":\"Weekly v2\",\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}"))).contains("ROTATION_IN_USE");
         owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Renamed\",\"anchorDate\":\"2026-03-09\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 200);
         assertThat(raw(call(put(BASE + "/shifts/" + early), ownerToken(), workspaceId, "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5],\"timezone\":\"UTC\"}"))).as("a shift inside an assigned rotation keeps its days").contains("SHIFT_IN_USE");
+        assertThat(raw(call(put(BASE + "/shifts/" + early), ownerToken(), workspaceId, "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"12:00\",\"workdays\":[1,2,3,4,5,6,7],\"timezone\":\"UTC\"}"))).as("times are frozen too, they set what counts as overtime").contains("SHIFT_IN_USE");
         JsonNode e = owner(put(BASE + "/shifts/" + early), "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5,6,7],\"timezone\":\"UTC\"}", 200);
         assertThat(e.get("fullDayMinutes").asInt()).as("an edit that says nothing about day lengths keeps them").isEqualTo(480);
         assertThat(e.get("halfDayMinutes").asInt()).isEqualTo(240);
