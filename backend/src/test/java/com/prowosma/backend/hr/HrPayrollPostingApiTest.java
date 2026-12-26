@@ -328,6 +328,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
     @Test void aLoanWithInterestIsRepaidOnTheReducingBalanceAndInterestIsPostedToIncome() throws Exception {
         String id = owner(post(BASE + "/payroll/employees/" + a2 + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"10000.00\",\"instalments\":3,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"12\"}", 201).get("id").asText();
         JsonNode l = loanOf(id);
+        eq(l, "outstanding", "10000.00"); eq(l, "repaid", "0"); eq(l, "interestScheduled", "200.67"); eq(l, "interestPaid", "0");        // principal only, interest shown apart
         JsonNode in = l.get("instalments");
         String[][] expect = {{"3400.22", "3300.22", "100.00"}, {"3400.22", "3333.22", "67.00"}, {"3400.23", "3366.56", "33.67"}};
         for (int k = 0; k < 3; k++) { eq(in.get(k), "amount", expect[k][0]); eq(in.get(k), "principal", expect[k][1]); eq(in.get(k), "interest", expect[k][2]); }
@@ -355,6 +356,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         }
         assertThat(loanCredit).isEqualByComparingTo("3300.22"); assertThat(interestCredit).isEqualByComparingTo("100.00");
         assertThat(owner(get(BASE + "/payroll/runs/" + M + "/reconciliation"), null, 200).get("reconciled").asBoolean()).isTrue();
+        l = loanOf(id); eq(l, "outstanding", "6699.78"); eq(l, "repaid", "3300.22"); eq(l, "interestPaid", "100.00"); eq(l, "interestScheduled", "100.67");
     }
 
     @Test void aSettlementRecoversOnlyTheOutstandingPrincipalOfAnInterestLoan() throws Exception {
@@ -390,5 +392,86 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         String other = loan(a2, "ADVANCE", "100.00", 1, M);
         owner(post(BASE + "/payroll/loans/" + other + "/cancel"), null, 200);
         assertThat(raw(call(post(BASE + "/payroll/loans/" + other + "/payout"), ownerToken(), workspaceId, ok))).contains("CANCELLED");
+    }
+
+    /** A settlement as it was stored before the markers and the loan-recovery flag existed. */
+    void makeLegacy(String leaver) {
+        mongoTemplate.getCollection("pay_loan_instalments").updateMany(new org.bson.Document(), new org.bson.Document("$unset", new org.bson.Document("settlementId", "")));
+        mongoTemplate.getCollection("pay_loans").updateMany(new org.bson.Document(), new org.bson.Document("$unset", new org.bson.Document("closedBySettlementId", "")));
+        mongoTemplate.getCollection("pay_adjustments").updateMany(new org.bson.Document(), new org.bson.Document("$unset", new org.bson.Document("loanRecovery", "")));
+    }
+
+    @Test void aSettlementMadeBeforeTheMarkersExistedStillCreditsTheLoanAccountAndCanBeUndone() throws Exception {
+        String leaver = hire("Leaver", "leaver@corp.test", "2020-01-05");
+        assign(leaver, "2025-01", "31000.00", "[]");
+        String loanId = loan(leaver, "LOAN", "6000.00", 3, M);
+        owner(post(BASE + "/employees/" + leaver + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        String settle = BASE + "/payroll/employees/" + leaver + "/settlement";
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\"}", 200);
+        makeLegacy(leaver);
+        // a loan that simply finished normally must not be reopened by the fallback
+        owner(post(settle + "/undo"), null, 200);
+        JsonNode back = loanOf(loanId);
+        assertThat(back.get("status").asText()).isEqualTo("ACTIVE"); eq(back, "outstanding", "6000.00");
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\"}", 200);
+        makeLegacy(leaver);
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        JsonNode posted = owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        JsonNode entry = owner(get(ACC + "/journals/" + posted.get("entryId").asText()), null, 200).get("entry");
+        BigDecimal loanCredit = BigDecimal.ZERO;
+        for (JsonNode l : entry.get("lines")) if (l.get("accountId").asText().equals(ids.get("1110"))) loanCredit = loanCredit.add(l.get("credit").decimalValue());
+        assertThat(loanCredit).as("an old settlement line is still recognised").isEqualByComparingTo("6000.00");
+    }
+
+    @Test void aFinishedLoanIsNotReopenedWhenAnotherLoanIsRestoredByAnOldSettlementUndo() throws Exception {
+        String leaver = hire("Leaver", "leaver@corp.test", "2020-01-05");
+        assign(leaver, "2025-01", "31000.00", "[]");
+        String done = loan(leaver, "ADVANCE", "100.00", 1, "2025-01");
+        String open = loan(leaver, "LOAN", "600.00", 2, M);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc("2025-01"); owner(post(BASE + "/payroll/runs/2025-01/approve"), null, 200);
+        owner(post(BASE + "/payroll/runs/2025-01/post"), null, 409);       // no accounts yet: stays approved, so the instalment is not marked deducted
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        owner(post(BASE + "/payroll/runs/2025-01/post"), null, 200);
+        assertThat(loanOf(done).get("status").asText()).isEqualTo("CLOSED");
+        owner(post(BASE + "/employees/" + leaver + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        String settle = BASE + "/payroll/employees/" + leaver + "/settlement";
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\"}", 200);
+        makeLegacy(leaver);
+        owner(post(settle + "/undo"), null, 200);
+        assertThat(loanOf(open).get("status").asText()).isEqualTo("ACTIVE");
+        JsonNode finished = loanOf(done);
+        assertThat(finished.get("status").asText()).isEqualTo("CLOSED"); eq(finished, "outstanding", "0");
+    }
+
+    @Test void aRolledOverInstalmentSkipsMonthsThatAreAlreadyApproved() throws Exception {
+        String nopay = hire("Nopay", "nopay@corp.test", "2020-01-05");
+        String id = loan(nopay, "LOAN", "1000.00", 2, M);              // March and April
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        calc("2025-05"); owner(post(BASE + "/payroll/runs/2025-05/approve"), null, 200);      // May is closed before March is posted
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        assertThat(loanOf(id).get("lastMonth").asText()).isEqualTo("2025-06");
+    }
+
+    @Test void aPayoutCannotBeClaimedTwiceOrCancelledWhileItIsBeingRecordedAndAnExpiredClaimIsTakenOver() throws Exception {
+        String id = loan(a2, "LOAN", "5000.00", 2, M);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        String ok = "{\"accountId\":\"" + ids.get("1120") + "\",\"date\":\"2025-03-01\"}";
+        mongoTemplate.getCollection("pay_loans").updateOne(new org.bson.Document("_id", id), new org.bson.Document("$set", new org.bson.Document("payoutClaimedAt", System.currentTimeMillis())));
+        assertThat(raw(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, ok))).contains("PAYOUT_BUSY");
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/cancel"), ownerToken(), workspaceId, null))).isEqualTo(409);
+        mongoTemplate.getCollection("pay_loans").updateOne(new org.bson.Document("_id", id), new org.bson.Document("$set", new org.bson.Document("payoutClaimedAt", System.currentTimeMillis() - 600_000L)));
+        assertThat(owner(post(BASE + "/payroll/loans/" + id + "/payout"), ok, 200).get("payoutEntryId").asText()).isNotBlank();
+        assertThat(status(call(post(BASE + "/payroll/loans/" + id + "/payout"), ownerToken(), workspaceId, ok.replace("2025-03-01", "2025-03-02")))).as("already recorded: nothing new is posted").isEqualTo(200);
+        assertThat(loanOf(id).get("payoutDate").asText()).isEqualTo("2025-03-01");
+    }
+
+    @Test void nobodyCanRecordThePayoutOfTheirOwnLoanWhileApprovalIsOn() throws Exception {
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String id = loan(me, "LOAN", "1000.00", 2, M);
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\",\"requireOneOffApproval\":true}", 200);
+        assertThat(status(asMember(post(BASE + "/payroll/loans/" + id + "/payout"), "{\"accountId\":\"" + ids.get("1120") + "\",\"date\":\"2025-03-01\"}"))).isEqualTo(403);
     }
 }

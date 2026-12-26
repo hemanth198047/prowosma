@@ -1188,4 +1188,22 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(status(asMember(post(BASE + "/payroll/loans/" + loan.get("id").asText() + "/cancel"), null))).isEqualTo(403);
         assertThat(status(asMember(post(BASE + "/payroll/loan-instalments/" + loan.get("instalments").get(0).get("id").asText() + "/defer"), null))).isEqualTo(403);
     }
+
+    @Test void undoingASettlementIsSafeToRepeatAfterAFailureAndReturnsLeaveDaysOnlyOnce() throws Exception {
+        String annual = owner(post(BASE + "/leave-types"), "{\"name\":\"Annual\",\"daysPerYear\":12,\"paid\":true}", 201).get("id").asText();
+        String a = hire("Leaver", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "31000.00", "[]");
+        owner(post(BASE + "/payroll/employees/" + a + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"6000.00\",\"instalments\":3,\"firstMonth\":\"" + M + "\"}", 201);
+        owner(post(BASE + "/employees/" + a + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        String settle = BASE + "/payroll/employees/" + a + "/settlement";
+        owner(post(settle), "{\"targetMonth\":\"" + M + "\",\"encashments\":[{\"typeId\":\"" + annual + "\",\"days\":4}]}", 200);
+        assertThat(owner(get(settle), null, 200).get("paidLeave").get(0).get("available").asDouble()).isEqualTo(8.0);
+        // a crash part-way leaves the settlement UNDOING; undo carries on from there
+        mongoTemplate.getCollection("pay_settlements").updateMany(new org.bson.Document(), new org.bson.Document("$set", new org.bson.Document("status", "UNDOING")));
+        owner(post(settle + "/undo"), null, 200);
+        assertThat(owner(get(settle), null, 200).get("paidLeave").get(0).get("available").asDouble()).isEqualTo(12.0);
+        assertThat(raw(call(post(settle + "/undo"), ownerToken(), workspaceId, null))).contains("NOT_SETTLED");
+        assertThat(owner(get(settle), null, 200).get("paidLeave").get(0).get("available").asDouble()).as("not returned twice").isEqualTo(12.0);
+        for (JsonNode l : owner(get(BASE + "/payroll/loans"), null, 200)) assertThat(l.get("status").asText()).isEqualTo("ACTIVE");
+    }
 }

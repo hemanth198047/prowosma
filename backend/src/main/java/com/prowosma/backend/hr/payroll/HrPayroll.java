@@ -524,7 +524,7 @@ public class HrPayroll {
         List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource("ONEOFF"); ol.setTaxable(adj.isTaxable()); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (adj.isLoanRecovery()) dl.setSource("LOAN"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
         for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
             PayLoan loan = mongo.findOne(Query.query(Criteria.where("_id").is(li.getLoanId())), PayLoan.class);
             if (loan == null) continue;
@@ -606,14 +606,15 @@ public class HrPayroll {
     private Map<String, Object> loanView(PayLoan l) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", l.getId()); m.put("employeeId", l.getEmployeeId()); m.put("kind", l.getKind()); m.put("principal", l.getPrincipal()); m.put("count", l.getCount()); m.put("firstMonth", l.getFirstMonth()); m.put("lastMonth", l.getLastMonth()); m.put("status", l.getStatus()); m.put("note", l.getNote()); m.put("annualRatePercent", l.getAnnualRatePercent() == null ? BigDecimal.ZERO : l.getAnnualRatePercent()); m.put("payoutEntryId", l.getPayoutEntryId()); m.put("payoutDate", l.getPayoutDate());
-        BigDecimal outstanding = BigDecimal.ZERO, repaid = BigDecimal.ZERO;
+        BigDecimal outstanding = BigDecimal.ZERO, repaid = BigDecimal.ZERO, interestPending = BigDecimal.ZERO, interestPaid = BigDecimal.ZERO;
         List<Map<String, Object>> inst = new ArrayList<>();
         for (PayLoanInstalment i : mongo.find(Query.query(Criteria.where("loanId").is(l.getId())).with(Sort.by("month")), PayLoanInstalment.class)) {
-            if ("PENDING".equals(i.getStatus())) outstanding = outstanding.add(i.getAmount());
-            if ("DEDUCTED".equals(i.getStatus())) repaid = repaid.add(i.getAmount());
+            BigDecimal ip = i.getInterestPart() == null ? BigDecimal.ZERO : i.getInterestPart(), pp = i.getPrincipalPart() != null ? i.getPrincipalPart() : i.getAmount();
+            if ("PENDING".equals(i.getStatus())) { outstanding = outstanding.add(pp); interestPending = interestPending.add(ip); }
+            if ("DEDUCTED".equals(i.getStatus())) { repaid = repaid.add(pp); interestPaid = interestPaid.add(ip); }
             inst.add(Map.of("id", i.getId(), "month", i.getMonth(), "seq", i.getSeq(), "amount", i.getAmount(), "principal", i.getPrincipalPart() != null ? i.getPrincipalPart() : i.getAmount(), "interest", i.getInterestPart() != null ? i.getInterestPart() : BigDecimal.ZERO, "status", i.getStatus()));
         }
-        m.put("outstanding", outstanding); m.put("repaid", repaid); m.put("instalments", inst);
+        m.put("outstanding", outstanding); m.put("repaid", repaid); m.put("interestScheduled", interestPending); m.put("interestPaid", interestPaid); m.put("instalments", inst);
         return m;
     }
 
@@ -698,7 +699,7 @@ public class HrPayroll {
         if (!"ACTIVE".equals(l.getStatus())) throw HrException.conflict("NOT_ACTIVE", "This " + l.getKind().toLowerCase(Locale.ROOT) + " is " + l.getStatus() + ".");
         if (settings(c.org()).isRequireOneOffApproval() && l.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't cancel a loan or advance on your own pay while approval is on.");
         if (l.getPayoutEntryId() != null) throw HrException.conflict("PAYOUT_RECORDED", "The payout of this " + l.getKind().toLowerCase(Locale.ROOT) + " is already in the books, so cancelling it would leave the money unaccounted for. Recover the rest through payroll or a final settlement.");
-        PayLoan done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
+        PayLoan done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE").and("payoutEntryId").is(null).and("payoutClaimedAt").is(null)), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
         if (done == null) throw HrException.conflict("NOT_ACTIVE", "This was just changed by someone else.");
         mongo.updateMulti(Query.query(Criteria.where("loanId").is(id).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("changedAt", Instant.now()), PayLoanInstalment.class);
         return loanView(done);
@@ -724,6 +725,15 @@ public class HrPayroll {
         java.time.LocalDate d; try { d = java.time.LocalDate.parse(date); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_DATE", "Enter the payout date as YYYY-MM-DD."); }
         if (d.isAfter(java.time.LocalDate.now())) throw HrException.invalid("INVALID_DATE", "The payout date can't be in the future.");
         if (l.getPayoutEntryId() != null) return loanView(l);
+        long nowMs = System.currentTimeMillis();
+        PayLoan claim = mongo.findAndModify(Query.query(Criteria.where("_id").is(l.getId()).and("status").ne("CANCELLED").and("payoutEntryId").is(null)
+                .orOperator(Criteria.where("payoutClaimedAt").is(null), Criteria.where("payoutClaimedAt").lt(nowMs - CLAIM_MS))), new Update().set("payoutClaimedAt", nowMs), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
+        if (claim == null) {
+            PayLoan now = mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class);
+            if (now != null && now.getPayoutEntryId() != null) return loanView(now);
+            if (now != null && "CANCELLED".equals(now.getStatus())) throw HrException.conflict("CANCELLED", "This was cancelled, so there is nothing to pay out.");
+            throw HrException.conflict("PAYOUT_BUSY", "This payout is being recorded by someone else right now. Try again in a minute.");
+        }
         BigDecimal amount = l.getPrincipal();
         AccJournalEntry e;
         try {
@@ -733,10 +743,12 @@ public class HrPayroll {
             String label = (l.getKind().equals("ADVANCE") ? "Salary advance paid out" : "Loan paid out") + " " + l.getId().substring(0, 8);
             e = journals.postSystem(ac, "PAYROLL", d.toString(), label, "loan:" + l.getId().substring(0, 8), "payroll-loan-payout:" + l.getId(),
                     List.of(new JournalRules.LineIn(s.getLoanRecoveryAccountId(), amount, BigDecimal.ZERO, label), new JournalRules.LineIn(accountId, BigDecimal.ZERO, amount, label)));
-        } catch (AccException ex) {
-            throw new HrException(ex.getStatus(), ex.getCode(), ex.getMessage());
+        } catch (RuntimeException ex) {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId()).and("payoutEntryId").is(null)), new Update().unset("payoutClaimedAt"), PayLoan.class);
+            if (ex instanceof AccException ae) throw new HrException(ae.getStatus(), ae.getCode(), ae.getMessage());
+            throw ex;
         }
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId()).and("payoutEntryId").is(null)), new Update().set("payoutEntryId", e.getId()).set("payoutDate", d.toString()).set("payoutBy", c.email()), PayLoan.class);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId()).and("payoutEntryId").is(null)), new Update().set("payoutEntryId", e.getId()).set("payoutDate", e.getDate()).set("payoutBy", c.email()).unset("payoutClaimedAt"), PayLoan.class);
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
     }
 
@@ -746,6 +758,7 @@ public class HrPayroll {
         if (claimed == null) return null;
         PayLoan l = mongo.findAndModify(Query.query(Criteria.where("_id").is(i.getLoanId())), new Update().inc("count", 1), FindAndModifyOptions.options().returnNew(true), PayLoan.class);
         YearMonth next = YearMonth.parse(l.getLastMonth()).plusMonths(1);
+        while (mongo.exists(Query.query(org(l.getOrganizationId()).and("month").is(next.toString()).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) next = next.plusMonths(1);   // never into a month that is already closed
         mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId())), new Update().set("lastMonth", next.toString()), PayLoan.class);
         PayLoanInstalment extra = new PayLoanInstalment(); extra.setId(l.getId() + ":" + next); extra.setOrganizationId(l.getOrganizationId()); extra.setLoanId(l.getId()); extra.setEmployeeId(l.getEmployeeId());
         extra.setMonth(next.toString()); extra.setSeq(l.getCount()); extra.setAmount(i.getAmount()); extra.setPrincipalPart(i.getPrincipalPart()); extra.setInterestPart(i.getInterestPart()); extra.setChangedAt(Instant.now());
@@ -1511,7 +1524,7 @@ public class HrPayroll {
                 mongo.insert(a);
             }
             if (loans.signum() > 0) {
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("DEDUCTION"); a.setName("Loan and advance balance recovered at exit");
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("DEDUCTION"); a.setName(SETTLEMENT_LOAN_LINE);
                 a.setAmount(loans); a.setLoanRecovery(true); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
                 mongo.insert(a);
                 mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("settlementId", s.getId()).set("changedAt", Instant.now()), PayLoanInstalment.class);
@@ -1521,6 +1534,7 @@ public class HrPayroll {
         } catch (RuntimeException ex) {
             mongo.remove(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId)), PayAdjustment.class);
             for (PaySettlement.Encashment en : doneEnc) leave.unEncash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves());
+            restoreSettlementLoans(c.org(), employeeId, s.getId());
             mongo.remove(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
             throw ex;
         }
@@ -1529,26 +1543,46 @@ public class HrPayroll {
         return out;
     }
 
+    private static final String SETTLEMENT_LOAN_LINE = "Loan and advance balance recovered at exit";
+
+    /** Settlements made before the flag existed are recognised by their key and name. */
+    private static boolean isLoanRecoveryLine(PayAdjustment a) {
+        return a.isLoanRecovery() || ("DEDUCTION".equals(a.getKind()) && SETTLEMENT_LOAN_LINE.equals(a.getName()) && a.getArrearsKey() != null && a.getArrearsKey().startsWith("settlement:"));
+    }
+
+    /**
+     * Brings back the loans and instalments a settlement closed. Settlements made before the markers existed are found by what only a settlement leaves behind:
+     * a CANCELLED instalment on a CLOSED loan (a cancelled loan is CANCELLED, never CLOSED).
+     */
+    private void restoreSettlementLoans(String org, String employeeId, String settlementId) {
+        Set<String> loanIds = new HashSet<>();
+        for (PayLoan l : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("closedBySettlementId").is(settlementId)), PayLoan.class)) loanIds.add(l.getId());
+        for (PayLoan l : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("status").is("CLOSED").and("closedBySettlementId").is(null)), PayLoan.class))
+            if (mongo.exists(Query.query(Criteria.where("loanId").is(l.getId()).and("status").is("CANCELLED").and("settlementId").is(null)), PayLoanInstalment.class)) loanIds.add(l.getId());
+        if (loanIds.isEmpty()) return;
+        mongo.updateMulti(Query.query(org(org).and("loanId").in(loanIds).orOperator(Criteria.where("settlementId").is(settlementId), Criteria.where("status").is("CANCELLED").and("settlementId").is(null))),
+                new Update().set("status", "PENDING").unset("settlementId").set("changedAt", Instant.now()), PayLoanInstalment.class);
+        mongo.updateMulti(Query.query(org(org).and("_id").in(loanIds)), new Update().set("status", "ACTIVE").unset("closedBySettlementId"), PayLoan.class);
+    }
+
     /** Takes a final settlement back while its month is still open: the one-offs are voided, the leave days return to the balance and the loans and advances it closed come back with their instalments. */
     public Map<String, Object> undoSettlement(HrContext.Ctx c, String employeeId) {
         requireAdmin(c);
         HrEmployee e = employee(c, employeeId);
         PaySettlement s = mongo.findOne(Query.query(org(c.org()).and("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
-        if (s == null || !"APPLIED".equals(s.getStatus())) throw HrException.conflict("NOT_SETTLED", "There is no applied settlement to undo for this person.");
+        if (s == null || !("APPLIED".equals(s.getStatus()) || "UNDOING".equals(s.getStatus()))) throw HrException.conflict("NOT_SETTLED", "There is no applied settlement to undo for this person.");
         requireOpenMonth(c, s.getTargetMonth());
-        PaySettlement claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(s.getId()).and("status").is("APPLIED")), new Update().set("status", "UNDOING"), FindAndModifyOptions.options().returnNew(true), PaySettlement.class);
-        if (claimed == null) throw HrException.conflict("NOT_SETTLED", "This settlement was just changed by someone else.");
-        try {
-            for (PaySettlement.Encashment en : s.getEncashments()) leave.unEncash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves());
-            mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false)),
-                    new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
-            mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("settlementId").is(s.getId())), new Update().set("status", "PENDING").unset("settlementId").set("changedAt", Instant.now()), PayLoanInstalment.class);
-            mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("closedBySettlementId").is(s.getId())), new Update().set("status", "ACTIVE").unset("closedBySettlementId"), PayLoan.class);
-            mongo.remove(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
-        } catch (RuntimeException ex) {
-            mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("status", "APPLIED"), PaySettlement.class);
-            throw ex;
+        if ("APPLIED".equals(s.getStatus()) && mongo.findAndModify(Query.query(Criteria.where("_id").is(s.getId()).and("status").is("APPLIED")), new Update().set("status", "UNDOING"), FindAndModifyOptions.options().returnNew(true), PaySettlement.class) == null)
+            throw HrException.conflict("NOT_SETTLED", "This settlement was just changed by someone else.");
+        // Safe to repeat after a failure: lines first, then the loans, then the leave days one type at a time, each removed from the settlement as it goes back.
+        mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false)),
+                new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);
+        restoreSettlementLoans(c.org(), employeeId, s.getId());
+        for (PaySettlement.Encashment en : new ArrayList<>(s.getEncashments())) {
+            leave.unEncash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves());
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().pull("encashments", Query.query(Criteria.where("typeId").is(en.getTypeId())).getQueryObject()), PaySettlement.class);
         }
+        mongo.remove(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
         return settlementPreview(c, employeeId);
     }
 

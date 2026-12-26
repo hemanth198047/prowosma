@@ -26,6 +26,8 @@ public class PayLoan {
     private String payoutEntryId;
     private String payoutDate;
     private String payoutBy;
+    /** Set while a payout entry is being posted, so a cancel cannot slip in between and a retry after a crash can take over once it has expired. */
+    private Long payoutClaimedAt;
     private String firstMonth;
     private String lastMonth;
     /** ACTIVE, CLOSED or CANCELLED. */

@@ -346,7 +346,7 @@ export default function PayrollView() {
       </section>
       <section>
         <h3>Loans and advances</h3>
-        <p className="muted">Recovered in monthly instalments and shown on payslips as a deduction. With no interest rate the instalments are equal; with one (loans only) they are fixed on the reducing balance and the interest goes to the interest income account. The last instalment absorbs any rounding. "Record payout" only writes the entry in the books; nothing here pays anyone.</p>
+        <p className="muted">Recovered in monthly instalments and shown on payslips as a deduction. With no interest rate the instalments are equal; with one (loans only) they are fixed on the reducing balance and the interest goes to the interest income account. The last instalment absorbs any rounding. "Record payout" only writes the entry in the books and nothing here pays anyone. Don't use it if the payout was already entered by hand in accounting, or it will be counted twice.</p>
         {emp ? <form className="crm-panel acc-form-grid" aria-label="New loan" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayLoan(emp, lf.kind === "LOAN" ? lf : { ...lf, annualRatePercent: undefined }), "Recorded. Recalculate payroll to include it.")) setLf({ ...lf, principal: "" }); }}>
           <label>Kind<select aria-label="Loan kind" value={lf.kind} onChange={(e) => setLf({ ...lf, kind: e.target.value })}><option value="ADVANCE">Salary advance</option><option value="LOAN">Loan</option></select></label>
           <label>Amount lent<input required inputMode="decimal" value={lf.principal} onChange={(e) => setLf({ ...lf, principal: e.target.value })} /></label>
