@@ -311,3 +311,14 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Decisions: see DECISIONS.md (PAY-011/012/008/015 entries).
 - Waiting on the user: bank-specific formats (NEFT/ACH/SEPA) need the user's bank and its official spec; statutory effects of arrears, tax on settlement and gratuity need official rules; invoice workspace-check hotfix to main still needs the user's yes (main untouched at 2ed4904a).
 - Immediate next task: remaining PARTIAL rows without external input (PAY-016, PAY-017, PAY-019, CRM/Accounting singles); leave/attendance corrections for arrears (PAY-008) and per-group pay calendars (PAY-003) are the stated gaps.
+
+## Checkpoint 2026-12-26 (evening)
+Phase: finishing remaining inventory rows that need no decision from the user. Branch setup/project-memory; main untouched at 2ed4904a.
+Rows closed this round: 2 (PAY-016 bank statement check, PAY-019 payroll analytics; both IMPLEMENTED_UNVERIFIED after advisor review). Built but row stays PARTIAL: PAY-017 (proof files on tax declarations; calculation still ignores declarations), ACC-012 (per-account cash flow section; PDF/XLSX export and stored balances not built).
+Files: payroll/PayBankMatch.java (new), HrPayroll.java, Payslip.java (line overtime flag), PayrollRun.java (bank match summary), HrController, AccSettings/AccPeriods/AccReports/AccountingController, PayrollView.jsx, SetupView.jsx, api/hr.js, api/accounting.js and tests.
+Database changes: PayrollRun bankMatch* fields; Payslip.Line.overtime; PayDeclaration.proofs; AccSettings.cashFlowClasses (all optional, no migration).
+Tests: full backend 232/1,960/0 failures/2 skipped; full frontend 192/1,843/0; vite build OK.
+Remaining PARTIAL rows (55): almost all need either the user's input, an official source or credentials (statutory PAY-018..027, INT-010, SUB-010 gateway, CTR-010 provider signing, I18N-010 native review), or are large new features (PAY-003 other calendars, CRM-009/011/013, COM-010, DOC-010, LMS-010, etc.). Not faked.
+Reserved for the user: invoice workspace-check hotfix to main (not approved), KI-116/KI-117 correcting journals, bank's official file spec (NEFT/ACH/SEPA), official rules (gratuity, settlement tax, arrears statutory treatment).
+Outstanding defects: KI-108 (intermittent RecordMeetingPanel test), KI-109, KI-111, KI-113 (now includes tax declaration proofs), KI-114..KI-117.
+Immediate next task: user decisions above, then real MongoDB/browser run.

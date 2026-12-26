@@ -97,3 +97,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Benefits are charged on payslips only when the new workspace setting is on (off by default so nothing changes for existing workspaces): whole month for any month the enrolment covers, once per plan, never for months after a leaver's exit; employee share is a deduction, employer share an employer cost; a change after calculation makes the run stale.
 - Bank file: configurable layout of one generic CSV; no bank format without the bank's official spec.
 - Arrears: separate taxable, non-taxable and deduction lines; what earlier arrears already paid is taken off; arrears earnings stay out of percentage-of-gross deductions; a recovery of overpaid pay or notice credits salary expense (RECOVERY lines), deductions given back are cleared against deductions payable (DEDREFUND lines).
+
+## 2026-12-26 payroll reconciliation, analytics, cash flow
+- Bank statement check (PAY-016) only reports. It never marks anyone paid or posts; the statement is not stored. Amounts are read strictly and never guessed (decimal comma only in semicolon files). A match by amount alone needs a line that names nobody in the run and is flagged.
+- Payroll analytics (PAY-019) shows payroll expense as booked (gross - deductions given back + employer contributions - recoveries), tied to the journal in tests; overtime is flagged on the slip line instead of found by name for new slips.
+- Cash flow (ACC-012): per-account section override is stored in settings, cash accounts and groups refused, audited.
