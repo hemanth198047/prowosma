@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getPayChanges: vi.fn(), importPayChanges: vi.fn(), approvePayChange: vi.fn(), rejectPayChange: vi.fn(), withdrawPayChange: vi.fn() }));
+const api = vi.hoisted(() => ({ approvePayChangeBatch: vi.fn(), rejectPayChangeBatch: vi.fn(), getPayChanges: vi.fn(), importPayChanges: vi.fn(), approvePayChange: vi.fn(), rejectPayChange: vi.fn(), withdrawPayChange: vi.fn() }));
 vi.mock("../../api/hr", () => api);
 import PayChangesSection from "../../pages/hr/PayChangesSection";
 
-const row = { id: "c1", employeeName: "Ann T", effectiveMonth: "2025-08", monthlyBasic: "35000", proposedBy: "a@x.test" };
-beforeEach(() => { vi.clearAllMocks(); api.getPayChanges.mockResolvedValue([row]); });
+const row = { id: "c1", employeeName: "Ann T", effectiveMonth: "2025-08", monthlyBasic: "35000", proposedBy: "a@x.test", items: [{ name: "Transport", amount: "90000.00" }], current: { monthlyBasic: "30000", items: [] }, currentChanged: false };
+beforeEach(() => { vi.clearAllMocks(); api.getPayChanges.mockResolvedValue({ changes: [row], total: 1, truncated: false }); });
 
 describe("Pay changes", () => {
   it("lists waiting changes and approves one, refreshing", async () => {
@@ -55,5 +55,31 @@ describe("Pay changes", () => {
     fireEvent.submit(screen.getByRole("form", { hidden: true, name: "Import pay changes" }));
     expect(await screen.findByText(/row 2/)).toBeTruthy();
     expect(screen.getByLabelText("Pay rows").value).toBe("bad");
+  });
+  it("shows the approver the components and the current pay beside the proposal", async () => {
+    render(<PayChangesSection approvalOn />);
+    expect(await screen.findByText(/35000; Transport 90000.00/)).toBeTruthy();
+    expect(screen.getByText(/30000; no components/)).toBeTruthy();
+  });
+  it("warns when the pay changed since it was proposed", async () => {
+    api.getPayChanges.mockResolvedValue({ changes: [{ ...row, currentChanged: true }], total: 1, truncated: false });
+    render(<PayChangesSection approvalOn />);
+    expect(await screen.findByText(/Pay changed since this was proposed/)).toBeTruthy();
+  });
+  it("says when the list is cut and decides a whole file at once", async () => {
+    api.getPayChanges.mockResolvedValue({ changes: [{ ...row, batchId: "b1" }], total: 301, truncated: true });
+    api.approvePayChangeBatch.mockResolvedValue({ applied: 1, failed: 0, messages: [] });
+    render(<PayChangesSection approvalOn />);
+    expect(await screen.findByText(/Showing 1 of 301/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Approve whole file"));
+    await waitFor(() => expect(api.approvePayChangeBatch).toHaveBeenCalledWith("b1"));
+    expect(await screen.findByText(/1 applied, 0 left waiting/)).toBeTruthy();
+  });
+  it("reloads when told a pay version was just sent for approval", async () => {
+    const { rerender } = render(<PayChangesSection approvalOn refreshKey={1} />);
+    await screen.findByText("Ann T");
+    api.getPayChanges.mockResolvedValue({ changes: [], total: 0, truncated: false });
+    rerender(<PayChangesSection approvalOn refreshKey={2} />);
+    expect(await screen.findByText("Nothing is waiting.")).toBeTruthy();
   });
 });

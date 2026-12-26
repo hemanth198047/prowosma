@@ -5,7 +5,6 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
-import java.util.Map;
 
 /** A proposed pay version waiting for a second payroll administrator. Applying it adds the normal append-only pay version. */
 @Data
@@ -15,11 +14,17 @@ public class PayChange {
     private String organizationId;
     private String employeeId;
     private String effectiveMonth;
-    /** The pay version as proposed: monthlyBasic, items and note. */
-    private Map<String, Object> body;
-    /** PENDING, APPLIED, REJECTED or WITHDRAWN. */
+    /** The pay version as proposed, already validated and normalised. */
+    @org.springframework.data.mongodb.core.mapping.Field(targetType = org.springframework.data.mongodb.core.mapping.FieldType.DECIMAL128) private java.math.BigDecimal monthlyBasic;
+    private java.util.List<PayAssignment.Item> items = new java.util.ArrayList<>();
+    private String note;
+    /** The pay version in force when it was proposed (null when the person had none). Approval is refused if that has changed. */
+    private String baseId;
+    /** PENDING, APPLYING (claimed by an approver, resumable), APPLIED, REJECTED or WITHDRAWN. */
     private String status = "PENDING";
+    /** SINGLE, IMPORT or PROMOTION. */
     private String source = "SINGLE";
+    private String batchId;
     private String proposedBy;
     private Instant proposedAt;
     private String decidedBy;

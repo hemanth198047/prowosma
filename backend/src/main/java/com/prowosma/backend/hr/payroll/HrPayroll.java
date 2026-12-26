@@ -143,7 +143,11 @@ public class HrPayroll {
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
-        if (b.containsKey("requirePayChangeApproval")) s.setRequirePayChangeApproval(Boolean.parseBoolean(String.valueOf(b.get("requirePayChangeApproval"))));
+        if (b.containsKey("requirePayChangeApproval")) {
+            boolean on = Boolean.parseBoolean(String.valueOf(b.get("requirePayChangeApproval")));
+            if (on != s.isRequirePayChangeApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn pay-change approval on or off.");
+            s.setRequirePayChangeApproval(on);
+        }
         for (String[] f : new String[][]{{"expenseAccountId", "EXPENSE"}, {"netPayableAccountId", "LIABILITY"}, {"deductionsPayableAccountId", "LIABILITY"}, {"loanRecoveryAccountId", "ASSET"}, {"employerContribExpenseAccountId", "EXPENSE"}}) {
             if (!b.containsKey(f[0])) continue;
             String id = b.get(f[0]) == null ? "" : String.valueOf(b.get(f[0])).trim();
@@ -244,7 +248,7 @@ public class HrPayroll {
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
         List<Map<String, Object>> items = new ArrayList<>();
         for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
-        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy());
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId());
         return m;
     }
 
@@ -287,27 +291,32 @@ public class HrPayroll {
     /** Whether pay versions must be proposed and approved by two people in this workspace. */
     public boolean payChangeApprovalRequired(String org) { return settings(org).isRequirePayChangeApproval(); }
 
-    /** Everything adding a pay version checks, without writing anything. */
-    public void checkAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) { build(c, employeeId, b); }
-
-    private PayAssignment build(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+    /** Everything adding a pay version checks, without writing anything. Returns the validated version. */
+    PayAssignment prepareVersion(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
         requireAdmin(c);
         String cur = currency(c.org());
         HrEmployee e = employee(c, employeeId);
         if ("TERMINATED".equals(e.getStatus())) throw HrException.conflict("EMPLOYEE_TERMINATED", "This person has left.");
         YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
         if (mongo.exists(Query.query(org(c.org()).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class))
             throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + ym + " or a later month has already been approved. Make the change effective from a later month.");
+        if (mongo.exists(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId + ":" + ym)), PayAssignment.class))
+            throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Pay history is never edited: make the change effective from a later month.");
         return buildAssignment(c, cur, employeeId, ym, b);
     }
 
-    public Map<String, Object> addAssignment(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
-        YearMonth ym = month(b.get("effectiveMonth"), "effectiveMonth");
-        PayAssignment a = build(c, employeeId, b);
-        a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-        try { mongo.insert(a); } catch (DuplicateKeyException dup) { throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Pay history is never edited: make the change effective from a later month."); }
-        return assignmentView(a);
+    /** Writes a validated pay version. Only the pay-change service calls this, so approval can't be bypassed. A retry with the same changeId is a no-op. */
+    PayAssignment insertVersion(HrContext.Ctx c, String employeeId, Map<String, Object> b, String changeId, String proposedBy) {
+        PayAssignment a = prepareVersion(c, employeeId, b);
+        a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); a.setChangeId(changeId); a.setProposedBy(proposedBy);
+        try { mongo.insert(a); } catch (DuplicateKeyException dup) { throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + a.getEffectiveFrom().substring(0, 7) + ". Pay history is never edited: make the change effective from a later month."); }
+        return a;
     }
+
+    PayAssignment findVersion(String id) { return mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayAssignment.class); }
+    PayAssignment versionInForce(String org, String employeeId, YearMonth ym) { return latestAssignment(org, employeeId, ym.atEndOfMonth().toString()); }
+    Map<String, Object> versionView(PayAssignment a) { return assignmentView(a); }
 
     /** Checks everything a pay revision from a promotion needs without writing: payroll on, payroll administrator, current pay exists, month unlocked and free, amount valid. */
     public void checkRevision(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic) {
@@ -325,13 +334,8 @@ public class HrPayroll {
             throw HrException.conflict("REVISION_EXISTS", "Pay for this person already has a version effective from " + ym + ". Choose a later month.");
     }
 
-    /** A new pay version effective from the month, with the same components as the pay in force and a new basic. Append-only like every pay revision. */
-    public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
-        return addAssignment(c, employeeId, revisionBody(c, employeeId, effectiveMonth, newBasic, note));
-    }
-
     /** The pay version a basic revision would add: the components in force with a new basic. Checks everything first. */
-    public Map<String, Object> revisionBody(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
+    Map<String, Object> revisionBody(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note) {
         checkRevision(c, employeeId, effectiveMonth, newBasic);
         YearMonth ym = month(effectiveMonth, "The pay month");
         PayAssignment latest = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
@@ -514,6 +518,8 @@ public class HrPayroll {
             throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("confirmedAt").gt(r.getCalculatedAt())), com.prowosma.backend.hr.model.HrAttendanceLop.class))
             throw HrException.conflict("STALE_RUN", "Unpaid days from attendance changed after this run was calculated. Recalculate before approving.");
+        if (mongo.exists(Query.query(org(c.org()).and("createdAt").gt(r.getCalculatedAt()).and("effectiveFrom").lte(YearMonth.parse(r.getMonth()).atEndOfMonth().toString())), PayAssignment.class))
+            throw HrException.conflict("STALE_RUN", "Someone's pay changed after this run was calculated. Recalculate before approving.");
         if (!unpaid.staleConfirmations(c.org(), java.time.YearMonth.parse(r.getMonth())).isEmpty())
             throw HrException.conflict("UNPAID_DAYS_CHANGED", "Attendance or leave changed for someone whose unpaid days HR confirmed, so the days could be counted twice. Open Unpaid days from attendance, check them, confirm again, then recalculate.");
         if (!overtimeAtt.staleApprovals(c.org(), java.time.YearMonth.parse(r.getMonth())).isEmpty())
@@ -1268,7 +1274,7 @@ public class HrPayroll {
     }
 
     // ───────────────────────── full and final settlement ─────────────────────────
-    private PayAssignment latestAssignment(String org, String employeeId, String uptoDate) {
+    PayAssignment latestAssignment(String org, String employeeId, String uptoDate) {
         return mongo.findOne(Query.query(org(org).and("employeeId").is(employeeId).and("effectiveFrom").lte(uptoDate)).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
     }
 

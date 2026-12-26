@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** HR-012: proposed role changes approved by HR, applied on their date, with an optional pay revision for payroll administrators. */
 class HrPromotionProposalApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "hr_promotions", "hr_promotion_proposals", "hr_promotion_open", "workspace_configs"};
+    static final String[] COLLECTIONS = {"pay_changes", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "hr_promotions", "hr_promotion_proposals", "hr_promotion_open", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me, boss, dep, des, des2;
     static final String M = "2025-03";
@@ -197,5 +197,17 @@ class HrPromotionProposalApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(get(BASE + "/promotion-proposals"), otherOwnerToken(), otherWorkspaceId, null))).doesNotContain(id);
         assertThat(status(call(post(BASE + "/promotion-proposals/" + id + "/approve"), otherOwnerToken(), otherWorkspaceId, "{}"))).isGreaterThanOrEqualTo(400);
         assertThat(owner(get(BASE + "/promotion-proposals?status=PROPOSED"), null, 200)).hasSize(1);
+    }
+
+    @Test void aPromotionPayRevisionWaitsForPayrollApprovalWhenThatIsOn() throws Exception {
+        owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        String id = propose(me, "{\"designationId\":\"" + des2 + "\",\"reason\":\"x\"}");
+        JsonNode r = owner(post(BASE + "/promotion-proposals/" + id + "/approve"), "{\"newMonthlyBasic\":\"36000.00\",\"payEffectiveMonth\":\"2025-04\"}", 200);
+        assertThat(r.get("status").asText()).isEqualTo("APPLIED");
+        assertThat(r.get("payNote").asText()).contains("waiting");
+        assertThat(owner(get(BASE + "/payroll/employees/" + me + "/assignments"), null, 200)).as("pay is not changed yet").hasSize(1);
+        JsonNode list = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200).get("changes");
+        assertThat(list).hasSize(1); assertThat(list.get(0).get("source").asText()).isEqualTo("PROMOTION");
     }
 }

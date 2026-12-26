@@ -700,46 +700,127 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(json(call(get(BASE + "/payroll/declarations"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
     }
 
-    @Test void payChangesNeedASecondAdministratorWhenApprovalIsOnAndBulkImportIsAllOrNothing() throws Exception {
+    String numOf(String id) {
+        return mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
+    }
+    String q(String csvText) { return om.valueToTree(Map.of("csv", csvText)).toString(); }
+    int versions(String emp) throws Exception { return owner(get(BASE + "/payroll/employees/" + emp + "/assignments"), null, 200).size(); }
+    JsonNode pending() throws Exception { return owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200).get("changes"); }
+
+    @Test void bulkImportIsAllOrNothingCarriesOrStatesComponentsAndAllowsFirstTimePay() throws Exception {
+        String x = hire("Ann", "ann.pc@corp.test", "2020-01-05"), y = hire("Bob", "bob.pc@corp.test", "2020-01-05"), z = hire("Zed", "zed.pc@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", standardItems()); assign(y, "2025-01", "40000.00", "[]");
+        String nx = numOf(x), ny = numOf(y), nz = numOf(z);
+        // carry-over without a header: x keeps its components
+        assertThat(owner(post(BASE + "/payroll/pay-changes/import"), q(nx + ",2025-06,32000\n" + ny + ",2025-06,42000"), 200).get("imported").asInt()).isEqualTo(2);
+        JsonNode vx = owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0);
+        assertThat(vx.get("items")).hasSize(5);
+        // component columns: a first-time person (z) gets exactly what is stated; HRA yes, Transport an amount
+        String file = "employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport\n" + nz + ",2025-06,20000,\"Joined, first pay\",yes,1200\n" + ny + ",2025-07,43000,,,\n";
+        assertThat(owner(post(BASE + "/payroll/pay-changes/import"), q(file), 200).get("imported").asInt()).isEqualTo(2);
+        JsonNode vz = owner(get(BASE + "/payroll/employees/" + z + "/assignments"), null, 200).get(0);
+        assertThat(vz.get("items")).hasSize(2); assertThat(vz.get("note").asText()).isEqualTo("Joined, first pay");
+        assertThat(owner(get(BASE + "/payroll/employees/" + y + "/assignments"), null, 200).get(0).get("items")).as("blank cells state no components").isEmpty();
+        // everything wrong in one pass leaves nothing behind
+        int vxBefore = versions(x), vyBefore = versions(y);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(hra)), new org.springframework.data.mongodb.core.query.Update().set("active", false), "pay_components");
+        String bad = raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(ny + ",2025-08,44000\n" + nx + ",2025-08,33000\nNOPE,2025-08,1")));
+        assertThat(bad).contains("IMPORT_REJECTED").contains("row 2").contains("row 3");   // x carries the switched-off HRA; NOPE is unknown
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(ny + ",2025-08,44000," + "n".repeat(301))))).contains("IMPORT_REJECTED");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(ny + ",2025-06,44000")))).contains("already has a version effective from 2025-06");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q("employeeNumber,effectiveMonth,monthlyBasic,Nothing\n" + ny + ",2025-08,1,1")))).contains("not a payroll component");
+        assertThat(versions(x)).isEqualTo(vxBefore); assertThat(versions(y)).isEqualTo(vyBefore);
+        assertThat(mongoTemplate.getCollection("pay_assignments").countDocuments(new org.bson.Document("employeeId", y).append("effectiveFrom", "2025-08-01"))).isZero();
+    }
+
+    @Test void payChangesNeedASecondAdministratorAndTheApproverSeesWhatChanges() throws Exception {
         String x = hire("Ann", "ann.pc@corp.test", "2020-01-05");
-        String y = hire("Bob", "bob.pc@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        // a payroll administrator who is not the workspace admin can't switch approval
+        assertThat(status(asMember(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}"))).isEqualTo(403);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true,\"requireSeparateApprover\":false}", 200);
+        JsonNode prop = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"30000\",\"items\":[{\"componentId\":\"" + transport + "\",\"amount\":\"90000\"}]}", 201);
+        assertThat(prop.get("status").asText()).isEqualTo("PENDING");
+        assertThat(prop.get("items").get(0).get("name").asText()).isEqualTo("Transport");
+        assertThat(prop.get("items").get(0).get("amount").asText()).isEqualTo("90000.00");
+        assertThat(prop.get("current").get("monthlyBasic").asText()).isEqualTo("30000.00");
+        assertThat(versions(x)).as("nothing applied yet").isEqualTo(1);
+        String id = prop.get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"36000\",\"items\":[]}"))).contains("CHANGE_PENDING");
+        // proposer can't approve even with run separation off
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        // the other workspace can't decide it, and it stays waiting
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), otherOwnerToken(), otherWorkspaceId, null))).isGreaterThanOrEqualTo(400);
+        assertThat(pending()).hasSize(1);
+        assertThat(versions(x)).isEqualTo(1);
+        // the member approves, the pay version records who proposed and who approved
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        JsonNode applied = owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0);
+        assertThat(applied.get("proposedBy").asText()).isEqualTo(ownerEmail); assertThat(applied.get("createdBy").asText()).isEqualTo(memberEmail); assertThat(applied.get("changeId").asText()).isEqualTo(id);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).contains("WRONG_STATE");
+        // withdraw only by the proposer, reject needs a reason
+        JsonNode p2 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-09\",\"monthlyBasic\":\"45000\",\"items\":[]}", 201);
+        String id2 = p2.get("id").asText();
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id2 + "/reject"), memberToken(), workspaceId, "{}"))).contains("REASON_REQUIRED");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id2 + "/withdraw"), memberToken(), workspaceId, null))).isEqualTo(403);
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id2 + "/reject"), memberToken(), workspaceId, "{\"reason\":\"Too high\"}"))).isEqualTo(200);
+        // stale base: a version added after proposing makes the older proposal unsafe
+        JsonNode p3 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-11\",\"monthlyBasic\":\"50000\",\"items\":[]}", 201);
+        JsonNode p4 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-10\",\"monthlyBasic\":\"48000\",\"items\":[]}", 201);
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + p4.get("id").asText() + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + p3.get("id").asText() + "/approve"), memberToken(), workspaceId, null))).contains("PAY_CHANGED");
+        assertThat(pending()).hasSize(1);
+        assertThat(pending().get(0).get("currentChanged").asBoolean()).isTrue();
+    }
+
+    @Test void importedChangesAreApprovedOrRejectedAsAFileAndTheListSaysWhenItIsCut() throws Exception {
+        String x = hire("Ann", "ann.pc@corp.test", "2020-01-05"), y = hire("Bob", "bob.pc@corp.test", "2020-01-05");
         assign(x, "2025-01", "30000.00", "[]"); assign(y, "2025-01", "40000.00", "[]");
         owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
-        // approval off: applied straight away
-        owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"employeeNumber,effectiveMonth,monthlyBasic\\n\"}", 400);
-        String numX = mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(x)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
-        String numY = mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(y)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
-        JsonNode direct = owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"" + numX + ",2025-06,32000\\n" + numY + ",2025-06,42000\"}", 200);
-        assertThat(direct.get("imported").asInt()).isEqualTo(2);
-        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(2);
-        // one bad row: nothing saved
-        String bad = raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, "{\"csv\":\"" + numX + ",2025-07,33000\\nNOPE,2025-07,1\\n" + numY + ",2025-07,43000\"}"));
-        assertThat(bad).contains("IMPORT_REJECTED").contains("row 2");
-        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(2);
-        // approval on
         owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
-        JsonNode prop = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"35000\",\"items\":[]}", 201);
-        assertThat(prop.get("status").asText()).isEqualTo("PENDING");
-        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).as("not applied yet").hasSize(2);
-        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"36000\",\"items\":[]}"))).contains("CHANGE_PENDING");
-        String id = prop.get("id").asText();
-        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), q(numOf(x) + ",2025-06,31000\n" + numOf(y) + ",2025-06,41000"), 200);
+        assertThat(imp.get("proposed").asInt()).isEqualTo(2);
+        String batch = imp.get("batchId").asText();
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, q(numOf(x) + ",2025-06,1")))).contains("already waiting for approval");
+        assertThat(versions(x)).isEqualTo(1);
+        JsonNode list = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200);
+        assertThat(list.get("total").asInt()).isEqualTo(2); assertThat(list.get("truncated").asBoolean()).isFalse();
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/batches/" + batch + "/approve"), ownerToken(), workspaceId, null))).contains("\"applied\":0").contains("\"failed\":2");
+        JsonNode done = json(call(post(BASE + "/payroll/pay-changes/batches/" + batch + "/approve"), memberToken(), workspaceId, null));
+        assertThat(done.get("applied").asInt()).isEqualTo(2); assertThat(versions(x)).isEqualTo(2); assertThat(versions(y)).isEqualTo(2);
+        JsonNode imp2 = owner(post(BASE + "/payroll/pay-changes/import"), q(numOf(x) + ",2025-07,32000"), 200);
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/batches/" + imp2.get("batchId").asText() + "/reject"), memberToken(), workspaceId, "{\"reason\":\"No\"}"))).isEqualTo(200);
+        assertThat(pending()).isEmpty();
+        // 301 waiting changes: the list says it is cut
+        for (int i = 0; i < 301; i++) mongoTemplate.insert(new org.bson.Document("_id", "bulk" + i).append("organizationId", workspaceId).append("employeeId", x).append("effectiveMonth", "2030-01").append("status", "PENDING").append("proposedBy", "z@z.test").append("proposedAt", new Date()).append("items", List.of()), "pay_changes");
+        JsonNode cut = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200);
+        assertThat(cut.get("changes")).hasSize(300); assertThat(cut.get("truncated").asBoolean()).isTrue(); assertThat(cut.get("total").asInt()).isEqualTo(301);
+    }
+
+    @Test void anApplyThatStoppedHalfWayResumesWithoutDoublingAndAPayChangeAfterCalculationStopsApproval() throws Exception {
+        String x = hire("Ann", "ann.pc@corp.test", "2020-01-05");
+        assign(x, M, "31000.00", standardItems());
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"requirePayChangeApproval\":true}", 200);
+        // crashed after the pay version was written but before the change was marked: approving again finishes it
+        String id = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"33000\",\"items\":[]}", 201).get("id").asText();
         assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
-        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200)).hasSize(3);
-        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).contains("WRONG_STATE");
-        // reject needs a reason; withdraw only by proposer
-        JsonNode p2 = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-08\",\"monthlyBasic\":\"45000\",\"items\":[]}", 201);
-        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/reject"), memberToken(), workspaceId, "{}"))).contains("REASON_REQUIRED");
-        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/withdraw"), memberToken(), workspaceId, null))).isEqualTo(403);
-        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + p2.get("id").asText() + "/reject"), memberToken(), workspaceId, "{\"reason\":\"Too high\"}"))).isEqualTo(200);
-        // import proposes instead of applying
-        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), "{\"csv\":\"" + numY + ",2025-09,46000\"}", 200);
-        assertThat(imp.get("proposed").asInt()).isEqualTo(1);
-        assertThat(owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200)).hasSize(1);
-        assertThat(owner(get(BASE + "/payroll/employees/" + y + "/assignments"), null, 200)).hasSize(2);
-        // the other workspace sees nothing and cannot decide it
-        String pid = owner(get(BASE + "/payroll/pay-changes?status=PENDING"), null, 200).get(0).get("id").asText();
-        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + pid + "/approve"), otherOwnerToken(), otherWorkspaceId, null))).isGreaterThanOrEqualTo(400);
-        assertThat(status(call(get(BASE + "/payroll/pay-changes"), memberToken(), workspaceId, null))).isEqualTo(200);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().set("status", "APPLYING").set("decidedAt", new Date(0)), "pay_changes");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(versions(x)).isEqualTo(2);
+        assertThat(mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), org.bson.Document.class, "pay_changes").getString("status")).isEqualTo("APPLIED");
+        // crashed before the pay version was written: approving again writes it once
+        String id2 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-07\",\"monthlyBasic\":\"34000\",\"items\":[]}", 201).get("id").asText();
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id2)), new org.springframework.data.mongodb.core.query.Update().set("status", "APPLYING").set("decidedAt", new Date()), "pay_changes");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id2 + "/approve"), memberToken(), workspaceId, null))).as("another approver is mid-way").contains("WRONG_STATE");
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id2)), new org.springframework.data.mongodb.core.query.Update().set("decidedAt", new Date(0)), "pay_changes");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id2 + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(versions(x)).isEqualTo(3);
+        // a pay version applied after the run was calculated makes the run stale
+        calc("2025-07");
+        String id4 = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-05\",\"monthlyBasic\":\"29000\",\"items\":[]}", 201).get("id").asText();
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id4 + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/2025-07/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
     }
 }

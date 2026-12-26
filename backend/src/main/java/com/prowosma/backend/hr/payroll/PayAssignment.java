@@ -23,7 +23,11 @@ public class PayAssignment {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal monthlyBasic;
     private List<Item> items = new ArrayList<>();
     private String note;
+    /** Who applied it (the approver when approval is on). */
     private String createdBy;
+    /** The person who proposed it, and the pay change or import batch it came from; both null for a version saved directly. */
+    private String proposedBy;
+    private String changeId;
     private Instant createdAt;
 
     @Data

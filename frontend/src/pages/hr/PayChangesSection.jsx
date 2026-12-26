@@ -1,22 +1,39 @@
 import { useCallback, useEffect, useState } from "react";
-import { approvePayChange, getPayChanges, importPayChanges, rejectPayChange, withdrawPayChange } from "../../api/hr";
+import { approvePayChange, approvePayChangeBatch, rejectPayChangeBatch, getPayChanges, importPayChanges, rejectPayChange, withdrawPayChange } from "../../api/hr";
 
 const say = (x, fallback) => x?.response?.data?.message || fallback;
 
 /** Pay changes waiting for a second payroll administrator, and a bulk file of basic-pay revisions. Pay history itself is never edited. */
-export default function PayChangesSection({ approvalOn, onApplied }) {
+export default function PayChangesSection({ approvalOn, onApplied, refreshKey }) {
   const [rows, setRows] = useState([]);
+  const [cut, setCut] = useState({ total: 0, truncated: false });
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => getPayChanges("PENDING").then((r) => setRows(Array.isArray(r) ? r : [])).catch(() => setRows([])), []);
-  useEffect(() => { load(); }, [load]);
+  const load = useCallback(() => getPayChanges("PENDING").then((r) => {
+    const list = Array.isArray(r) ? r : Array.isArray(r?.changes) ? r.changes : [];
+    setRows(list); setCut({ total: r?.total ?? list.length, truncated: !!r?.truncated });
+  }).catch(() => { setRows([]); setCut({ total: 0, truncated: false }); }), []);
+  useEffect(() => { load(); }, [load, refreshKey]);
+  const batches = [...new Set(rows.filter((r) => r.batchId).map((r) => r.batchId))];
+  const money = (b) => (b == null ? "none" : b);
+  const lines = (items) => (items || []).map((i) => `${i.name}${i.amount != null ? ` ${i.amount}` : i.percent ? ` ${i.percent}%` : ""}`).join(", ") || "no components";
 
   async function run(fn, done) {
     setError(""); setOk(""); setBusy(true);
     try { await fn(); setOk(done); await load(); onApplied?.(); }
     catch (x) { setError(say(x, "That didn't work.")); } finally { setBusy(false); }
+  }
+  async function batchApprove(id) {
+    setError(""); setOk(""); setBusy(true);
+    try { const r = await approvePayChangeBatch(id); setOk(`${r.applied} applied, ${r.failed} left waiting.${r.messages?.length ? " " + r.messages.join(" | ") : ""}`); await load(); onApplied?.(); }
+    catch (x) { setError(say(x, "That didn't work.")); } finally { setBusy(false); }
+  }
+  async function batchReject(id) {
+    const reason = window.prompt("Why is this whole file being rejected?");
+    if (reason === null) return;
+    await run(() => rejectPayChangeBatch(id, reason), "File rejected.");
   }
   async function reject(r) {
     const reason = window.prompt(`Why is the change for ${r.employeeName || "this person"} being rejected?`);
@@ -37,16 +54,22 @@ export default function PayChangesSection({ approvalOn, onApplied }) {
       {!approvalOn && <p className="muted">Approval is off, so pay versions apply as soon as they are saved. Turn on "pay changes need a second approver" in settings to require it.</p>}
       {error && <p role="alert" className="crm-error">{error}</p>}
       {ok && <p role="status">{ok}</p>}
+      {batches.map((id) => <p key={id}>File of {rows.filter((r) => r.batchId === id).length} change(s):{" "}
+        <button className="btn" type="button" disabled={busy} onClick={() => batchApprove(id)}>Approve whole file</button>{" "}
+        <button className="btn" type="button" disabled={busy} onClick={() => batchReject(id)}>Reject whole file</button></p>)}
+      {cut.truncated && <p role="status" className="muted">Showing {rows.length} of {cut.total} waiting changes. Decide these, then reload to see the rest.</p>}
       {rows.length === 0 ? <p className="muted">Nothing is waiting.</p> :
-        <table className="crm-table"><thead><tr><th>Person</th><th>From</th><th className="acc-num">New basic</th><th>Proposed by</th><th /></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.id}><td>{r.employeeName}</td><td>{r.effectiveMonth}</td><td className="acc-num">{r.monthlyBasic}</td><td>{r.proposedBy}</td>
+        <table className="crm-table"><thead><tr><th>Person</th><th>From</th><th>Now</th><th>Proposed</th><th>Proposed by</th><th /></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td>{r.employeeName}</td><td>{r.effectiveMonth}</td>
+            <td>{r.current ? `${money(r.current.monthlyBasic)}; ${lines(r.current.items)}` : "no pay yet"}</td>
+            <td>{money(r.monthlyBasic)}; {lines(r.items)}{r.currentChanged && <span role="note" className="crm-error"> Pay changed since this was proposed. Reject it and propose again.</span>}{r.note ? ` (${r.note})` : ""}</td><td>{r.proposedBy}</td>
             <td><button className="btn" type="button" disabled={busy} onClick={() => run(() => approvePayChange(r.id), "Change approved and applied.")}>Approve</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => reject(r)}>Reject</button>{" "}
               <button className="btn" type="button" disabled={busy} onClick={() => run(() => withdrawPayChange(r.id), "Change withdrawn.")}>Withdraw</button></td></tr>)}</tbody></table>}
       <details>
         <summary>Revise basic pay for many people at once</summary>
         <form aria-label="Import pay changes" onSubmit={submit}>
-          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic,note (note optional). Each person keeps the same components with the new basic. Up to 500 rows. If any row is wrong, nothing is saved.</p>
+          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic[,note]. People keep their current components (none if they have no pay yet). To state components, start with a header row such as employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport: a fixed component takes its monthly amount, any other takes yes, blank leaves it out. Quote a note that contains a comma. Up to 500 rows. If any row is wrong, nothing is saved.</p>
           <label>Pay rows<textarea required rows={5} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
           <button className="btn" type="submit" disabled={busy}>{approvalOn ? "Send for approval" : "Import"}</button>
         </form>

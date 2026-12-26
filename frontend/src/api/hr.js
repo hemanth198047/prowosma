@@ -331,3 +331,5 @@ export const importPayChanges = (body) => client.post("/hr/payroll/pay-changes/i
 export const approvePayChange = (id) => client.post(`/hr/payroll/pay-changes/${id}/approve`).then(unwrap);
 export const rejectPayChange = (id, reason) => client.post(`/hr/payroll/pay-changes/${id}/reject`, { reason }).then(unwrap);
 export const withdrawPayChange = (id) => client.post(`/hr/payroll/pay-changes/${id}/withdraw`).then(unwrap);
+export const approvePayChangeBatch = (batchId) => client.post(`/hr/payroll/pay-changes/batches/${batchId}/approve`).then(unwrap);
+export const rejectPayChangeBatch = (batchId, reason) => client.post(`/hr/payroll/pay-changes/batches/${batchId}/reject`, { reason }).then(unwrap);
