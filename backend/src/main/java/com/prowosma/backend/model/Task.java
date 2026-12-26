@@ -40,6 +40,8 @@ public class Task {
     private java.util.Map<String, String> customFieldValues = new java.util.HashMap<>();
     private java.util.List<String> assigneeIds = new java.util.ArrayList<>();
     private LocalDateTime lastRecurred;
+    /** The due date for which "Task becomes overdue" rules already ran, so a task fires once per due date. */
+    private LocalDateTime overdueFiredFor;
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();
 

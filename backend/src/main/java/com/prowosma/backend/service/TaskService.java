@@ -111,11 +111,12 @@ public class TaskService {
                 "TASK", saved.getId(), saved.getTitle(), null,
                 "New task created: " + saved.getTitle());
         fireAutomations("TASK_CREATED", saved, null);
+        if (saved.getAssigneeIds() != null && !saved.getAssigneeIds().isEmpty()) fireAutomations("TASK_ASSIGNED", saved, null);
         return saved;
     }
 
     /** Lets the automation rules react to a task event. A rule failing never fails the task change. */
-    private void fireAutomations(String type, Task t, String oldStatus) {
+    void fireAutomations(String type, Task t, String oldStatus) {
         try {
             AutomationService svc = automations.getIfAvailable();
             if (svc == null) return;
@@ -182,7 +183,9 @@ public class TaskService {
             activityLogService.logFull("TASK", stored.getId(), stored.getTitle(), "TASK_UNASSIGNED", names(removed), null, null, stored.getProjectId(), stored.getId(), null);
         stored.setCustomFieldValues(patched.getCustomFieldValues());
         stored.setUpdatedAt(LocalDateTime.now());
-        return taskRepository.save(stored);
+        Task savedTask = taskRepository.save(stored);
+        if (!added.isEmpty()) fireAutomations("TASK_ASSIGNED", savedTask, null);
+        return savedTask;
     }
 
     private String names(java.util.List<String> memberIds) {

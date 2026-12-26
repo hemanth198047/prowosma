@@ -322,3 +322,6 @@ Remaining PARTIAL rows (55): almost all need either the user's input, an officia
 Reserved for the user: invoice workspace-check hotfix to main (not approved), KI-116/KI-117 correcting journals, bank's official file spec (NEFT/ACH/SEPA), official rules (gratuity, settlement tax, arrears statutory treatment).
 Outstanding defects: KI-108 (intermittent RecordMeetingPanel test), KI-109, KI-111, KI-113 (now includes tax declaration proofs), KI-114..KI-117.
 Immediate next task: user decisions above, then real MongoDB/browser run.
+
+## Checkpoint 2026-12-26 (late)
+AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now fire (TaskService, new service/TaskOverdueJob, Task.overdueFiredFor). Test TaskAssignedAutomationTest 2 pass. Full suites NOT re-run since the 22:11 push; targeted only.

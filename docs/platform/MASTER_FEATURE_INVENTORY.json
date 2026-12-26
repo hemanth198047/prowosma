@@ -1804,11 +1804,11 @@
       "name": "Task events now fire automation rules; trigger narrowing; hourly rate limit; create-task action; templates; copy; monitoring",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "AutomationHubApiTest (3) passed 2026-12-24 (in-memory Mongo): templates, limits, analytics, workspace isolation.",
+      "evidence": "AutomationHubApiTest (3) passed 2026-12-24 (in-memory Mongo): templates, limits, analytics, workspace isolation. TaskAssignedAutomationTest (2) passed 2026-12-26 (in-memory Mongo).",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No parallel branches, loops, delays, outbound HTTP (needs destination allowlist and credential vault), retries, failure emails, sub-workflows or canvas. TASK_OVERDUE, TASK_ASSIGNED, goal, sprint and project triggers still not emitted."
+      "limitations": "No parallel branches, loops, delays, outbound HTTP (needs destination allowlist and credential vault), retries, failure emails, sub-workflows or canvas. TASK_ASSIGNED now fires when someone is put on a task (at creation or by a later change) and TASK_OVERDUE fires from a sweep every 15 minutes (only workspaces with such a rule on; once per due date; finished tasks never; TaskOverdueJob). Goal, sprint and project triggers are still not emitted."
     },
     {
       "id": "BI-010",
