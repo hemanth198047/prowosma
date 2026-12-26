@@ -313,4 +313,45 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         JsonNode s = slips(M).get(emp);                                           // only the 20,000 basic counts now
         eq(line(s, "Professional tax"), "amount", "100.00"); eq(s, "gross", "60000.00");
     }
+
+    @Test void aOneOffEarningHasACategoryAndItsOwnTaxableFlagThatFeedsProfessionalTax() throws Exception {
+        accounts();
+        flags("{\"ptOn\":true}");
+        profile(emp, false, false, "IN-XX", "NONE");
+        rule("PT", "IN-XX", "2025-01", null, "{\"slab1_from\":\"10000\",\"slab1_amount\":\"100\",\"slab2_from\":\"25000\",\"slab2_amount\":\"200\",\"slab3_from\":\"50000\",\"slab3_amount\":\"300\"}");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"taxable\":false}", 200);      // base is the 20,000 basic only
+        String url = BASE + "/payroll/employees/" + emp + "/adjustments";
+        JsonNode taxed = owner(post(url), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Q3 commission\",\"amount\":\"30000.00\",\"category\":\"commission\"}", 201);
+        assertThat(taxed.get("category").asText()).isEqualTo("COMMISSION"); assertThat(taxed.get("taxable").asBoolean()).isTrue();
+        calc(M);
+        eq(line(slips(M).get(emp), "Professional tax"), "amount", "300.00");                  // 20,000 + 30,000 counts
+        owner(post(BASE + "/payroll/adjustments/" + taxed.get("id").asText() + "/void"), null, 200);
+        JsonNode free = owner(post(url), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Gift voucher\",\"amount\":\"30000.00\",\"category\":\"BONUS\",\"taxable\":false}", 201);
+        assertThat(free.get("taxable").asBoolean()).isFalse();
+        calc(M);
+        JsonNode s = slips(M).get(emp);
+        eq(line(s, "Professional tax"), "amount", "100.00"); eq(s, "gross", "90000.00");         // still paid in full, just not in the tax base
+        // checks
+        for (String bad : new String[]{"\"category\":\"GIFT\"", "\"taxable\":\"maybe\"", "\"kind\":\"DEDUCTION\",\"category\":\"BONUS\"", "\"kind\":\"DEDUCTION\",\"taxable\":false"}) {
+            String body = "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"X\",\"amount\":\"1.00\"," + bad + "}";
+            body = body.replace("\"kind\":\"EARNING\",", bad.contains("\"kind\"") ? "" : "\"kind\":\"EARNING\",");
+            assertThat(status(call(post(url), ownerToken(), workspaceId, body))).as(bad).isEqualTo(400);
+        }
+    }
+
+    @Test void oneOffCsvCanCarryCategoryAndTaxableByHeaderName() throws Exception {
+        accounts();
+        String num = owner(get(BASE + "/employees/" + emp), null, 200).path("employeeNumber").asText();
+        String imp = BASE + "/payroll/adjustments/import";
+        String csv = "employeeNumber,month,kind,name,amount,category,taxable,note\n" + num + "," + M + ",EARNING,Referral,1000.00,INCENTIVE,false,thanks\n" + num + "," + M + ",EARNING,Sales,2000.00,COMMISSION,,\n";
+        assertThat(owner(post(imp), om.writeValueAsString(Map.of("csv", csv)), 200).get("imported").asInt()).isEqualTo(2);
+        Map<String, JsonNode> by = new HashMap<>();
+        for (JsonNode a : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) by.put(a.get("name").asText(), a);
+        assertThat(by.get("Referral").get("category").asText()).isEqualTo("INCENTIVE"); assertThat(by.get("Referral").get("taxable").asBoolean()).isFalse();
+        assertThat(by.get("Referral").get("note").asText()).isEqualTo("thanks");
+        assertThat(by.get("Sales").get("taxable").asBoolean()).isTrue();
+        String wrongWidth = "employeeNumber,month,kind,name,amount,category\n" + num + "," + M + ",EARNING,Z,1.00\n";
+        assertThat(raw(call(post(imp), ownerToken(), workspaceId, om.writeValueAsString(Map.of("csv", wrongWidth))))).contains("IMPORT_REJECTED").contains("columns");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)).hasSize(2);
+    }
 }

@@ -80,6 +80,8 @@ export const getPayBanks = () => client.get("/hr/payroll/bank-accounts").then(un
 export const savePayBank = (employeeId, body) => client.put(`/hr/payroll/employees/${employeeId}/bank`, body).then(unwrap);
 export const getPayAdjustments = (month) => client.get("/hr/payroll/adjustments", { params: { month } }).then(unwrap);
 export const addPayAdjustment = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/adjustments`, body).then(unwrap);
+export const approvePayAdjustment = (id) => client.post(`/hr/payroll/adjustments/${id}/approve`).then(unwrap);
+export const rejectPayAdjustment = (id, reason) => client.post(`/hr/payroll/adjustments/${id}/reject`, { reason }).then(unwrap);
 export const voidPayAdjustment = (id) => client.post(`/hr/payroll/adjustments/${id}/void`).then(unwrap);
 export const getPayLoans = () => client.get("/hr/payroll/loans").then(unwrap);
 export const addPayLoan = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/loans`, body).then(unwrap);

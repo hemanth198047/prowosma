@@ -115,7 +115,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval());
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireOneOffApproval", s.isRequireOneOffApproval());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         return m;
@@ -143,6 +143,11 @@ public class HrPayroll {
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
+        if (b.containsKey("requireOneOffApproval")) {
+            boolean on = Boolean.parseBoolean(String.valueOf(b.get("requireOneOffApproval")));
+            if (on != s.isRequireOneOffApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn one-off approval on or off.");
+            s.setRequireOneOffApproval(on);
+        }
         if (b.containsKey("requirePayChangeApproval")) {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get("requirePayChangeApproval")));
             if (on != s.isRequirePayChangeApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn pay-change approval on or off.");
@@ -465,7 +470,7 @@ public class HrPayroll {
         for (PayComponent p : mongo.find(Query.query(org(org)), PayComponent.class)) comps.put(p.getId(), p);
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(last.toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class)) {
             if ("TERMINATED".equals(e.getStatus()) && e.getExitDate() != null && e.getExitDate().compareTo(first.toString()) < 0
-                    && !mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)), PayAdjustment.class)) continue;   // a leaver is paid after leaving only for settlement items
+                    && !mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")), PayAdjustment.class)) continue;   // a leaver is paid after leaving only for settlement items
             String name = (e.getFirstName() + " " + e.getLastName()).trim();
             PayAssignment a = mongo.findOne(Query.query(org(org).and("employeeId").is(e.getId()).and("effectiveFrom").lte(first.toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
             if (a == null) { PayrollRun.Skip s = new PayrollRun.Skip(); s.setEmployeeId(e.getId()); s.setName(name); s.setReason("NO_PAY_ASSIGNMENT"); skipped.add(s); continue; }
@@ -510,8 +515,8 @@ public class HrPayroll {
             else { amt = round(basic.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of basic " + basic.toPlainString(); }
             p.getLines().add(line(pc.getId(), pc.getName(), "EARNING", basis, amt)); gross = gross.add(amt);
         }
-        List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false)).with(Sort.by("createdAt")), PayAdjustment.class);
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource("ONEOFF"); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); }
+        List<PayAdjustment> oneOffs = !extras ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource("ONEOFF"); ol.setTaxable(adj.isTaxable()); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION")) { p.getLines().add(line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur))); ded = ded.add(round(adj.getAmount(), cur)); }
         for (PayLoanInstalment li : !extras ? List.<PayLoanInstalment>of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")).with(Sort.by("loanId")), PayLoanInstalment.class)) {
@@ -547,7 +552,9 @@ public class HrPayroll {
         if (!"CALCULATED".equals(r.getStatus())) throw HrException.conflict("NOT_CALCULATED", "Only a calculated run can be approved (this one is " + r.getStatus() + ").");
         if (settings(c.org()).isRequireSeparateApprover() && c.email().equalsIgnoreCase(r.getCalculatedBy()))
             throw HrException.forbidden("The person who calculated payroll can't also approve it. Ask another payroll administrator, or turn off \"separate approver\" in payroll settings.");
-        Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()));
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("status").is("PENDING").and("voided").is(false)), PayAdjustment.class))
+            throw HrException.conflict("ONEOFFS_PENDING", "Some one-off earnings or deductions for this month are still waiting for approval and would be left out. Approve, reject or void them first.");
+        Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()), Criteria.where("decidedAt").gt(r.getCalculatedAt()));
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).andOperator(changed)), PayAdjustment.class))
             throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("confirmedAt").gt(r.getCalculatedAt())), com.prowosma.backend.hr.model.HrAttendanceLop.class))
@@ -1477,6 +1484,7 @@ public class HrPayroll {
     private Map<String, Object> adjView(PayAdjustment a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("kind", a.getKind()); m.put("name", a.getName()); m.put("amount", a.getAmount()); m.put("note", a.getNote()); m.put("voided", a.isVoided()); m.put("createdBy", a.getCreatedBy());
+        m.put("category", a.getCategory()); m.put("taxable", a.isTaxable()); m.put("status", a.getStatus() == null ? "APPROVED" : a.getStatus()); m.put("decidedBy", a.getDecidedBy()); m.put("decisionNote", a.getDecisionNote());
         return m;
     }
 
@@ -1507,18 +1515,28 @@ public class HrPayroll {
         requireAdmin(c);
         if (csv == null || csv.isBlank()) throw HrException.invalid("EMPTY_FILE", "Paste at least one row.");
         List<PayAdjustment> ready = new ArrayList<>(); List<String> errors = new ArrayList<>(); java.util.Set<String> seen = new java.util.HashSet<>();
-        String[] lines = csv.split("\\r?\\n"); int rowNo = 0, data = 0;
+        String[] lines = csv.split("\\r?\\n"); int rowNo = 0, data = 0; java.util.List<String> hdr = null;
         for (String raw : lines) {
             rowNo++;
             if (raw.isBlank()) continue;
-            String[] f = raw.split(",", 6); for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
-            if (data == 0 && f[0].equalsIgnoreCase("employeeNumber")) continue;
+            String[] f = raw.split(",", hdr == null && !(data == 0 && raw.toLowerCase(Locale.ROOT).startsWith("employeenumber")) ? 6 : -1); for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
+            if (data == 0 && f[0].equalsIgnoreCase("employeeNumber")) {
+                // A header naming "category" and/or "taxable" switches to named columns (the note must then have no commas).
+                java.util.List<String> names = new ArrayList<>(); for (String h : f) names.add(h.toLowerCase(Locale.ROOT));
+                if (names.contains("category") || names.contains("taxable")) hdr = names;
+                continue;
+            }
             if (++data > 500) throw HrException.invalid("TOO_MANY_ROWS", "Import at most 500 rows at a time.");
             try {
                 if (f.length < 5) throw HrException.invalid("INVALID_ROW", "Expected employeeNumber,month,kind,name,amount[,note].");
                 HrEmployee e = mongo.findOne(Query.query(org(c.org()).and("employeeNumber").is(f[0])), HrEmployee.class);
                 if (e == null) throw HrException.invalid("UNKNOWN_EMPLOYEE", "No employee has the number '" + f[0] + "'.");
-                Map<String, Object> b = new LinkedHashMap<>(); b.put("month", f[1]); b.put("kind", f[2].toUpperCase()); b.put("name", f[3]); b.put("amount", f[4]); if (f.length > 5) b.put("note", f[5]);
+                Map<String, Object> b = new LinkedHashMap<>(); b.put("month", f[1]); b.put("kind", f[2].toUpperCase()); b.put("name", f[3]); b.put("amount", f[4]);
+                if (hdr == null) { if (f.length > 5) b.put("note", f[5]); }
+                else {
+                    if (f.length != hdr.size()) throw HrException.invalid("INVALID_ROW", "This row has " + f.length + " columns but the header has " + hdr.size() + ". Commas in the note aren't allowed when the header names columns.");
+                    for (String key : new String[]{"category", "taxable", "note"}) { int ix = hdr.indexOf(key); if (ix >= 0 && ix < f.length && !f[ix].isEmpty()) b.put(key, f[ix]); }
+                }
                 PayAdjustment a = buildAdjustment(c, e.getId(), b);
                 if (!seen.add(e.getId() + "|" + a.getMonth() + "|" + a.getKind() + "|" + a.getName().toLowerCase())) throw HrException.invalid("DUPLICATE_ROW", "The same person, month, kind and name appear twice in this file.");
                 ready.add(a);
@@ -1546,7 +1564,51 @@ public class HrPayroll {
         if (note != null && note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind(kind); a.setName(name);
         a.setAmount(money(b.get("amount"), "The amount", cur, false)); a.setNote(note == null || note.isEmpty() ? null : note); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        String cat = text(b.get("category"));
+        if (cat != null && !java.util.Set.of("INCENTIVE", "BONUS", "COMMISSION", "OTHER").contains(cat.toUpperCase(Locale.ROOT))) throw HrException.invalid("INVALID_CATEGORY", "The category is INCENTIVE, BONUS, COMMISSION or OTHER.");
+        if (cat != null && kind.equals("DEDUCTION") && !cat.equalsIgnoreCase("OTHER")) throw HrException.invalid("INVALID_CATEGORY", "A deduction has no incentive, bonus or commission category.");
+        a.setCategory(cat == null ? "OTHER" : cat.toUpperCase(Locale.ROOT));
+        if (b.get("taxable") != null) {
+            String t = String.valueOf(b.get("taxable")).trim();
+            if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false.");
+            if (kind.equals("DEDUCTION")) throw HrException.invalid("INVALID_TAXABLE", "Only an earning has a taxable flag.");
+            a.setTaxable(Boolean.parseBoolean(t));
+        }
+        if (settings(c.org()).isRequireOneOffApproval()) {
+            if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't add a one-off to your own pay while approval is on.");
+            a.setStatus("PENDING");
+        }
         return a;
+    }
+
+    private PayAdjustment waitingOneOff(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
+        if (a == null) throw HrException.notFound("adjustment");
+        if (!"PENDING".equals(a.getStatus()) || a.isVoided()) throw HrException.conflict("WRONG_STATE", "That one-off isn't waiting for approval.");
+        requireOpenMonth(c, a.getMonth());
+        return a;
+    }
+
+    private Map<String, Object> decideOneOff(HrContext.Ctx c, PayAdjustment a, String to, String note) {
+        PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(a.getId()).and("status").is("PENDING").and("voided").is(false)),
+                new Update().set("status", to).set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", note), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
+        if (done == null) throw HrException.conflict("WRONG_STATE", "That one-off has already been decided or voided. Reload it.");
+        return adjView(done);
+    }
+
+    public Map<String, Object> approveAdjustment(HrContext.Ctx c, String id) {
+        PayAdjustment a = waitingOneOff(c, id);
+        if (a.getCreatedBy().equalsIgnoreCase(c.email())) throw HrException.conflict("SAME_APPROVER", "You added this one-off, so another payroll administrator has to approve it.");
+        if (a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't approve a one-off for your own pay.");
+        return decideOneOff(c, a, "APPROVED", null);
+    }
+
+    public Map<String, Object> rejectAdjustment(HrContext.Ctx c, String id, String reason) {
+        PayAdjustment a = waitingOneOff(c, id);
+        String r = reason == null ? "" : reason.trim();
+        if (r.isEmpty() || r.length() > 500) throw HrException.invalid("REASON_REQUIRED", "Give the reason, in up to 500 characters.");
+        return decideOneOff(c, a, "REJECTED", r);
     }
 
     public Map<String, Object> voidAdjustment(HrContext.Ctx c, String id) {

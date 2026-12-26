@@ -16,7 +16,7 @@ export default function OneOffImport({ onDone }) {
     <details className="crm-panel">
       <summary>Import several one-offs at once</summary>
       <form aria-label="Import one-offs" onSubmit={submit}>
-        <p className="muted">One row per line: employeeNumber,month,kind,name,amount,note (kind is EARNING or DEDUCTION; month like 2025-03; note optional). Up to 500 rows. If any row is wrong, nothing is saved.</p>
+        <p className="muted">One row per line: employeeNumber,month,kind,name,amount,note (kind is EARNING or DEDUCTION; month like 2025-03; note optional). To set a type and tax treatment, start the file with the header employeeNumber,month,kind,name,amount,category,taxable,note (category is INCENTIVE, BONUS, COMMISSION or OTHER; taxable is true or false; no commas in the note then). Up to 500 rows. If any row is wrong, nothing is saved.</p>
         <label>Rows<textarea required rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
         {error && <p role="alert" className="crm-error">{error}</p>}
         {ok && <p role="status">{ok}</p>}

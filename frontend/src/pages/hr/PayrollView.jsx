@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import OvertimeFromAttendanceSection from "./OvertimeFromAttendanceSection";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { approvePayAdjustment, rejectPayAdjustment, getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
@@ -141,7 +141,7 @@ export default function PayrollView() {
   const [loans, setLoans] = useState([]);
   const [lf, setLf] = useState({ kind: "ADVANCE", principal: "", instalments: "1", firstMonth: monthNow() });
   const [adjs, setAdjs] = useState([]);
-  const [af, setAf] = useState({ kind: "EARNING", name: "", amount: "" });
+  const [af, setAf] = useState({ kind: "EARNING", name: "", amount: "", category: "OTHER", taxable: true });
   const [bk, setBk] = useState({ holderName: "", accountNumber: "", bankCode: "" });
 
   const load = useCallback(async () => {
@@ -306,9 +306,11 @@ export default function PayrollView() {
       <section>
         <h3>One-off earnings and deductions</h3>
         <p className="muted">For {month}: bonuses, incentives or recoveries that apply this month only. They are added to or taken from the next calculation. Recalculate after changing them. Once the month is approved they are locked.</p>
-        {emp ? <form className="crm-panel acc-form-grid" aria-label="New one-off" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayAdjustment(emp, { month, ...af }), "Added. Recalculate to include it.")) { setAf({ kind: "EARNING", name: "", amount: "" }); loadAdj(); } }}>
+        {emp ? <form className="crm-panel acc-form-grid" aria-label="New one-off" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayAdjustment(emp, { month, kind: af.kind, name: af.name, amount: af.amount, ...(af.kind === "EARNING" ? { category: af.category, taxable: af.taxable } : {}) }), settings?.requireOneOffApproval ? "Added. It counts once another payroll administrator approves it." : "Added. Recalculate to include it.")) { setAf({ kind: "EARNING", name: "", amount: "", category: "OTHER", taxable: true }); loadAdj(); } }}>
           <label>Kind<select value={af.kind} onChange={(e) => setAf({ ...af, kind: e.target.value })}><option value="EARNING">Earning</option><option value="DEDUCTION">Deduction</option></select></label>
+          {af.kind === "EARNING" && <label>Type<select value={af.category} onChange={(e) => setAf({ ...af, category: e.target.value })}><option value="OTHER">Other</option><option value="INCENTIVE">Incentive</option><option value="BONUS">Bonus</option><option value="COMMISSION">Commission</option></select></label>}
           <label>Description<input required value={af.name} onChange={(e) => setAf({ ...af, name: e.target.value })} /></label>
+          {af.kind === "EARNING" && <label><input type="checkbox" checked={af.taxable} onChange={(e) => setAf({ ...af, taxable: e.target.checked })} /> Counts for income tax and professional tax</label>}
           <label>Amount<input required inputMode="decimal" value={af.amount} onChange={(e) => setAf({ ...af, amount: e.target.value })} /></label>
           <button className="btn" type="submit">Add one-off</button>
         </form> : <p className="muted">Choose a person under Pay setup to add one.</p>}
@@ -320,9 +322,11 @@ export default function PayrollView() {
         </form>}
         <OvertimeFromAttendanceSection month={month} onApproved={loadAdj} />
         <OneOffImport onDone={loadAdj} />
-        <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th /></tr></thead>
-          <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? "Earning" : "Deduction"}</td><td className="acc-num">{a.amount}</td>
-            <td>{!a.voided && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
+        <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th>Status</th><th /></tr></thead>
+          <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? `Earning${a.category && a.category !== "OTHER" ? `, ${a.category.toLowerCase()}` : ""}${a.taxable === false ? ", not taxable" : ""}` : "Deduction"}</td><td className="acc-num">{a.amount}</td>
+            <td>{a.status === "PENDING" ? "Waiting for approval" : a.status === "REJECTED" ? `Rejected${a.decisionNote ? `: ${a.decisionNote}` : ""}` : ""}</td>
+            <td>{a.status === "PENDING" && !a.voided && <><button className="btn" type="button" aria-label={`Approve ${a.name}`} onClick={async () => { if (await act(() => approvePayAdjustment(a.id), "Approved. Recalculate to include it.")) loadAdj(); }}>Approve</button> <button className="btn" type="button" aria-label={`Reject ${a.name}`} onClick={async () => { const reason = window.prompt("Why is this being rejected?"); if (reason && reason.trim() && await act(() => rejectPayAdjustment(a.id, reason.trim()), "Rejected.")) loadAdj(); }}>Reject</button> </>}
+              {!a.voided && a.status !== "REJECTED" && <button className="btn" type="button" onClick={async () => { if (await act(() => voidPayAdjustment(a.id), "Voided. Recalculate to take it out.")) loadAdj(); }}>Void</button>}</td></tr>; })}</tbody></table>
       </section>
       <section>
         <h3>Expense claims waiting</h3>
@@ -386,6 +390,7 @@ export default function PayrollView() {
           <label>Standard hours in a month (for overtime)<input inputMode="decimal" value={cal.standardMonthlyHours} onChange={(e) => setCal({ ...cal, standardMonthlyHours: e.target.value })} /></label>
           <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
+          <label><input type="checkbox" checked={!!settings.requireOneOffApproval} onChange={(e) => act(() => savePaySettings({ requireOneOffApproval: e.target.checked }), "Settings saved.")} /> One-off earnings and deductions need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>
         </form>}
         {payroll.workspaceAdmin && <>

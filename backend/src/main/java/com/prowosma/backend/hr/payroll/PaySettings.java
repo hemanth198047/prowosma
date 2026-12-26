@@ -21,6 +21,8 @@ public class PaySettings {
     private boolean requireSeparateApprover = true;
     /** When on, a pay version is proposed by one payroll administrator and applied only when another approves it. */
     private boolean requirePayChangeApproval = false;
+    /** When on, a manual one-off earning or deduction waits until another payroll administrator approves it. */
+    private boolean requireOneOffApproval = false;
     /** Accounts the payroll journal posts to. All three must be set before a run can be posted. */
     private String expenseAccountId;
     private String netPayableAccountId;

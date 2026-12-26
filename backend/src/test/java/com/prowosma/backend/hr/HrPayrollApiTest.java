@@ -1010,4 +1010,53 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(b)), org.bson.Document.class, "pay_changes").getString("status")).isEqualTo("APPLIED");
         assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + b + "/withdraw"), ownerToken(), workspaceId, null))).contains("WRONG_STATE");
     }
+
+    @Test void oneOffsCanWaitForAnotherAdministratorBeforeTheyReachPay() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "30000.00", "[]");
+        String url = BASE + "/payroll/employees/" + a + "/adjustments", mine = BASE + "/payroll/employees/" + me + "/adjustments";
+        String body = "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Spot bonus\",\"amount\":\"5000.00\",\"category\":\"BONUS\"}";
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        // only a workspace administrator may switch it
+        assertThat(status(asMember(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":false}"))).isEqualTo(403);
+        JsonNode one = owner(post(url), body, 201);
+        assertThat(one.get("status").asText()).isEqualTo("PENDING");
+        String id = one.get("id").asText();
+        calc(M);
+        for (JsonNode l : slips(M).get(a).get("lines")) assertThat(l.get("name").asText()).isNotEqualTo("Spot bonus");   // a pending one-off pays nothing
+        // the adder cannot approve their own; a reject needs a reason
+        assertThat(raw(call(post(BASE + "/payroll/adjustments/" + id + "/approve"), ownerToken(), workspaceId, null))).contains("SAME_APPROVER");
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + id + "/reject"), "{}"))).isEqualTo(400);
+        // a person's own pay cannot take a one-off from them or be approved by them
+        assertThat(status(asMember(post(mine), body))).isEqualTo(403);
+        JsonNode forMe = owner(post(mine), body, 201);
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + forMe.get("id").asText() + "/approve"), null))).isEqualTo(403);
+        // a run cannot be approved while one waits
+        owner(post(BASE + "/payroll/adjustments/" + forMe.get("id").asText() + "/void"), null, 200);
+        JsonNode ok = json(asMember(post(BASE + "/payroll/adjustments/" + id + "/approve"), null));
+        assertThat(ok.get("status").asText()).isEqualTo("APPROVED"); assertThat(ok.get("decidedBy").asText()).isEqualToIgnoringCase(memberEmail);
+        assertThat(raw(asMember(post(BASE + "/payroll/adjustments/" + id + "/approve"), null))).contains("WRONG_STATE");
+        // a second one waits and then is rejected
+        JsonNode two = owner(post(url), body.replace("Spot bonus", "Extra"), 201);
+        JsonNode rej = json(asMember(post(BASE + "/payroll/adjustments/" + two.get("id").asText() + "/reject"), "{\"reason\":\"Not agreed\"}"));
+        assertThat(rej.get("status").asText()).isEqualTo("REJECTED"); assertThat(rej.get("decisionNote").asText()).isEqualTo("Not agreed");
+        calc(M);
+        JsonNode s = slips(M).get(a);
+        eq(s, "gross", s.get("gross").decimalValue().toPlainString()); assertThat(line(s, "Spot bonus").get("amount").decimalValue()).isEqualByComparingTo("5000.00");
+        for (JsonNode l : s.get("lines")) assertThat(l.get("name").asText()).isNotEqualTo("Extra");
+        // approving a decided one-off after a calculation makes the run stale; a waiting one blocks approval
+        JsonNode three = owner(post(url), body.replace("Spot bonus", "Late"), 201);
+        assertThat(raw(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null))).contains("ONEOFFS_PENDING");
+        asMember(post(BASE + "/payroll/adjustments/" + three.get("id").asText() + "/approve"), null);
+        assertThat(raw(asMember(post(BASE + "/payroll/runs/" + M + "/approve"), null))).contains("STALE_RUN");
+        // another workspace cannot touch it
+        assertThat(status(call(post(BASE + "/payroll/adjustments/" + id + "/void"), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404);
+    }
+
+    @Test void oneOffsAreAddedStraightAwayWhenApprovalIsOff() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        JsonNode one = owner(post(BASE + "/payroll/employees/" + a + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Bonus\",\"amount\":\"100.00\"}", 201);
+        assertThat(one.get("status").asText()).isEqualTo("APPROVED"); assertThat(one.get("category").asText()).isEqualTo("OTHER");
+    }
 }

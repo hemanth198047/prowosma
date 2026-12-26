@@ -3,7 +3,7 @@ import { render, within, screen, waitFor, fireEvent } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
+  approvePayAdjustment: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
   submitPayClaim: vi.fn(), getMyClaims: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
@@ -228,7 +228,44 @@ describe("Payroll", () => {
     fireEvent.change(await screen.findByLabelText("Description"), { target: { value: "Incentive" } });
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Add one-off" }));
-    await waitFor(() => expect(api.addPayAdjustment).toHaveBeenCalledWith("e1", { month, kind: "EARNING", name: "Incentive", amount: "250.00" }));
+    await waitFor(() => expect(api.addPayAdjustment).toHaveBeenCalledWith("e1", { month, kind: "EARNING", name: "Incentive", amount: "250.00", category: "OTHER", taxable: true }));
+  });
+
+  it("sets a type and tax treatment on a one-off earning, and a deduction sends neither", async () => {
+    api.addPayAdjustment.mockResolvedValue({});
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "COMMISSION" } });
+    fireEvent.click(screen.getByLabelText("Counts for income tax and professional tax"));
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Q3 sales" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "900.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one-off" }));
+    await waitFor(() => expect(api.addPayAdjustment).toHaveBeenCalledWith("e1", { month, kind: "EARNING", name: "Q3 sales", amount: "900.00", category: "COMMISSION", taxable: false }));
+    fireEvent.change(within(screen.getByRole("form", { name: "New one-off" })).getByLabelText("Kind"), { target: { value: "DEDUCTION" } });
+    expect(screen.queryByLabelText("Type")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Recovery" } });
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "50.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add one-off" }));
+    await waitFor(() => expect(api.addPayAdjustment).toHaveBeenLastCalledWith("e1", { month, kind: "DEDUCTION", name: "Recovery", amount: "50.00" }));
+  });
+
+  it("shows one-offs waiting for approval and lets an administrator approve or reject them", async () => {
+    api.approvePayAdjustment.mockResolvedValue({}); api.rejectPayAdjustment.mockResolvedValue({});
+    api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, requireOneOffApproval: true });
+    api.getPayAdjustments.mockResolvedValue([
+      { id: "j1", employeeId: "e1", name: "Spot bonus", kind: "EARNING", category: "BONUS", taxable: false, amount: "5000.00", voided: false, status: "PENDING" },
+      { id: "j2", employeeId: "e1", name: "Old", kind: "EARNING", category: "OTHER", taxable: true, amount: "1.00", voided: false, status: "REJECTED", decisionNote: "No" }]);
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("Not agreed");
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText("Waiting for approval")).toBeTruthy();
+    expect(screen.getByText("Earning, bonus, not taxable")).toBeTruthy();
+    expect(screen.getByText("Rejected: No")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve Spot bonus" }));
+    await waitFor(() => expect(api.approvePayAdjustment).toHaveBeenCalledWith("j1"));
+    fireEvent.click(screen.getByRole("button", { name: "Reject Spot bonus" }));
+    await waitFor(() => expect(api.rejectPayAdjustment).toHaveBeenCalledWith("j1", "Not agreed"));
+    prompt.mockRestore();
   });
 
   it("records a loan for the chosen person, and defers or cancels an active one", async () => {

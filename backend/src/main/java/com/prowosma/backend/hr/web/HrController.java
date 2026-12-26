@@ -372,6 +372,8 @@ public class HrController {
     @GetMapping("/payroll/adjustments") public List<Map<String, Object>> payAdjustments(Authentication a, @RequestParam String month) { return pay.adjustments(ctx(a), month); }
     @PostMapping("/payroll/employees/{id}/adjustments") public ResponseEntity<Map<String, Object>> addPayAdjustment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addAdjustment(ctx(a), id, b)); }
     @PostMapping("/payroll/adjustments/import") public Map<String, Object> importPayAdjustments(Authentication a, @RequestBody Map<String, Object> b) { return pay.importAdjustments(ctx(a), b.get("csv") == null ? null : String.valueOf(b.get("csv"))); }
+    @PostMapping("/payroll/adjustments/{id}/approve") public Map<String, Object> approvePayAdjustment(Authentication a, @PathVariable String id) { return pay.approveAdjustment(ctx(a), id); }
+    @PostMapping("/payroll/adjustments/{id}/reject") public Map<String, Object> rejectPayAdjustment(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.rejectAdjustment(ctx(a), id, b.get("reason") == null ? null : String.valueOf(b.get("reason"))); }
     @PostMapping("/payroll/adjustments/{id}/void") public Map<String, Object> voidPayAdjustment(Authentication a, @PathVariable String id) { return pay.voidAdjustment(ctx(a), id); }
     @GetMapping("/payroll/loans") public List<Map<String, Object>> payLoans(Authentication a) { return pay.loans(ctx(a)); }
     @PostMapping("/payroll/employees/{id}/loans") public ResponseEntity<Map<String, Object>> addPayLoan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addLoan(ctx(a), id, b)); }

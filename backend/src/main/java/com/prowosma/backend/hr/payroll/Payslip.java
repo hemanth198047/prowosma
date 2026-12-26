@@ -56,6 +56,8 @@ public class Payslip {
         private String source;
         /** How the amount was worked out, in words, e.g. "40% of basic 3,000.00". */
         private String basis;
+        /** Only set on one-off earnings: false when the earning does not count for income tax. */
+        private Boolean taxable;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
     }
 }

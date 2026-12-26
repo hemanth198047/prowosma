@@ -26,6 +26,15 @@ public class PayAdjustment {
     private String arrearsKey;
     /** True for an expense reimbursement: paid out in full, outside gross for percentage deductions. */
     private boolean reimbursement;
+    /** For a manual earning: INCENTIVE, BONUS, COMMISSION or OTHER (null counts as OTHER). */
+    private String category;
+    /** Whether an earning counts toward income tax and the earnings professional tax is worked out on. Stored per one-off. */
+    private boolean taxable = true;
+    /** Null or APPROVED counts; PENDING and REJECTED never reach a payslip. Only manual one-offs wait for approval, and only when the workspace turns it on. */
+    private String status;
+    private String decidedBy;
+    private Instant decidedAt;
+    private String decisionNote;
     private boolean voided;
     private String voidedBy;
     private Instant voidedAt;

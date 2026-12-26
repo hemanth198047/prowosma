@@ -57,7 +57,7 @@ class PayStatutory {
             if (!"EARNING".equals(l.getKind()) || "REIMBURSEMENT".equals(l.getSource())) continue;
             String cls; boolean tax = true;
             if ("BASIC".equals(l.getSource())) cls = "BASIC_DA";
-            else if ("ONEOFF".equals(l.getSource())) cls = "EXCLUDED";
+            else if ("ONEOFF".equals(l.getSource())) { cls = "EXCLUDED"; tax = !Boolean.FALSE.equals(l.getTaxable()); }
             else {
                 PayComponent pc = comps.get(l.getComponentId());
                 cls = pc == null ? null : pc.getWageClass(); tax = pc == null || pc.isTaxable();
