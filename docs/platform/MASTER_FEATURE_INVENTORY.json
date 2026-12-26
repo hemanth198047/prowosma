@@ -1332,10 +1332,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "IMPLEMENTED_UNVERIFIED",
-      "verification": "UNVERIFIED",
+      "status": "PARTIALLY_IMPLEMENTED",
+      "verification": "N/A",
       "evidence": "HrPayrollApiTest (27 tests incl. payChangesNeedASecondAdministratorWhenApprovalIsOnAndBulkImportIsAllOrNothing, pass, in-memory DB); PayChanges.test.jsx (6, pass); no browser run, screen not viewed on a display",
-      "limitations": "Append-only monthly versions effective from the first of a month, locked once a run for that month is approved. Workspace setting 'pay changes need a second payroll administrator' (off by default): changes are proposed and applied only when a different administrator approves; reject needs a reason; only the proposer withdraws; nobody approves a change to their own pay. Bulk CSV (employeeNumber,effectiveMonth,monthlyBasic[,note]) revises basic only with components carried over, all-or-nothing up to 500 rows; bulk import of full component sets is not offered. An approval can fail if payroll for that month was locked meanwhile (it stays waiting). Not exercised in a browser or against real MongoDB."
+      "limitations": "Built but reopened by review (promotion bypass, import not all-or-nothing, self-approval, stale base): being fixed. Append-only monthly versions effective from the first of a month, locked once a run for that month is approved. Workspace setting 'pay changes need a second payroll administrator' (off by default): changes are proposed and applied only when a different administrator approves; reject needs a reason; only the proposer withdraws; nobody approves a change to their own pay. Bulk CSV (employeeNumber,effectiveMonth,monthlyBasic[,note]) revises basic only with components carried over, all-or-nothing up to 500 rows; bulk import of full component sets is not offered. An approval can fail if payroll for that month was locked meanwhile (it stays waiting). Not exercised in a browser or against real MongoDB."
     },
     {
       "id": "PAY-003",
