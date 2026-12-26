@@ -389,6 +389,11 @@ public class HrController {
     }
     @PostMapping("/payroll/employees/{id}/settlement/undo") public Map<String, Object> undoPaySettlement(Authentication a, @PathVariable String id) { return pay.undoSettlement(ctx(a), id); }
     @PostMapping("/payroll/employees/{id}/settlement") public Map<String, Object> settlePay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settle(ctx(a), id, b); }
+    @PostMapping(value = "/payroll/runs/{month}/bank-match", consumes = "multipart/form-data")
+    public Map<String, Object> bankMatch(Authentication a, @PathVariable String month, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
+        if (file.isEmpty() || file.getSize() > 2_000_000) throw HrException.invalid("INVALID_STATEMENT", "Choose a CSV statement of at most 2 MB.");
+        return pay.bankStatementMatch(ctx(a), month, new String(file.getBytes(), java.nio.charset.StandardCharsets.UTF_8));
+    }
     @GetMapping("/payroll/analytics.csv")
     public ResponseEntity<byte[]> payAnalyticsCsv(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) {
         com.prowosma.backend.hr.payroll.HrPayroll.BankFile f = pay.analyticsCsv(ctx(a), from, to);

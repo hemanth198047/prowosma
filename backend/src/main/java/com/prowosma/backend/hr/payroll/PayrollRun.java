@@ -26,6 +26,11 @@ public class PayrollRun {
     private Instant calculatedAt;
     /** Fingerprint of the benefit enrolments and plan costs used when this run was calculated; a different one at approval means the run is stale. */
     private String benefitsStamp;
+    /** Summary of the last bank statement checked against this run (the statement itself is not stored). */
+    private Instant bankMatchAt;
+    private String bankMatchBy;
+    private Integer bankMatchedCount;
+    private Integer bankNotFoundCount;
     private String approvedBy;
     private Instant approvedAt;
     private int employeeCount;

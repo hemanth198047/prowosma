@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import OvertimeFromAttendanceSection from "./OvertimeFromAttendanceSection";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
-import { attachPayDeclarationProof, downloadPayDeclarationProof, downloadPayAnalyticsCsv, getPayClaimCategories, addPayClaimCategory, editPayClaimCategory, attachPayClaimReceipt, downloadPayClaimReceipt, downloadSettlementStatement, recordPayLoanPayout, undoPaySettlement, approvePayAdjustments, approvePayAdjustment, rejectPayAdjustment, getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
+import { matchPayBankStatement, attachPayDeclarationProof, downloadPayDeclarationProof, downloadPayAnalyticsCsv, getPayClaimCategories, addPayClaimCategory, editPayClaimCategory, attachPayClaimReceipt, downloadPayClaimReceipt, downloadSettlementStatement, recordPayLoanPayout, undoPaySettlement, approvePayAdjustments, approvePayAdjustment, rejectPayAdjustment, getPayGrades, getPayStructures, downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
@@ -216,6 +216,11 @@ export default function PayrollView() {
   const run = runs.find((r) => r.month === month);
   const cutoff = (() => { const d = Number(settings?.inputCutoffDay || 0); if (!d || !/^\d{4}-\d{2}$/.test(month)) return ""; const [y, m] = month.split("-").map(Number); const base = new Date(Date.UTC(y, m - 1 + (settings.paidInNextMonth ? 1 : 0), d)); return base.toISOString().slice(0, 10); })();
   const fixed = comps.filter((c) => c.active);
+  const [stmt, setStmt] = useState(null);
+  const checkStatement = async (file) => {
+    if (!file) return;
+    try { setStmt(await matchPayBankStatement(month, file)); } catch (e) { setStmt(null); show(errText(e, "Couldn't check that statement."), "error"); }
+  };
   const bankFile = async () => {
     try {
       const blob = await downloadBankFile(month);
@@ -264,6 +269,17 @@ export default function PayrollView() {
           {run.calculatedBy && <p className="muted">Calculated by {run.calculatedBy}{run.approvedBy ? `, approved by ${run.approvedBy}` : ""}</p>}
           {run.entryLabel && <p className="muted">Journal {run.entryLabel} dated {run.postedDate}, posted by {run.postedBy}</p>}
           {run.bankFileStatus === "GENERATED_NOT_RELEASED" && <p className="muted">Bank file created for {run.bankFileCount} people, total {run.bankFileTotal}. It has not been sent or released by this system.</p>}
+          {(run.status === "APPROVED" || run.status === "POSTED") && <div aria-label="Bank statement check">
+            <label className="btn">Check a bank statement (CSV)<input type="file" accept=".csv,text/csv" aria-label="Bank statement" style={{ display: "none" }} onChange={(e) => { checkStatement(e.target.files[0]); e.target.value = ""; }} /></label>
+            <span className="muted"> Reports differences only. Nobody is marked as paid.</span>
+            {stmt && <div>
+              <p><strong>{stmt.matched.length} matched</strong> (total {stmt.matchedTotal}), {stmt.notFoundInStatement.length} not found in the statement, {stmt.notInPayroll.length} statement lines not in payroll.</p>
+              {stmt.matched.some((x) => x.how === "AMOUNT_ONLY") && <p className="muted">{stmt.matched.filter((x) => x.how === "AMOUNT_ONLY").length} matched by amount alone. Please check those lines.</p>}
+              {stmt.notFoundInStatement.length > 0 && <table className="crm-table"><caption>Not found in the statement</caption><tbody>{stmt.notFoundInStatement.map((x) => <tr key={x.employeeNumber + x.amount}><td>{x.employeeNumber}</td><td>{x.employee}</td><td>{x.amount}</td></tr>)}</tbody></table>}
+              {stmt.notInPayroll.length > 0 && <table className="crm-table"><caption>Statement lines not in payroll</caption><tbody>{stmt.notInPayroll.map((x) => <tr key={x.statementRow}><td>row {x.statementRow}</td><td>{x.text}</td><td>{x.amount}</td></tr>)}</tbody></table>}
+              {stmt.problems.length > 0 && <p role="alert">{stmt.problems.join(" ")}</p>}
+            </div>}
+          </div>}
           {run.skipped.length > 0 && <p role="alert">Not included, no pay set up: {run.skipped.map((s) => s.name).join(", ")}</p>}
         </div>}
         {recon && <div className="crm-panel" role="status" aria-label="Reconciliation"><p><strong>{recon.reconciled ? "Reconciled" : "Does not reconcile"}</strong>: payslips net {recon.payslipNet}, run net {recon.runNet}{recon.journalNetPayable != null ? `, journal net payable ${recon.journalNetPayable}` : ", not posted yet"}{recon.bankFileTotal != null ? `, bank file ${recon.bankFileTotal}` : ", no bank file yet"}</p></div>}

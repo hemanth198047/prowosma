@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   approvePayAdjustment: vi.fn(), recordPayLoanPayout: vi.fn(), undoPaySettlement: vi.fn(), downloadSettlementStatement: vi.fn(), approvePayAdjustments: vi.fn(), rejectPayAdjustment: vi.fn(), getPayGrades: vi.fn(), getPayStructures: vi.fn(), savePayComponent: vi.fn(), hrStatus: vi.fn(), getPayRuns: vi.fn(), getPayComponents: vi.fn(), getPaySettings: vi.fn(), getPayAdmins: vi.fn(), listEmployees: vi.fn(), getPayAssignments: vi.fn(),
-  attachPayDeclarationProof: vi.fn(), downloadPayDeclarationProof: vi.fn(), downloadPayAnalyticsCsv: vi.fn(), getPayClaimCategories: vi.fn(), addPayClaimCategory: vi.fn(), editPayClaimCategory: vi.fn(), attachPayClaimReceipt: vi.fn(), downloadPayClaimReceipt: vi.fn(), submitPayClaim: vi.fn(), getMyClaims: vi.fn(), getMyDeclarations: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
+  matchPayBankStatement: vi.fn(), attachPayDeclarationProof: vi.fn(), downloadPayDeclarationProof: vi.fn(), downloadPayAnalyticsCsv: vi.fn(), getPayClaimCategories: vi.fn(), addPayClaimCategory: vi.fn(), editPayClaimCategory: vi.fn(), attachPayClaimReceipt: vi.fn(), downloadPayClaimReceipt: vi.fn(), submitPayClaim: vi.fn(), getMyClaims: vi.fn(), getMyDeclarations: vi.fn(), cancelPayClaim: vi.fn(), getPayClaims: vi.fn(), approvePayClaim: vi.fn(), rejectPayClaim: vi.fn(), reopenPayClaim: vi.fn(), getPayAnalytics: vi.fn(), getPaySettlement: vi.fn(), settlePay: vi.fn(), previewPayArrears: vi.fn(), applyPayArrears: vi.fn(), getPayLoans: vi.fn(), addPayLoan: vi.fn(), cancelPayLoan: vi.fn(), deferPayInstalment: vi.fn(), getPayAdjustments: vi.fn(), addPayAdjustment: vi.fn(), voidPayAdjustment: vi.fn(), postPayRun: vi.fn(), getPayRecon: vi.fn(), downloadBankFile: vi.fn(), getPayBanks: vi.fn(), savePayBank: vi.fn(), calculatePayRun: vi.fn(), approvePayRun: vi.fn(), getRunPayslips: vi.fn(), savePayComponent: vi.fn(), savePaySettings: vi.fn(), setPayAdmin: vi.fn(), addPayAssignment: vi.fn(), getMyPayslips: vi.fn(), downloadPayslipPdf: vi.fn(),
 }));
 vi.mock("../../../api/hr", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = Object.assign(() => Promise.resolve([]), { mockReset() {} }))) }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
@@ -88,6 +88,19 @@ describe("Payroll", () => {
     await waitFor(() => expect(api.calculatePayRun).toHaveBeenCalledWith(month));
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(api.approvePayRun).toHaveBeenCalledWith(month));
+  });
+
+  it("checks a bank statement against an approved run and says what is missing", async () => {
+    api.getPayRuns.mockResolvedValue([{ ...RUN, status: "APPROVED", approvedBy: "p@x.test" }]);
+    api.matchPayBankStatement.mockResolvedValue({ matched: [{ employeeNumber: "E1", how: "AMOUNT_ONLY" }], matchedTotal: "100.00", notFoundInStatement: [{ employeeNumber: "E2", employee: "Bob T", amount: "50.00" }], notInPayroll: [{ statementRow: 4, text: "Rent", amount: "5000.00" }], problems: [] });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByText(/approved by p@x.test/);
+    const file = new File(["a"], "s.csv", { type: "text/csv" });
+    fireEvent.change(screen.getByLabelText("Bank statement"), { target: { files: [file] } });
+    await screen.findByText(/statement lines not in payroll/);
+    expect(api.matchPayBankStatement).toHaveBeenCalledWith(expect.any(String), file);
+    expect(screen.getByText("Bob T")).toBeTruthy(); expect(screen.getByText("Rent")).toBeTruthy();
+    expect(screen.getByText(/matched by amount alone/)).toBeTruthy();
   });
 
   it("disables calculate and approve once a run is approved", async () => {

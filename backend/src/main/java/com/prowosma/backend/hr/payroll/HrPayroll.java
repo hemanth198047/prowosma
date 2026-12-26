@@ -2324,6 +2324,34 @@ public class HrPayroll {
         return new BankFile("payroll-" + r.getMonth() + ".csv", sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Compares a bank statement with what the run should have paid. Reports only: nobody is marked paid and nothing is stored but a summary on the run. */
+    public Map<String, Object> bankStatementMatch(HrContext.Ctx c, String monthText, String csv) {
+        requireAdmin(c);
+        PayrollRun r = loadRun(c, monthText);
+        if (!"APPROVED".equals(r.getStatus()) && !"POSTED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "A bank statement can only be matched to an approved run.");
+        List<String> problems = new ArrayList<>();
+        PayBankMatch.Result res;
+        try {
+            List<PayBankMatch.Line> lines = PayBankMatch.parse(csv, problems);
+            List<PayBankMatch.Slip> slips = new ArrayList<>();
+            for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) if (p.getNet().signum() > 0) slips.add(new PayBankMatch.Slip(p.getEmployeeId(), p.getEmployeeNumber(), p.getEmployeeName(), p.getNet()));
+            res = PayBankMatch.match(slips, lines, problems);
+        } catch (PayBankMatch.BadStatement ex) { throw HrException.invalid("INVALID_STATEMENT", ex.getMessage()); }
+        Map<String, Object> m = new LinkedHashMap<>();
+        BigDecimal matchedTotal = BigDecimal.ZERO;
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (PayBankMatch.Match x : res.matched()) { matchedTotal = matchedTotal.add(x.slip().net()); Map<String, Object> y = new LinkedHashMap<>(); y.put("employeeNumber", x.slip().employeeNumber()); y.put("employee", x.slip().name()); y.put("amount", x.slip().net()); y.put("statementRow", x.line().row()); y.put("date", x.line().date()); y.put("how", x.how()); matched.add(y); }
+        List<Map<String, Object>> missing = new ArrayList<>();
+        for (PayBankMatch.Slip x : res.notFound()) missing.add(Map.of("employeeNumber", String.valueOf(x.employeeNumber()), "employee", String.valueOf(x.name()), "amount", x.net()));
+        List<Map<String, Object>> extra = new ArrayList<>();
+        for (PayBankMatch.Line x : res.unexplained()) extra.add(Map.of("statementRow", x.row(), "date", x.date(), "text", x.text(), "amount", x.amount()));
+        m.put("month", r.getMonth()); m.put("matched", matched); m.put("notFoundInStatement", missing); m.put("notInPayroll", extra); m.put("problems", problems); m.put("matchedTotal", matchedTotal);
+        m.put("complete", missing.isEmpty() && problems.isEmpty());
+        m.put("limits", "A match by amount alone is a guess when the statement text names nobody: check those lines. This reports differences; it does not mark anyone as paid, and the statement is not stored.");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new Update().set("bankMatchAt", Instant.now()).set("bankMatchBy", c.email()).set("bankMatchedCount", matched.size()).set("bankNotFoundCount", missing.size()), PayrollRun.class);
+        return m;
+    }
+
     // ───────────────────────── reconciliation ─────────────────────────
     public Map<String, Object> reconciliation(HrContext.Ctx c, String monthText) {
         requireAdmin(c);

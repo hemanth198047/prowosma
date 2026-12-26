@@ -1542,10 +1542,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrPayrollPostingApiTest reconciliation paths, pass; embedded in-memory database, no browser run",
-      "limitations": "Checks payslips vs run totals vs journal vs bank file. No match against actual bank statements."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrPayrollPostingApiTest reconciliation and bank-statement match tests, Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run",
+      "limitations": "Checks payslips vs run totals vs journal vs bank file, and compares an uploaded CSV bank statement (header with a debit/withdrawal/amount column; description/narration/reference text; comma, semicolon or tab; up to 5,000 lines, 2 MB) with an approved or posted run: matched (by amount and employee number or name, else by amount alone when unambiguous, flagged), not found in the statement, statement lines not in payroll, unreadable lines. Reports only: it does not mark anyone paid or post anything, the statement is not stored (only counts and who/when on the run), duplicate amounts for different people are matched only when the text names them. Not built: bank-specific statement formats (MT940, CAMT, PDF), matching to journal bank-account lines, credits/reversals, tolerance for fee-deducted amounts."
     },
     {
       "id": "PAY-017",

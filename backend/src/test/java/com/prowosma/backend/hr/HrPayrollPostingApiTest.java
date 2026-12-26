@@ -154,6 +154,37 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.getCollection("acc_journal_entries").countDocuments(new org.bson.Document("kind", "PAYROLL"))).isEqualTo(1);
     }
 
+    @Test void aBankStatementIsCheckedAgainstTheRunAndOnlyReportsDifferences() throws Exception {
+        approvedRun();
+        String stmt = "Date,Narration,Debit,Credit\n01-04-2025,NEFT salary Ann T,\"40,280.50\",\n01-04-2025,Transfer 9911,20000.00,\n02-04-2025,Rent,5000.00,\n03-04-2025,Deposit,,900.00\n04-04-2025,Odd,abc,\n";
+        MvcResult ok = statementCall(stmt, ownerToken());
+        assertThat(status(ok)).as(raw(ok)).isEqualTo(200);
+        var j = json(ok);
+        assertThat(j.get("matched")).hasSize(2);
+        assertThat(j.get("matched").get(0).get("how").asText()).isEqualTo("AMOUNT_AND_NAME");
+        assertThat(j.get("matched").get(1).get("how").asText()).isEqualTo("AMOUNT_ONLY");
+        assertThat(j.get("notInPayroll")).hasSize(1);
+        assertThat(j.get("notInPayroll").get(0).get("text").asText()).isEqualTo("Rent");
+        assertThat(j.get("problems")).hasSize(1);
+        assertThat(j.get("complete").asBoolean()).isFalse();
+        // a statement missing Bob lists him and marks nobody paid
+        String half = "Date,Narration,Debit\n01-04-2025,Ann,40280.50\n";
+        var h = json(statementCall(half, ownerToken()));
+        assertThat(h.get("notFoundInStatement")).hasSize(1);
+        assertThat(h.get("notFoundInStatement").get(0).get("employee").asText()).isEqualTo("Bob T");
+        assertThat(statementCall("Date,Narration\n1,2\n", ownerToken()).getResponse().getStatus()).isEqualTo(400);
+        assertThat(statementCall("x", ownerToken()).getResponse().getStatus()).isEqualTo(400);
+        assertThat(statementCall(stmt, memberToken()).getResponse().getStatus()).isEqualTo(403);
+        assertThat(statementCall(stmt, otherOwnerToken(), otherWorkspaceId).getResponse().getStatus()).isIn(404, 403, 409);
+    }
+
+    private MvcResult statementCall(String csv, String token) throws Exception { return statementCall(csv, token, workspaceId); }
+    private MvcResult statementCall(String csv, String token, String ws) throws Exception {
+        var b = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(BASE + "/payroll/runs/" + M + "/bank-match").file(new org.springframework.mock.web.MockMultipartFile("file", "s.csv", "text/csv", csv.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        b.header("Authorization", authHeader(token)).header("X-Workspace-Id", ws);
+        return mvc.perform(b).andReturn();
+    }
+
     @Test void theBankFileNeedsEveryonesDetailsAndNeverReleasesAnything() throws Exception {
         approvedRun();
         MvcResult miss = call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null);
