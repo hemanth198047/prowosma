@@ -36,6 +36,11 @@ describe("Rotations", () => {
 
 describe("Unpaid days from attendance", () => {
   const ROW = { employeeId: "e1", name: "Sam Lee", absentDays: 2, shortDays: 1, halfDays: 1, suggestedDays: "3.5", confirmedDays: null, reason: null };
+  it("warns when attendance changed after HR confirmed", async () => {
+    api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, rows: [{ ...ROW, confirmedDays: "5", reason: "x", changedSinceConfirmed: true }] });
+    render(<UnpaidDaysSection />);
+    expect(await screen.findByText(/Attendance changed since you confirmed/)).toBeTruthy();
+  });
   it("starts from the suggestion and confirms what HR enters with a reason", async () => {
     api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, rows: [ROW] }); api.confirmUnpaidDays.mockResolvedValue({});
     render(<UnpaidDaysSection />);

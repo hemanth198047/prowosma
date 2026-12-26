@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getAttendanceToday.mockResolvedValue({ hasShift: false }); api.getAttendanceFixes.mockResolvedValue([]);
   api.getAttendanceBoard.mockResolvedValue({ counts: { in: 0, notIn: 0, onLeave: 0 }, rows: [] });
-  api.getShifts.mockResolvedValue([{ id: "s1", name: "Office", startTime: "09:00", endTime: "17:00", timezone: "UTC", graceMinutes: 5, active: true, fullDayMinutes: 480, halfDayMinutes: 240 }]);
+  api.getShifts.mockResolvedValue([{ id: "s1", name: "Office", startTime: "09:00", endTime: "17:00", timezone: "UTC", graceMinutes: 5, active: true, workdays: [1, 2, 3, 4, 5], fullDayMinutes: 480, halfDayMinutes: 240 }]);
   api.getShiftRotations.mockResolvedValue([{ id: "r1", name: "Weekly", steps: ["Office", "Office"], stepDays: 7, anchorDate: "2026-03-02", active: true }]);
   api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Sam", lastName: "Lee" }] });
   api.getUnpaidDays.mockResolvedValue({ month: "2026-03", locked: false, rows: [] }); api.getAttendanceMonth.mockResolvedValue(null);
@@ -35,7 +35,7 @@ describe("Attendance rules", () => {
     fireEvent.change(shiftForm.getByLabelText("Name"), { target: { value: "Night" } });
     fireEvent.click(screen.getByRole("button", { name: "Save shift" }));
     await waitFor(() => expect(api.saveShift).toHaveBeenCalledTimes(1));
-    expect(api.saveShift.mock.calls[0][1]).toMatchObject({ name: "Night", fullDayMinutes: undefined, halfDayMinutes: undefined });
+    expect(api.saveShift.mock.calls[0][1]).toMatchObject({ name: "Night", fullDayMinutes: "", halfDayMinutes: "" });
     fireEvent.change(shiftForm.getByLabelText("Name"), { target: { value: "Day" } });
     fireEvent.change(screen.getByLabelText("Full day, minutes (optional)"), { target: { value: "480" } });
     fireEvent.change(screen.getByLabelText("Half day from, minutes (optional)"), { target: { value: "240" } });
@@ -57,11 +57,29 @@ describe("Attendance rules", () => {
     fireEvent.click(screen.getByRole("button", { name: "Assign shift" }));
     await waitFor(() => expect(api.assignShift).toHaveBeenLastCalledWith("e1", { shiftId: "s1", effectiveFrom: "2026-04-01" }));
   });
+  it("edits an existing shift in place, sending its id and the lengths shown", async () => {
+    api.saveShift.mockResolvedValue({});
+    wrap({ admin: true, myEmployeeId: null });
+    await screen.findByText(/full day 480/);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Office" }));
+    const form = within(screen.getByRole("form", { name: "Edit shift" }));
+    expect(form.getByLabelText("Name").value).toBe("Office");
+    fireEvent.change(form.getByLabelText("Grace minutes"), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update shift" }));
+    await waitFor(() => expect(api.saveShift).toHaveBeenCalledWith("s1", expect.objectContaining({ name: "Office", graceMinutes: "15", fullDayMinutes: "480", halfDayMinutes: "240" })));
+  });
   it("notes half days, short days and early leaving in a person's month", async () => {
     api.getAttendanceMonth.mockResolvedValue({ summary: { daysPresent: 3, lateDays: 0, absentDays: 0, leaveDays: 0, workedMinutes: 900, halfDays: 1, shortDays: 1, earlyLeaveDays: 2 },
       days: [{ date: "2026-03-09", status: "PRESENT", dayType: "HALF", earlyLeaveMinutes: 240, workedMinutes: 240 }] });
     wrap({ admin: false, myEmployeeId: "e1" });
     expect(await screen.findByText(/1 half day\. 1 short day\. Left early on 2 days\./)).toBeTruthy();
     expect(screen.getByText("PRESENT, half day, left 240 min early")).toBeTruthy();
+  });
+  it("shows the shift name on each day and keeps upcoming days in the month list", async () => {
+    api.getAttendanceMonth.mockResolvedValue({ summary: { daysPresent: 0, lateDays: 0, absentDays: 0, leaveDays: 0, workedMinutes: 0, halfDays: 0, shortDays: 0, earlyLeaveDays: 0 },
+      days: [{ date: "2026-03-09", status: "UPCOMING", shift: "Late" }, { date: "2026-03-10", status: "NO_SHIFT" }] });
+    wrap({ admin: false, myEmployeeId: "e1" });
+    expect(await screen.findByText("2026-03-09 (Late)")).toBeTruthy();
+    expect(screen.getByText("UPCOMING")).toBeTruthy();
   });
 });

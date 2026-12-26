@@ -19,6 +19,8 @@ public class HrAttendanceLop {
     /** In steps of half a day. */
     private BigDecimal days;
     private String reason;
+    /** What attendance suggested when HR confirmed. If it differs later (for example leave was approved for an absent day), the confirmation needs another look. */
+    private BigDecimal suggestedWhenConfirmed;
     private String confirmedBy;
     private Instant confirmedAt;
 }

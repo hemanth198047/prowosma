@@ -487,6 +487,8 @@ public class HrPayroll {
         Criteria changed = new Criteria().orOperator(Criteria.where("createdAt").gt(r.getCalculatedAt()), Criteria.where("voidedAt").gt(r.getCalculatedAt()));
         if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).andOperator(changed)), PayAdjustment.class))
             throw HrException.conflict("STALE_RUN", "One-off earnings or deductions changed after this run was calculated. Recalculate before approving.");
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("confirmedAt").gt(r.getCalculatedAt())), com.prowosma.backend.hr.model.HrAttendanceLop.class))
+            throw HrException.conflict("STALE_RUN", "Unpaid days from attendance changed after this run was calculated. Recalculate before approving.");
         PaySettings ps = settings(c.org());
         if ((ps.isEpfOn() || ps.isEsiOn() || ps.isPtOn() || ps.isTdsOn()) && (mongo.exists(Query.query(org(c.org()).and("updatedAt").gt(r.getCalculatedAt())), PayStatProfile.class) || mongo.exists(Query.query(org(c.org()).and("createdAt").gt(r.getCalculatedAt())), PayStatutoryRule.class)))
             throw HrException.conflict("STALE_RUN", "A statutory profile or rule changed after this run was calculated. Recalculate before approving.");

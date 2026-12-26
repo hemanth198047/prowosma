@@ -116,6 +116,18 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         eq(slips(M).get(b), "net", "36334.00");
     }
 
+    @Test void approvalIsRefusedWhenUnpaidDaysWereConfirmedAfterTheRunWasCalculated() throws Exception {
+        String x = hire("Att", "att2@corp.test", "2020-01-05");
+        assign(x, M, "31000.00", standardItems());
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        calc(M);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"2\",\"reason\":\"Absent\"}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/approve"), ownerToken(), workspaceId, null))).contains("STALE_RUN");
+        calc(M);
+        eq(slips(M).get(x), "lopDays", "2");
+        owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+    }
+
     @Test void unpaidDaysHrConfirmedFromAttendanceReduceThePayableDaysAndOnlyThoseDays() throws Exception {
         String x = hire("Att", "att@corp.test", "2020-01-05"), y = hire("Plain", "plain@corp.test", "2020-01-05");
         assign(x, M, "31000.00", standardItems()); assign(y, M, "31000.00", standardItems());

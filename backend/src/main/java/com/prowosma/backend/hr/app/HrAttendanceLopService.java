@@ -38,29 +38,43 @@ public class HrAttendanceLopService {
         return mongo.exists(Query.query(org(org).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString())), PayrollRun.class);
     }
 
+    static final int MAX_PEOPLE = 1000;
+
+    /** What attendance suggests for one person and month, from data loaded once for the whole workspace. */
+    private BigDecimal suggested(HrEmployee e, YearMonth m, HrAttendanceService.Bulk bulk) {
+        @SuppressWarnings("unchecked") Map<String, Object> sum = (Map<String, Object>) att.computeMonth(e, m, bulk).get("summary");
+        return new BigDecimal(String.valueOf(sum.get("suggestedUnpaidDays")));
+    }
+
     /** Per person with a shift: what attendance suggests, and what HR has confirmed so far. HR administrators only. */
     public Map<String, Object> proposal(HrContext.Ctx c, String ym) {
         c.requireAdmin();
         YearMonth m = month(ym);
         Set<String> withShift = new HashSet<>();
         for (HrShiftAssignment a : mongo.find(Query.query(org(c.org()).and("effectiveFrom").lte(m.atEndOfMonth().toString())), HrShiftAssignment.class)) withShift.add(a.getEmployeeId());
+        Query q = Query.query(org(c.org()).and("joinDate").lte(m.atEndOfMonth().toString()).and("_id").in(withShift)).with(Sort.by("lastName"));
+        long total = mongo.count(q, HrEmployee.class);
+        List<HrEmployee> people = new ArrayList<>();
+        for (HrEmployee e : mongo.find(q.limit(MAX_PEOPLE), HrEmployee.class)) if (e.getExitDate() == null || e.getExitDate().compareTo(m.atDay(1).toString()) >= 0) people.add(e);
+        List<String> ids = new ArrayList<>(); for (HrEmployee e : people) ids.add(e.getId());
+        HrAttendanceService.Bulk bulk = att.new Bulk(c.org(), m, ids);
         Map<String, HrAttendanceLop> confirmed = new HashMap<>();
         for (HrAttendanceLop l : mongo.find(Query.query(org(c.org()).and("month").is(m.toString())), HrAttendanceLop.class)) confirmed.put(l.getEmployeeId(), l);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (HrEmployee e : mongo.find(Query.query(org(c.org()).and("joinDate").lte(m.atEndOfMonth().toString())).with(Sort.by("lastName")).limit(1000), HrEmployee.class)) {
-            if (!withShift.contains(e.getId())) continue;
-            if (e.getExitDate() != null && e.getExitDate().compareTo(m.atDay(1).toString()) < 0) continue;
-            @SuppressWarnings("unchecked") Map<String, Object> sum = (Map<String, Object>) att.month(c, e.getId(), m.toString()).get("summary");
-            long absent = ((Number) sum.get("absentDays")).longValue(), half = ((Number) sum.get("halfDays")).longValue(), shortDays = ((Number) sum.get("shortDays")).longValue();
-            BigDecimal suggested = BigDecimal.valueOf(absent + shortDays).add(BigDecimal.valueOf(half).multiply(new BigDecimal("0.5")));
+        for (HrEmployee e : people) {
+            @SuppressWarnings("unchecked") Map<String, Object> sum = (Map<String, Object>) att.computeMonth(e, m, bulk).get("summary");
+            BigDecimal sug = new BigDecimal(String.valueOf(sum.get("suggestedUnpaidDays")));
+            HrAttendanceLop l = confirmed.get(e.getId());
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("employeeId", e.getId()); r.put("name", (e.getFirstName() + " " + e.getLastName()).trim());
-            r.put("absentDays", absent); r.put("halfDays", half); r.put("shortDays", shortDays); r.put("suggestedDays", suggested.toPlainString());
-            HrAttendanceLop l = confirmed.get(e.getId());
+            r.put("absentDays", sum.get("absentDays")); r.put("halfDays", sum.get("halfDays")); r.put("shortDays", sum.get("shortDays")); r.put("suggestedDays", sug.toPlainString());
             r.put("confirmedDays", l == null ? null : l.getDays().toPlainString()); r.put("reason", l == null ? null : l.getReason());
-            if (suggested.signum() > 0 || l != null) rows.add(r);
+            r.put("changedSinceConfirmed", l != null && l.getSuggestedWhenConfirmed() != null && l.getSuggestedWhenConfirmed().compareTo(sug) != 0);
+            if (sug.signum() > 0 || l != null) rows.add(r);
         }
-        return Map.of("month", m.toString(), "locked", locked(c.org(), m), "rows", rows);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("month", m.toString()); out.put("locked", locked(c.org(), m)); out.put("rows", rows); out.put("truncated", total > MAX_PEOPLE);
+        return out;
     }
 
     /** HR confirms (or changes) the unpaid days for one person and month. Zero removes the confirmation. */
@@ -77,9 +91,10 @@ public class HrAttendanceLopService {
         if (days.signum() > 0 && (reason.isEmpty() || reason.length() > 300)) throw HrException.invalid("INVALID_REASON", "Say why, in at most 300 characters.");
         if (locked(c.org(), m)) throw HrException.conflict("PAYROLL_APPROVED", "Payroll for " + m + " or a later month is approved, so unpaid days can't change.");
         String id = c.org() + ":" + e.getId() + ":" + m;
-        if (days.signum() == 0) { mongo.remove(Query.query(Criteria.where("_id").is(id)), HrAttendanceLop.class); return Map.of("employeeId", e.getId(), "month", m.toString(), "days", "0"); }
+        // a zero is kept (not deleted) so payroll can tell that a calculated run predates the change
         HrAttendanceLop l = new HrAttendanceLop();
-        l.setId(id); l.setOrganizationId(c.org()); l.setEmployeeId(e.getId()); l.setMonth(m.toString()); l.setDays(days.stripTrailingZeros().scale() < 0 ? days.setScale(0) : days); l.setReason(reason); l.setConfirmedBy(c.email()); l.setConfirmedAt(Instant.now());
+        l.setSuggestedWhenConfirmed(suggested(e, m, att.new Bulk(c.org(), m, List.of(e.getId()))));
+        l.setId(id); l.setOrganizationId(c.org()); l.setEmployeeId(e.getId()); l.setMonth(m.toString()); l.setDays(days.stripTrailingZeros().scale() < 0 ? days.setScale(0) : days); l.setReason(reason.isEmpty() ? null : reason); l.setConfirmedBy(c.email()); l.setConfirmedAt(Instant.now());
         mongo.save(l);
         return Map.of("employeeId", e.getId(), "month", m.toString(), "days", l.getDays().toPlainString());
     }

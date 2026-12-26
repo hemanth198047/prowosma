@@ -63,10 +63,10 @@ public class HrAttendanceService {
         Collections.sort(days);
         String tz = b.get("timezone") == null ? "UTC" : String.valueOf(b.get("timezone")).trim();
         try { ZoneId.of(tz); } catch (RuntimeException e) { throw HrException.invalid("INVALID_TIMEZONE", "Use a time zone name such as Asia/Kolkata."); }
-        int full = 0, half = 0;
+        int full = s.getFullDayMinutes(), half = s.getHalfDayMinutes();   // an edit that doesn't mention the lengths keeps them
         try {
-            full = b.get("fullDayMinutes") == null || String.valueOf(b.get("fullDayMinutes")).isBlank() ? 0 : Integer.parseInt(String.valueOf(b.get("fullDayMinutes")).trim());
-            half = b.get("halfDayMinutes") == null || String.valueOf(b.get("halfDayMinutes")).isBlank() ? 0 : Integer.parseInt(String.valueOf(b.get("halfDayMinutes")).trim());
+            if (b.containsKey("fullDayMinutes")) full = b.get("fullDayMinutes") == null || String.valueOf(b.get("fullDayMinutes")).isBlank() ? 0 : Integer.parseInt(String.valueOf(b.get("fullDayMinutes")).trim());
+            if (b.containsKey("halfDayMinutes")) half = b.get("halfDayMinutes") == null || String.valueOf(b.get("halfDayMinutes")).isBlank() ? 0 : Integer.parseInt(String.valueOf(b.get("halfDayMinutes")).trim());
         } catch (NumberFormatException e) { throw HrException.invalid("INVALID_DAY_RULE", "Day lengths are whole numbers of minutes."); }
         if (full != 0 && (full < 60 || full > 1440)) throw HrException.invalid("INVALID_DAY_RULE", "A full day is between 60 and 1440 minutes, or leave it empty for no rule.");
         if (half != 0 && (full == 0 || half < 30 || half >= full)) throw HrException.invalid("INVALID_DAY_RULE", "A half day needs a full-day length, and is at least 30 minutes and shorter than the full day.");
@@ -113,6 +113,9 @@ public class HrAttendanceService {
             if (!mongo.exists(Query.query(org(c.org()).and("_id").is(sid).and("active").is(true)), HrShift.class)) throw HrException.invalid("INVALID_SHIFT", "Every step must be an active shift.");
             ids.add(sid);
         }
+        boolean patternChanged = r.getAnchorDate() != null && (!anchor.toString().equals(r.getAnchorDate()) || step != r.getStepDays() || !ids.equals(r.getShiftIds()));
+        if (id != null && patternChanged && mongo.exists(Query.query(org(c.org()).and("rotationId").is(id)), HrShiftAssignment.class))
+            throw HrException.conflict("ROTATION_IN_USE", "This rotation is already assigned, so changing its pattern would rewrite past days. Make a new rotation and assign it from a date. You can still rename or deactivate this one.");
         r.setName(name); r.setAnchorDate(anchor.toString()); r.setStepDays(step); r.setShiftIds(ids);
         if (b.containsKey("active")) r.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
         mongo.save(r);
@@ -150,8 +153,7 @@ public class HrAttendanceService {
         if (a.getRotationId() != null) {
             HrShiftRotation r = mongo.findOne(Query.query(org(org).and("_id").is(a.getRotationId())), HrShiftRotation.class);
             if (r == null || r.getShiftIds().isEmpty()) return null;
-            long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(r.getAnchorDate()), date);
-            shiftId = r.getShiftIds().get((int) Math.floorMod(Math.floorDiv(days, (long) r.getStepDays()), (long) r.getShiftIds().size()));
+            shiftId = rotationShiftId(r, date);
         }
         return mongo.findOne(Query.query(org(org).and("_id").is(shiftId)), HrShift.class);
     }
@@ -201,7 +203,7 @@ public class HrAttendanceService {
         HrShift s = shiftOn(c.org(), e.getId(), today);
         if (s == null) throw HrException.conflict("NO_SHIFT", "You haven't been assigned a shift yet for today. Ask HR.");
         if (!s.getTimezone().equals(first.getTimezone())) { z = zone(s); today = now.atZone(z).toLocalDate(); }
-        if (mongo.exists(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("status").is("APPROVED").and("fromDate").lte(today.toString()).and("toDate").gte(today.toString())), HrLeaveRequest.class))
+        if (mongo.exists(Query.query(org(c.org()).and("employeeId").is(e.getId()).and("status").is("APPROVED").and("halfDay").ne(true).and("fromDate").lte(today.toString()).and("toDate").gte(today.toString())), HrLeaveRequest.class))
             throw HrException.conflict("ON_LEAVE", "You are on approved leave today. Cancel the leave first if you are working.");
         com.prowosma.backend.hr.model.HrAttendance a = new com.prowosma.backend.hr.model.HrAttendance();
         a.setId(recId(c.org(), e.getId(), today)); a.setOrganizationId(c.org()); a.setEmployeeId(e.getId()); a.setDate(today.toString()); a.setShiftId(s.getId()); a.setCheckIn(now);
@@ -319,43 +321,100 @@ public class HrAttendanceService {
         return m;
     }
 
+    /** Everything needed to judge a month for a set of people, loaded once: shifts, rotations, assignments, holidays, approved leave and attendance records. */
+    final class Bulk {
+        final Map<String, HrShift> shifts = new HashMap<>();
+        final Map<String, HrShiftRotation> rotations = new HashMap<>();
+        final Map<String, List<HrShiftAssignment>> assignments = new HashMap<>();
+        final Set<String> holidays = new HashSet<>();
+        final Map<String, List<HrLeaveRequest>> leaves = new HashMap<>();
+        final Map<String, Map<String, com.prowosma.backend.hr.model.HrAttendance>> recs = new HashMap<>();
+
+        Bulk(String org, YearMonth m, Collection<String> ids) {
+            String from = m.atDay(1).toString(), to = m.atEndOfMonth().toString();
+            for (HrShift x : mongo.find(Query.query(org(org)), HrShift.class)) shifts.put(x.getId(), x);
+            for (HrShiftRotation r : mongo.find(Query.query(org(org)), HrShiftRotation.class)) rotations.put(r.getId(), r);
+            for (HrShiftAssignment a : mongo.find(Query.query(org(org).and("employeeId").in(ids).and("effectiveFrom").lte(to)).with(Sort.by("effectiveFrom")), HrShiftAssignment.class)) assignments.computeIfAbsent(a.getEmployeeId(), k -> new ArrayList<>()).add(a);
+            for (HrHoliday h : mongo.find(Query.query(org(org).and("date").gte(from).lte(to)), HrHoliday.class)) holidays.add(h.getDate());
+            for (HrLeaveRequest l : mongo.find(Query.query(org(org).and("employeeId").in(ids).and("status").is("APPROVED").and("fromDate").lte(to).and("toDate").gte(from)), HrLeaveRequest.class)) leaves.computeIfAbsent(l.getEmployeeId(), k -> new ArrayList<>()).add(l);
+            for (com.prowosma.backend.hr.model.HrAttendance a : mongo.find(Query.query(org(org).and("employeeId").in(ids).and("date").gte(from).lte(to)), com.prowosma.backend.hr.model.HrAttendance.class)) recs.computeIfAbsent(a.getEmployeeId(), k -> new HashMap<>()).put(a.getDate(), a);
+        }
+
+        HrShift shiftOn(String emp, LocalDate date) {
+            HrShiftAssignment cur = null;
+            for (HrShiftAssignment a : assignments.getOrDefault(emp, List.of())) { if (a.getEffectiveFrom().compareTo(date.toString()) <= 0) cur = a; else break; }
+            if (cur == null) return null;
+            if (cur.getRotationId() == null) return shifts.get(cur.getShiftId());
+            HrShiftRotation r = rotations.get(cur.getRotationId());
+            return r == null || r.getShiftIds().isEmpty() ? null : shifts.get(rotationShiftId(r, date));
+        }
+
+        HrLeaveRequest leaveOn(String emp, LocalDate d) {
+            for (HrLeaveRequest l : leaves.getOrDefault(emp, List.of())) if (l.getFromDate().compareTo(d.toString()) <= 0 && l.getToDate().compareTo(d.toString()) >= 0) return l;
+            return null;
+        }
+    }
+
+    private static String rotationShiftId(HrShiftRotation r, LocalDate date) {
+        long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(r.getAnchorDate()), date);
+        return r.getShiftIds().get((int) Math.floorMod(Math.floorDiv(days, (long) r.getStepDays()), (long) r.getShiftIds().size()));
+    }
+
+    /**
+     * One person's month, day by day, judged from preloaded data. "suggestedUnpaidDays" is what attendance suggests HR consider: a working day with nothing
+     * recorded counts 1, a short day 1, a half day one half; approved half-day leave covers one half of a day, so it takes half off. A public holiday
+     * and a day off never count against anyone, however little was worked.
+     */
+    Map<String, Object> computeMonth(HrEmployee e, YearMonth m, Bulk b) {
+        Map<String, com.prowosma.backend.hr.model.HrAttendance> recs = b.recs.getOrDefault(e.getId(), Map.of());
+        LocalDate todayUtc = LocalDate.now(ZoneOffset.UTC);
+        List<Map<String, Object>> days = new ArrayList<>();
+        long present = 0, late = 0, absent = 0, leaveDays = 0, worked = 0, halfDays = 0, shortDays = 0, earlyDays = 0;
+        java.math.BigDecimal unpaid = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal half = new java.math.BigDecimal("0.5");
+        for (int i = 1; i <= m.lengthOfMonth(); i++) {
+            LocalDate d = m.atDay(i);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", d.toString());
+            if (d.toString().compareTo(e.getJoinDate()) < 0 || (e.getExitDate() != null && d.toString().compareTo(e.getExitDate()) > 0)) { row.put("status", "NOT_EMPLOYED"); days.add(row); continue; }
+            HrShift s = b.shiftOn(e.getId(), d);
+            com.prowosma.backend.hr.model.HrAttendance a = recs.get(d.toString());
+            HrLeaveRequest leave = b.leaveOn(e.getId(), d);
+            boolean holiday = b.holidays.contains(d.toString()), halfLeave = leave != null && leave.isHalfDay();
+            boolean working = s != null && s.getWorkdays().contains(d.getDayOfWeek().getValue()) && !holiday;
+            String st;
+            if (a != null && a.getCheckIn() != null) {
+                st = a.getLateMinutes() > 0 && working ? "LATE" : "PRESENT"; present++; if (a.getLateMinutes() > 0 && working) late++; worked += a.getWorkedMinutes();
+                row.put("workedMinutes", a.getWorkedMinutes()); if (a.getCheckOut() == null) row.put("open", true);
+                if (working) {
+                    row.put("dayType", a.getDayType()); row.put("earlyLeaveMinutes", a.getEarlyLeaveMinutes());
+                    if (a.getEarlyLeaveMinutes() > 0) earlyDays++;
+                    if ("HALF".equals(a.getDayType())) { halfDays++; if (!halfLeave) unpaid = unpaid.add(half); }
+                    if ("SHORT".equals(a.getDayType())) { shortDays++; unpaid = unpaid.add(halfLeave ? half : java.math.BigDecimal.ONE); }
+                }
+            }
+            else if (holiday) st = "HOLIDAY";
+            else if (s == null) st = "NO_SHIFT";
+            else if (!s.getWorkdays().contains(d.getDayOfWeek().getValue())) st = "WEEK_OFF";
+            else if (leave != null) { st = "LEAVE"; leaveDays++; if (halfLeave && d.isBefore(todayUtc)) unpaid = unpaid.add(half); }
+            else if (d.isBefore(todayUtc)) { st = "ABSENT"; absent++; unpaid = unpaid.add(java.math.BigDecimal.ONE); }
+            else st = "UPCOMING";
+            row.put("status", st); row.put("shift", s == null ? null : s.getName());
+            days.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("month", m.toString()); out.put("employeeId", e.getId()); out.put("days", days);
+        out.put("summary", Map.of("daysPresent", present, "lateDays", late, "absentDays", absent, "leaveDays", leaveDays, "workedMinutes", worked, "halfDays", halfDays, "shortDays", shortDays, "earlyLeaveDays", earlyDays, "suggestedUnpaidDays", unpaid.stripTrailingZeros().toPlainString()));
+        return out;
+    }
+
     /** One person's month, day by day. Only the person, their managers and HR may read it. */
     public Map<String, Object> month(HrContext.Ctx c, String employeeId, String ym) {
         HrEmployee e = employee(c, employeeId);
         if (!e.getId().equals(c.employeeId()) && !hr.canManage(c, e)) throw HrException.notFound("employee");
         YearMonth m;
         try { m = YearMonth.parse(ym); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_MONTH", "Enter a month such as 2026-03."); }
-        Map<String, com.prowosma.backend.hr.model.HrAttendance> recs = new HashMap<>();
-        for (com.prowosma.backend.hr.model.HrAttendance a : mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId).and("date").gte(m.atDay(1).toString()).lte(m.atEndOfMonth().toString())), com.prowosma.backend.hr.model.HrAttendance.class)) recs.put(a.getDate(), a);
-        Set<String> holidays = new HashSet<>();
-        for (HrHoliday h : mongo.find(Query.query(org(c.org()).and("date").gte(m.atDay(1).toString()).lte(m.atEndOfMonth().toString())), HrHoliday.class)) holidays.add(h.getDate());
-        List<HrLeaveRequest> leaves = mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("APPROVED").and("fromDate").lte(m.atEndOfMonth().toString()).and("toDate").gte(m.atDay(1).toString())), HrLeaveRequest.class);
-        LocalDate todayUtc = LocalDate.now(ZoneOffset.UTC);
-        List<Map<String, Object>> days = new ArrayList<>();
-        long present = 0, late = 0, absent = 0, leaveDays = 0, worked = 0, halfDays = 0, shortDays = 0, earlyDays = 0;
-        for (int i = 1; i <= m.lengthOfMonth(); i++) {
-            LocalDate d = m.atDay(i);
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("date", d.toString());
-            if (d.toString().compareTo(e.getJoinDate()) < 0 || (e.getExitDate() != null && d.toString().compareTo(e.getExitDate()) > 0)) { row.put("status", "NOT_EMPLOYED"); days.add(row); continue; }
-            HrShift s = shiftOn(c.org(), employeeId, d);
-            com.prowosma.backend.hr.model.HrAttendance a = recs.get(d.toString());
-            boolean onLeave = leaves.stream().anyMatch(l -> l.getFromDate().compareTo(d.toString()) <= 0 && l.getToDate().compareTo(d.toString()) >= 0);
-            String st;
-            if (a != null && a.getCheckIn() != null) { st = a.getLateMinutes() > 0 ? "LATE" : "PRESENT"; present++; if (a.getLateMinutes() > 0) late++; worked += a.getWorkedMinutes(); if ("HALF".equals(a.getDayType())) halfDays++; if ("SHORT".equals(a.getDayType())) shortDays++; if (a.getEarlyLeaveMinutes() > 0) earlyDays++; row.put("dayType", a.getDayType()); row.put("earlyLeaveMinutes", a.getEarlyLeaveMinutes()); row.put("workedMinutes", a.getWorkedMinutes()); row.put("lateMinutes", a.getLateMinutes()); row.put("open", a.getCheckOut() == null && d.isBefore(todayUtc.minusDays(1))); }
-            else if (holidays.contains(d.toString())) st = "HOLIDAY";
-            else if (s == null) st = "NO_SHIFT";
-            else if (!s.getWorkdays().contains(d.getDayOfWeek().getValue())) st = "WEEK_OFF";
-            else if (onLeave) { st = "LEAVE"; leaveDays++; }
-            else if (d.isBefore(todayUtc)) { st = "ABSENT"; absent++; }
-            else st = "UPCOMING";
-            row.put("status", st); row.put("shift", s == null ? null : s.getName());
-            days.add(row);
-        }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("month", m.toString()); out.put("employeeId", employeeId); out.put("days", days);
-        out.put("summary", Map.of("daysPresent", present, "lateDays", late, "absentDays", absent, "leaveDays", leaveDays, "workedMinutes", worked, "halfDays", halfDays, "shortDays", shortDays, "earlyLeaveDays", earlyDays));
-        return out;
+        return computeMonth(e, m, new Bulk(c.org(), m, List.of(employeeId)));
     }
 
     /** Who is in right now across the workspace. HR only. */

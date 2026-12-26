@@ -30,7 +30,7 @@ export default function UnpaidDaysSection() {
         {data.rows.length === 0 ? <p className="muted">Nobody has absences to review this month.</p> : (
           <table className="crm-table"><thead><tr><th>Person</th><th>Absent</th><th>Short</th><th>Half</th><th>Suggested</th><th>Unpaid days</th><th>Reason</th><th /></tr></thead>
             <tbody>{data.rows.map((r) => (
-              <tr key={r.employeeId}><td>{r.name}</td><td>{r.absentDays}</td><td>{r.shortDays}</td><td>{r.halfDays}</td><td>{r.suggestedDays}</td>
+              <tr key={r.employeeId}><td>{r.name}{r.changedSinceConfirmed && <span className="acc-error" role="status"> Attendance changed since you confirmed, check again.</span>}</td><td>{r.absentDays}</td><td>{r.shortDays}</td><td>{r.halfDays}</td><td>{r.suggestedDays}</td>
                 <td><input aria-label={`Unpaid days for ${r.name}`} inputMode="decimal" disabled={data.locked} value={edit[r.employeeId]?.days ?? r.confirmedDays ?? r.suggestedDays} onChange={(e) => set(r.employeeId, "days", e.target.value)} /></td>
                 <td><input aria-label={`Reason for ${r.name}`} maxLength={300} disabled={data.locked} value={edit[r.employeeId]?.reason ?? r.reason ?? ""} onChange={(e) => set(r.employeeId, "reason", e.target.value)} /></td>
                 <td><button className="btn" type="button" disabled={data.locked} onClick={() => confirm(r)}>{r.confirmedDays != null ? "Update" : "Confirm"} {r.name}</button></td></tr>))}

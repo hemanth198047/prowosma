@@ -133,6 +133,76 @@ class HrAttendanceRosterApiTest extends TwoWorkspaceTestBase {
         assertThat(status(call(put(BASE + "/attendance/unpaid-days"), otherOwnerToken(), otherWorkspaceId, "{\"employeeId\":\"" + me + "\",\"month\":\"2026-03\",\"days\":\"1\",\"reason\":\"x\"}"))).as("another workspace can't touch it").isIn(403, 404);
     }
 
+    void leave(String emp, String date, boolean half) {
+        var l = new com.prowosma.backend.hr.model.HrLeaveRequest(); l.setOrganizationId(workspaceId); l.setEmployeeId(emp); l.setTypeId("t");
+        l.setFromDate(date); l.setToDate(date); l.setHalfDay(half); l.setHalves(half ? 1 : 2); l.setStatus("APPROVED"); mongoTemplate.save(l);
+    }
+    void holiday(String date) { var h = new com.prowosma.backend.hr.model.HrHoliday(); h.setOrganizationId(workspaceId); h.setDate(date); h.setName("H"); mongoTemplate.save(h); }
+
+    @Test void holidaysAndHalfDayLeaveAreNotCountedAgainstAPerson() throws Exception {
+        mongoTemplate.remove(new Query(), "hr_holidays"); mongoTemplate.remove(new Query(), "hr_leave_requests");
+        String me = hire("Me", memberEmail, null);
+        String s = owner(post(BASE + "/shifts"), "{\"name\":\"Mondays\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\",\"fullDayMinutes\":480,\"halfDayMinutes\":240}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + me + "/shift"), "{\"shiftId\":\"" + s + "\",\"effectiveFrom\":\"2026-01-05\"}", 201);
+        // Mondays: 2 holiday, worked a half day anyway; 9 half-day leave and a short day (covers one half); 16 half-day leave and nothing else; 23 full leave; 30 nothing
+        holiday("2026-03-02"); record(me, "2026-03-02", "HALF");
+        leave(me, "2026-03-09", true); record(me, "2026-03-09", "SHORT");
+        leave(me, "2026-03-16", true);
+        leave(me, "2026-03-23", false);
+        JsonNode r = owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0);
+        assertThat(r.get("halfDays").asLong()).as("a holiday is not a half day").isZero();
+        assertThat(r.get("absentDays").asLong()).isEqualTo(1);
+        // 9th: 0.5 (short day, half covered by leave), 16th: 0.5 (other half not worked), 23rd: 0 (full leave), 30th: 1 (absent)
+        assertThat(new java.math.BigDecimal(r.get("suggestedDays").asText())).isEqualByComparingTo("2");
+        JsonNode day = dayOf(me, "2026-03-02");
+        assertThat(day.get("status").asText()).isEqualTo("PRESENT");
+    }
+
+    @Test void checkInIsAllowedOnHalfDayLeaveButNotOnFullDayLeave() throws Exception {
+        mongoTemplate.remove(new Query(), "hr_leave_requests");
+        String me = hire("Me", memberEmail, null);
+        String s = named("All", "00:00", "23:59", "");
+        owner(post(BASE + "/employees/" + me + "/shift"), "{\"shiftId\":\"" + s + "\",\"effectiveFrom\":\"2026-01-05\"}", 201);
+        String today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString();
+        leave(me, today, false);
+        assertThat(raw(asMember(post(BASE + "/attendance/check-in"), null))).contains("ON_LEAVE");
+        mongoTemplate.remove(new Query(), "hr_leave_requests");
+        leave(me, today, true);
+        assertThat(status(asMember(post(BASE + "/attendance/check-in"), null))).isIn(200, 201);
+    }
+
+    @Test void aConfirmationNoLongerMatchingAttendanceIsFlaggedAndAZeroConfirmationIsKept() throws Exception {
+        mongoTemplate.remove(new Query(), "hr_holidays"); mongoTemplate.remove(new Query(), "hr_leave_requests");
+        String me = hire("Me", memberEmail, null);
+        String s = owner(post(BASE + "/shifts"), "{\"name\":\"Mondays\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\"}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + me + "/shift"), "{\"shiftId\":\"" + s + "\",\"effectiveFrom\":\"2026-01-05\"}", 201);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + me + "\",\"month\":\"2026-03\",\"days\":\"5\",\"reason\":\"All five Mondays\"}", 200);
+        assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0).get("changedSinceConfirmed").asBoolean()).isFalse();
+        leave(me, "2026-03-30", false);   // leave approved afterwards: attendance now suggests 4
+        JsonNode row = owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0);
+        assertThat(row.get("changedSinceConfirmed").asBoolean()).isTrue();
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + me + "\",\"month\":\"2026-03\",\"days\":\"0\"}", 200);
+        assertThat(mongoTemplate.count(new Query(), "hr_attendance_lop")).as("a zero stays on record so payroll can see the change").isEqualTo(1);
+        assertThat(owner(get(BASE + "/attendance/unpaid-days?month=2026-03"), null, 200).get("rows").get(0).get("confirmedDays").asText()).isEqualTo("0");
+    }
+
+    @Test void aRotationInUseKeepsItsPatternAndShiftEditsKeepDayLengths() throws Exception {
+        String me = hire("Me", memberEmail, null);
+        String early = named("Early", "06:00", "14:00", ",\"fullDayMinutes\":480,\"halfDayMinutes\":240"), late = named("Late", "14:00", "22:00", "");
+        String rot = owner(post(BASE + "/shift-rotations"), "{\"name\":\"Weekly\",\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 201).get("id").asText();
+        String same = "\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]";
+        owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Weekly v2\"," + same + "}", 200);   // not yet assigned: any change is fine
+        owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Weekly v2\",\"anchorDate\":\"2026-03-09\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 200);
+        owner(post(BASE + "/employees/" + me + "/shift"), "{\"rotationId\":\"" + rot + "\",\"effectiveFrom\":\"2026-01-05\"}", 201);
+        assertThat(raw(call(put(BASE + "/shift-rotations/" + rot), ownerToken(), workspaceId, "{\"name\":\"Weekly v2\",\"anchorDate\":\"2026-03-02\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}"))).contains("ROTATION_IN_USE");
+        owner(put(BASE + "/shift-rotations/" + rot), "{\"name\":\"Renamed\",\"anchorDate\":\"2026-03-09\",\"stepDays\":7,\"shiftIds\":[\"" + early + "\",\"" + late + "\"]}", 200);
+        JsonNode e = owner(put(BASE + "/shifts/" + early), "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5,6,7],\"timezone\":\"UTC\"}", 200);
+        assertThat(e.get("fullDayMinutes").asInt()).as("an edit that says nothing about day lengths keeps them").isEqualTo(480);
+        assertThat(e.get("halfDayMinutes").asInt()).isEqualTo(240);
+        JsonNode cleared = owner(put(BASE + "/shifts/" + early), "{\"name\":\"Early\",\"startTime\":\"06:00\",\"endTime\":\"14:00\",\"workdays\":[1,2,3,4,5,6,7],\"timezone\":\"UTC\",\"fullDayMinutes\":\"\",\"halfDayMinutes\":\"\"}", 200);
+        assertThat(cleared.get("fullDayMinutes").asInt()).isZero();
+    }
+
     void record(String emp, String date, String type) {
         var a = new com.prowosma.backend.hr.model.HrAttendance();
         a.setId(workspaceId + ":" + emp + ":" + date); a.setOrganizationId(workspaceId); a.setEmployeeId(emp); a.setDate(date);
