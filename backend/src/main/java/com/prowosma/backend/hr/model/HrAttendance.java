@@ -16,6 +16,10 @@ public class HrAttendance {
     private java.time.Instant checkOut;
     private long workedMinutes;
     private long lateMinutes;
+    /** Minutes left before the shift ended; 0 when the person stayed to the end. */
+    private long earlyLeaveMinutes;
+    /** FULL, HALF or SHORT when the shift has a day-length rule; otherwise null. */
+    private String dayType;
     /** SELF for a real check-in, CORRECTED when an approved correction set the times. */
     private String source = "SELF";
 }

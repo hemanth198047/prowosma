@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { assignShift, attendanceCheckIn, attendanceCheckOut, decideAttendanceFix, getAttendanceBoard, getAttendanceFixes, getAttendanceMonth, getAttendanceToday, getShifts, listEmployees, requestAttendanceFix, saveShift } from "../../api/hr";
+import { assignShift, attendanceCheckIn, attendanceCheckOut, decideAttendanceFix, getAttendanceBoard, getAttendanceFixes, getAttendanceMonth, getAttendanceToday, getShifts, getShiftRotations, listEmployees, requestAttendanceFix, saveShift } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import WorkPlanSection from "./WorkPlanSection";
+import RotationsSection from "./RotationsSection";
+import UnpaidDaysSection from "./UnpaidDaysSection";
 import WorkPlanReportSection from "./WorkPlanReportSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -51,9 +53,9 @@ export default function AttendanceView() {
       {myEmployeeId && report && <section>
         <h3>My month</h3>
         <label>Month<input type="month" aria-label="Attendance month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
-        <p className="muted">{report.summary.daysPresent} present, {report.summary.lateDays} late, {report.summary.absentDays} absent, {report.summary.leaveDays} on leave, {mins(report.summary.workedMinutes)} worked.</p>
+        <p className="muted">{report.summary.daysPresent} present, {report.summary.lateDays} late, {report.summary.absentDays} absent, {report.summary.leaveDays} on leave, {mins(report.summary.workedMinutes)} worked.{report.summary.halfDays ? ` ${report.summary.halfDays} half day${report.summary.halfDays === 1 ? "" : "s"}.` : ""}{report.summary.shortDays ? ` ${report.summary.shortDays} short day${report.summary.shortDays === 1 ? "" : "s"}.` : ""}{report.summary.earlyLeaveDays ? ` Left early on ${report.summary.earlyLeaveDays} day${report.summary.earlyLeaveDays === 1 ? "" : "s"}.` : ""}</p>
         <table className="crm-table"><thead><tr><th>Date</th><th>Status</th><th className="acc-num">Worked</th></tr></thead>
-          <tbody>{report.days.filter((d) => !["NOT_EMPLOYED", "NO_SHIFT", "UPCOMING"].includes(d.status)).map((d) => <tr key={d.date}><td>{d.date}</td><td>{d.status}{d.open ? " (no check-out)" : ""}</td><td className="acc-num">{d.workedMinutes ? mins(d.workedMinutes) : ""}</td></tr>)}</tbody></table>
+          <tbody>{report.days.filter((d) => !["NOT_EMPLOYED", "NO_SHIFT", "UPCOMING"].includes(d.status)).map((d) => <tr key={d.date}><td>{d.date}</td><td>{d.status}{d.dayType === "HALF" ? ", half day" : d.dayType === "SHORT" ? ", short day" : ""}{d.earlyLeaveMinutes ? `, left ${d.earlyLeaveMinutes} min early` : ""}{d.open ? " (no check-out)" : ""}</td><td className="acc-num">{d.workedMinutes ? mins(d.workedMinutes) : ""}</td></tr>)}</tbody></table>
       </section>}
       {myEmployeeId && <section>
         <h3>Correct a day</h3>
@@ -85,10 +87,11 @@ function AdminAttendance() {
   const [board, setBoard] = useState(null);
   const [shifts, setShifts] = useState([]);
   const [people, setPeople] = useState([]);
-  const [sf, setSf] = useState({ name: "", startTime: "09:00", endTime: "18:00", graceMinutes: "10", timezone: "UTC", workdays: [1, 2, 3, 4, 5] });
+  const [sf, setSf] = useState({ name: "", startTime: "09:00", endTime: "18:00", graceMinutes: "10", fullDayMinutes: "", halfDayMinutes: "", timezone: "UTC", workdays: [1, 2, 3, 4, 5] });
+  const [rotations, setRotations] = useState([]);
   const [as, setAs] = useState({ employeeId: "", shiftId: "", effectiveFrom: "" });
   const load = useCallback(async () => {
-    try { setBoard(await getAttendanceBoard()); setShifts(await getShifts()); setPeople((await listEmployees({ size: 100 })).items || []); } catch { setBoard(false); }
+    try { setBoard(await getAttendanceBoard()); setShifts(await getShifts()); setRotations(await getShiftRotations().catch(() => [])); setPeople((await listEmployees({ size: 100 })).items || []); } catch { setBoard(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
   async function run(fn, ok) { try { await fn(); show(ok, "success"); load(); return true; } catch (x) { show(errText(x, "That didn't work."), "error"); return false; } }
@@ -102,23 +105,27 @@ function AdminAttendance() {
       </section>
       <section>
         <h3>Shifts</h3>
-        <form className="crm-panel acc-form-grid" aria-label="New shift" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveShift(null, sf), "Shift saved.")) setSf({ ...sf, name: "" }); }}>
+        <form className="crm-panel acc-form-grid" aria-label="New shift" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveShift(null, { ...sf, fullDayMinutes: sf.fullDayMinutes || undefined, halfDayMinutes: sf.halfDayMinutes || undefined }), "Shift saved.")) setSf({ ...sf, name: "" }); }}>
           <label>Name<input required maxLength={60} value={sf.name} onChange={(e) => setSf({ ...sf, name: e.target.value })} /></label>
           <label>Starts<input type="time" required value={sf.startTime} onChange={(e) => setSf({ ...sf, startTime: e.target.value })} /></label>
           <label>Ends<input type="time" required value={sf.endTime} onChange={(e) => setSf({ ...sf, endTime: e.target.value })} /></label>
           <label>Grace minutes<input inputMode="numeric" value={sf.graceMinutes} onChange={(e) => setSf({ ...sf, graceMinutes: e.target.value })} /></label>
+          <label>Full day, minutes (optional)<input inputMode="numeric" value={sf.fullDayMinutes} onChange={(e) => setSf({ ...sf, fullDayMinutes: e.target.value })} /></label>
+          <label>Half day from, minutes (optional)<input inputMode="numeric" value={sf.halfDayMinutes} onChange={(e) => setSf({ ...sf, halfDayMinutes: e.target.value })} /></label>
           <label>Time zone<input required placeholder="Asia/Kolkata" value={sf.timezone} onChange={(e) => setSf({ ...sf, timezone: e.target.value })} /></label>
           <fieldset><legend>Days worked</legend>{DAYS.map(([n, l]) => <label key={n}><input type="checkbox" checked={sf.workdays.includes(n)} onChange={(e) => setSf({ ...sf, workdays: e.target.checked ? [...sf.workdays, n] : sf.workdays.filter((x) => x !== n) })} /> {l}</label>)}</fieldset>
           <button className="btn" type="submit">Save shift</button>
         </form>
-        {shifts.length > 0 && <ul>{shifts.map((s) => <li key={s.id}>{s.name}: {s.startTime} to {s.endTime} ({s.timezone}), grace {s.graceMinutes} min{s.active ? "" : ", inactive"}</li>)}</ul>}
-        <form className="crm-panel acc-form-grid" aria-label="Assign a shift" onSubmit={async (e) => { e.preventDefault(); await run(() => assignShift(as.employeeId, { shiftId: as.shiftId, effectiveFrom: as.effectiveFrom }), "Shift assigned."); }}>
+        {shifts.length > 0 && <ul>{shifts.map((s) => <li key={s.id}>{s.name}: {s.startTime} to {s.endTime} ({s.timezone}), grace {s.graceMinutes} min{s.fullDayMinutes ? `, full day ${s.fullDayMinutes} min${s.halfDayMinutes ? `, half day from ${s.halfDayMinutes}` : ""}` : ""}{s.active ? "" : ", inactive"}</li>)}</ul>}
+        <form className="crm-panel acc-form-grid" aria-label="Assign a shift" onSubmit={async (e) => { e.preventDefault(); await run(() => assignShift(as.employeeId, { ...(as.shiftId.startsWith("r:") ? { rotationId: as.shiftId.slice(2) } : { shiftId: as.shiftId }), effectiveFrom: as.effectiveFrom }), "Shift assigned."); }}>
           <label>Person<select required value={as.employeeId} onChange={(e) => setAs({ ...as, employeeId: e.target.value })}><option value="">Choose…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</select></label>
-          <label>Shift<select required value={as.shiftId} onChange={(e) => setAs({ ...as, shiftId: e.target.value })}><option value="">Choose…</option>{shifts.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label>Shift<select required value={as.shiftId} onChange={(e) => setAs({ ...as, shiftId: e.target.value })}><option value="">Choose…</option>{shifts.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}{rotations.filter((r) => r.active).map((r) => <option key={r.id} value={`r:${r.id}`}>Rotation: {r.name}</option>)}</select></label>
           <label>From<input type="date" required value={as.effectiveFrom} onChange={(e) => setAs({ ...as, effectiveFrom: e.target.value })} /></label>
           <button className="btn" type="submit">Assign shift</button>
         </form>
       </section>
+      <RotationsSection />
+      <UnpaidDaysSection />
     </>
   );
 }

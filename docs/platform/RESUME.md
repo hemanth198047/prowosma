@@ -242,3 +242,11 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - KI-112: the two TimePlanApiTest failures were tests that assumed the hour of day (until 01:00), not a time-zone bug; the tests are now clock-independent but have not been re-run inside the 00:00 to 00:30 window. Earlier note to the user that it was a time-zone issue was wrong.
 - Open: invoice hotfix to main awaits approval; KI-108, KI-109, KI-111.
 - Next: HR-016 (shifts/attendance), HR-021, then the other PARTIAL rows.
+
+## Checkpoint 2026-12-26 later (HR-016 closed)
+- rows closed this stretch: 1 (HR-016), IMPLEMENTED_UNVERIFIED. PARTIAL now 64 of 140; IMPLEMENTED_UNVERIFIED 71.
+- HR-016: rotating rosters (HrShiftRotation; shiftOn resolves a rotation by date), full/half-day lengths on shifts with day type and early-leave minutes on attendance, HrAttendanceLopService: HR reviews a month's absences and confirms unpaid days (half-day steps, reason, never for self, frozen once payroll for that month or later is approved); HrPayroll adds confirmed days to unpaid leave. Screens: RotationsSection, UnpaidDaysSection, shift form lengths, rotation option in assign form, month notes.
+- Not built: geo/device capture (privacy decision needed), automatic deduction, netting of half-day leave against attendance, overtime from attendance, the old standalone Attendance page is separate.
+- Tests: HrAttendanceRosterApiTest 3, HrPayrollApiTest +1, Roster.test.jsx 6, AttendanceRules.test.jsx 3. Full backend 229 classes / 1,880 tests / 0 failures / 2 skipped (pre-existing). Full frontend 188 files / 1,787 tests / 0 failures. vite build run. In-memory Mongo and jsdom only; no browser run.
+- Open: invoice hotfix to main awaits approval; KI-108, KI-109, KI-111, KI-113.
+- Next: HR-021, then the other PARTIAL rows.

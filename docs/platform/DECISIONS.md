@@ -59,3 +59,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Exit checklist: chosen on the exit form; a checklist that can't start never undoes the recorded exit, the reason is returned instead.
 - Lost assets: an issued item can be retired with a required note, and the log keeps the holder; nothing needs a false "returned" entry.
 - Helpdesk: assignee must be a workspace owner, admin or HR administrator; reply targets measure the first HR reply only; emails never contain ticket text; a failed email never fails a reply.
+
+## 2026-12-26 HR-016
+- Attendance reaches payroll only through unpaid days HR confirms per person and month (with a reason, never for themselves); the suggestion counts absent and short days as 1 and half days as 0.5. Payroll adds confirmed days to unpaid leave; changes are refused once payroll for that month or a later one is approved.
+- A rotation is a cycle of shifts counted from an anchor date, also backwards before it; assignments stay effective-dated.
+- Geo and device capture was left out on purpose: it needs a privacy and consent decision from the user.

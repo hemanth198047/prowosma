@@ -17,5 +17,9 @@ public class HrShift {
     /** ISO day numbers worked, 1 = Monday to 7 = Sunday. */
     private java.util.List<Integer> workdays = new java.util.ArrayList<>();
     private String timezone = "UTC";
+    /** Minutes worked for a full day; 0 means no day-length rule. At or above it the day is full. */
+    private int fullDayMinutes;
+    /** Minutes worked for at least a half day (only with a full-day rule). Below it the day is short and counts as absent for pay review. */
+    private int halfDayMinutes;
     private boolean active = true;
 }

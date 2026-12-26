@@ -180,3 +180,6 @@ Backend full: 225 classes, 1,855 tests, 0 failures, 2 skipped (pre-existing). Fr
 
 ## 2026-12-26 (HR-009, HR-008, HR-015)
 Backend full: 228 classes, 1,876 tests, 0 failures, 2 skipped (pre-existing), run on the final code. Frontend full: 186 files, 1,778 tests, 0 failures; vite build run. TimePlanApiTest made clock-independent (KI-112). Mail is mocked in the helpdesk tests (HrHelpdeskApiTest, HrHelpdeskAssignmentApiTest); in other tests the test profile has SMTP at localhost:3025 and no Resend key, so no mail could leave the machine. In-memory Mongo and jsdom only.
+
+## 2026-12-26 later (HR-016)
+Backend full: 229 classes, 1,880 tests, 0 failures, 2 skipped (pre-existing). Frontend full: 188 files, 1,787 tests, 0 failures; vite build run. Run on the final code. In-memory Mongo and jsdom only.

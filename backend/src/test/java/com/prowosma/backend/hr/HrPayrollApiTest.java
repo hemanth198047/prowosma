@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -114,6 +114,29 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         calc(M);
         assertThat(slips(M)).hasSize(5);
         eq(slips(M).get(b), "net", "36334.00");
+    }
+
+    @Test void unpaidDaysHrConfirmedFromAttendanceReduceThePayableDaysAndOnlyThoseDays() throws Exception {
+        String x = hire("Att", "att@corp.test", "2020-01-05"), y = hire("Plain", "plain@corp.test", "2020-01-05");
+        assign(x, M, "31000.00", standardItems()); assign(y, M, "31000.00", standardItems());
+        assertThat(raw(call(put(BASE + "/attendance/unpaid-days"), ownerToken(), workspaceId, "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"3.5\"}"))).as("a reason is needed").contains("INVALID_REASON");
+        assertThat(raw(call(put(BASE + "/attendance/unpaid-days"), ownerToken(), workspaceId, "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"3.3\",\"reason\":\"r\"}"))).contains("INVALID_DAYS");
+        assertThat(call(put(BASE + "/attendance/unpaid-days"), memberToken(), workspaceId, "{}").getResponse().getStatus()).isEqualTo(403);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"3.5\",\"reason\":\"Absent without leave, checked with the manager\"}", 200);
+        calc(M);
+        Map<String, JsonNode> s = slips(M);
+        eq(s.get(x), "lopDays", "3.5"); eq(s.get(x), "payableDays", "27.5");
+        eq(s.get(y), "lopDays", "0"); eq(s.get(y), "payableDays", "31");
+        // basic 31,000 * 27.5 / 31 = 27,500
+        eq(line(s.get(x), "Basic"), "amount", "27500.00");
+        // withdrawing the confirmation (zero days) restores the full month on the next calculation
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"0\"}", 200);
+        calc(M);
+        eq(slips(M).get(x), "lopDays", "0");
+        // once payroll for that month or a later one is approved, the days are frozen
+        var run = new com.prowosma.backend.hr.payroll.PayrollRun(); run.setId(workspaceId + ":2025-05"); run.setOrganizationId(workspaceId); run.setMonth("2025-05"); run.setStatus("APPROVED");
+        mongoTemplate.insert(run);
+        assertThat(raw(call(put(BASE + "/attendance/unpaid-days"), ownerToken(), workspaceId, "{\"employeeId\":\"" + x + "\",\"month\":\"" + M + "\",\"days\":\"1\",\"reason\":\"late\"}"))).contains("PAYROLL_APPROVED");
     }
 
     @Test void peopleWithoutPayAreSkippedOutLoudAndNegativePayRefusesTheWholeRun() throws Exception {

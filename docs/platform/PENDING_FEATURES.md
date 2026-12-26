@@ -39,7 +39,6 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | PAY-009 | One-off earnings: incentives, bonuses, commissions | 6 | 0 | One-off earnings and deductions per person and month (voidable, locked after approval, sta; Bulk CSV import added 2026-12-24 (employeeNumber,month,kind,name,amount[,note] |
 | CRM-015 | Success plans, surveys, playbooks | 8 | 0 | CSAT/NPS surveys and account health existed; Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-2 |
 | EXP-010 | Expense claims with mileage and per-diem lines, receipt chec | 8 | 0 | Posting to accounting added 2026-12-24: a manager posts a PAID claim (POST /api/expense/cl; idempotent per claim |
-| HR-016 | Shifts and attendance | 9 | 0 | Attendance module exists separately and is not linked to HR records Shifts with time zone,; effective-dated assignment |
 | HR-021 | Grievances and disciplinary records | 9 | 0 | Confidential grievance cases visible only to the raiser and HR; append-only notes |
 | INV-001 | Items, warehouses, stock ledger, receive/issue/count/transfe | 9 | 0 | no batches, serials, barcodes scanning or valuation methods besides weighted average; Month-end posting to accounting added 2026-12-24 (InvPosting): one balanced INVENTORY jour |
 | MFG-010 | Work centres, multi-level BOM with loop check, MRP, producti | 12 | 0 | Sub-assemblies are made by their own orders; rates are typed by an admin |

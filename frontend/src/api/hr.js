@@ -310,3 +310,7 @@ export const getHelpdeskSla = () => client.get("/hr/helpdesk-sla").then(unwrap);
 export const saveHelpdeskSla = (hoursByCategory) => client.put("/hr/helpdesk-sla", { hoursByCategory }).then(unwrap);
 export const attachHelpdeskFile = (id, file) => { const form = new FormData(); form.append("file", file); return client.post(`/hr/helpdesk/${id}/attachments`, form).then(unwrap); };
 export const downloadHelpdeskFile = (id, fileId) => client.get(`/hr/helpdesk/${id}/attachments/${fileId}`, { responseType: "blob" }).then((r) => r.data);
+export const getShiftRotations = () => client.get("/hr/shift-rotations").then(unwrap);
+export const saveShiftRotation = (id, body) => (id ? client.put(`/hr/shift-rotations/${id}`, body) : client.post("/hr/shift-rotations", body)).then(unwrap);
+export const getUnpaidDays = (month) => client.get("/hr/attendance/unpaid-days", { params: { month } }).then(unwrap);
+export const confirmUnpaidDays = (body) => client.put("/hr/attendance/unpaid-days", body).then(unwrap);

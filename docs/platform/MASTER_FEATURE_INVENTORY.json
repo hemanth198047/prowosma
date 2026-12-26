@@ -1167,10 +1167,10 @@
       "source_urls": [],
       "date_researched": null,
       "research_confidence": "none: designed from general HR practice; no competitor research fetched",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "HrAttendanceApiTest (4 tests, pass)",
-      "limitations": "Attendance module exists separately and is not linked to HR records Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. No geo or device capture, no rotating rosters, no half-day or early-leave rules, no payroll hand-off of absences. Backend API tested; no browser run."
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "HrAttendanceService, HrAttendanceLopService; HrAttendanceRosterApiTest (3), HrAttendanceApiTest (4), HrPayrollApiTest (+1 unpaid days), Roster.test.jsx (6), AttendanceRules.test.jsx (3); in-memory Mongo and jsdom only (2026-12-26)",
+      "limitations": "Shifts with time zone, grace and workdays; effective-dated assignment; check in and out with one record per day; lateness; corrections approved by manager or HR; month view; HR day board. Added 2026-12-26: rotating rosters (a cycle of 2 to 12 shifts, each for 1 to 28 days, counted from a start date, assigned like a shift); optional full-day and half-day lengths per shift, so a finished day is marked full, half or short, with minutes left early; an HR review of unpaid days per month (absent days, short days and half days suggested, HR confirms a number in half-day steps with a reason, never for themselves) which payroll adds to unpaid leave when it calculates that month, frozen once payroll for that month or a later one is approved. Not built: no geo or device capture (needs a privacy decision), no automatic payroll deduction without HR confirmation, half-day approved leave is not netted against attendance, no overtime from attendance, the older standalone Attendance page is still separate from HR records, no browser or real MongoDB run."
     },
     {
       "id": "HR-017",

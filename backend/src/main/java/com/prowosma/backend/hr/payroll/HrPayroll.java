@@ -423,6 +423,10 @@ public class HrPayroll {
         int employed = Math.max(0, (int) (end.toEpochDay() - start.toEpochDay() + 1));
         if (employed <= 0 && !extras) return null;
         BigDecimal lop = employed > 0 ? leave.unpaidLeaveDays(org, e.getId(), start, end) : BigDecimal.ZERO;
+        if (employed > 0) {   // unpaid days HR confirmed from attendance for this month
+            com.prowosma.backend.hr.model.HrAttendanceLop al = mongo.findOne(Query.query(Criteria.where("_id").is(org + ":" + e.getId() + ":" + ym)), com.prowosma.backend.hr.model.HrAttendanceLop.class);
+            if (al != null) lop = lop.add(al.getDays());
+        }
         BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
         Payslip p = new Payslip();
         p.setId(org + ":" + ym + ":" + e.getId()); p.setOrganizationId(org); p.setRunId(runId); p.setMonth(ym.toString()); p.setEmployeeId(e.getId()); p.setEmployeeNumber(e.getEmployeeNumber()); p.setEmployeeName(name);
