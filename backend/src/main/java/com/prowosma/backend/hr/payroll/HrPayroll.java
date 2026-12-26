@@ -286,11 +286,10 @@ public class HrPayroll {
             if (gradeId == null) gradeId = st.getGradeId();
         } else if (ref != null && !mongo.exists(Query.query(org(c.org()).and("_id").is(ref)), PayStructure.class)) ref = null;
         a.setStructureId(ref);
-        boolean remove = "NONE".equalsIgnoreCase(gradeId), carried = false;
-        if (gradeId == null) {   // nothing chosen: the grade the person is in keeps applying, so a graded person can't be paid outside it by leaving the field blank
-            PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
-            if (inForce != null && inForce.getGradeId() != null) { gradeId = inForce.getGradeId(); carried = true; }
-        }
+        boolean remove = "NONE".equalsIgnoreCase(gradeId);
+        PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
+        if (gradeId == null && inForce != null) gradeId = inForce.getGradeId();   // nothing chosen: the grade the person is in keeps applying, so a blank field can't pay someone outside it
+        boolean carried = !remove && gradeId != null && inForce != null && gradeId.equals(inForce.getGradeId());   // a grade they are already in that was switched off later doesn't stop their pay changing
         if (remove) {
             String why = text(b.get("gradeException"));
             if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("GRADE_REMOVAL_REASON", "Taking someone out of their grade needs a reason of 3 to 300 characters.");

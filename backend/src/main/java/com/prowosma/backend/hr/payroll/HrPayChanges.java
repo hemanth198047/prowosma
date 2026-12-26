@@ -58,10 +58,10 @@ public class HrPayChanges {
         m.put("proposedBy", p.getProposedBy()); m.put("decidedBy", p.getDecidedBy()); m.put("decisionNote", p.getDecisionNote());
         HrEmployee e = mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getEmployeeId())), HrEmployee.class);
         m.put("employeeName", e == null ? null : (e.getFirstName() + " " + e.getLastName()).trim());
-        PayAssignment cur = "PENDING".equals(p.getStatus()) ? pay.versionInForce(p.getOrganizationId(), p.getEmployeeId(), YearMonth.parse(p.getEffectiveMonth())) : null;
+        PayAssignment cur = ("PENDING".equals(p.getStatus()) || "APPLYING".equals(p.getStatus())) ? pay.versionInForce(p.getOrganizationId(), p.getEmployeeId(), YearMonth.parse(p.getEffectiveMonth())) : null;
         if (cur != null) { Map<String, Object> c = new LinkedHashMap<>(); c.put("effectiveFrom", cur.getEffectiveFrom()); c.put("monthlyBasic", cur.getMonthlyBasic() == null ? null : cur.getMonthlyBasic().toPlainString()); c.put("items", itemsView(p.getOrganizationId(), cache, cur.getItems())); PayGrade cg = cur.getGradeId() == null ? null : mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(cur.getGradeId())), PayGrade.class); c.put("gradeName", cg == null ? null : cg.getName()); m.put("current", c); }
         else m.put("current", null);
-        m.put("currentChanged", "PENDING".equals(p.getStatus()) && !Objects.equals(cur == null ? null : cur.getId(), p.getBaseId()));
+        m.put("currentChanged", ("PENDING".equals(p.getStatus()) || "APPLYING".equals(p.getStatus())) && !(cur != null && p.getId().equals(cur.getChangeId())) && !Objects.equals(cur == null ? null : cur.getId(), p.getBaseId()));
         return m;
     }
 
@@ -98,7 +98,7 @@ public class HrPayChanges {
         pay.requireAdminAccess(c);
         if (!pay.payChangeApprovalRequired(c.org())) return pay.versionView(pay.insertVersion(c, employeeId, body, null, null));
         PayAssignment a = pay.prepareVersion(c, employeeId, body);
-        if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't propose a change to your own pay.");
+        if (employeeId.equals(c.employeeId()) && !"PROMOTION".equals(source)) throw HrException.forbidden("You can't propose a change to your own pay.");   // a promotion's decision already barred the person concerned
         refuseIfPending(c.org(), employeeId, a.getEffectiveFrom().substring(0, 7));
         PayChange p = toChange(c, employeeId, a, source, null, proposer);
         mongo.insert(p);
@@ -150,10 +150,24 @@ public class HrPayChanges {
         return p;
     }
 
+    private static Criteria claimable() { return new Criteria().orOperator(Criteria.where("status").is("PENDING"), Criteria.where("status").is("APPLYING").and("decidedAt").lt(Instant.now().minusMillis(CLAIM_MS))); }
+
+    /** If an interrupted apply had in fact written the pay version, the change is marked APPLIED and nothing else can be done to it. */
+    private void settleIfApplied(String org, PayChange p) {
+        if (!"APPLYING".equals(p.getStatus())) return;
+        PayAssignment v = pay.findVersion(org + ":" + p.getEmployeeId() + ":" + p.getEffectiveMonth());
+        if (v != null && p.getId().equals(v.getChangeId())) {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("status").is("APPLYING")), new Update().set("status", "APPLIED").set("decidedAt", Instant.now()), PayChange.class);
+            throw HrException.conflict("ALREADY_APPLIED", "That change had in fact been applied. Reload it.");
+        }
+    }
+
     private PayChange decide(HrContext.Ctx c, String id, String to, String note) {
-        PayChange done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("PENDING")),
+        PayChange p = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayChange.class);
+        if (p != null) settleIfApplied(c.org(), p);
+        PayChange done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).andOperator(claimable())),
                 new Update().set("status", to).set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", note), FindAndModifyOptions.options().returnNew(true), PayChange.class);
-        if (done == null) throw HrException.conflict("WRONG_STATE", "That change has already been decided. Reload it.");
+        if (done == null) throw HrException.conflict("WRONG_STATE", "That change has already been decided or is being applied. Reload it.");
         return done;
     }
 
@@ -172,8 +186,7 @@ public class HrPayChanges {
             if (!Objects.equals(cur == null ? null : cur.getId(), p.getBaseId()))
                 throw HrException.conflict("PAY_CHANGED", "This person's pay changed after the change was proposed, so approving it could undo that. Reject it and propose it again.");
         }
-        Criteria claimable = new Criteria().orOperator(Criteria.where("status").is("PENDING"), Criteria.where("status").is("APPLYING").and("decidedAt").lt(Instant.now().minusMillis(CLAIM_MS)));
-        PayChange claimed = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).andOperator(claimable)),
+        PayChange claimed = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).andOperator(claimable())),
                 new Update().set("status", "APPLYING").set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayChange.class);
         if (claimed == null) throw HrException.conflict("WRONG_STATE", "That change is being applied or has been decided. Reload it.");
         if (!applied) {
@@ -217,8 +230,7 @@ public class HrPayChanges {
     /** Approves every waiting change in an import file, one by one; the ones that can't be applied stay waiting and are listed. */
     public Map<String, Object> approveBatch(HrContext.Ctx c, String batchId) {
         pay.requireAdminAccess(c);
-        Criteria claimable = new Criteria().orOperator(Criteria.where("status").is("PENDING"), Criteria.where("status").is("APPLYING").and("decidedAt").lt(Instant.now().minusMillis(CLAIM_MS)));
-        List<PayChange> rows = mongo.find(Query.query(org(c.org()).and("batchId").is(batchId).andOperator(claimable)), PayChange.class);
+        List<PayChange> rows = mongo.find(Query.query(org(c.org()).and("batchId").is(batchId).andOperator(claimable())), PayChange.class);
         if (rows.isEmpty()) throw HrException.notFound("pay change batch");
         int applied = 0; List<String> failed = new ArrayList<>();
         for (PayChange p : rows) {
@@ -233,9 +245,10 @@ public class HrPayChanges {
     public Map<String, Object> rejectBatch(HrContext.Ctx c, String batchId, String reason) {
         pay.requireAdminAccess(c);
         String r = reasonOf(reason);
-        long n = mongo.updateMulti(Query.query(org(c.org()).and("batchId").is(batchId).and("status").is("PENDING")),
-                new Update().set("status", "REJECTED").set("decidedBy", c.email()).set("decidedAt", Instant.now()).set("decisionNote", r), PayChange.class).getModifiedCount();
-        if (n == 0) throw HrException.notFound("pay change batch");
+        List<PayChange> rows = mongo.find(Query.query(org(c.org()).and("batchId").is(batchId).andOperator(claimable())), PayChange.class);
+        if (rows.isEmpty()) throw HrException.notFound("pay change batch");
+        int n = 0;
+        for (PayChange p : rows) { try { decide(c, p.getId(), "REJECTED", r); n++; } catch (HrException ignored) { /* already applied or taken by someone else */ } }
         return Map.of("rejected", n);
     }
 
@@ -300,7 +313,7 @@ public class HrPayChanges {
                 if (!seen.add(e.getId() + "|" + f.get(1))) throw HrException.invalid("DUPLICATE_ROW", "The same person and month appear twice in this file.");
                 if (approval && !seenPerson.add(e.getId())) throw HrException.invalid("DUPLICATE_PERSON", "With approval on, a file can have one change per person. Send the later month in a second file.");
                 if (e.getId().equals(c.employeeId()) && approval) throw HrException.forbidden("You can't propose a change to your own pay.");
-                List<Map<String, Object>> items = new ArrayList<>();
+                List<Map<String, Object>> items = new ArrayList<>(); String carryRef = null;
                 if (explicit) {
                     for (int i = 3; i < f.size(); i++) {
                         PayComponent pc = i - 3 < cols.size() ? cols.get(i - 3) : null;
@@ -314,14 +327,14 @@ public class HrPayChanges {
                     }
                 } else {
                     PayAssignment base = pay.versionInForce(c.org(), e.getId(), YearMonthParse.of(f.get(1)));
-                    if (base != null) items = itemMaps(base.getItems());
+                    if (base != null) { items = itemMaps(base.getItems()); carryRef = base.getStructureId(); }
                 }
                 String note = cell(f, noteCol);
                 String gradeName = cell(f, gradeCol), structName = cell(f, structCol);
                 String gradeId = gradeName == null ? null : gradeName.equalsIgnoreCase("NONE") ? "NONE" : byName(c.org(), PayGrade.class, gradeName, "grade");
                 String structId = structName == null ? null : byName(c.org(), PayStructure.class, structName, "structure");
                 if (structId != null && !items.isEmpty() && explicit) throw HrException.invalid("INVALID_ROW", "Use either a structure or component cells in a row, not both.");
-                Map<String, Object> body = bodyOf(f.get(1), f.get(2), structId != null ? new ArrayList<>() : items, note, gradeId, cell(f, exCol), null);
+                Map<String, Object> body = bodyOf(f.get(1), f.get(2), structId != null ? new ArrayList<>() : items, note, gradeId, cell(f, exCol), structId != null ? null : carryRef);
                 if (structId != null) body.put("structureId", structId);
                 PayAssignment a = pay.prepareVersion(c, e.getId(), body);
                 if (approval) refuseIfPending(c.org(), e.getId(), a.getEffectiveFrom().substring(0, 7));

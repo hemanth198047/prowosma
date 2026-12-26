@@ -73,7 +73,7 @@ export default function PayChangesSection({ approvalOn, onApplied, refreshKey })
       <details>
         <summary>Revise basic pay for many people at once</summary>
         <form aria-label="Import pay changes" onSubmit={submit}>
-          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic[,note]. People keep their current components (none if they have no pay yet). To state components, start with a header row such as employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport: a fixed component takes its monthly amount, any other takes yes, blank leaves it out. Other header columns: grade, structure (by name) and gradeException (the reason when the basic is outside the grade). Quote a note that contains a comma. Up to 500 rows. If any row is wrong, nothing is saved.</p>
+          <p className="muted">One row per line: employeeNumber,effectiveMonth,monthlyBasic[,note]. People keep their current components (none if they have no pay yet). To state components, start with a header row such as employeeNumber,effectiveMonth,monthlyBasic,note,HRA,Transport: a fixed component takes its monthly amount, any other takes yes, blank leaves it out. Other header columns: grade (a grade name, or NONE to take the person out of their grade; blank keeps the current grade), structure (by name) and gradeException (the reason when the basic is outside the grade or when using NONE). Quote a note that contains a comma. Up to 500 rows. If any row is wrong, nothing is saved.</p>
           <label>Pay rows<textarea required rows={5} value={csv} onChange={(e) => setCsv(e.target.value)} /></label>
           <button className="btn" type="submit" disabled={busy}>{approvalOn ? "Send for approval" : "Import"}</button>
         </form>

@@ -106,7 +106,7 @@ describe("Payroll", () => {
     await waitFor(() => expect(show).toHaveBeenCalledWith("Deductions are more than earnings for: E1 Asha.", "error"));
   });
 
-  it("saves a pay version from a salary structure with its grade and the reason for a basic outside it", async () => {
+  it("saves a pay version from a salary structure; a blank grade is sent as nothing so the server keeps the one in force", async () => {
     api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }]);
     api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", gradeId: "g1", items: [], timesUsed: 0, active: true }]);
     api.addPayAssignment.mockResolvedValue({});
@@ -115,13 +115,29 @@ describe("Payroll", () => {
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
     fireEvent.change(await screen.findByLabelText(/Monthly basic/), { target: { value: "60000.00" } });
     fireEvent.change(await screen.findByRole("combobox", { name: "Salary structure" }), { target: { value: "s1" } });
-    expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe("g1");
-    fireEvent.change(screen.getByLabelText("Reason if outside the grade"), { target: { value: "Retention" } });
+    expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
-    await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "60000.00", structureId: "s1", gradeId: "g1", gradeException: "Retention" }));
+    await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", { effectiveMonth: month, monthlyBasic: "60000.00", structureId: "s1" }));
   });
 
-  it("prefills the grade in force, drops the last person's choices when the person changes, and sets whether an earning is taxable", async () => {
+  it("for someone in a grade: says the grade is kept, always offers the reason field, and can take them out of it with a reason", async () => {
+    api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }]);
+    api.getPayAssignments.mockImplementation((id) => Promise.resolve(id === "e1" ? [{ id: "v", effectiveFrom: "2025-01-01", monthlyBasic: "30000", items: [], gradeId: "g1", createdBy: "a" }] : []));
+    api.addPayAssignment.mockResolvedValue({});
+    api.listEmployees.mockResolvedValue({ items: [{ id: "e1", firstName: "Asha", lastName: "Rao" }, { id: "e2", firstName: "Ben", lastName: "Roy" }], total: 2 });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    expect(await screen.findByRole("option", { name: "Keep current grade (G1)" })).toBeTruthy();
+    expect(screen.getByLabelText("Reason if outside the grade")).toBeTruthy();   // so a refusal for a basic outside the grade has somewhere to be answered
+    fireEvent.change(screen.getByLabelText(/Monthly basic/), { target: { value: "90000" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Salary grade" }), { target: { value: "NONE" } });
+    fireEvent.change(screen.getByLabelText("Reason for taking them out of the grade"), { target: { value: "Management scale" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save pay" }));
+    await waitFor(() => expect(api.addPayAssignment).toHaveBeenCalledWith("e1", expect.objectContaining({ monthlyBasic: "90000", gradeId: "NONE", gradeException: "Management scale" })));
+  });
+
+  it("a person with no grade sees 'No grade', and switching person drops the last person's choices; an earning's taxable flag can be set", async () => {
     api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000", maxBasic: "40000", active: true }]);
     api.getPayAssignments.mockImplementation((id) => Promise.resolve(id === "e1" ? [{ id: "v", effectiveFrom: "2025-01-01", monthlyBasic: "30000", items: [], gradeId: "g1", createdBy: "a" }] : []));
     api.savePayComponent.mockResolvedValue({});
@@ -129,10 +145,11 @@ describe("Payroll", () => {
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     await screen.findByRole("option", { name: "Asha Rao" });
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe("g1"));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Salary grade" }), { target: { value: "g1" } });
     fireEvent.change(screen.getByLabelText("Reason if outside the grade"), { target: { value: "Retention" } });
     fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e2" } });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Salary grade" }).value).toBe(""));
+    expect(screen.getByRole("option", { name: "No grade" })).toBeTruthy();
     expect(screen.queryByLabelText("Reason if outside the grade")).toBeNull();
     fireEvent.click(screen.getByLabelText("HRA counts for income tax"));
     await waitFor(() => expect(api.savePayComponent).toHaveBeenCalledWith("c1", { taxable: false }));

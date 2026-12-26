@@ -1,5 +1,7 @@
 # Pending features: first-pass triage of the 80 partially implemented rows (2026-12-25)
 
+> Update 2026-12-26: this table is the 2026-12-25 snapshot and has not been regenerated. Rows closed to IMPLEMENTED_UNVERIFIED since then (still listed below): HR-008, HR-009, HR-015, HR-016, HR-021, PAY-010, PAY-002, PAY-001. The current status of every row is in MASTER_FEATURE_INVENTORY.json (60 rows PARTIALLY_IMPLEMENTED).
+
 Heuristic only. Each row's `limitations` text was split into gap items, and an item that mentions credentials, a provider, an official or statutory source, certification, a real device, a load test or native review is counted as EXTERNAL; the rest as BUILDABLE. A person must review it: for example ESI (PAY-021) and gratuity (PAY-024) look buildable here but need an official rule source, so they are really external.
 
 Rows with no external-looking gap are listed first. Only those can reach IMPLEMENTED by building alone, and even then only if the master requirement (not this summary) is fully met.

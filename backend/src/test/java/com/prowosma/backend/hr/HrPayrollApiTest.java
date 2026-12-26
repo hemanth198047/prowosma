@@ -859,7 +859,8 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/payroll/grades/" + g1), "{\"maxBasic\":\"100000\"}", 200);
         assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(2).get("gradeException").asText()).isEqualTo("Scarce skill");
         owner(put(BASE + "/payroll/grades/" + g1), "{\"active\":false}", 200);
-        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-09\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).contains("GRADE_INACTIVE");
+        String fresh = hire("Dee", "dee.g@corp.test", "2020-01-05");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + fresh + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-09\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).contains("GRADE_INACTIVE");
         // a proposal shows the grade and the reason to the approver
         owner(put(BASE + "/payroll/grades/" + g1), "{\"active\":true,\"maxBasic\":\"40000\"}", 200);
         owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
@@ -967,5 +968,46 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         JsonNode imp2 = owner(post(BASE + "/payroll/pay-changes/import"), q(numOf(x) + ",2025-07,32000"), 200);
         String msg = raw(call(post(BASE + "/payroll/pay-changes/batches/" + imp2.get("batchId").asText() + "/approve"), ownerToken(), workspaceId, null));
         assertThat(msg).contains("Ann T").contains("proposed this change").doesNotContain(x);
+    }
+
+    @Test void aPersonInASwitchedOffGradeCanStillHaveTheirPayChangedAndApprovalOfItSucceeds() throws Exception {
+        String x = hire("Ann", "ann.o@corp.test", "2020-01-05");
+        String g1 = grade("G1", "20000", "40000");
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}", 201);
+        owner(put(BASE + "/payroll/grades/" + g1), "{\"active\":false}", 200);
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"31000\",\"items\":[]}", 201);   // carried, so allowed
+        String other = hire("Cy", "cy.o@corp.test", "2020-01-05");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + other + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"31000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).as("choosing a switched-off grade for someone not in it is still refused").contains("GRADE_INACTIVE");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        JsonNode prop = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-05\",\"monthlyBasic\":\"32000\",\"items\":[]}", 201);
+        assertThat(prop.get("gradeId").asText()).isEqualTo(g1);
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + prop.get("id").asText() + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0).get("gradeId").asText()).isEqualTo(g1);
+    }
+
+    @Test void anInterruptedApplyShowsCurrentPayCanBeRejectedWhenNothingWasWrittenAndNotWhenItWas() throws Exception {
+        String x = hire("Ann", "ann.i@corp.test", "2020-01-05"), y = hire("Bob", "bob.i@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]"); assign(y, "2025-01", "40000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        String a = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"31000\",\"items\":[]}", 201).get("id").asText();
+        String b = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"41000\",\"items\":[]}", 201).get("id").asText();
+        org.springframework.data.mongodb.core.query.Update stuck = new org.springframework.data.mongodb.core.query.Update().set("status", "APPLYING").set("decidedBy", memberEmail).set("decidedAt", new Date(0));
+        for (String id : List.of(a, b)) mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), stuck, "pay_changes");
+        // it still shows the pay in force, not "no pay yet"
+        for (JsonNode r : pending()) { assertThat(r.get("current").isNull()).isFalse(); assertThat(r.get("currentChanged").asBoolean()).isFalse(); }
+        // x: someone else changed the pay meanwhile, so approving would be refused; rejecting clears it and frees the slot
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":false}", 200);
+        assign(x, "2025-03", "35000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"requirePayChangeApproval\":true}", 200);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + a + "/approve"), memberToken(), workspaceId, null))).contains("PAY_CHANGED");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + a + "/reject"), memberToken(), workspaceId, "{\"reason\":\"Superseded\"}"))).isEqualTo(200);
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-06\",\"monthlyBasic\":\"36000\",\"items\":[]}", 201);
+        // y: the pay version was in fact written before the crash, so it can't be rejected, it is settled as applied
+        mongoTemplate.insert(new org.bson.Document("_id", workspaceId + ":" + y + ":2025-06").append("organizationId", workspaceId).append("employeeId", y).append("effectiveFrom", "2025-06-01").append("monthlyBasic", new org.bson.types.Decimal128(new BigDecimal("41000.00"))).append("items", List.of()).append("createdBy", memberEmail).append("createdAt", new Date()).append("changeId", b), "pay_assignments");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + b + "/reject"), memberToken(), workspaceId, "{\"reason\":\"No\"}"))).contains("ALREADY_APPLIED");
+        assertThat(mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(b)), org.bson.Document.class, "pay_changes").getString("status")).isEqualTo("APPLIED");
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + b + "/withdraw"), ownerToken(), workspaceId, null))).contains("WRONG_STATE");
     }
 }
