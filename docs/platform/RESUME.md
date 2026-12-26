@@ -273,3 +273,10 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Tests (in-memory Mongo, jsdom, mail mocked except one scan class with the real mail service): full backend 231 classes / 1,894 tests / 0 failures / 2 pre-existing skips; full frontend 189 files / 1,800 tests / 0 failures; vite build OK.
 - Not done: no browser, real MongoDB, live Stripe, load or security run; no screen viewed; KI-108/109/111/113 open. Invoice hotfix to main NOT pushed, needs the user's yes.
 - Next: the next PARTIAL HR row, one at a time.
+
+## Checkpoint 2026-12-26 (PAY-010)
+- Rows closed this stretch: 1 (PAY-010 overtime from attendance, IMPLEMENTED_UNVERIFIED). IMPLEMENTED_UNVERIFIED 73, PARTIAL 62. No HR-module PARTIAL rows remain; the rest are other modules (Payroll 20, CRM 7, etc.).
+- Built: HrOvertimeFromAttendance (proposals from attendance, approval at workspace multipliers with daily minimum, never above attendance hours, never for self, once per person and month unless voided), `hr_overtime_policy`, `hr_overtime_approvals`; screen OvertimeFromAttendanceSection in Payroll. Overtime multipliers are the workspace's own policy, not statutory rates.
+- Tests: full backend 231 classes / 1,895 tests / 0 failures / 2 pre-existing skips; full frontend 190 files / 1,805 tests / 0 failures; vite build OK. In-memory Mongo and jsdom only.
+- Not done: breaks not deducted; no pre-approval or manager layer; no browser/real MongoDB/Stripe/load/security run; no screen viewed. Invoice hotfix to main NOT pushed, needs the user's yes.
+- Next: next buildable PARTIAL row; statutory rows (PAY-020 to 027) need official sources.
