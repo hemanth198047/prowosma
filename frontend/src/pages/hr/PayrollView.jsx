@@ -130,7 +130,7 @@ export default function PayrollView() {
   const [showStat, setShowStat] = useState(false);
   const [rf, setRf] = useState({ kind: "", jurisdiction: "", effectiveFrom: "", effectiveTo: "", sourceTitle: "", sourceUrl: "", verifiedOn: "", params: "" });
   const [ot, setOt] = useState({ hours: "", multiplier: "1.5" });
-  const [cal, setCal] = useState({ payDay: "0", paidInNextMonth: false, standardMonthlyHours: "" });
+  const [cal, setCal] = useState({ payDay: "0", paidInNextMonth: false, standardMonthlyHours: "", inputCutoffDay: "0" });
   const [pending, setPending] = useState([]);
   const [claimMonth, setClaimMonth] = useState(monthNow());
   const [fnf, setFnf] = useState(null);
@@ -148,7 +148,7 @@ export default function PayrollView() {
     try {
       setError(false);
       const [r, c, s] = await Promise.all([getPayRuns(), getPayComponents(), getPaySettings()]);
-      setRuns(r); setComps(c); setSettings(s); setCurrency(s.currency); setCal({ payDay: String(s.payDay ?? 0), paidInNextMonth: !!s.paidInNextMonth, standardMonthlyHours: s.standardMonthlyHours ?? "" });
+      setRuns(r); setComps(c); setSettings(s); setCurrency(s.currency); setCal({ payDay: String(s.payDay ?? 0), paidInNextMonth: !!s.paidInNextMonth, standardMonthlyHours: s.standardMonthlyHours ?? "", inputCutoffDay: String(s.inputCutoffDay ?? 0) });
       try { setRules(await getStatutoryRules()); } catch { setRules([]); }
       try { setAdmins(await getPayAdmins()); } catch { setAdmins([]); }
       try { setAccts(await getAccounts()); } catch { setAccts([]); }
@@ -176,6 +176,7 @@ export default function PayrollView() {
   if (!payroll?.admin) return <div className="crm-page"><div className="empty-state"><h2>No payroll access</h2><p>Only payroll administrators can use this. HR administrators don't automatically have it.</p></div></div>;
   const act = async (fn, ok) => { try { const r = await fn(); show(ok, "success"); load(); return r; } catch (e) { show(errText(e, "That didn't work."), "error"); return null; } };
   const run = runs.find((r) => r.month === month);
+  const cutoff = (() => { const d = Number(settings?.inputCutoffDay || 0); if (!d || !/^\d{4}-\d{2}$/.test(month)) return ""; const [y, m] = month.split("-").map(Number); const base = new Date(Date.UTC(y, m - 1 + (settings.paidInNextMonth ? 1 : 0), d)); return base.toISOString().slice(0, 10); })();
   const fixed = comps.filter((c) => c.active);
   const bankFile = async () => {
     try {
@@ -305,7 +306,7 @@ export default function PayrollView() {
       </section>
       <section>
         <h3>One-off earnings and deductions</h3>
-        <p className="muted">For {month}: bonuses, incentives or recoveries that apply this month only. They are added to or taken from the next calculation. Recalculate after changing them. Once the month is approved they are locked.</p>
+        <p className="muted">For {month}: bonuses, incentives or recoveries that apply this month only. They are added to or taken from the next calculation. Recalculate after changing them. Once the month is approved they are locked.{cutoff && ` Inputs for ${month} close on ${cutoff}.`}</p>
         {emp ? <form className="crm-panel acc-form-grid" aria-label="New one-off" onSubmit={async (e) => { e.preventDefault(); if (await act(() => addPayAdjustment(emp, { month, kind: af.kind, name: af.name, amount: af.amount, ...(af.kind === "EARNING" ? { category: af.category, taxable: af.taxable } : {}) }), settings?.requireOneOffApproval ? "Added. It counts once another payroll administrator approves it." : "Added. Recalculate to include it.")) { setAf({ kind: "EARNING", name: "", amount: "", category: "OTHER", taxable: true }); loadAdj(); } }}>
           <label>Kind<select value={af.kind} onChange={(e) => setAf({ ...af, kind: e.target.value })}><option value="EARNING">Earning</option><option value="DEDUCTION">Deduction</option></select></label>
           {af.kind === "EARNING" && <label>Type<select value={af.category} onChange={(e) => setAf({ ...af, category: e.target.value })}><option value="OTHER">Other</option><option value="INCENTIVE">Incentive</option><option value="BONUS">Bonus</option><option value="COMMISSION">Commission</option></select></label>}
@@ -393,7 +394,9 @@ export default function PayrollView() {
           <label>Pay day (0 = last day of the month)<input inputMode="numeric" value={cal.payDay} onChange={(e) => setCal({ ...cal, payDay: e.target.value })} /></label>
           <label><input type="checkbox" checked={cal.paidInNextMonth} onChange={(e) => setCal({ ...cal, paidInNextMonth: e.target.checked })} /> Salary is paid in the month after the pay month</label>
           <label>Standard hours in a month (for overtime)<input inputMode="decimal" value={cal.standardMonthlyHours} onChange={(e) => setCal({ ...cal, standardMonthlyHours: e.target.value })} /></label>
-          <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours }), "Calendar saved.")}>Save calendar</button>
+          <label>Input cut-off day (0 = none)<input inputMode="numeric" value={cal.inputCutoffDay} onChange={(e) => setCal({ ...cal, inputCutoffDay: e.target.value })} /></label>
+          <p className="muted">After this day (in the pay month, or the month after when pay is in the next month) only a workspace administrator can add or change one-offs, overtime and their approvals for that month.</p>
+          <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours, inputCutoffDay: cal.inputCutoffDay }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={!!settings.requireOneOffApproval} onChange={(e) => act(() => savePaySettings({ requireOneOffApproval: e.target.checked }), "Settings saved.")} /> One-off earnings and deductions need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>

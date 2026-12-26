@@ -201,3 +201,6 @@ Full backend 231 classes / 1,895 tests / 0 failures / 2 skipped (pre-existing); 
 
 ## 2026-12-26 (PAY-009)
 Full backend: 231 classes, 1,921 tests, 0 failures, 2 skipped (pre-existing). Full frontend: 192 files, 1,832 tests, 0 failures. vite build OK. In-memory Mongo and jsdom only.
+
+## 2026-12-26 (PAY-003 cut-off)
+Backend 1,923 tests, 0 failures, 2 skipped. Frontend 1,833 tests, 0 failures. vite build OK.

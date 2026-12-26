@@ -13,6 +13,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import com.prowosma.backend.hr.payroll.HrPayroll;
+import com.prowosma.backend.hr.payroll.PaySettings;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -1138,5 +1140,41 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         String id = owner(post(BASE + "/payroll/employees/" + me + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"DEDUCTION\",\"name\":\"Advance\",\"amount\":\"500.00\"}", 201).get("id").asText();
         assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + id + "/reject"), "{\"reason\":\"No\"}"))).isEqualTo(403);
         assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).get(0).get("status").asText()).isEqualTo("PENDING");
+    }
+
+    @Test void afterTheInputCutOffOnlyAWorkspaceAdministratorCanStillChangeAMonthsInputs() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, "2025-01", "30000.00", "[]");
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"standardMonthlyHours\":\"160\"}", 200);
+        String url = BASE + "/payroll/employees/" + a + "/adjustments";
+        String body = "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Late\",\"amount\":\"10.00\"}";
+        assertThat(status(asMember(post(url), body))).as("no cut-off set").isEqualTo(201);
+        // setting it: range checked, workspace administrators only
+        assertThat(raw(call(put(BASE + "/payroll/settings"), ownerToken(), workspaceId, "{\"inputCutoffDay\":29}"))).contains("INVALID_CUTOFF");
+        assertThat(status(asMember(put(BASE + "/payroll/settings"), "{\"inputCutoffDay\":5}"))).isEqualTo(403);
+        assertThat(owner(put(BASE + "/payroll/settings"), "{\"inputCutoffDay\":5}", 200).get("inputCutoffDay").asInt()).isEqualTo(5);
+        // March 2025 closed long ago: the payroll administrator is stopped on every input path, the workspace administrator is not
+        String id = owner(post(url), body.replace("Late", "Owner late"), 201).get("id").asText();
+        assertThat(raw(asMember(post(url), body))).contains("INPUT_CUTOFF");
+        assertThat(raw(asMember(post(BASE + "/payroll/employees/" + a + "/overtime"), "{\"month\":\"" + M + "\",\"hours\":\"2\",\"multiplier\":\"1.5\"}"))).contains("INPUT_CUTOFF");
+        assertThat(raw(asMember(post(BASE + "/payroll/adjustments/" + id + "/void"), null))).contains("INPUT_CUTOFF");
+        String num = owner(get(BASE + "/employees/" + a), null, 200).path("employeeNumber").asText();
+        assertThat(raw(asMember(post(BASE + "/payroll/adjustments/import"), om.writeValueAsString(Map.of("csv", num + "," + M + ",EARNING,Z,1.00"))))).contains("IMPORT_REJECTED").contains("closed on");
+        owner(post(BASE + "/payroll/adjustments/" + id + "/void"), null, 200);
+        // approvals count as inputs too
+        owner(put(BASE + "/payroll/settings"), "{\"inputCutoffDay\":0,\"requireOneOffApproval\":true}", 200);
+        String waiting = owner(post(url), body.replace("Late", "Waiting"), 201).get("id").asText();
+        owner(put(BASE + "/payroll/settings"), "{\"inputCutoffDay\":1}", 200);
+        assertThat(raw(asMember(post(BASE + "/payroll/adjustments/" + waiting + "/approve"), null))).contains("INPUT_CUTOFF");
+    }
+
+    @Test void theCutOffDateFallsInThePayMonthOrTheMonthAfterWhenPayIsInTheNextMonth() {
+        PaySettings s = new PaySettings(); s.setInputCutoffDay(10);
+        assertThat(HrPayroll.cutoffDate(s, java.time.YearMonth.of(2025, 3))).hasToString("2025-03-10");
+        s.setPaidInNextMonth(true);
+        assertThat(HrPayroll.cutoffDate(s, java.time.YearMonth.of(2025, 12))).hasToString("2026-01-10");
+        s.setInputCutoffDay(0);
+        assertThat(HrPayroll.cutoffDate(s, java.time.YearMonth.of(2025, 3))).isNull();
     }
 }

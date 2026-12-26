@@ -386,4 +386,14 @@ describe("Payroll", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).find((b) => !b.disabled && b.closest("td")));
     await waitFor(() => expect(api.approvePayClaim).toHaveBeenCalledWith("c9", month));
   });
+
+  it("saves the input cut-off day with the calendar and says when inputs for the month close", async () => {
+    api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, inputCutoffDay: 10, paidInNextMonth: false });
+    api.savePaySettings.mockResolvedValue({});
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(new RegExp(`Inputs for ${month} close on ${month}-10`))).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Input cut-off day (0 = none)"), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save calendar" }));
+    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith(expect.objectContaining({ inputCutoffDay: "15" })));
+  });
 });

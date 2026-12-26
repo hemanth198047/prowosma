@@ -115,7 +115,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireOneOffApproval", s.isRequireOneOffApproval());
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         return m;
@@ -132,6 +132,12 @@ public class HrPayroll {
             s.setCurrency(cur);
         }
         if (b.containsKey("payDay")) { try { int d = Integer.parseInt(String.valueOf(b.get("payDay")).trim()); if (d < 0 || d > 28) throw new NumberFormatException(); s.setPayDay(d); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_PAY_DAY", "The pay day must be 1 to 28, or 0 for the last day of the month."); } }
+        if (b.containsKey("inputCutoffDay")) {
+            int d; try { d = Integer.parseInt(String.valueOf(b.get("inputCutoffDay")).trim()); if (d < 0 || d > 28) throw new NumberFormatException(); }
+            catch (NumberFormatException e) { throw HrException.invalid("INVALID_CUTOFF", "The input cut-off day must be 1 to 28, or 0 for none."); }
+            if (d != s.getInputCutoffDay() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can change the input cut-off day.");
+            s.setInputCutoffDay(d);
+        }
         if (b.containsKey("paidInNextMonth")) s.setPaidInNextMonth(Boolean.parseBoolean(String.valueOf(b.get("paidInNextMonth"))));
         if (b.containsKey("standardMonthlyHours")) {
             String v = b.get("standardMonthlyHours") == null ? "" : String.valueOf(b.get("standardMonthlyHours")).trim();
@@ -801,7 +807,7 @@ public class HrPayroll {
         YearMonth ym = month(b.get("month"), "month");
         if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
-        requireOpenMonth(c, ym.toString());
+        requireInputOpen(c, ym.toString());
         BigDecimal hours, mult;
         try { hours = new BigDecimal(String.valueOf(b.get("hours")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_HOURS", "Hours must be a number."); }
         try { mult = new BigDecimal(String.valueOf(b.get("multiplier")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_MULTIPLIER", "Enter the pay multiplier, such as 1.5."); }
@@ -1498,6 +1504,21 @@ public class HrPayroll {
         return m;
     }
 
+    /** The last day inputs for a month are open to ordinary payroll administrators, or null when no cut-off is set. */
+    public static java.time.LocalDate cutoffDate(PaySettings s, YearMonth ym) {
+        if (s.getInputCutoffDay() <= 0) return null;
+        YearMonth base = s.isPaidInNextMonth() ? ym.plusMonths(1) : ym;
+        return base.atDay(Math.min(s.getInputCutoffDay(), base.lengthOfMonth()));
+    }
+
+    /** For anything that changes what a month will pay: the month must be open and, once the cut-off has passed, only a workspace administrator may still change it. */
+    private void requireInputOpen(HrContext.Ctx c, String month) {
+        requireOpenMonth(c, month);
+        java.time.LocalDate cut = cutoffDate(settings(c.org()), YearMonth.parse(month));
+        if (cut != null && java.time.LocalDate.now().isAfter(cut) && !c.workspaceAdmin())
+            throw HrException.conflict("INPUT_CUTOFF", "Inputs for " + month + " closed on " + cut + ". A workspace administrator can still change them.");
+    }
+
     private void requireOpenMonth(HrContext.Ctx c, String month) {
         if (mongo.exists(Query.query(org(c.org()).and("month").is(month).and("status").in("APPROVED", "POSTED")), PayrollRun.class))
             throw HrException.conflict("PAYROLL_LOCKED", "Payroll for " + month + " is already approved. Put it in a later month.");
@@ -1571,7 +1592,7 @@ public class HrPayroll {
         if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
         if (e.getExitDate() != null && ym.atDay(1).toString().compareTo(e.getExitDate()) > 0) throw HrException.invalid("AFTER_EXIT", "That month is after this person left.");
-        requireOpenMonth(c, ym.toString());
+        requireInputOpen(c, ym.toString());
         String kind = String.valueOf(b.get("kind"));
         if (!kind.equals("EARNING") && !kind.equals("DEDUCTION")) throw HrException.invalid("INVALID_KIND", "The kind must be EARNING or DEDUCTION.");
         String name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
@@ -1602,7 +1623,7 @@ public class HrPayroll {
         PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("adjustment");
         if (!"PENDING".equals(a.getStatus()) || a.isVoided()) throw HrException.conflict("WRONG_STATE", "That one-off isn't waiting for approval.");
-        requireOpenMonth(c, a.getMonth());
+        requireInputOpen(c, a.getMonth());
         return a;
     }
 
@@ -1646,7 +1667,7 @@ public class HrPayroll {
         PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("adjustment");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("encash:")) throw HrException.conflict("USE_REVERSE", "This earning is a leave pay-out. Reverse the pay-out instead so the days go back to the balance.");
-        requireOpenMonth(c, a.getMonth());
+        requireInputOpen(c, a.getMonth());
         if (settings(c.org()).isRequireOneOffApproval() && a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay while approval is on.");
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
         return adjView(done != null ? done : a);

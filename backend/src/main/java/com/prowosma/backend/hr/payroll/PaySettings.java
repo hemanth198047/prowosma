@@ -39,6 +39,8 @@ public class PaySettings {
     private String employerContribExpenseAccountId;
     private int payDay;
     private boolean paidInNextMonth;
+    /** Day of the month (1-28) after which one-offs, overtime and their approvals for a month are closed to everyone but a workspace administrator. 0 = no cut-off. The day falls in the pay month, or in the month after it when pay is in the next month. */
+    private int inputCutoffDay;
     /** Standard working hours in a month, the divisor for the overtime hourly rate. Zero means overtime is not set up. */
     private java.math.BigDecimal standardMonthlyHours;
 }

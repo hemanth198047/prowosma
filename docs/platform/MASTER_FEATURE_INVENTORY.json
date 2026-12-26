@@ -1350,7 +1350,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "HrPayrollApiTest pay date test, pass; backend only, no browser run",
-      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars Pay day and next-month setting; payment date shown on run, payslip and bank file. No input cut-off dates or locks."
+      "limitations": "Monthly runs only; no weekly, fortnightly or per-group calendars. Pay day and next-month setting; payment date shown on run, payslip and bank file. Input cut-off day (setting, workspace admin only): after it, only a workspace administrator can add, void, approve or reject one-offs and overtime for that month; the cut-off does not cover pay changes, loans, claims or attendance inputs, and is not a lock on recalculation. Cut-off tested through HrPayrollApiTest and Payroll.test.jsx only (in-memory, never viewed in a browser)."
     },
     {
       "id": "PAY-004",

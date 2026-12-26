@@ -297,3 +297,7 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Files: PayAdjustment, PaySettings, Payslip, PayStatutory, HrPayroll, HrOvertimeFromAttendance, HrController, PayrollView.jsx, OneOffImport.jsx, api/hr.js and tests. No new collections.
 - Tests: backend 231 classes / 1,921 tests / 0 failures / 2 skipped (pre-existing); frontend 192 files / 1,832 tests / 0 failures; vite build OK. No browser, real MongoDB, Stripe, load or security run.
 - Decision: one administrator may void another person's approved one-off (see DECISIONS.md). Main untouched (2ed4904a); invoice hotfix to main still needs the user's yes.
+
+## Checkpoint 2026-12-26 (PAY-003 partial)
+- PAY-003 stays PARTIALLY_IMPLEMENTED: input cut-off day built (setting, workspace-admin override, covers one-offs, overtime, approvals); weekly/fortnightly/per-group calendars NOT built.
+- Tests: backend 231 classes / 1,923 / 0 failures / 2 skipped (pre-existing); frontend 192 files / 1,833 / 0 failures; vite build OK. In-memory only.
