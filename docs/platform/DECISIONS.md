@@ -83,3 +83,9 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Bulk files are all-or-nothing, up to 500 rows, with optional component, grade, structure and gradeException columns; with approval on, one change per person per file and a file can be reviewed in full then approved or rejected as a whole (applied row by row).
 - Salary grades are bands for the basic. A version with no grade named keeps the grade in force, so a graded person can't be paid outside the band by leaving the field blank; outside the band needs a recorded reason, leaving a grade needs the word NONE and a reason. Structures are copied into each version (provenance only), never linked, so editing one never rewrites pay.
 - A pay version applied after a run is calculated makes approving that run STALE_RUN.
+
+## PAY-009 one-off earnings (2026-12-26)
+- Each one-off earning stores a category (INCENTIVE, BONUS, COMMISSION, OTHER) and a taxable flag; `PayStatutory` leaves non-taxable one-offs out of the professional-tax and income-tax base. Commission is a label only.
+- Optional approval (`requireOneOffApproval`, only a workspace admin can change it) applies to manual one-offs, hand-typed overtime and CSV rows. Overtime approved from attendance, arrears, leave pay-outs, claims and settlement lines keep their own flows.
+- Nobody can add, approve, reject or void a one-off on their own pay while approval is on. DECISION: one payroll administrator can still void another person's approved one-off (recorded as voidedBy; the run must be recalculated and approved by a separate approver if that setting is on).
+- CSV header is validated strictly when it names category/taxable/note; a misspelt header rejects the file.

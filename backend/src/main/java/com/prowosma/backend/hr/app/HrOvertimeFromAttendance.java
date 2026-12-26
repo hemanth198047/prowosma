@@ -75,7 +75,7 @@ public class HrOvertimeFromAttendance {
     }
 
     private boolean live(HrOvertimeApproval a) {
-        for (String id : a.getAdjustmentIds()) { PayAdjustment adj = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayAdjustment.class); if (adj != null && !adj.isVoided()) return true; }
+        for (String id : a.getAdjustmentIds()) { PayAdjustment adj = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayAdjustment.class); if (adj != null && !adj.isVoided() && !"REJECTED".equals(adj.getStatus())) return true; }
         return false;
     }
 
@@ -175,8 +175,8 @@ public class HrOvertimeFromAttendance {
         if (manualOvertime(c.org(), empId, m, old) > 0) throw HrException.conflict("MANUAL_OVERTIME_EXISTS", "Overtime was already entered by hand for this person and month. Void it first, or the hours would be paid twice.");
         List<String> made = new ArrayList<>(); List<Map<String, Object>> views = new ArrayList<>();
         try {
-            if (wh.signum() > 0) { Map<String, Object> v = payroll().addOvertime(c, empId, Map.of("month", m.toString(), "hours", wh.toPlainString(), "multiplier", pol.get("workdayMultiplier"))); made.add(String.valueOf(v.get("id"))); views.add(v); }
-            if (rh.signum() > 0) { Map<String, Object> v = payroll().addOvertime(c, empId, Map.of("month", m.toString(), "hours", rh.toPlainString(), "multiplier", pol.get("restDayMultiplier"))); made.add(String.valueOf(v.get("id"))); views.add(v); }
+            if (wh.signum() > 0) { Map<String, Object> v = payroll().addApprovedOvertime(c, empId, Map.of("month", m.toString(), "hours", wh.toPlainString(), "multiplier", pol.get("workdayMultiplier"))); made.add(String.valueOf(v.get("id"))); views.add(v); }
+            if (rh.signum() > 0) { Map<String, Object> v = payroll().addApprovedOvertime(c, empId, Map.of("month", m.toString(), "hours", rh.toPlainString(), "multiplier", pol.get("restDayMultiplier"))); made.add(String.valueOf(v.get("id"))); views.add(v); }
             HrOvertimeApproval a = new HrOvertimeApproval();
             a.setId(docId); a.setOrganizationId(c.org()); a.setEmployeeId(empId); a.setMonth(m.toString()); a.setAttendanceMinutes(mins[0] + mins[1]);
             a.setWorkdayHours(wh.stripTrailingZeros().toPlainString()); a.setRestDayHours(rh.stripTrailingZeros().toPlainString()); a.setAdjustmentIds(made); a.setApprovedBy(c.email()); a.setApprovedAt(Instant.now());

@@ -786,7 +786,13 @@ public class HrPayroll {
      * Records overtime for one person and month as a one-off earning: hours x multiplier x (monthly basic / standard monthly hours). The basic is the pay version in force that month.
      * Void the one-off to take it back. Needs the standard monthly hours set in payroll settings.
      */
-    public Map<String, Object> addOvertime(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+    /** Hand-typed overtime: waits for approval when the workspace asks for it. */
+    public Map<String, Object> addOvertime(HrContext.Ctx c, String employeeId, Map<String, Object> b) { return addOvertime(c, employeeId, b, true); }
+
+    /** Overtime already approved from attendance by its own flow: never waits a second time. */
+    public Map<String, Object> addApprovedOvertime(HrContext.Ctx c, String employeeId, Map<String, Object> b) { return addOvertime(c, employeeId, b, false); }
+
+    private Map<String, Object> addOvertime(HrContext.Ctx c, String employeeId, Map<String, Object> b, boolean manual) {
         requireAdmin(c);
         String cur = currency(c.org());
         PaySettings s = settings(c.org());
@@ -808,7 +814,7 @@ public class HrPayroll {
         if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setName("Overtime " + hours.stripTrailingZeros().toPlainString() + " h at " + mult.stripTrailingZeros().toPlainString() + "x");
         a.setAmount(amount); a.setNote("monthly basic " + pa.getMonthlyBasic().toPlainString() + " / " + s.getStandardMonthlyHours().stripTrailingZeros().toPlainString() + " standard hours"); a.setArrearsKey("overtime"); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-        if (settings(c.org()).isRequireOneOffApproval()) {
+        if (manual && settings(c.org()).isRequireOneOffApproval()) {
             if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't add overtime to your own pay while approval is on.");
             a.setStatus("PENDING");
         }
@@ -1629,6 +1635,7 @@ public class HrPayroll {
 
     public Map<String, Object> rejectAdjustment(HrContext.Ctx c, String id, String reason) {
         PayAdjustment a = waitingOneOff(c, id);
+        if (a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't reject a one-off on your own pay.");
         String r = reason == null ? "" : reason.trim();
         if (r.isEmpty() || r.length() > 500) throw HrException.invalid("REASON_REQUIRED", "Give the reason, in up to 500 characters.");
         return decideOneOff(c, a, "REJECTED", r);

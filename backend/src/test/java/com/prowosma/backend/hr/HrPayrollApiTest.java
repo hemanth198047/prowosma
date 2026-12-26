@@ -1116,4 +1116,27 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         JsonNode one = owner(post(BASE + "/payroll/employees/" + a + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"EARNING\",\"name\":\"Bonus\",\"amount\":\"100.00\"}", 201);
         assertThat(one.get("status").asText()).isEqualTo("APPROVED"); assertThat(one.get("category").asText()).isEqualTo("OTHER");
     }
+
+    @Test void overtimeApprovedFromAttendanceIsNotHeldAgainByOneOffApproval() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        assign(a, M, "32000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"standardMonthlyHours\":\"160\",\"requireOneOffApproval\":true}", 200);
+        String shift = owner(post(BASE + "/shifts"), "{\"name\":\"Mon\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\"}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + a + "/shift"), "{\"shiftId\":\"" + shift + "\",\"effectiveFrom\":\"2020-01-06\"}", 201);
+        worked(a, "2025-03-03", 600);
+        owner(put(BASE + "/payroll/overtime-policy"), "{\"workdayMultiplier\":\"1.5\",\"restDayMultiplier\":\"2\",\"minDailyMinutes\":\"30\"}", 200);
+        JsonNode made = owner(post(BASE + "/payroll/overtime-proposals/approve"), "{\"employeeId\":\"" + a + "\",\"month\":\"" + M + "\",\"workdayHours\":\"2\"}", 201).get("adjustments");
+        assertThat(made).hasSize(1);
+        for (JsonNode x : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) assertThat(x.get("status").asText()).isEqualTo("APPROVED");
+        calc(M);
+        assertThat(slips(M).get(a).get("lines").toString()).contains("Overtime 2 h at 1.5x");
+    }
+
+    @Test void anAdministratorCannotRejectAWaitingOneOffOnTheirOwnPay() throws Exception {
+        owner(put(BASE + "/payroll/settings"), "{\"requireOneOffApproval\":true}", 200);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        String id = owner(post(BASE + "/payroll/employees/" + me + "/adjustments"), "{\"month\":\"" + M + "\",\"kind\":\"DEDUCTION\",\"name\":\"Advance\",\"amount\":\"500.00\"}", 201).get("id").asText();
+        assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + id + "/reject"), "{\"reason\":\"No\"}"))).isEqualTo(403);
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200).get(0).get("status").asText()).isEqualTo("PENDING");
+    }
 }
