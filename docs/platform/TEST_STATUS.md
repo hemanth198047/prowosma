@@ -198,3 +198,6 @@ Full backend 231 classes / 1,895 tests / 0 failures / 2 skipped (pre-existing); 
 - New: HrPayrollApiTest 37 (pay changes, grades, structures, imports), HrPromotionProposalApiTest 16, StatutoryPayrollApiTest 13 (taxable flag), PayChanges.test.jsx 12, PayGrades.test.jsx 6, Payroll.test.jsx 26.
 - Not run: browser, real MongoDB, live Stripe, load, security.
 - Third review round (grade keep/none on the pay form, carried switched-off grade, interrupted approvals) re-ran the whole of both suites on the final code: backend 231/1,912/0 failures, frontend 192/1,828/0 failures, vite build OK.
+
+## 2026-12-26 (PAY-009)
+Full backend: 231 classes, 1,921 tests, 0 failures, 2 skipped (pre-existing). Full frontend: 192 files, 1,832 tests, 0 failures. vite build OK. In-memory Mongo and jsdom only.

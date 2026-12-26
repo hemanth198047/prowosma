@@ -291,3 +291,9 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Not done: no browser, real MongoDB, live Stripe, load or security run; no screen viewed on a display; KI-108/109/111/113/114/115 open. Statutory rows PAY-018/020-027 need official sources. Invoice hotfix to main NOT pushed, needs the user's yes.
 - Next: remaining PARTIAL rows without external input (Payroll PAY-003/008/009/011-013/015-017/019, CRM 7, Accounting 2, singles in other modules).
 
+
+## Checkpoint 2026-12-26 (PAY-009)
+- Phase: Payroll PARTIAL rows. Module: Payroll. Last completed: PAY-009 (IMPLEMENTED_UNVERIFIED). Next buildable: PAY-003 input cut-off dates (calendars weekly/fortnightly are a larger redesign), PAY-008, PAY-011, PAY-012, PAY-013, PAY-015, PAY-016, PAY-017, PAY-019.
+- Files: PayAdjustment, PaySettings, Payslip, PayStatutory, HrPayroll, HrOvertimeFromAttendance, HrController, PayrollView.jsx, OneOffImport.jsx, api/hr.js and tests. No new collections.
+- Tests: backend 231 classes / 1,921 tests / 0 failures / 2 skipped (pre-existing); frontend 192 files / 1,832 tests / 0 failures; vite build OK. No browser, real MongoDB, Stripe, load or security run.
+- Decision: one administrator may void another person's approved one-off (see DECISIONS.md). Main untouched (2ed4904a); invoice hotfix to main still needs the user's yes.
