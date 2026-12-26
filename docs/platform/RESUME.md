@@ -258,3 +258,11 @@ Fixed after review: deletion keeps people who belong to other workspaces, matche
 - Not done: geo/device capture, overtime from attendance, old standalone Attendance page unlinked, no browser/real MongoDB/Stripe/load/security run, no screen viewed. Known flaky: RecordMeetingPanel (KI-108).
 - Invoice hotfix to main is NOT pushed; needs the user's yes.
 - Next: HR-021 (grievances and disciplinary: anonymous reports with no reporter identity stored, single-approver separation like payroll's setting).
+
+## Checkpoint 2026-12-26 (HR-016 re-closed after second review, HR-021 closed)
+- Rows closed since the previous report: 2 (HR-016 re-closed after a second advisor round; HR-021). IMPLEMENTED_UNVERIFIED 72, PARTIAL 63 (of 140).
+- HR-016 round 2: leave approved after a short or half day covers that day; assigned shifts can't change days worked (SHIFT_IN_USE); payroll approval refuses (UNPAID_DAYS_CHANGED) when a confirmation no longer matches attendance or leave; truncation shown on screen. Known gap: someone on half-day leave can still be marked late or leaving early.
+- HR-021: anonymous reports (HrAnonymousReport, HrAnonymousReports; endpoints /anonymous-reports...), disciplinary drafter/issuer separation (setting `hr_disciplinary_settings`, SAME_ISSUER), `disciplinaryId` on terminate (checkCitable/citeInExit, field exitDisciplinaryId), suspensions shown in the unpaid-days proposal (no automatic deduction). The anonymity test found the platform's generic `rate_limit_windows` counter keeps an account-per-minute row for every API call; it carries no path or content and is stated on the screen. Not changed.
+- Tests (in-memory Mongo, jsdom, mocked mail only): full backend 230 classes / 1,891 tests / 0 failures / 2 pre-existing skips; full frontend 189 files / 1,799 tests / 0 failures; vite build OK. New: HrCasesLinksApiTest 5, AnonymousReports.test.jsx 5, plus additions in Hr, Disciplinary, Roster, AttendanceRules, HrPayrollApiTest, HrAttendanceRosterApiTest.
+- Not done: no browser, real MongoDB, live Stripe, load or security run; no new screen viewed on a display; KI-108/109/111/113 open. The invoice hotfix to main is NOT pushed and needs the user's yes.
+- Next: remaining PARTIAL rows (63), one at a time.
