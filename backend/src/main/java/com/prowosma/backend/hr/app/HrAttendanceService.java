@@ -364,6 +364,12 @@ public class HrAttendanceService {
         }
     }
 
+    /** The shift's own length in minutes; an end at or before the start means it runs past midnight. */
+    static long scheduledMinutes(HrShift s) {
+        long a = LocalTime.parse(s.getStartTime()).toSecondOfDay() / 60, b = LocalTime.parse(s.getEndTime()).toSecondOfDay() / 60;
+        return b > a ? b - a : b + 1440 - a;
+    }
+
     private static String rotationShiftId(HrShiftRotation r, LocalDate date) {
         long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(r.getAnchorDate()), date);
         return r.getShiftIds().get((int) Math.floorMod(Math.floorDiv(days, (long) r.getStepDays()), (long) r.getShiftIds().size()));
@@ -379,6 +385,7 @@ public class HrAttendanceService {
         LocalDate todayUtc = LocalDate.now(ZoneOffset.UTC);
         List<Map<String, Object>> days = new ArrayList<>();
         long present = 0, late = 0, absent = 0, leaveDays = 0, worked = 0, halfDays = 0, shortDays = 0, earlyDays = 0;
+        long overtimeMin = 0, restDayMin = 0;
         java.math.BigDecimal unpaid = java.math.BigDecimal.ZERO;
         java.math.BigDecimal half = new java.math.BigDecimal("0.5");
         for (int i = 1; i <= m.lengthOfMonth(); i++) {
@@ -394,6 +401,10 @@ public class HrAttendanceService {
             String st;
             if (a != null && a.getCheckIn() != null) {
                 st = a.getLateMinutes() > 0 && working ? "LATE" : "PRESENT"; present++; if (a.getLateMinutes() > 0 && working) late++; worked += a.getWorkedMinutes();
+                // time beyond the shift's own length counts as overtime on a working day; all time on a holiday or day off is rest-day time. Breaks are not taken off.
+                long over = working ? Math.max(0, a.getWorkedMinutes() - scheduledMinutes(s)) : 0, rest = working ? 0 : a.getWorkedMinutes();
+                if (over > 0) { overtimeMin += over; row.put("overtimeMinutes", over); }
+                if (rest > 0) { restDayMin += rest; row.put("restDayMinutes", rest); }
                 row.put("workedMinutes", a.getWorkedMinutes()); row.put("lateMinutes", a.getLateMinutes()); row.put("open", a.getCheckOut() == null && d.isBefore(todayUtc.minusDays(1)));
                 if (working) {
                     row.put("dayType", a.getDayType()); row.put("earlyLeaveMinutes", a.getEarlyLeaveMinutes());
@@ -414,7 +425,7 @@ public class HrAttendanceService {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("month", m.toString()); out.put("employeeId", e.getId()); out.put("days", days);
-        out.put("summary", Map.of("daysPresent", present, "lateDays", late, "absentDays", absent, "leaveDays", leaveDays, "workedMinutes", worked, "halfDays", halfDays, "shortDays", shortDays, "earlyLeaveDays", earlyDays, "suggestedUnpaidDays", unpaid.stripTrailingZeros().toPlainString()));
+        out.put("summary", Map.ofEntries(Map.entry("daysPresent", present), Map.entry("lateDays", late), Map.entry("absentDays", absent), Map.entry("leaveDays", leaveDays), Map.entry("workedMinutes", worked), Map.entry("halfDays", halfDays), Map.entry("shortDays", shortDays), Map.entry("earlyLeaveDays", earlyDays), Map.entry("suggestedUnpaidDays", unpaid.stripTrailingZeros().toPlainString()), Map.entry("overtimeMinutes", overtimeMin), Map.entry("restDayMinutes", restDayMin)));
         return out;
     }
 

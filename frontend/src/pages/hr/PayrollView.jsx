@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import OvertimeFromAttendanceSection from "./OvertimeFromAttendanceSection";
 import { useOutletContext } from "react-router-dom";
 import { getAccounts } from "../../api/accounting";
 import { downloadPayslipPdf, addPayOvertime, addStatutoryRule, cancelPayDeclaration, getMyDeclarations, getPayDeclarations, getStatutoryRules, rejectPayDeclaration, submitPayDeclaration, verifyPayDeclaration, approvePayClaim, cancelPayClaim, getMyClaims, getPayClaims, rejectPayClaim, reopenPayClaim, submitPayClaim, getPayAnalytics, getPaySettlement, settlePay, applyPayArrears, previewPayArrears, addPayLoan, cancelPayLoan, deferPayInstalment, getPayLoans, addPayAdjustment, getPayAdjustments, voidPayAdjustment, addPayAssignment, approvePayRun, calculatePayRun, downloadBankFile, getPayBanks, getPayRecon, postPayRun, savePayBank, getMyPayslips, getPayAdmins, getPayAssignments, getPayComponents, getPayRuns, getPaySettings, getRunPayslips, listEmployees, savePayComponent, savePaySettings, setPayAdmin } from "../../api/hr";
@@ -299,6 +300,7 @@ export default function PayrollView() {
           <label>Pay multiplier<input required inputMode="decimal" value={ot.multiplier} onChange={(e) => setOt({ ...ot, multiplier: e.target.value })} /></label>
           <button className="btn" type="submit">Add overtime</button>
         </form>}
+        <OvertimeFromAttendanceSection month={month} onApproved={loadAdj} />
         <OneOffImport onDone={loadAdj} />
         <table className="crm-table"><thead><tr><th>Person</th><th>Description</th><th>Kind</th><th className="acc-num">Amount</th><th /></tr></thead>
           <tbody>{adjs.map((a) => { const who = people.find((p) => p.id === a.employeeId); return <tr key={a.id}><td>{who ? `${who.firstName} ${who.lastName}` : a.employeeId}</td><td>{a.name}{a.voided && <span className="muted"> (voided)</span>}</td><td>{a.kind === "EARNING" ? "Earning" : "Deduction"}</td><td className="acc-num">{a.amount}</td>

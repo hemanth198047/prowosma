@@ -322,3 +322,7 @@ export const hrReplyAnonymousReport = (id, text) => client.post(`/hr/anonymous-r
 export const setAnonymousReportStatus = (id, body) => client.post(`/hr/anonymous-reports/${id}/status`, body).then(unwrap);
 export const getDisciplinarySettings = () => client.get("/hr/disciplinary-settings").then(unwrap);
 export const saveDisciplinarySettings = (body) => client.put("/hr/disciplinary-settings", body).then(unwrap);
+export const getOvertimeProposals = (month) => client.get("/hr/payroll/overtime-proposals", { params: { month } }).then(unwrap);
+export const approveOvertimeProposal = (body) => client.post("/hr/payroll/overtime-proposals/approve", body).then(unwrap);
+export const getOvertimePolicy = () => client.get("/hr/payroll/overtime-policy").then(unwrap);
+export const saveOvertimePolicy = (body) => client.put("/hr/payroll/overtime-policy", body).then(unwrap);

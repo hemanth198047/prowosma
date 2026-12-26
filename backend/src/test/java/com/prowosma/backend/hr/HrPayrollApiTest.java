@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -558,6 +558,60 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         String id2 = json(asMember(post(BASE + "/payroll/claims"), claimBody("20.00", ok))).get("id").asText();
         assertThat(status(asMember(post(BASE + "/payroll/claims/" + id2 + "/cancel"), null))).isEqualTo(200);
         assertThat(json(asMember(get(BASE + "/payroll/my-claims"), null))).hasSize(2);
+    }
+
+    void worked(String emp, String date, long minutes) {
+        var r = new com.prowosma.backend.hr.model.HrAttendance();
+        r.setId(workspaceId + ":" + emp + ":" + date); r.setOrganizationId(workspaceId); r.setEmployeeId(emp); r.setDate(date);
+        r.setCheckIn(java.time.Instant.parse(date + "T09:00:00Z")); r.setCheckOut(java.time.Instant.parse(date + "T09:00:00Z").plusSeconds(minutes * 60)); r.setWorkedMinutes(minutes);
+        mongoTemplate.insert(r);
+    }
+
+    @Test void overtimeFromAttendanceIsProposedAndOnlyApprovedUpToWhatAttendanceShows() throws Exception {
+        String a = hire("Full", "a@corp.test", "2020-01-05");
+        String boss = hire("Boss", ownerEmail, "2020-01-05");
+        assign(a, M, "32000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"standardMonthlyHours\":\"160\"}", 200);
+        String shift = owner(post(BASE + "/shifts"), "{\"name\":\"Mon\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"workdays\":[1],\"timezone\":\"UTC\"}", 201).get("id").asText();
+        owner(post(BASE + "/employees/" + a + "/shift"), "{\"shiftId\":\"" + shift + "\",\"effectiveFrom\":\"2020-01-06\"}", 201);
+        owner(post(BASE + "/employees/" + boss + "/shift"), "{\"shiftId\":\"" + shift + "\",\"effectiveFrom\":\"2020-01-06\"}", 201);
+        worked(a, "2025-03-03", 600);      // Monday, 8 h shift: 120 min over
+        worked(a, "2025-03-10", 480);      // exactly the shift: nothing
+        worked(a, "2025-03-09", 120);      // a Sunday: rest-day time
+        worked(boss, "2025-03-03", 700);   // overtime for the administrator themselves: never proposed to them
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, "{\"employeeId\":\"" + a + "\",\"month\":\"" + M + "\",\"workdayHours\":\"1\"}"))).as("no policy yet").contains("POLICY_MISSING");
+        assertThat(raw(call(put(BASE + "/payroll/overtime-policy"), ownerToken(), workspaceId, "{\"workdayMultiplier\":\"0.5\",\"restDayMultiplier\":\"2\"}"))).contains("INVALID_MULTIPLIER");
+        assertThat(status(asMember(put(BASE + "/payroll/overtime-policy"), "{}"))).isEqualTo(403);
+        owner(put(BASE + "/payroll/overtime-policy"), "{\"workdayMultiplier\":\"1.5\",\"restDayMultiplier\":\"2\",\"minDailyMinutes\":\"30\"}", 200);
+        worked(a, "2025-03-17", 495);      // Monday, 15 min over: under the 30 minute daily minimum, so it doesn't count
+        JsonNode p = owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200);
+        assertThat(p.get("rows")).hasSize(1);
+        JsonNode r = p.get("rows").get(0);
+        assertThat(r.get("workdayMinutes").asLong()).isEqualTo(120);
+        assertThat(r.get("restDayMinutes").asLong()).isEqualTo(120);
+        assertThat(r.get("workdayHours").asText()).isEqualTo("2");
+        assertThat(r.get("restDayHours").asText()).isEqualTo("2");
+        assertThat(status(asMember(get(BASE + "/payroll/overtime-proposals?month=" + M), null))).isEqualTo(403);
+        String body = "{\"employeeId\":\"" + a + "\",\"month\":\"" + M + "\",";
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, body + "\"workdayHours\":\"3\"}"))).contains("EXCEEDS_ATTENDANCE");
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, body + "\"restDayHours\":\"2.25\"}"))).contains("EXCEEDS_ATTENDANCE");
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, "{\"employeeId\":\"" + boss + "\",\"month\":\"" + M + "\",\"workdayHours\":\"1\"}"))).as("not for yourself").contains("yourself");
+        assertThat(status(asMember(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"1\"}"))).isEqualTo(403);
+        JsonNode made = owner(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"1.5\",\"restDayHours\":\"2\"}", 201).get("adjustments");
+        assertThat(made).hasSize(2);
+        assertThat(made.get(0).get("amount").decimalValue()).as("200 an hour, 1.5 h at 1.5x").isEqualByComparingTo("450.00");
+        assertThat(made.get(1).get("amount").decimalValue()).as("2 h at 2x").isEqualByComparingTo("800.00");
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, body + "\"workdayHours\":\"1\"}"))).contains("ALREADY_APPROVED");
+        JsonNode after = owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0);
+        assertThat(after.get("approvedWorkdayHours").asText()).isEqualTo("1.5");
+        assertThat(after.get("approvalVoided").asBoolean()).isFalse();
+        owner(post(BASE + "/payroll/adjustments/" + made.get(1).get("id").asText() + "/void"), null, 200);
+        assertThat(owner(get(BASE + "/payroll/overtime-proposals?month=" + M), null, 200).get("rows").get(0).get("approvalVoided").asBoolean()).isTrue();
+        owner(post(BASE + "/payroll/adjustments/" + made.get(0).get("id").asText() + "/void"), null, 200);
+        owner(post(BASE + "/payroll/overtime-proposals/approve"), body + "\"workdayHours\":\"2\"}", 201);     // after voiding it can be approved again
+        calc(M);
+        eq(slips(M).get(a), "gross", "32600.00");                              // 32,000 + 2 h at 1.5x of 200
+        assertThat(raw(call(post(BASE + "/payroll/overtime-proposals/approve"), ownerToken(), workspaceId, "{\"employeeId\":\"" + a + "\",\"month\":\"2025-02\",\"workdayHours\":\"1\"}"))).contains("NO_OVERTIME_IN_ATTENDANCE");
     }
 
     @Test void overtimeIsHoursTimesMultiplierTimesTheHourlyRateAndIsValidated() throws Exception {

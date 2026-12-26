@@ -69,6 +69,9 @@ public class HrPayroll {
         if (!feature.payrollOn(c.org())) throw new HrException(HttpStatus.NOT_FOUND, "FEATURE_DISABLED", "Payroll isn't turned on for this workspace. An admin can turn it on under Admin Centre → Feature flags (payroll).");
     }
 
+    /** For services outside this package that act for payroll administrators only. */
+    public void requireAdminAccess(HrContext.Ctx c) { requireAdmin(c); }
+
     private void requireAdmin(HrContext.Ctx c) {
         requireOn(c);
         if (!isPayrollAdmin(c)) throw HrException.forbidden("Only payroll administrators can do that.");
