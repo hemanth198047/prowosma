@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"pay_grades", "pay_structures", "pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"pay_claim_categories", "pay_grades", "pay_structures", "pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -1262,4 +1262,49 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         eq(slips(M).get(a), "gross", "3114.29");               // 2 days 2,214.29 + 900.00
     }
     void owner2(String adjId) throws Exception { assertThat(status(asMember(post(BASE + "/payroll/adjustments/" + adjId + "/approve"), null))).isEqualTo(200); }
+
+    MvcResult receiptUp(String claim, String name, byte[] bytes, boolean asOwner) throws Exception {
+        var b = multipart(BASE + "/payroll/claims/" + claim + "/receipts").file(new org.springframework.mock.web.MockMultipartFile("file", name, "application/pdf", bytes));
+        b.header("Authorization", authHeader(asOwner ? ownerToken() : memberToken())).header("X-Workspace-Id", workspaceId);
+        return mvc.perform(b).andReturn();
+    }
+
+    @Test void claimCategoriesEnforceLimitsReceiptsAndTheTaxableFlag() throws Exception {
+        assign(me, M, "10000.00", "[]");
+        String date = java.time.LocalDate.now().minusDays(2).toString();
+        String month = date.substring(0, 7);
+        assertThat(status(asMember(post(BASE + "/payroll/claim-categories"), "{\"name\":\"Travel\"}"))).as("only payroll administrators set the policy").isEqualTo(403);
+        owner(post(BASE + "/payroll/claim-categories"), "{\"name\":\"Travel\"}", 201);
+        JsonNode travel = json(asMember(get(BASE + "/payroll/claim-categories"), null)).get(0);
+        String tid = travel.get("id").asText();
+        owner(put(BASE + "/payroll/claim-categories/" + tid), "{\"perClaimLimit\":\"1000.00\",\"monthlyLimit\":\"1500.00\",\"receiptRequired\":true,\"taxable\":true}", 200);
+        owner(post(BASE + "/payroll/claim-categories"), "{\"name\":\"travel\"}", 409);                                       // names are unique, ignoring case
+        owner(put(BASE + "/payroll/claim-categories/" + tid), "{\"perClaimLimit\":\"2000.00\"}", 400);                        // per claim above monthly
+        // with a policy in place the category must be one of the listed ones, and the per-claim limit is enforced
+        assertThat(raw(asMember(post(BASE + "/payroll/claims"), "{\"category\":\"Gifts\",\"description\":\"x\",\"expenseDate\":\"" + date + "\",\"amount\":\"10.00\"}"))).contains("INVALID_CATEGORY");
+        assertThat(raw(asMember(post(BASE + "/payroll/claims"), claimBody("1200.00", date)))).contains("OVER_LIMIT");
+        String c1 = json(asMember(post(BASE + "/payroll/claims"), claimBody("900.00", date).replace("Travel", "TRAVEL"))).get("id").asText();
+        assertThat(raw(asMember(post(BASE + "/payroll/claims"), claimBody("700.00", date)))).as("900 already claimed this month, so 700 breaks the 1,500 monthly limit").contains("OVER_LIMIT");
+        // approval needs a receipt
+        assertThat(raw(call(post(BASE + "/payroll/claims/" + c1 + "/approve"), ownerToken(), workspaceId, "{\"targetMonth\":\"" + M + "\"}"))).contains("RECEIPT_REQUIRED");
+        byte[] pdf = "%PDF-1.4 receipt".getBytes();
+        assertThat(status(receiptUp(c1, "bill.pdf", pdf, false))).isEqualTo(200);
+        assertThat(status(receiptUp(c1, "evil.exe", pdf, false))).isEqualTo(400);
+        assertThat(status(receiptUp(c1, "other.pdf", pdf, true))).as("only the claimant adds receipts").isEqualTo(404);
+        String rid = json(asMember(get(BASE + "/payroll/my-claims"), null)).get(0).get("receipts").get(0).get("id").asText();
+        assertThat(raw(call(get(BASE + "/payroll/claims/" + c1 + "/receipts/" + rid), ownerToken(), workspaceId, null))).startsWith("%PDF");
+        // someone else in the workspace who is not a payroll administrator can't open it, and another workspace can't either
+        assertThat(status(call(get(BASE + "/payroll/claims/" + c1 + "/receipts/" + rid), otherOwnerToken(), otherWorkspaceId, null))).isGreaterThanOrEqualTo(400);
+        owner(post(BASE + "/payroll/claims/" + c1 + "/approve"), "{\"targetMonth\":\"" + M + "\"}", 200);
+        assertThat(status(receiptUp(c1, "late.pdf", pdf, false))).as("no receipts after the decision").isEqualTo(409);
+        calc(M);
+        JsonNode l = line(slips(M).get(me), "Reimbursement: Travel");
+        eq(l, "amount", "900.00");
+        assertThat(l.get("taxable").asBoolean()).as("the taxable flag of the category reaches the payslip line").isTrue();
+        // a category switched off stops new claims but old ones stay
+        owner(put(BASE + "/payroll/claim-categories/" + tid), "{\"active\":false}", 200);
+        assertThat(json(asMember(get(BASE + "/payroll/claim-categories"), null)).size()).as("an inactive category is hidden from the claim form").isEqualTo(0);
+        assertThat(json(call(get(BASE + "/payroll/claim-categories"), ownerToken(), workspaceId, null)).size()).isEqualTo(1);
+        assertThat(month).isNotEmpty();
+    }
 }

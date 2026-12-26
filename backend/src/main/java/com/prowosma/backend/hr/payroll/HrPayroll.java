@@ -52,11 +52,13 @@ public class HrPayroll {
     private final AccPeriods periods;
     private final PayStatutory stat;
 
-    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods, com.prowosma.backend.hr.app.HrAttendanceLopService unpaid, com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt) {
-        this.overtimeAtt = overtimeAtt; this.unpaid = unpaid; this.mongo = mongo; this.feature = feature; this.leave = leave; this.accCtx = accCtx; this.journals = journals; this.periods = periods; this.stat = new PayStatutory(mongo);
+    public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods, com.prowosma.backend.hr.app.HrAttendanceLopService unpaid, com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt, com.prowosma.backend.hr.app.HrDocuments files, com.prowosma.backend.service.FileStorageService storage) {
+        this.files = files; this.storage = storage; this.overtimeAtt = overtimeAtt; this.unpaid = unpaid; this.mongo = mongo; this.feature = feature; this.leave = leave; this.accCtx = accCtx; this.journals = journals; this.periods = periods; this.stat = new PayStatutory(mongo);
     }
 
     private final com.prowosma.backend.hr.app.HrAttendanceLopService unpaid;
+    private final com.prowosma.backend.hr.app.HrDocuments files;
+    private final com.prowosma.backend.service.FileStorageService storage;
     private final com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt;
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
@@ -541,7 +543,7 @@ public class HrPayroll {
             else { amt = round(gross.multiply(pc.getPercent()).divide(HUNDRED, 12, RoundingMode.HALF_UP), cur); basis = pc.getPercent().toPlainString() + "% of gross " + gross.toPlainString(); }
             p.getLines().add(line(pc.getId(), pc.getName(), "DEDUCTION", basis, amt)); ded = ded.add(amt);
         }
-        for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); p.getLines().add(l); gross = gross.add(l.getAmount()); }
+        for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (adj.isTaxable()) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
         if (extras) stat.apply(org, ym, cur, settings(org), e, p, comps);
         return p;
@@ -789,8 +791,49 @@ public class HrPayroll {
     private Map<String, Object> claimView(PayClaim c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", c.getId()); m.put("employeeId", c.getEmployeeId()); m.put("category", c.getCategory()); m.put("description", c.getDescription()); m.put("expenseDate", c.getExpenseDate()); m.put("amount", c.getAmount());
-        m.put("status", c.getStatus()); m.put("targetMonth", c.getTargetMonth()); m.put("decisionNote", c.getDecisionNote()); m.put("decidedBy", c.getDecidedBy());
+        m.put("status", c.getStatus()); m.put("targetMonth", c.getTargetMonth()); m.put("categoryId", c.getCategoryId()); m.put("receipts", c.getReceipts() == null ? List.of() : c.getReceipts().stream().map(r -> Map.of("id", r.getId(), "name", r.getName(), "size", r.getSize())).toList()); m.put("decisionNote", c.getDecisionNote()); m.put("decidedBy", c.getDecidedBy());
         return m;
+    }
+
+    private Map<String, Object> categoryView(PayClaimCategory k) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", k.getId()); m.put("name", k.getName()); m.put("perClaimLimit", k.getPerClaimLimit()); m.put("monthlyLimit", k.getMonthlyLimit()); m.put("taxable", k.isTaxable()); m.put("receiptRequired", k.isReceiptRequired()); m.put("active", k.isActive());
+        return m;
+    }
+
+    /** Active categories are visible to everyone who can submit a claim (so the form can offer them); inactive ones only to payroll administrators. */
+    public List<Map<String, Object>> claimCategories(HrContext.Ctx c) {
+        requireOn(c);
+        boolean admin = c.admin() || c.workspaceAdmin();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayClaimCategory k : mongo.find(Query.query(org(c.org())).with(Sort.by("name")), PayClaimCategory.class)) if (k.isActive() || admin) out.add(categoryView(k));
+        return out;
+    }
+
+    private BigDecimal limit(Object o, String field, String cur) {
+        if (o == null || String.valueOf(o).isBlank()) return null;
+        return money(o, field, cur, false);
+    }
+
+    public Map<String, Object> saveClaimCategory(HrContext.Ctx c, String id, Map<String, Object> b) {
+        requireAdmin(c);
+        String cur = currency(c.org());
+        PayClaimCategory k = id == null ? new PayClaimCategory() : mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaimCategory.class);
+        if (k == null) throw HrException.notFound("category");
+        if (id == null) { k.setId(UUID.randomUUID().toString()); k.setOrganizationId(c.org()); k.setCreatedBy(c.email()); k.setCreatedAt(Instant.now()); }
+        if (b.containsKey("name") || id == null) {
+            String name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+            if (name.isEmpty() || name.length() > 40) throw HrException.invalid("INVALID_NAME", "Give the category a name of at most 40 characters.");
+            k.setName(name); k.setNameKey(name.toLowerCase(Locale.ROOT));
+        }
+        if (b.containsKey("perClaimLimit")) k.setPerClaimLimit(limit(b.get("perClaimLimit"), "The per-claim limit", cur));
+        if (b.containsKey("monthlyLimit")) k.setMonthlyLimit(limit(b.get("monthlyLimit"), "The monthly limit", cur));
+        if (k.getPerClaimLimit() != null && k.getMonthlyLimit() != null && k.getPerClaimLimit().compareTo(k.getMonthlyLimit()) > 0) throw HrException.invalid("INVALID_LIMIT", "The per-claim limit can't be more than the monthly limit.");
+        if (b.containsKey("taxable")) k.setTaxable(Boolean.parseBoolean(String.valueOf(b.get("taxable"))));
+        if (b.containsKey("receiptRequired")) k.setReceiptRequired(Boolean.parseBoolean(String.valueOf(b.get("receiptRequired"))));
+        if (b.containsKey("active")) k.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        try { mongo.save(k); } catch (DuplicateKeyException dup) { throw HrException.conflict("DUPLICATE_NAME", "There is already a claim category with that name."); }
+        return categoryView(k);
     }
 
     public Map<String, Object> submitClaim(HrContext.Ctx c, Map<String, Object> b) {
@@ -799,6 +842,12 @@ public class HrPayroll {
         String cur = currency(c.org());
         String cat = b.get("category") == null ? "" : String.valueOf(b.get("category")).trim(), desc = b.get("description") == null ? "" : String.valueOf(b.get("description")).trim();
         if (cat.isEmpty() || cat.length() > 40) throw HrException.invalid("INVALID_CATEGORY", "Enter a category of at most 40 characters, such as Travel.");
+        List<PayClaimCategory> policy = mongo.find(Query.query(org(c.org()).and("active").is(true)), PayClaimCategory.class);
+        PayClaimCategory pcat = null;
+        if (!policy.isEmpty()) {
+            for (PayClaimCategory k : policy) if (k.getName().equalsIgnoreCase(cat)) pcat = k;
+            if (pcat == null) throw HrException.invalid("INVALID_CATEGORY", "Choose one of the claim categories: " + policy.stream().map(PayClaimCategory::getName).sorted().collect(java.util.stream.Collectors.joining(", ")) + ".");
+        }
         if (desc.isEmpty() || desc.length() > 300) throw HrException.invalid("INVALID_DESCRIPTION", "Say what it was for, in at most 300 characters.");
         LocalDate date;
         try { date = LocalDate.parse(String.valueOf(b.get("expenseDate")).trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_DATE", "Enter the date of the expense."); }
@@ -806,6 +855,16 @@ public class HrPayroll {
         if (date.isBefore(LocalDate.now().minusDays(400))) throw HrException.invalid("INVALID_DATE", "Claims older than about 13 months can't be submitted.");
         PayClaim cl = new PayClaim(); cl.setId(UUID.randomUUID().toString()); cl.setOrganizationId(c.org()); cl.setEmployeeId(c.employeeId()); cl.setEmployeeEmail(c.email()); cl.setCategory(cat); cl.setDescription(desc);
         cl.setExpenseDate(date.toString()); cl.setAmount(money(b.get("amount"), "The amount", cur, false)); cl.setCreatedAt(Instant.now());
+        if (pcat != null) {
+            cl.setCategory(pcat.getName()); cl.setCategoryId(pcat.getId());
+            if (pcat.getPerClaimLimit() != null && cl.getAmount().compareTo(pcat.getPerClaimLimit()) > 0) throw HrException.conflict("OVER_LIMIT", pcat.getName() + " claims are limited to " + pcat.getPerClaimLimit().toPlainString() + " each.");
+            if (pcat.getMonthlyLimit() != null) {
+                String mth = date.toString().substring(0, 7);
+                BigDecimal used = BigDecimal.ZERO;
+                for (PayClaim o : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId()).and("categoryId").is(pcat.getId()).and("status").in("SUBMITTED", "APPROVED", "PAID").and("expenseDate").regex("^" + mth)), PayClaim.class)) used = used.add(o.getAmount());
+                if (used.add(cl.getAmount()).compareTo(pcat.getMonthlyLimit()) > 0) throw HrException.conflict("OVER_LIMIT", pcat.getName() + " claims for " + mth + " are limited to " + pcat.getMonthlyLimit().toPlainString() + " a person; " + used.toPlainString() + " is already claimed.");
+            }
+        }
         mongo.insert(cl);
         return claimView(cl);
     }
@@ -816,6 +875,32 @@ public class HrPayroll {
         if (c.employeeId() == null) return out;
         for (PayClaim cl : mongo.find(Query.query(org(c.org()).and("employeeId").is(c.employeeId())).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), PayClaim.class)) out.add(claimView(cl));
         return out;
+    }
+
+    private static final int MAX_RECEIPTS = 5;
+
+    /** The claimant adds a receipt while the claim is still waiting for a decision (up to 5 files; same size and type limits as employee documents). */
+    public Map<String, Object> attachReceipt(HrContext.Ctx c, String id, org.springframework.web.multipart.MultipartFile file) {
+        requireOn(c);
+        PayClaim cl = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaim.class);
+        if (cl == null || !cl.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("claim");
+        if (!"SUBMITTED".equals(cl.getStatus())) throw HrException.conflict("NOT_SUBMITTED", "A receipt can only be added while the claim is waiting for a decision.");
+        com.prowosma.backend.hr.app.HrDocuments.Stored st = files.storeFile(file);
+        PayClaim.Receipt r = new PayClaim.Receipt();
+        r.setId(UUID.randomUUID().toString()); r.setName(st.original()); r.setContentType(st.type()); r.setSize(file.getSize()); r.setStoredName(st.stored()); r.setBy(c.email()); r.setAt(Instant.now());
+        PayClaim done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED").and("receipts." + (MAX_RECEIPTS - 1)).exists(false)), new Update().push("receipts", r), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
+        if (done == null) { files.discard(st.stored()); throw HrException.conflict("RECEIPT_REFUSED", "The claim was decided meanwhile, or already carries " + MAX_RECEIPTS + " receipts."); }
+        return claimView(done);
+    }
+
+    /** Only the claimant and payroll administrators may open a receipt. */
+    public com.prowosma.backend.hr.app.HrDocuments.Download receipt(HrContext.Ctx c, String id, String receiptId) {
+        requireOn(c);
+        PayClaim cl = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayClaim.class);
+        if (cl == null || !(c.admin() || cl.getEmployeeId().equals(c.employeeId()))) throw HrException.notFound("claim");
+        PayClaim.Receipt r = (cl.getReceipts() == null ? List.<PayClaim.Receipt>of() : cl.getReceipts()).stream().filter(x -> x.getId().equals(receiptId)).findFirst().orElseThrow(() -> HrException.notFound("receipt"));
+        try { return new com.prowosma.backend.hr.app.HrDocuments.Download(r.getName(), r.getContentType(), r.getSize(), storage.openStream(r.getStoredName())); }
+        catch (java.io.IOException ex) { throw new HrException(org.springframework.http.HttpStatus.NOT_FOUND, "FILE_MISSING", "The stored file couldn't be found."); }
     }
 
     public Map<String, Object> cancelClaim(HrContext.Ctx c, String id) {
@@ -849,13 +934,15 @@ public class HrPayroll {
         if (c.email().equalsIgnoreCase(cl.getEmployeeEmail())) throw HrException.forbidden("You can't approve your own claim. Ask another payroll administrator.");
         YearMonth ym = month(b.get("targetMonth"), "targetMonth");
         HrEmployee e = employee(c, cl.getEmployeeId());
+        PayClaimCategory kat = cl.getCategoryId() == null ? null : mongo.findOne(Query.query(org(c.org()).and("_id").is(cl.getCategoryId())), PayClaimCategory.class);
+        if (kat != null && kat.isReceiptRequired() && (cl.getReceipts() == null || cl.getReceipts().isEmpty())) throw HrException.conflict("RECEIPT_REQUIRED", kat.getName() + " claims need a receipt before they can be approved.");
         if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
         requireOpenMonth(c, ym.toString());
         PayClaim claimed = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "APPROVED").set("targetMonth", ym.toString()).set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayClaim.class);
         if (claimed == null) throw HrException.conflict("NOT_SUBMITTED", "This claim has already been decided.");
         PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(cl.getEmployeeId()); a.setMonth(ym.toString()); a.setKind("EARNING"); a.setReimbursement(true);
-        a.setName("Reimbursement: " + cl.getCategory()); a.setAmount(cl.getAmount()); a.setNote(cl.getDescription()); a.setArrearsKey("claim:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        a.setName("Reimbursement: " + cl.getCategory()); if (kat != null && kat.isTaxable()) a.setTaxable(true); a.setAmount(cl.getAmount()); a.setNote(cl.getDescription()); a.setArrearsKey("claim:" + id); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
         try { mongo.insert(a); } catch (RuntimeException ex) { mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "SUBMITTED").unset("targetMonth"), PayClaim.class); throw ex; }
         mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("adjustmentId", a.getId()), PayClaim.class);
         return claimView(mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayClaim.class));
@@ -2002,7 +2089,7 @@ public class HrPayroll {
         m.put("id", p.getId()); m.put("month", p.getMonth()); m.put("employeeId", p.getEmployeeId()); m.put("employeeNumber", p.getEmployeeNumber()); m.put("employee", p.getEmployeeName());
         m.put("daysInMonth", p.getDaysInMonth()); m.put("employedDays", p.getEmployedDays()); m.put("lopDays", p.getLopDays()); m.put("payableDays", p.getPayableDays());
         List<Map<String, Object>> lines = new ArrayList<>();
-        for (Payslip.Line l : p.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("kind", l.getKind()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); lines.add(x); }
+        for (Payslip.Line l : p.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("kind", l.getKind()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); if (l.getTaxable() != null) x.put("taxable", l.getTaxable()); lines.add(x); }
         List<Map<String, Object>> el = new ArrayList<>();
         for (Payslip.Line l : p.getEmployerLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("name", l.getName()); x.put("basis", l.getBasis()); x.put("amount", l.getAmount()); el.add(x); }
         m.put("employerLines", el); m.put("employerTotal", p.getEmployerTotal()); m.put("statutoryWage", p.getStatutoryWage());

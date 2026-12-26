@@ -18,6 +18,10 @@ public class PayClaim {
     private String employeeId;
     private String employeeEmail;
     private String category;
+    private String categoryId;
+    /** Copied from the category when approved: whether the reimbursement counts toward tax. */
+    private boolean taxable;
+    private java.util.List<Receipt> receipts = new java.util.ArrayList<>();
     private String description;
     private String expenseDate;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
@@ -29,4 +33,7 @@ public class PayClaim {
     private String decisionNote;
     private Instant createdAt;
     private Instant decidedAt;
+
+    @Data
+    public static class Receipt { private String id; private String name; private String contentType; private long size; private String storedName; private String by; private Instant at; }
 }

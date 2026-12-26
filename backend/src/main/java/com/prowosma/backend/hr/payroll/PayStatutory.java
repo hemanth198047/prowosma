@@ -54,7 +54,8 @@ class PayStatutory {
         if (pr == null) throw HrException.conflict("STAT_PROFILE_MISSING", "Statutory payroll is on, but " + who + " has no statutory profile. Set their provident fund, ESI, professional tax state and tax regime first (it can say none apply).").with("employee", who);
         BigDecimal basicDa = BigDecimal.ZERO, excluded = BigDecimal.ZERO, taxable = BigDecimal.ZERO, recurring = BigDecimal.ZERO;
         for (Payslip.Line l : p.getLines()) {
-            if (!"EARNING".equals(l.getKind()) || "REIMBURSEMENT".equals(l.getSource())) continue;
+            if (!"EARNING".equals(l.getKind())) continue;
+            if ("REIMBURSEMENT".equals(l.getSource())) { if (Boolean.TRUE.equals(l.getTaxable())) taxable = taxable.add(l.getAmount()); continue; }     // only a reimbursement the company marked taxable counts, and only toward tax
             String cls; boolean tax = true;
             if ("BASIC".equals(l.getSource())) cls = "BASIC_DA";
             else if ("ONEOFF".equals(l.getSource())) { cls = "EXCLUDED"; tax = !Boolean.FALSE.equals(l.getTaxable()); }
