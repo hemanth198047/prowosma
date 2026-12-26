@@ -47,4 +47,21 @@ public class PaySettings {
     private int inputCutoffDay;
     /** Standard working hours in a month, the divisor for the overtime hourly rate. Zero means overtime is not set up. */
     private java.math.BigDecimal standardMonthlyHours;
+    /** Column order, delimiter, header and date format of the bank payment file. Null means the built-in layout. Only the layout of a generic CSV: it is not any bank's own format. */
+    private BankLayout bankLayout;
+
+    @lombok.Data
+    public static class BankLayout {
+        private java.util.List<String> columns = new java.util.ArrayList<>();
+        /** Optional header text per column id. */
+        private java.util.Map<String, String> labels = new java.util.LinkedHashMap<>();
+        /** COMMA, SEMICOLON, TAB or PIPE. */
+        private String delimiter = "COMMA";
+        private boolean header = true;
+        private String dateFormat = "yyyy-MM-dd";
+        /** "." or ",". */
+        private String decimalSeparator = ".";
+        /** True quotes every text value; false quotes only values that need it. */
+        private boolean quoteAll = true;
+    }
 }

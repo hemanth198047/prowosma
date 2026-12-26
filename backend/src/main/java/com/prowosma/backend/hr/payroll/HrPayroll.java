@@ -120,7 +120,57 @@ public class HrPayroll {
         m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
+        m.put("bankLayout", layoutView(s.getBankLayout())); m.put("bankColumns", BANK_COLUMNS); m.put("bankDateFormats", BANK_DATE_FORMATS);
         return m;
+    }
+
+    static final List<String> BANK_COLUMNS = List.of("employee_number", "name", "account_holder", "account_number", "bank_code", "amount", "currency", "payment_date", "reference");
+    static final List<String> BANK_DATE_FORMATS = List.of("yyyy-MM-dd", "dd/MM/yyyy", "dd-MM-yyyy", "MM/dd/yyyy", "yyyyMMdd", "dd-MMM-yyyy");
+    private static final Map<String, Character> BANK_DELIMITERS = Map.of("COMMA", ',', "SEMICOLON", ';', "TAB", '\t', "PIPE", '|');
+
+    private static PaySettings.BankLayout defaultLayout() { PaySettings.BankLayout l = new PaySettings.BankLayout(); l.setColumns(new ArrayList<>(BANK_COLUMNS)); return l; }
+
+    private static Map<String, Object> layoutView(PaySettings.BankLayout l) {
+        PaySettings.BankLayout x = l == null ? defaultLayout() : l;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("columns", x.getColumns()); m.put("labels", x.getLabels()); m.put("delimiter", x.getDelimiter()); m.put("header", x.isHeader()); m.put("dateFormat", x.getDateFormat()); m.put("decimalSeparator", x.getDecimalSeparator()); m.put("quoteAll", x.isQuoteAll());
+        return m;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static PaySettings.BankLayout parseLayout(Object raw) {
+        if (raw == null) return null;
+        if (!(raw instanceof Map<?, ?> in)) throw HrException.invalid("INVALID_LAYOUT", "The bank file layout must be an object.");
+        Map<String, Object> b = (Map<String, Object>) in;
+        PaySettings.BankLayout l = new PaySettings.BankLayout();
+        Object cols = b.get("columns");
+        if (!(cols instanceof List<?> cl) || cl.isEmpty() || cl.size() > BANK_COLUMNS.size()) throw HrException.invalid("INVALID_LAYOUT", "Choose which columns the bank file has, in order (at most " + BANK_COLUMNS.size() + ").");
+        for (Object o : cl) {
+            String col = String.valueOf(o);
+            if (!BANK_COLUMNS.contains(col)) throw HrException.invalid("INVALID_LAYOUT", "\"" + col + "\" is not a bank file column. Choose from: " + String.join(", ", BANK_COLUMNS) + ".");
+            if (l.getColumns().contains(col)) throw HrException.invalid("INVALID_LAYOUT", "The column " + col + " is listed twice.");
+            l.getColumns().add(col);
+        }
+        if (!l.getColumns().contains("account_number") || !l.getColumns().contains("amount")) throw HrException.invalid("INVALID_LAYOUT", "A payment file needs at least the account number and the amount.");
+        if (b.get("labels") instanceof Map<?, ?> lb) for (Map.Entry<?, ?> en : lb.entrySet()) {
+            String k = String.valueOf(en.getKey()), v = en.getValue() == null ? "" : String.valueOf(en.getValue()).trim();
+            if (!l.getColumns().contains(k)) continue;
+            if (v.length() > 40 || v.chars().anyMatch(ch -> ch < 32)) throw HrException.invalid("INVALID_LAYOUT", "A header label can be at most 40 characters, on one line.");
+            if (!v.isEmpty()) l.getLabels().put(k, v);
+        }
+        String del = b.get("delimiter") == null ? "COMMA" : String.valueOf(b.get("delimiter"));
+        if (!BANK_DELIMITERS.containsKey(del)) throw HrException.invalid("INVALID_LAYOUT", "The delimiter must be COMMA, SEMICOLON, TAB or PIPE.");
+        l.setDelimiter(del);
+        l.setHeader(b.get("header") == null || Boolean.parseBoolean(String.valueOf(b.get("header"))));
+        String df = b.get("dateFormat") == null ? "yyyy-MM-dd" : String.valueOf(b.get("dateFormat"));
+        if (!BANK_DATE_FORMATS.contains(df)) throw HrException.invalid("INVALID_LAYOUT", "The date format must be one of: " + String.join(", ", BANK_DATE_FORMATS) + ".");
+        l.setDateFormat(df);
+        String ds = b.get("decimalSeparator") == null ? "." : String.valueOf(b.get("decimalSeparator"));
+        if (!ds.equals(".") && !ds.equals(",")) throw HrException.invalid("INVALID_LAYOUT", "The decimal separator must be . or ,");
+        if (ds.equals(",") && del.equals("COMMA")) throw HrException.invalid("INVALID_LAYOUT", "A comma can't be both the delimiter and the decimal separator.");
+        l.setDecimalSeparator(ds);
+        l.setQuoteAll(b.get("quoteAll") == null || Boolean.parseBoolean(String.valueOf(b.get("quoteAll"))));
+        return l;
     }
 
     public Map<String, Object> saveSettings(HrContext.Ctx c, Map<String, Object> b) {
@@ -150,6 +200,7 @@ public class HrPayroll {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get(flag)));
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
         }
+        if (b.containsKey("bankLayout")) s.setBankLayout(parseLayout(b.get("bankLayout")));
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
         if (b.containsKey("benefitsInPayroll")) s.setBenefitsInPayroll(Boolean.parseBoolean(String.valueOf(b.get("benefitsInPayroll"))));
         if (b.containsKey("requireOneOffApproval")) {
@@ -2070,10 +2121,12 @@ public class HrPayroll {
     }
 
     // ───────────────────────── bank file ─────────────────────────
-    private static String csv(String v) {
+    /** One text value of a delimited file. A value that starts like a spreadsheet formula gets a leading apostrophe; quotes, delimiters and line breaks are escaped. */
+    private static String csv(String v, char delimiter, boolean quoteAll) {
         String s = v == null ? "" : v;
         if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) s = "'" + s;       // a spreadsheet must not run a name as a formula
-        return "\"" + s.replace("\"", "\"\"") + "\"";
+        boolean needs = quoteAll || s.indexOf(delimiter) >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0 || s.indexOf('\t') >= 0;
+        return needs ? "\"" + s.replace("\"", "\"\"") + "\"" : s;
     }
 
     public record BankFile(String name, byte[] bytes) {}
@@ -2083,15 +2136,32 @@ public class HrPayroll {
         requireAdmin(c);
         PayrollRun r = loadRun(c, monthText);
         if (!"APPROVED".equals(r.getStatus()) && !"POSTED".equals(r.getStatus())) throw HrException.conflict("NOT_APPROVED", "A bank file can only be made from an approved run.");
-        StringBuilder sb = new StringBuilder("employee_number,name,account_holder,account_number,bank_code,amount,currency,payment_date,reference\r\n");
+        PaySettings st = settings(c.org());
+        PaySettings.BankLayout lay = st.getBankLayout() == null ? defaultLayout() : st.getBankLayout();
+        char dl = BANK_DELIMITERS.get(lay.getDelimiter());
+        java.time.format.DateTimeFormatter df = java.time.format.DateTimeFormatter.ofPattern(lay.getDateFormat(), Locale.ENGLISH);
+        String payDate = java.time.LocalDate.parse(paymentDate(st, YearMonth.parse(r.getMonth()))).format(df);
+        StringBuilder sb = new StringBuilder();
+        if (lay.isHeader()) { List<String> h = new ArrayList<>(); for (String col : lay.getColumns()) h.add(csv(lay.getLabels().getOrDefault(col, col), dl, false)); sb.append(String.join(String.valueOf(dl), h)).append("\r\n"); }
         List<String> missing = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO; int n = 0;
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").is(r.getId())).with(Sort.by("employeeNumber")), Payslip.class)) {
             if (p.getNet().signum() == 0) continue;
             PayBankAccount b = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + p.getEmployeeId())), PayBankAccount.class);
             if (b == null) { missing.add(p.getEmployeeNumber() + " " + p.getEmployeeName()); continue; }
-            sb.append(csv(p.getEmployeeNumber())).append(',').append(csv(p.getEmployeeName())).append(',').append(csv(b.getHolderName())).append(',').append(csv(b.getAccountNumber())).append(',').append(csv(b.getBankCode())).append(',')
-              .append(p.getNet().toPlainString()).append(',').append(r.getCurrency()).append(',').append(paymentDate(settings(c.org()), YearMonth.parse(r.getMonth()))).append(',').append(csv("Salary " + r.getMonth())).append("\r\n");
+            List<String> cells = new ArrayList<>();
+            for (String col : lay.getColumns()) cells.add(switch (col) {
+                case "employee_number" -> csv(p.getEmployeeNumber(), dl, lay.isQuoteAll());
+                case "name" -> csv(p.getEmployeeName(), dl, lay.isQuoteAll());
+                case "account_holder" -> csv(b.getHolderName(), dl, lay.isQuoteAll());
+                case "account_number" -> csv(b.getAccountNumber(), dl, lay.isQuoteAll());
+                case "bank_code" -> csv(b.getBankCode(), dl, lay.isQuoteAll());
+                case "amount" -> p.getNet().toPlainString().replace(".", lay.getDecimalSeparator());
+                case "currency" -> r.getCurrency();
+                case "payment_date" -> payDate;
+                default -> csv("Salary " + r.getMonth(), dl, lay.isQuoteAll());
+            });
+            sb.append(String.join(String.valueOf(dl), cells)).append("\r\n");
             total = total.add(p.getNet()); n++;
         }
         if (!missing.isEmpty()) throw HrException.conflict("MISSING_BANK_DETAILS", "No bank details for: " + String.join(", ", missing) + ". Add them and generate the file again.").with("employees", missing);

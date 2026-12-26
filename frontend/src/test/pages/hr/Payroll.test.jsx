@@ -437,6 +437,19 @@ describe("Payroll", () => {
     await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ benefitsInPayroll: true }));
   });
 
+  it("saves a bank file layout and can go back to the built-in one", async () => {
+    api.savePaySettings.mockResolvedValue({});
+    api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, bankColumns: ["name", "account_number", "amount"], bankDateFormats: ["yyyy-MM-dd", "dd/MM/yyyy"], bankLayout: null });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    fireEvent.change(await screen.findByLabelText("Bank file columns"), { target: { value: "account_number, amount" } });
+    fireEvent.change(screen.getByLabelText("Bank file delimiter"), { target: { value: "SEMICOLON" } });
+    fireEvent.change(screen.getByLabelText("Bank file date format"), { target: { value: "dd/MM/yyyy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save bank file layout" }));
+    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ bankLayout: { columns: ["account_number", "amount"], delimiter: "SEMICOLON", header: true, dateFormat: "dd/MM/yyyy", decimalSeparator: ".", quoteAll: true } }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the built-in layout" }));
+    await waitFor(() => expect(api.savePaySettings).toHaveBeenCalledWith({ bankLayout: null }));
+  });
+
   it("saves the input cut-off day with the calendar and says when inputs for the month close", async () => {
     api.getPaySettings.mockResolvedValue({ currency: "INR", requireSeparateApprover: true, inputCutoffDay: 10, paidInNextMonth: false });
     api.savePaySettings.mockResolvedValue({});

@@ -48,6 +48,32 @@ export function MyPayslipsView() {
   );
 }
 
+/** Layout of the generic bank payment file: which columns, in what order, with which delimiter, header and date format. It is not any bank's own format. */
+function BankLayoutEditor({ settings, onSave }) {
+  const cur = settings.bankLayout || {};
+  const allowed = settings.bankColumns || [];
+  const [columns, setColumns] = useState((cur.columns || allowed).join(","));
+  const [delimiter, setDelimiter] = useState(cur.delimiter || "COMMA");
+  const [header, setHeader] = useState(cur.header !== false);
+  const [dateFormat, setDateFormat] = useState(cur.dateFormat || "yyyy-MM-dd");
+  const [decimalSeparator, setDecimalSeparator] = useState(cur.decimalSeparator || ".");
+  const [quoteAll, setQuoteAll] = useState(cur.quoteAll !== false);
+  return (
+    <fieldset className="acc-form-grid">
+      <legend>Bank payment file layout</legend>
+      <p className="muted">A generic delimited file for you to load into your bank's portal. It is not any bank's own format, nothing is sent, and nobody is marked paid. Columns available: {allowed.join(", ")}. It must include account_number and amount.</p>
+      <label>Columns, in order<input aria-label="Bank file columns" value={columns} onChange={(e) => setColumns(e.target.value)} /></label>
+      <label>Delimiter<select aria-label="Bank file delimiter" value={delimiter} onChange={(e) => setDelimiter(e.target.value)}>{["COMMA", "SEMICOLON", "TAB", "PIPE"].map((d) => <option key={d} value={d}>{d.toLowerCase()}</option>)}</select></label>
+      <label>Date format<select aria-label="Bank file date format" value={dateFormat} onChange={(e) => setDateFormat(e.target.value)}>{(settings.bankDateFormats || ["yyyy-MM-dd"]).map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
+      <label>Decimal separator<select aria-label="Bank file decimal separator" value={decimalSeparator} onChange={(e) => setDecimalSeparator(e.target.value)}><option value=".">.</option><option value=",">,</option></select></label>
+      <label><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} /> Include a header row</label>
+      <label><input type="checkbox" checked={quoteAll} onChange={(e) => setQuoteAll(e.target.checked)} /> Put every text value in quotes</label>
+      <button className="btn" type="button" onClick={() => onSave({ columns: columns.split(",").map((x) => x.trim()).filter(Boolean), delimiter, header, dateFormat, decimalSeparator, quoteAll })}>Save bank file layout</button>{" "}
+      <button className="btn" type="button" onClick={() => onSave(null)}>Use the built-in layout</button>
+    </fieldset>
+  );
+}
+
 /** What an employee can do about expenses: submit a claim and follow it until it is paid in payroll. */
 export function MyClaimsView() {
   const { show } = useToast();
@@ -427,6 +453,7 @@ export default function PayrollView() {
           <p className="muted">After this day (in the pay month, or the month after when pay is in the next month) only a workspace administrator can add or change one-offs, overtime and their approvals for that month.</p>
           <button className="btn" type="button" onClick={() => act(() => savePaySettings({ payDay: cal.payDay, paidInNextMonth: cal.paidInNextMonth, standardMonthlyHours: cal.standardMonthlyHours, inputCutoffDay: cal.inputCutoffDay }), "Calendar saved.")}>Save calendar</button>
           <label><input type="checkbox" checked={!!settings.requirePayChangeApproval} onChange={(e) => act(() => savePaySettings({ requirePayChangeApproval: e.target.checked }), "Settings saved.")} /> Pay changes need a second payroll administrator's approval</label>
+          <BankLayoutEditor settings={settings} onSave={(bankLayout) => act(() => savePaySettings({ bankLayout }), bankLayout ? "Bank file layout saved." : "Bank file layout reset.")} />
           <label><input type="checkbox" checked={!!settings.benefitsInPayroll} onChange={(e) => act(() => savePaySettings({ benefitsInPayroll: e.target.checked }), "Settings saved.")} /> Charge benefit plan enrolments on payslips (employee share deducted, employer share booked as cost; a whole month is charged for any month the enrolment covers)</label>
           <label><input type="checkbox" checked={!!settings.requireOneOffApproval} onChange={(e) => act(() => savePaySettings({ requireOneOffApproval: e.target.checked }), "Settings saved.")} /> One-off earnings and deductions need a second payroll administrator's approval</label>
           <label><input type="checkbox" checked={settings.requireSeparateApprover} onChange={(e) => act(() => savePaySettings({ requireSeparateApprover: e.target.checked }), "Settings saved.")} /> Someone other than the person who calculated must approve</label>

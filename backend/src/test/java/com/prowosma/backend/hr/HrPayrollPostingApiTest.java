@@ -544,4 +544,28 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         owner(put(BASE + "/payroll/settings"), "{\"benefitsInPayroll\":true}", 200);
         owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
     }
+
+    @Test void theBankFileLayoutIsConfigurableButStillOnlyAGenericFileThatReleasesNothing() throws Exception {
+        approvedRun();
+        bank(a1, "111122223333"); bank(a2, "444455556666");
+        String before = raw(call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null));
+        assertThat(before).startsWith("employee_number,name,account_holder,account_number,bank_code,amount,currency,payment_date,reference\r\n");      // the built-in layout is unchanged
+        // refusals
+        for (String bad : List.of("{\"columns\":[\"name\",\"amount\"]}", "{\"columns\":[\"account_number\",\"amount\",\"amount\"]}", "{\"columns\":[\"account_number\",\"amount\",\"iban\"]}",
+                "{\"columns\":[\"account_number\",\"amount\"],\"delimiter\":\"SPACE\"}", "{\"columns\":[\"account_number\",\"amount\"],\"dateFormat\":\"yy/M/d\"}", "{\"columns\":[\"account_number\",\"amount\"],\"decimalSeparator\":\",\"}", "{\"columns\":[]}"))
+            owner(put(BASE + "/payroll/settings"), "{\"bankLayout\":" + bad + "}", 400);
+        owner(put(BASE + "/payroll/settings"), "{\"bankLayout\":{\"columns\":[\"account_number\",\"bank_code\",\"amount\",\"payment_date\",\"name\"],\"labels\":{\"account_number\":\"=ACCT\",\"amount\":\"Amt\"},\"delimiter\":\"SEMICOLON\",\"decimalSeparator\":\",\",\"dateFormat\":\"dd/MM/yyyy\",\"quoteAll\":false}}", 200);
+        MvcResult ok = call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null);
+        assertThat(status(ok)).isEqualTo(200);
+        String[] rows = raw(ok).split("\r\n");
+        assertThat(rows[0]).isEqualTo("'=ACCT;bank_code;Amt;payment_date;name");                // a label that looks like a formula is neutralised
+        assertThat(rows[1]).isEqualTo("111122223333;BNK0001;40280,50;31/03/2025;Ann T");
+        assertThat(rows).hasSize(3);
+        owner(put(BASE + "/payroll/settings"), "{\"bankLayout\":{\"columns\":[\"account_number\",\"amount\"],\"header\":false,\"delimiter\":\"TAB\"}}", 200);
+        assertThat(raw(call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null))).startsWith("\"111122223333\"\t40280.50\r\n");
+        assertThat(owner(get(BASE + "/payroll/runs/" + M), null, 200).get("bankFileStatus").asText()).isEqualTo("GENERATED_NOT_RELEASED");
+        assertThat(status(asMember(put(BASE + "/payroll/settings"), "{\"bankLayout\":null}"))).isNotEqualTo(500);
+        owner(put(BASE + "/payroll/settings"), "{\"bankLayout\":null}", 200);
+        assertThat(raw(call(get(BASE + "/payroll/runs/" + M + "/bank-file"), ownerToken(), workspaceId, null))).isEqualTo(before);
+    }
 }

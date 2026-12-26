@@ -1529,8 +1529,8 @@
       "research_confidence": "none: designed from general payroll practice; no competitor or statutory sources fetched",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "HrPayrollPostingApiTest bank-file paths (4 references), pass; embedded in-memory database, no browser run",
-      "limitations": "Planned: a downloadable file marked GENERATED_NOT_RELEASED; nothing transmits it and no code marks salaries paid without a separate human action CSV only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. Bank details held by payroll (masked in views). No bank-specific formats (NEFT/ACH/SEPA)."
+      "evidence": "HrPayrollPostingApiTest bank-file paths (incl. configurable layout: columns, order, delimiter, header, date format, decimal separator, quoting, formula-injection protection, refusals), Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run",
+      "limitations": "Generic delimited file only, status GENERATED_NOT_RELEASED; nothing transmits it or marks anyone paid. A workspace can set the column set and order (from 9 fields; account number and amount required), optional header labels, delimiter (comma, semicolon, tab, pipe), header row, one of 6 date formats, decimal separator and quoting; the built-in layout is unchanged when nothing is set. Text values starting like a spreadsheet formula get an apostrophe. Bank details held by payroll (masked in views). NOT built, waiting on the user's bank: any bank-specific format (NEFT, ACH, SEPA XML, fixed-width files, file totals/trailer records, control sums, signatures); no format is claimed without the bank's official spec. No per-run override and no bank-specific validation (IFSC / IBAN checks)."
     },
     {
       "id": "PAY-016",
