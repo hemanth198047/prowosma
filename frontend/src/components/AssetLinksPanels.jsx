@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Table, usePage, useRun } from "../components/OpsKit";
+import { Table, usePage, useRun } from "./OpsKit";
 import * as api from "../api/ops";
 
 const REL_TYPES = [["DEPENDS_ON", "depends on"], ["INSTALLED_ON", "is installed on"], ["PART_OF", "is part of"], ["CONNECTED_TO", "is connected to"]];

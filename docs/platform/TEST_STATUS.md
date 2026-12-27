@@ -213,3 +213,9 @@ Full backend on final code: 232 classes, 1,960 tests, 0 failures, 2 skipped (pre
 
 ## 2026-12-26 late (AUT-010 triggers)
 Full backend on final code: 233 classes, 1,962 tests, 0 failures, 2 skipped (pre-existing). Frontend unchanged since the previous run (192 files, 1,843 tests, 0 failures). In-memory Mongo only.
+
+## 2026-12-27 (CRM-015, CRM-017, AST-010, MFG-010, PLN-010)
+Full backend on final code: 238 classes, 2,010 tests, 0 failures, 2 skipped (pre-existing). Full frontend (re-run after the last file move): 196 files, 1,865 tests, 0 failures. vite build OK. In-memory Mongo and jsdom only; no browser, real MongoDB, live Stripe, load or security run; no new screen viewed on a display.
+- The first full frontend run caught 5 failures in the page smoke test: a helper file in pages/ had no default export. Moved to components/ and the whole suite re-run.
+- New or extended tests: CrmSuccessPlansTest 14, CrmApprovalsTest 6, MfgFloorApiTest 4, AssetLinksApiTest 16, PlanFormulaTest 5, PlanningLedgerApiTest 10; frontend AssetLinks 5, MfgFloor 4, PlanningLedger 6, BudgetView 2, CrmInsights 13.
+- Intermittent RecordMeetingPanel test (KI-108) did not fail in these runs.

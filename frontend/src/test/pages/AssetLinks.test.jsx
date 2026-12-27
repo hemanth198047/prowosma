@@ -11,7 +11,7 @@ vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn
 vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{title}</h1> }));
 
 import AssetsPage from "../../pages/AssetsPage";
-import { parseDevices } from "../../pages/AssetLinksPanels";
+import { parseDevices } from "../../components/AssetLinksPanels";
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Code39, Form, Gate, Kv, Table, Tabs, asCsvDownload, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
-import { AssetQr, AssetRelations, DiscoveryTab, PurchaseOrdersTab } from "./AssetLinksPanels";
+import { AssetQr, AssetRelations, DiscoveryTab, PurchaseOrdersTab } from "../components/AssetLinksPanels";
 import { getAccounts } from "../api/accounting";
 
 const TYPES = [["HARDWARE", "Hardware"], ["LICENSE", "Software licence"], ["ACCESSORY", "Accessory"], ["CONSUMABLE", "Consumable"]];

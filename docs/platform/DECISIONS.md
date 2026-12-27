@@ -102,3 +102,10 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Bank statement check (PAY-016) only reports. It never marks anyone paid or posts; the statement is not stored. Amounts are read strictly and never guessed (decimal comma only in semicolon files). A match by amount alone needs a line that names nobody in the run and is flagged.
 - Payroll analytics (PAY-019) shows payroll expense as booked (gross - deductions given back + employer contributions - recoveries), tied to the journal in tests; overtime is flagged on the slip line instead of found by name for new slips.
 - Cash flow (ACC-012): per-account section override is stored in settings, cash accounts and groups refused, audited.
+
+## 2026-12-27 asset registration, approvals, planning and the ledger
+- Goods registered as assets from a purchase order leave stock at the stock cost; the monthly stock posting debits the asset cost account for them (not cost of goods). Foreign-currency orders are refused (KI-118).
+- Depreciation never exceeds cost less salvage (opening figure and posted months count); a disposal of a used-up asset does not wait for months that cannot be posted; disposal journals cannot be reversed.
+- Approvers see the Automations tab; the approval list carries a server-computed record name and never the stored record values.
+- Plan formulas are read by a hand-written parser (PlanFormula), never a script engine. Plans stay simulations; an approved plan is published to a budget store (acc_budgets, one per year) that the Accounting Budget report reads. Posting actuals to the ledger from a plan is not done.
+- A plan year has a first month (April to March supported); a new version keeps it and carries actuals only for the same year and first month.

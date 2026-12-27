@@ -73,3 +73,7 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | ACC-011 | Multi-currency entries with exchange rates and revaluation | 10 | 2 | PARTIAL: open balances per party and currency (own currency and booked base value) under b; dated sourced rates (refused when missing or over 31 days old), also importable from CSV l |
 | CRM-009 | Price books, multi-level approvals, e-signature, PDF quotes | 11 | 2 | PDF quote added 2026-12-23 (GET /api/crm/quotes/{id}/pdf, Download PDF button; backend CrmQuotePdfTest 3 passed |
 | INT-010 | Catalogue of 25 providers with adapter status, workspace con | 3 | 3 | the rest are NOT_BUILT; Setup URLs are from general knowledge and not verified |
+
+
+## Closed 2026-12-27 (status IMPLEMENTED_UNVERIFIED; see MASTER_FEATURE_INVENTORY.json for exact limits)
+CRM-015, CRM-017, AST-010, MFG-010, PLN-010. Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-020, ACC-011, ACC-012, PAY-003, PAY-008, REC-001, INV-001, PRC-001, DOC-010, AUT-010, BI-010, AI-010, PRF-010, LMS-010, EXP-010, FRM-010, BRD-010, LCD-010, CMD-010, FLW-010, UI-010, MOB-010, PERF-010.
