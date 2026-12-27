@@ -33,6 +33,7 @@ public class PayslipPdf {
             if (!fin) p.line("DRAFT - NOT APPROVED. These figures can still change.", bold, 12);
             p.line("Payslip for " + str(s.get("month")), bold, 18);
             p.line(str(s.get("employee")) + (s.get("employeeNumber") == null ? "" : "  (" + s.get("employeeNumber") + ")"), regular, 12);
+            if (s.get("calendarName") != null) p.line("Pay period " + str(s.get("periodStart")) + " to " + str(s.get("periodEnd")) + "  (" + str(s.get("calendarName")) + ")", regular, 10);
             p.line("Days in month " + str(s.get("daysInMonth")) + "   Employed " + str(s.get("employedDays")) + "   Unpaid leave " + plain(s.get("lopDays")) + "   Paid days " + plain(s.get("payableDays")), regular, 10);
             if (s.get("paymentDate") != null) p.line("Payment date: " + s.get("paymentDate"), regular, 10);
             List<Map<String, Object>> lines = (List<Map<String, Object>>) s.get("lines");

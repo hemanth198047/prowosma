@@ -57,6 +57,11 @@ describe("Payroll", () => {
     expect(screen.queryByRole("link", { name: "My payslips" })).toBeNull();
   });
 
+  it("names the pay period and calendar on a weekly payslip", async () => {
+    app("/hr/payslips", {}); api.getMyPayslips.mockResolvedValue([{ ...SLIP, calendarName: "Weekly crew", periodStart: "2025-03-01", periodEnd: "2025-03-07" }]);
+    expect(await screen.findByText(/Weekly crew: 2025-03-01 to 2025-03-07/)).toBeInTheDocument();
+  });
+
   it("downloads the payslip as a PDF, and says so when it can't", async () => {
     app("/hr/payslips", {}); api.getMyPayslips.mockResolvedValue([SLIP]);
     api.downloadPayslipPdf.mockResolvedValueOnce("blob");

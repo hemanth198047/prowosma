@@ -219,3 +219,6 @@ Full backend on final code: 238 classes, 2,010 tests, 0 failures, 2 skipped (pre
 - The first full frontend run caught 5 failures in the page smoke test: a helper file in pages/ had no default export. Moved to components/ and the whole suite re-run.
 - New or extended tests: CrmSuccessPlansTest 14, CrmApprovalsTest 6, MfgFloorApiTest 4, AssetLinksApiTest 16, PlanFormulaTest 5, PlanningLedgerApiTest 10; frontend AssetLinks 5, MfgFloor 4, PlanningLedger 6, BudgetView 2, CrmInsights 13.
 - Intermittent RecordMeetingPanel test (KI-108) did not fail in these runs.
+
+## 2026-12-27 (PAY-003 pay calendars)
+New: HrPayCalendarApiTest 15 (weekly period pay, closing-run inputs once, five-week month, loan and one-off not leaking to monthly people, two monthly groups, weekly posting dated by period end, fortnightly proration, statutory refusal, boundary and lock rules, other-workspace calendar refused, arrears refusal, per-calendar cut-off, payroll-admin only, weekly payslip PDF names its period); PayCalendars.test.jsx 4; Payroll.test.jsx +1. Existing HrPayrollApiTest 55, HrPayrollPostingApiTest 30, StatutoryPayrollApiTest 17, HrLeaveEncashmentApiTest 13, HrPromotionProposalApiTest 16 passed unmodified. In-memory Mongo and jsdom only.

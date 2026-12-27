@@ -109,3 +109,12 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Approvers see the Automations tab; the approval list carries a server-computed record name and never the stored record values.
 - Plan formulas are read by a hand-written parser (PlanFormula), never a script engine. Plans stay simulations; an approved plan is published to a budget store (acc_budgets, one per year) that the Accounting Budget report reads. Posting actuals to the ledger from a plan is not done.
 - A plan year has a first month (April to March supported); a new version keeps it and carries actuals only for the same year and first month.
+
+## 2026-12-27 pay calendars (PAY-003)
+- The default calendar stays the PaySettings monthly one; run ids, slip ids and every existing record are unchanged. Other calendars are separate documents (pay_calendars) and a person's calendar is effective-dated history (pay_calendar_members), never edited.
+- A run is keyed by calendar and period start (code~YYYY-MM-DD in the URL). A run keeps `month` as a real YYYY-MM, the month the period ends in, so month queries still work. A run is "closing" when it is the last that ends in its month; month-based inputs are taken only there.
+- Weekly pay is monthly x 12 / 52 (fortnightly 12 / 26) prorated by days. Fixed deductions are scaled the same way. A pay revision applies from the first period that starts on or after the 1st of its month.
+- Statutory deductions are monthly rules: a weekly or fortnightly run is refused while any is on, rather than applying monthly ceilings and slabs to part of a month.
+- Moving between calendars is allowed only on a day that starts a period on both, so no day is paid twice or missed; anyone who joins on or after the date needs only the new calendar's boundary.
+- Locks ("is this month closed", "is this month or later closed") look only at runs of the calendars the person is paid on. Approving a run checks and settles only its own calendar's people.
+- Arrears are refused for people on another calendar rather than comparing against the wrong slip.

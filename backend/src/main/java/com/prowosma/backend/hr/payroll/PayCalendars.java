@@ -17,7 +17,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * Pay calendars: which people are paid on which cycle, and the pay periods of each cycle. See DECISIONS D-141.
+ * Pay calendars: which people are paid on which cycle, and the pay periods of each cycle. See DECISIONS, section 2026-12-27 pay calendars.
  * The workspace default calendar (calendar null) is the monthly one in PaySettings; its runs, ids and payslips are unchanged.
  * A person moves between calendars only on a day that ends a period of the old calendar and starts a period of the new one, so no day is paid twice or missed.
  */

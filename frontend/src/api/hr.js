@@ -66,6 +66,11 @@ export const getPayComponents = () => client.get("/hr/payroll/components").then(
 export const savePayComponent = (id, body) => (id ? client.put(`/hr/payroll/components/${id}`, body) : client.post("/hr/payroll/components", body)).then(unwrap);
 export const getPayAssignments = (employeeId) => client.get(`/hr/payroll/employees/${employeeId}/assignments`).then(unwrap);
 export const addPayAssignment = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/assignments`, body).then(unwrap);
+export const getPayCalendars = () => client.get("/hr/payroll/calendars").then(unwrap);
+export const createPayCalendar = (body) => client.post("/hr/payroll/calendars", body).then(unwrap);
+export const savePayCalendar = (id, body) => client.put(`/hr/payroll/calendars/${id}`, body).then(unwrap);
+export const getPayCalendarMembers = () => client.get("/hr/payroll/calendar-members").then(unwrap);
+export const assignPayCalendar = (employeeId, body) => client.put(`/hr/payroll/employees/${employeeId}/calendar`, body).then(unwrap);
 export const getPayRuns = () => client.get("/hr/payroll/runs").then(unwrap);
 export const getPayRun = (month) => client.get(`/hr/payroll/runs/${month}`).then(unwrap);
 export const calculatePayRun = (month) => client.post(`/hr/payroll/runs/${month}/calculate`).then(unwrap);

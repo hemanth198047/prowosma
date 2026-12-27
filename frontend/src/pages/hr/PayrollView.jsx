@@ -7,6 +7,7 @@ import { useToast } from "../../components/ToastContext";
 import StatutorySection from "./StatutorySection";
 import OneOffImport from "./OneOffImport";
 import PayChangesSection from "./PayChangesSection";
+import PayCalendarsSection from "./PayCalendarsSection";
 import PayGradesSection from "./PayGradesSection";
 import { saveBlob } from "../crm/download";
 
@@ -23,7 +24,7 @@ function Payslip({ slip }) {
     <div className="crm-panel" aria-label={`Payslip ${slip.month}`}>
       <h4>{slip.employee ? `${slip.employee} · ` : ""}{slip.month}</h4>
       <button type="button" className="btn-secondary" onClick={pdf}>Download PDF</button>
-      <p className="muted">{slip.paymentDate ? `Pay date ${slip.paymentDate}. ` : ""}Payable {slip.payableDays} of {slip.daysInMonth} days{Number(slip.lopDays) > 0 ? `, ${slip.lopDays} unpaid leave` : ""}</p>
+      <p className="muted">{slip.calendarName ? `${slip.calendarName}: ${slip.periodStart} to ${slip.periodEnd}. ` : ""}{slip.paymentDate ? `Pay date ${slip.paymentDate}. ` : ""}Payable {slip.payableDays} of {slip.daysInMonth} days{Number(slip.lopDays) > 0 ? `, ${slip.lopDays} unpaid leave` : ""}</p>
       <table className="crm-table"><thead><tr><th>Item</th><th>How it was worked out</th><th className="acc-num">Amount ({slip.currency})</th></tr></thead>
         <tbody>{slip.lines.map((l, i) => <tr key={i}><td>{l.name}{l.kind === "DEDUCTION" ? " (deduction)" : ""}</td><td className="muted">{l.basis}</td><td className="acc-num">{l.amount}</td></tr>)}</tbody>
         <tfoot><tr><th colSpan="2">Gross</th><td className="acc-num">{slip.gross}</td></tr><tr><th colSpan="2">Deductions</th><td className="acc-num">{slip.totalDeductions}</td></tr><tr><th colSpan="2">Net pay</th><td className="acc-num">{slip.net}</td></tr></tfoot></table>
@@ -213,7 +214,7 @@ export default function PayrollView() {
 
   if (!payroll?.admin) return <div className="crm-page"><div className="empty-state"><h2>No payroll access</h2><p>Only payroll administrators can use this. HR administrators don't automatically have it.</p></div></div>;
   const act = async (fn, ok) => { try { const r = await fn(); show(ok, "success"); load(); return r; } catch (e) { show(errText(e, "That didn't work."), "error"); return null; } };
-  const run = runs.find((r) => r.month === month);
+  const run = runs.find((r) => r.month === month && !r.calendarId);
   const cutoff = (() => { const d = Number(settings?.inputCutoffDay || 0); if (!d || !/^\d{4}-\d{2}$/.test(month)) return ""; const [y, m] = month.split("-").map(Number); const base = new Date(Date.UTC(y, m - 1 + (settings.paidInNextMonth ? 1 : 0), d)); return base.toISOString().slice(0, 10); })();
   const fixed = comps.filter((c) => c.active);
   const [stmt, setStmt] = useState(null);
@@ -303,6 +304,7 @@ export default function PayrollView() {
             <td>{c.kind === "EARNING" ? <label><input type="checkbox" aria-label={`${c.name} counts for income tax`} checked={c.taxable !== false} onChange={(e) => act(() => savePayComponent(c.id, { taxable: e.target.checked }), "Saved.")} /> Taxable</label> : <span className="muted">n/a</span>}</td>
             <td><button className="btn" type="button" onClick={() => act(() => savePayComponent(c.id, { active: !c.active }), c.active ? "Switched off." : "Switched on.")}>{c.active ? "Switch off" : "Switch on"}</button></td></tr>)}</tbody></table>
       </section>
+      <PayCalendarsSection />
       <PayGradesSection components={comps} onChanged={loadSetup} />
       <section>
         <h3>Pay setup</h3>

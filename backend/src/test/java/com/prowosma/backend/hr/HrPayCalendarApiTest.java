@@ -104,6 +104,13 @@ class HrPayCalendarApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.count(new Query(Criteria.where("status").is("DEDUCTED")), "pay_loan_instalments")).isEqualTo(1);
         assertThat(mongoTemplate.count(new Query(Criteria.where("status").is("PENDING")), "pay_loan_instalments")).isEqualTo(2);
         assertThat(owner(get(BASE + "/payroll/runs/" + key("2025-03-01")), null, 200).get("paymentDate").asText()).isEqualTo("2025-03-10");
+        JsonNode first = slipOf(key("2025-03-01"), w);
+        assertThat(first.get("periodStart").asText()).isEqualTo("2025-03-01"); assertThat(first.get("periodEnd").asText()).isEqualTo("2025-03-07"); assertThat(first.get("calendarName").asText()).isEqualTo("Weekly crew");
+        MvcResult pdf = call(get(BASE + "/payroll/payslips/" + first.get("id").asText() + "/pdf"), ownerToken(), workspaceId, null);
+        assertThat(pdf.getResponse().getStatus()).isEqualTo(200);
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(pdf.getResponse().getContentAsByteArray())) {
+            assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(doc)).contains("Pay period 2025-03-01 to 2025-03-07").contains("Weekly crew");
+        }
         // the week that ends in April belongs to April and is not the month's closing run for March
         JsonNode april = calc(key("2025-03-29"));
         assertThat(april.get("month").asText()).isEqualTo("2025-04"); assertThat(april.get("closing").asBoolean()).isFalse();
