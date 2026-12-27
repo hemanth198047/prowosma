@@ -169,12 +169,12 @@ describe("Automations", () => {
   it("lets someone who only approves (refused the rule list) still see and decide their approvals", async () => {
     const refused = Object.assign(new Error("no"), { response: { status: 403 } });
     api.getRules.mockRejectedValue(refused); api.getRuns.mockRejectedValue(refused);
-    const wait = { id: "p9", title: "Check this deal", facts: { name: "Acme renewal" }, recordType: "DEAL", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }], status: "PENDING" };
+    const wait = { id: "p9", title: "Check this deal", recordName: "Acme renewal", recordId: "d7", recordType: "DEAL", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }], status: "PENDING" };
     api.getApprovals.mockImplementation((mine) => Promise.resolve(mine ? [wait] : []));
     app("/crm/automations");
     const box = await screen.findByRole("region", { name: "Waiting for your approval" });
     expect(box.textContent).toMatch(/Check this deal/);
-    expect(box.textContent).toMatch(/Acme renewal/);
+    expect(within(box).getByRole("link", { name: "Acme renewal" }).getAttribute("href")).toBe("/crm/deals/d7");
     expect(screen.queryByRole("button", { name: "Add rule" })).toBeNull();
   });
   it("lets an approver decide when it is their turn, and saves a rule that asks for approval first", async () => {

@@ -8,13 +8,7 @@ const EVENTS = { LEAD_CREATED: "A lead is created", DEAL_CREATED: "A deal is cre
 const OPS = { EQUALS: "is", NOT_EQUALS: "is not", CONTAINS: "contains", IN: "is one of (a|b)", GT: "is more than", LT: "is less than", EXISTS: "is filled in" };
 const ACTIONS = { CREATE_FOLLOW_UP: "Create a follow-up", ADD_TAG: "Add a tag", ASSIGN_OWNER: "Assign to someone", SEND_EMAIL: "E-mail a team member" };
 
-const LISTS = { LEAD: "leads", DEAL: "deals", COMPANY: "companies", CONTACT: "contacts", TICKET: "tickets" };
-/** What the record is called, so two requests with the same title can be told apart. */
-function recordLabel(a) {
-  const f = a.facts || {};
-  const who = f.name || f.title || f.subject || [f.firstName, f.lastName].filter(Boolean).join(" ") || f.companyName || f.company || "";
-  return String(who).trim();
-}
+const KINDS = { LEAD: "leads", DEAL: "deals", COMPANY: "companies", CONTACT: "contacts" };
 
 export default function AutomationView() {
   const { show } = useToast();
@@ -26,7 +20,7 @@ export default function AutomationView() {
   const [allApprovals, setAllApprovals] = useState([]);
   const [manage, setManage] = useState(true);
   // People who only approve (no CRM settings access) still reach their approvals: rules and run log are for CRM admins, so a refusal there is not an error.
-  const load = useCallback(() => Promise.all([getApprovals(true).catch(() => []), getApprovals(false).catch(() => []), getRules().then((r) => r, (e) => (e?.response?.status === 403 ? null : Promise.reject(e))), getRuns().then((r) => r, (e) => (e?.response?.status === 403 ? [] : Promise.reject(e)))]).then(([w, a, r, u]) => { setWaiting(w); setAllApprovals(a); setManage(r !== null); setRules(r || []); setRuns(u || []); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
+  const load = useCallback(() => Promise.all([getApprovals(true), getApprovals(false), getRules().then((r) => r, (e) => (e?.response?.status === 403 ? null : Promise.reject(e))), getRuns().then((r) => r, (e) => (e?.response?.status === 403 ? [] : Promise.reject(e)))]).then(([w, a, r, u]) => { setWaiting(w); setAllApprovals(a); setManage(r !== null); setRules(r || []); setRuns(u || []); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
   useEffect(() => { load(); }, [load]);
   if (error) return <p role="alert" className="crm-error">{error}</p>;
   if (!rules) return <p role="status">Loading…</p>;
@@ -43,7 +37,7 @@ export default function AutomationView() {
         <div role="region" aria-label="Waiting for your approval">
           <h3>Waiting for your approval</h3>
           <ul className="crm-timeline">{waiting.map((a) => (
-            <li key={a.id}><strong>{a.title}</strong> {recordLabel(a) && <> — {LISTS[a.recordType] ? <Link to={`/crm/${LISTS[a.recordType]}`}>{recordLabel(a)}</Link> : recordLabel(a)}</>} <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
+            <li key={a.id}><strong>{a.title}</strong> {a.recordName && <> — {KINDS[a.recordType] && a.recordId ? <Link to={`/crm/${KINDS[a.recordType]}/${a.recordId}`}>{a.recordName}</Link> : a.recordName}</>} <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
               <button type="button" className="btn-primary" onClick={() => decide(a, "APPROVE")}>Approve</button>{" "}
               <button type="button" className="btn-secondary" onClick={() => decide(a, "REJECT")}>Reject</button></li>
           ))}</ul>

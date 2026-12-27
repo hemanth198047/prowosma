@@ -337,6 +337,12 @@ public class AssetService {
                 if (amount.signum() <= 0) { skipped++; continue; }
                 String recordId = c.org() + ":" + a.getString("_id") + ":" + month;
                 if (store.mongo().exists(Query.query(Criteria.where("_id").is(recordId)), DEP)) { already++; continue; }
+                // never more than cost less salvage in total: the opening figure and every month already posted count against it
+                BigDecimal charged = bd(a.get("openingAccumulated"));
+                for (Document prior : store.list(c, DEP, Criteria.where("assetId").is(a.getString("_id")), null, 2000)) charged = charged.add(bd(prior.get("amount")));
+                BigDecimal room = base.subtract(charged).max(BigDecimal.ZERO);
+                if (amount.compareTo(room) > 0) amount = room;
+                if (amount.signum() <= 0) { skipped++; continue; }
                 String label = "Depreciation " + a.getString("tag") + " " + month;
                 var e = journals.postSystem(ac, "DEPRECIATION", month.atEndOfMonth().toString(), label, a.getString("tag"), "asset-dep:" + recordId,
                         List.of(new com.prowosma.backend.accounting.core.JournalRules.LineIn(expense, amount, BigDecimal.ZERO, label), new com.prowosma.backend.accounting.core.JournalRules.LineIn(accumulated, BigDecimal.ZERO, amount, label)));

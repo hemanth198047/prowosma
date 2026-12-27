@@ -24,7 +24,9 @@ public class CrmApprovalRequest {
     private String recordType;
     private String recordId;
     /** What the record looked like when the approval was asked for (text values only), used when the waiting actions run. */
-    private Map<String, Object> facts;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Map<String, Object> facts;
+    /** What the record is called, worked out when the list is read; the stored values stay on the server. */
+    @org.springframework.data.annotation.Transient private String recordName;
     private List<Step> steps = new ArrayList<>();
     private int currentStep;
     /** PENDING | APPROVED | REJECTED | CANCELLED */

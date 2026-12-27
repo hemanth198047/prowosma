@@ -191,6 +191,16 @@ class AssetLinksApiTest extends OpsApiTestBase {
         assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("-170.00");
     }
 
+    @Test void depreciationNeverGoesBeyondCostLessTheOpeningFigure() throws Exception {
+        disposalAccounts(true);
+        String id = asset("OLD-2", ",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":120,\"purchaseDate\":\"2020-01-15\",\"openingAccumulated\":\"1000.00\",\"openingThrough\":\"2024-12\"");
+        for (int m = 1; m <= 12; m++) owner(post(A + "/depreciation/run"), "{\"month\":\"2025-" + String.format("%02d", m) + "\"}", 200);
+        for (int m = 1; m <= 10; m++) owner(post(A + "/depreciation/run"), "{\"month\":\"2026-" + String.format("%02d", m) + "\"}", 200);
+        BigDecimal total = BigDecimal.ZERO;
+        for (Document d : mongoTemplate.getCollection("ast_depreciation").find(new Document("assetId", id))) total = total.add(new BigDecimal(d.get("amount").toString()));
+        assertThat(total).as("only the 200 that was left, never more").isEqualByComparingTo("200.00");
+    }
+
     @Test void aSaleAboveBookValueIsAGain() throws Exception {
         disposalAccounts(true);
         String id = disposed("D-3", "1000.00", true);                            // book 800: gain 200
@@ -233,12 +243,38 @@ class AssetLinksApiTest extends OpsApiTestBase {
         owner(get(A + "/purchase-orders/PO-9999"), null, 404);
     }
 
-    @Test void unitsAlreadyUsedFromStockCannotAlsoBeRegisteredAndOtherCurrenciesNeedAConvertedCost() throws Exception {
+    @Test void unitsAlreadyUsedFromStockCannotAlsoBeRegisteredAndStockBackedUnitsTakeTheStockCost() throws Exception {
         order("RECEIVED", "2", "USD");
-        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("CURRENCY_DIFFERS");
+        // the units sit in stock at the books' own cost, so a typed-in cost is refused and the stock cost is used
+        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1,\"costPerUnit\":\"83000.00\"}", 409))).isEqualTo("COST_FROM_STOCK");
         owner(post("/api/inventory/issue"), "{\"itemId\":\"" + item + "\",\"warehouseId\":\"" + warehouse + "\",\"quantity\":\"2\"}", 200);   // sold or used already
-        owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1,\"costPerUnit\":\"83000.00\"}", 409);
+        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("INSUFFICIENT_STOCK");
         assertThat(owner(get(A + "/items?q=Laptop"), null, 200)).as("nothing was registered").isEmpty();
+    }
+
+    @Test void anOrderWithoutStockInAnotherCurrencyNeedsAConvertedCost() throws Exception {
+        order("RECEIVED", "2", "USD");
+        mongoTemplate.getCollection("prc_orders").updateOne(new Document("_id", "po1"), new Document("$unset", new Document("warehouseId", "")));
+        assertThat(owner(get(A + "/purchase-orders/PO-0001"), null, 200).get("baseCurrency").asText()).isEqualTo("INR");
+        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("CURRENCY_DIFFERS");
+        JsonNode made = owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1,\"costPerUnit\":\"83000.00\"}", 201);
+        assertThat(made.get("created").asInt()).isEqualTo(1);
+        assertThat(owner(get(A + "/items?q=Laptop"), null, 200).get(0).get("purchaseCost").decimalValue()).isEqualByComparingTo("83000.00");
+    }
+
+    @Test void registeredGoodsAreCapitalisedByTheStockPostingNotExpensed() throws Exception {
+        order("RECEIVED", "2", "INR");
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document(), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-05 10:00:00"))));
+        owner(put("/api/inventory/posting/accounts"), "{\"stockAccountId\":\"" + ids.get("1300") + "\",\"clearingAccountId\":\"" + ids.get("2300") + "\",\"cogsAccountId\":\"" + ids.get("5100") + "\",\"adjustmentAccountId\":\"" + ids.get("5900") + "\"}", 200);
+        owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":2}", 201);
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document("type", "ISSUE"), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-06 10:00:00"))));
+        // without the asset cost account the month cannot be posted
+        assertThat(code(owner(post("/api/inventory/posting/run"), "{\"month\":\"2025-03\"}", 409))).isEqualTo("ASSET_COST_ACCOUNT_MISSING");
+        disposalAccounts(true);
+        owner(post("/api/inventory/posting/run"), "{\"month\":\"2025-03\"}", 200);
+        assertThat(bal("1500")).as("fixed-asset cost is debited with what left stock").isEqualByComparingTo("2000.00");
+        assertThat(bal("5100")).as("nothing was expensed as cost of goods").isEqualByComparingTo("0");
+        assertThat(bal("1300")).as("stock is back to nil").isEqualByComparingTo("0");
     }
 
     @Test void anOrderNotYetReceivedCannotBeRegistered() throws Exception {

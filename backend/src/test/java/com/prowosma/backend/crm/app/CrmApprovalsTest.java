@@ -130,7 +130,9 @@ class CrmApprovalsTest extends ProwosmaTestBase {
         String id = only().getId();
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/crm/approvals?mine=true").header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].id").value(id));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].id").value(id))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].recordName").value("Acme"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].facts").doesNotExist());
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/crm/approvals/" + id + "/decision").header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId).contentType("application/json").content("{\"decision\":\"APPROVE\"}"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("APPROVED"));

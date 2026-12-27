@@ -301,6 +301,11 @@ public class AssetLinks {
         return d;
     }
 
+    private String baseCurrency(OpsContext.Ctx c) {
+        Document accSet = store.mongo().findOne(Query.query(org(c)), Document.class, "acc_settings");
+        return accSet == null || accSet.getString("baseCurrency") == null ? "INR" : accSet.getString("baseCurrency");
+    }
+
     /** The purchase order behind an asset: who it was bought from, what state it is in, and the lines with how many were received and how many are already registered as assets. */
     public Map<String, Object> purchaseOrder(OpsContext.Ctx c, String number) {
         Document o = po(c, number);
@@ -312,11 +317,11 @@ public class AssetLinks {
             Document item = l.getString("itemId") == null ? null : store.mongo().findOne(Query.query(org(c).and("_id").is(l.getString("itemId"))), Document.class, "inv_items");
             long registered = store.mongo().count(Query.query(org(c).and("poNumber").is(number).and("poLine").is(i)), ASSETS);
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("line", i); m.put("item", item == null ? null : item.getString("name")); m.put("quantity", bd(l.get("quantity"))); m.put("received", bd(l.get("received"))); m.put("unitPrice", bd(l.get("unitPrice"))); m.put("registered", registered);
+            m.put("line", i); m.put("item", item == null ? null : item.getString("name")); m.put("quantity", bd(l.get("quantity"))); m.put("received", bd(l.get("received"))); m.put("unitPrice", bd(l.get("unitPrice"))); m.put("registered", registered); m.put("fromStock", l.getString("itemId") != null && o.getString("warehouseId") != null);
             lines.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("number", number); out.put("status", o.getString("status")); out.put("supplier", sup == null ? null : sup.getString("name")); out.put("currency", o.getString("currency")); out.put("total", bd(o.get("total"))); out.put("lines", lines);
+        out.put("number", number); out.put("status", o.getString("status")); out.put("supplier", sup == null ? null : sup.getString("name")); out.put("currency", o.getString("currency")); out.put("baseCurrency", baseCurrency(c)); out.put("total", bd(o.get("total"))); out.put("lines", lines);
         out.put("assets", OpsStore.views(store.list(c, ASSETS, Criteria.where("poNumber").is(number), Sort.by("tag"), 500)));
         return out;
     }
@@ -341,8 +346,15 @@ public class AssetLinks {
         String poCurrency = o.getString("currency") == null ? "" : o.getString("currency").trim();
         Document accSet = store.mongo().findOne(Query.query(org(c)), Document.class, "acc_settings");
         String base = accSet == null || accSet.getString("baseCurrency") == null ? "INR" : accSet.getString("baseCurrency");
+        boolean stockBacked = l.getString("itemId") != null && o.getString("warehouseId") != null;
         BigDecimal unitCost = bd(l.get("unitPrice"));
-        if (!poCurrency.isEmpty() && !poCurrency.equalsIgnoreCase(base)) {
+        if (stockBacked) {
+            // the units sit in stock at the books' own average cost; the asset takes exactly that cost, so what leaves stock is what is capitalised
+            if (b.get("costPerUnit") != null && !str(b.get("costPerUnit")).isEmpty()) throw OpsException.conflict("COST_FROM_STOCK", "These units come out of stock, so the asset takes the stock cost. Correct the stock cost first if it is wrong.");
+            com.prowosma.backend.inventory.InvStock st = store.mongo().findOne(Query.query(org(c).and("itemId").is(l.getString("itemId")).and("warehouseId").is(o.getString("warehouseId"))), com.prowosma.backend.inventory.InvStock.class);
+            if (st == null || st.getOnHand().compareTo(new BigDecimal(count)) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Those units are no longer in stock, so they cannot be registered.");
+            unitCost = st.getAvgCost();
+        } else if (!poCurrency.isEmpty() && !poCurrency.equalsIgnoreCase(base)) {
             BigDecimal conv = num(b.get("costPerUnit"), "Cost per unit in " + base, 2, true, false);
             if (conv == null) throw OpsException.conflict("CURRENCY_DIFFERS", "This order is in " + poCurrency + " but the books are in " + base + ". Give the cost per unit in " + base + ".");
             unitCost = conv;
@@ -353,7 +365,7 @@ public class AssetLinks {
         String when = o.get("receivedAt") instanceof Date rd ? rd.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate().toString() : LocalDate.now().toString();
         // Procurement receiving put these units into stock; an asset is not stock, so they leave it (refused if they are no longer there)
         boolean tookFromStock = false;
-        if (l.getString("itemId") != null && o.getString("warehouseId") != null) {
+        if (stockBacked) {
             inventory.issue(c, l.getString("itemId"), o.getString("warehouseId"), new BigDecimal(count), number, "Registered as " + count + " asset(s)");
             tookFromStock = true;
         }
@@ -369,7 +381,7 @@ public class AssetLinks {
             tags.add((String) created.get("tag"));
         }
         } catch (RuntimeException e) {
-            if (tookFromStock) inventory.receive(c, l.getString("itemId"), o.getString("warehouseId"), new BigDecimal(count - tags.size()), bd(l.get("unitPrice")), number, "Put back: asset registration failed");
+            if (tookFromStock) inventory.receive(c, l.getString("itemId"), o.getString("warehouseId"), new BigDecimal(count - tags.size()), unitCost, number, "Put back: asset registration failed");
             throw e;
         }
         return Map.of("created", tags.size(), "tags", tags);

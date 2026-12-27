@@ -31,9 +31,17 @@ public class CrmApprovals {
         for (CrmApprovalRequest r : all) {
             boolean involved = r.getSteps().stream().anyMatch(s -> me != null && me.equalsIgnoreCase(s.getApproverEmail()));
             boolean myTurn = "PENDING".equals(r.getStatus()) && r.getCurrentStep() < r.getSteps().size() && me != null && me.equalsIgnoreCase(r.getSteps().get(r.getCurrentStep()).getApproverEmail());
-            if (mine ? myTurn : (admin || involved)) out.add(r);
+            if (mine ? myTurn : (admin || involved)) { r.setRecordName(nameOf(r.getFacts())); out.add(r); }
         }
         return out;
+    }
+
+    static String nameOf(java.util.Map<String, Object> f) {
+        if (f == null) return null;
+        for (String k : new String[]{"displayName", "name", "title", "subject", "companyName", "company"}) if (f.get(k) instanceof String t && !t.isBlank()) return t.length() > 120 ? t.substring(0, 120) : t.trim();
+        String first = f.get("firstName") instanceof String a ? a : "", last = f.get("lastName") instanceof String z ? z : "";
+        String both = (first + " " + last).trim();
+        return both.isEmpty() ? null : both;
     }
 
     public CrmApprovalRequest decide(CrmContext.Ctx ctx, String id, String decision, String comment) {

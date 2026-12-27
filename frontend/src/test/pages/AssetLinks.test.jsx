@@ -67,8 +67,20 @@ describe("Asset links", () => {
     await waitFor(() => expect(api.astDismissDiscovered).toHaveBeenCalledWith("f1"));
   });
 
+  it("asks for a converted cost only when the order is in another currency and the units are not stock", async () => {
+    api.astPurchaseOrder.mockResolvedValue({ number: "PO-2", status: "RECEIVED", supplier: "Dell", currency: "USD", baseCurrency: "INR", total: "10.00", lines: [{ line: 0, fromStock: true, item: "A", quantity: 1, received: 1, registered: 0, unitPrice: "10" }, { line: 1, fromStock: false, item: "B", quantity: 1, received: 1, registered: 0, unitPrice: "10" }], assets: [] });
+    render(<AssetsPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Purchase orders" }));
+    const form = await screen.findByRole("form", { name: "Find purchase order" });
+    fireEvent.change(form.querySelector("input"), { target: { value: "PO-2" } });
+    fireEvent.submit(form);
+    await screen.findByText(/from Dell/);
+    expect(screen.queryByLabelText("Cost per unit in INR for line 0")).toBeNull();
+    expect(screen.getByLabelText("Cost per unit in INR for line 1")).toBeTruthy();
+  });
+
   it("looks up a purchase order and registers received goods, or shows the refusal", async () => {
-    api.astPurchaseOrder.mockResolvedValue({ number: "PO-1", status: "PARTIALLY_RECEIVED", supplier: "Dell", currency: "USD", total: "3000.00", lines: [{ line: 0, item: "Laptop", quantity: 3, received: 2, registered: 0, unitPrice: "1000.00" }], assets: [] });
+    api.astPurchaseOrder.mockResolvedValue({ number: "PO-1", status: "PARTIALLY_RECEIVED", supplier: "Dell", currency: "USD", baseCurrency: "INR", total: "3000.00", lines: [{ line: 0, fromStock: false, item: "Laptop", quantity: 3, received: 2, registered: 0, unitPrice: "1000.00" }], assets: [] });
     api.astRegisterFromPo.mockResolvedValueOnce({ created: 2, tags: ["AST-1", "AST-2"] }).mockRejectedValueOnce({ response: { data: { message: "Only 0 more can be registered from this line." } } });
     render(<AssetsPage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Purchase orders" }));
@@ -77,9 +89,12 @@ describe("Asset links", () => {
     fireEvent.submit(form);
     expect(await screen.findByText(/from Dell/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("How many from line 0"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Useful life in months for line 0"), { target: { value: "36" } });
+    fireEvent.change(screen.getByLabelText("Cost per unit in INR for line 0"), { target: { value: "83000" } });
     fireEvent.click(screen.getByRole("button", { name: "Register as assets" }));
-    await waitFor(() => expect(api.astRegisterFromPo).toHaveBeenCalledWith({ number: "PO-1", line: 0, count: 2 }));
+    await waitFor(() => expect(api.astRegisterFromPo).toHaveBeenCalledWith({ number: "PO-1", line: 0, count: 2, usefulLifeMonths: 36, costPerUnit: "83000" }));
     expect(await screen.findByText(/2 asset\(s\) registered: AST-1, AST-2/)).toBeTruthy();
+    expect(screen.getByLabelText("Cost per unit in INR for line 0").value).toBe("");   // cleared when the order is looked up again
     fireEvent.click(screen.getByRole("button", { name: "Register as assets" }));
     expect(await screen.findByText("Only 0 more can be registered from this line.")).toBeTruthy();
   });

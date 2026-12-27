@@ -109,14 +109,15 @@ export function DiscoveryTab() {
 
 /** Look up a purchase order from Procurement and register the goods that arrived as assets. */
 export function PurchaseOrdersTab() {
-  const [life, setLife] = useState(""), [cost, setCost] = useState(""), [number, setNumber] = useState(""), [po, setPo] = useState(null), [err, setErr] = useState(""), [msg, setMsg] = useState(""), [count, setCount] = useState({});
+  const [life, setLife] = useState({}), [cost, setCost] = useState({}), [number, setNumber] = useState(""), [po, setPo] = useState(null), [err, setErr] = useState(""), [msg, setMsg] = useState(""), [count, setCount] = useState({});
   async function look(n) {
-    setErr(""); setMsg("");
+    setErr(""); setMsg(""); setLife({}); setCost({}); setCount({});
     try { setPo(await api.astPurchaseOrder(n)); } catch (x) { setPo(null); setErr(x?.response?.data?.message || "That order wasn't found."); }
   }
+  const needsCost = (l) => !!po && !l.fromStock && !!po.currency && po.baseCurrency && po.currency.toLowerCase() !== po.baseCurrency.toLowerCase();
   async function register(line) {
     setErr(""); setMsg("");
-    try { const r = await api.astRegisterFromPo({ number: po.number, line: line.line, count: Number(count[line.line] || 1), ...(life ? { usefulLifeMonths: life } : {}), ...(cost ? { costPerUnit: cost } : {}) }); await look(po.number); setMsg(`${r.created} asset(s) registered: ${r.tags.join(", ")}.`); }
+    try { const r = await api.astRegisterFromPo({ number: po.number, line: line.line, count: Number(count[line.line] || 1), ...(life[line.line] ? { usefulLifeMonths: Number(life[line.line]) } : {}), ...(needsCost(line) && cost[line.line] ? { costPerUnit: cost[line.line] } : {}) }); const keep = po.number; await look(keep); setMsg(`${r.created} asset(s) registered: ${r.tags.join(", ")}.`); }
     catch (x) { setErr(x?.response?.data?.message || "Nothing was registered."); }
   }
   return (
@@ -127,15 +128,12 @@ export function PurchaseOrdersTab() {
       </form>
       {err && <p role="alert" className="crm-error">{err}</p>}
       {msg && <p role="status">{msg}</p>}
-      {po && (<>
-        <label>Useful life of what you register (months, so it depreciates)<input type="number" min={1} max={600} value={life} onChange={(e) => setLife(e.target.value)} /></label>
-        {po.currency && <label>Cost per unit in your books' currency (needed if the order is in another currency)<input type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></label>}
-        <p className="muted">Registering takes the units out of stock, because Procurement receiving counted them as stock.</p></>)}
+      {po && <p className="muted">Registering takes the units out of stock, because Procurement receiving counted them as stock; the asset takes the stock cost.</p>}
       {po && (
         <>
           <p><strong>{po.number}</strong> from {po.supplier || "an unknown supplier"}: {po.status.toLowerCase().replace("_", " ")}, total {po.total} {po.currency}</p>
           <Table title="Lines" rows={po.lines} cols={[["line", "Line"], ["item", "Item"], ["quantity", "Ordered"], ["received", "Received"], ["registered", "Registered as assets"], ["unitPrice", "Unit price"]]}
-            actions={(l) => <><input type="number" min={1} max={100} aria-label={`How many from line ${l.line}`} style={{ width: 60 }} value={count[l.line] || 1} onChange={(e) => setCount({ ...count, [l.line]: e.target.value })} />{" "}<button className="btn" type="button" onClick={() => register(l)}>Register as assets</button></>} />
+            actions={(l) => <><input type="number" min={1} max={600} placeholder="Life (months)" aria-label={`Useful life in months for line ${l.line}`} style={{ width: 110 }} value={life[l.line] || ""} onChange={(e) => setLife({ ...life, [l.line]: e.target.value })} />{" "}{needsCost(l) && <><input type="number" min={0} step="0.01" placeholder={`Cost in ${po.baseCurrency}`} aria-label={`Cost per unit in ${po.baseCurrency} for line ${l.line}`} style={{ width: 120 }} value={cost[l.line] || ""} onChange={(e) => setCost({ ...cost, [l.line]: e.target.value })} />{" "}</>}<input type="number" min={1} max={100} aria-label={`How many from line ${l.line}`} style={{ width: 60 }} value={count[l.line] || 1} onChange={(e) => setCount({ ...count, [l.line]: e.target.value })} />{" "}<button className="btn" type="button" onClick={() => register(l)}>Register as assets</button></>} />
           <Table title="Assets bought on this order" rows={po.assets} cols={[["tag", "Tag"], ["name", "Name"], ["status", "Status"], ["purchaseCost", "Cost"]]} />
         </>
       )}

@@ -89,7 +89,9 @@ public class InvPosting {
         String wip = (String) acc.get("wipAccountId");
         java.util.Set<String> moNumbers = new HashSet<>();
         for (Document o : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())), Document.class, MFG_ORDERS)) if (o.getString("number") != null) moNumbers.add(o.getString("number"));
-        BigDecimal wipIn = BigDecimal.ZERO, wipOut = BigDecimal.ZERO;
+        BigDecimal wipIn = BigDecimal.ZERO, wipOut = BigDecimal.ZERO, toAssets = BigDecimal.ZERO;
+        java.util.Set<String> poNumbers = new HashSet<>();
+        for (Document o : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())), Document.class, "prc_orders")) if (o.getString("number") != null) poNumbers.add(o.getString("number"));
         BigDecimal received = BigDecimal.ZERO, issued = BigDecimal.ZERO, gain = BigDecimal.ZERO, loss = BigDecimal.ZERO; int count = 0;
         for (InvMovement m : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("at").gte(from).lt(to)), InvMovement.class)) {
             if (m.getQuantity() == null || m.getUnitCost() == null) continue;
@@ -100,6 +102,9 @@ public class InvPosting {
                 if ("ISSUE".equals(m.getType())) wipIn = wipIn.add(v.negate()); else wipOut = wipOut.add(v);
                 count++; continue;
             }
+            boolean registered = m.getReference() != null && poNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Registered as ") && "ISSUE".equals(m.getType());
+            boolean putBack = m.getReference() != null && poNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Put back: asset registration failed") && "RECEIPT".equals(m.getType());
+            if (registered || putBack) { toAssets = toAssets.add(v.negate()); count++; continue; }   // goods that became fixed assets are capitalised, not sold
             switch (m.getType()) {
                 case "RECEIPT" -> { received = received.add(v); count++; }
                 case "ISSUE" -> { issued = issued.add(v.negate()); count++; }
@@ -118,6 +123,14 @@ public class InvPosting {
         if (wipOut.signum() > 0) { lines.add(new JournalRules.LineIn(stock, wipOut, z, "Finished goods from production")); lines.add(new JournalRules.LineIn(wip, z, wipOut, "Finished goods from production")); }
         if (gain.signum() > 0) { lines.add(new JournalRules.LineIn(stock, gain, z, "Count gain")); lines.add(new JournalRules.LineIn(adj, z, gain, "Count gain")); }
         if (loss.signum() > 0) { lines.add(new JournalRules.LineIn(adj, loss, z, "Count loss")); lines.add(new JournalRules.LineIn(stock, z, loss, "Count loss")); }
+        toAssets = toAssets.setScale(2, RoundingMode.HALF_UP);
+        if (toAssets.signum() != 0) {
+            Document ast = mongo.findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, "ast_settings");
+            String assetCost = ast == null ? null : ast.getString("costAccountId");
+            if (assetCost == null) throw OpsException.conflict("ASSET_COST_ACCOUNT_MISSING", "Goods were registered as assets in " + month + ". Choose the asset cost account under the Depreciation tab first.");
+            if (toAssets.signum() > 0) { lines.add(new JournalRules.LineIn(assetCost, toAssets, z, "Goods registered as assets")); lines.add(new JournalRules.LineIn(stock, z, toAssets, "Goods registered as assets")); }
+            else { lines.add(new JournalRules.LineIn(stock, toAssets.negate(), z, "Registration reversed")); lines.add(new JournalRules.LineIn(assetCost, z, toAssets.negate(), "Registration reversed")); }
+        }
         if (lines.isEmpty()) throw OpsException.conflict("NOTHING_TO_POST", "No stock value moved in " + month + ".");
         try {
             var e = journals.postSystem(accCtx.of(c.email()), "INVENTORY", month.atEndOfMonth().toString(), label, month.toString(), "inv-post:" + recordId, lines);
