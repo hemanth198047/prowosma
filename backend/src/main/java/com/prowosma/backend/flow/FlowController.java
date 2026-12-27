@@ -27,6 +27,7 @@ public class FlowController {
     @PutMapping("/instances/{id}/refs") public Map<String, Object> refs(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.setRefs(ctx(a), id, b); }
     @GetMapping("/instances/{id}/checks") public Map<String, Object> checks(Authentication a, @PathVariable String id) { return svc.checks(ctx(a), id); }
     @PostMapping("/instances/{id}/sync") public Map<String, Object> sync(Authentication a, @PathVariable String id) { return svc.sync(ctx(a), id); }
+    @GetMapping("/records") public List<FlowLinks.Option> records(Authentication a, @RequestParam String kind, @RequestParam(required = false) String q) { return svc.options(ctx(a), kind, q); }
     @PostMapping("/instances/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.cancel(ctx(a), id, s(b, "reason")); }
     @PostMapping("/bridges/order-to-delivery/{orderId}") public Map<String, Object> o2d(Authentication a, @PathVariable String orderId, @RequestBody Map<String, Object> b) { return svc.orderToDelivery(ctx(a), orderId, b); }
     @PostMapping("/bridges/incident-to-bug/{incidentId}") public Map<String, Object> i2b(Authentication a, @PathVariable String incidentId, @RequestBody Map<String, Object> b) { return svc.incidentToBug(ctx(a), incidentId, s(b, "projectId")); }

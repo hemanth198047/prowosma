@@ -48,22 +48,34 @@ public class FlowService {
     }
 
     public List<Map<String, Object>> definitions() {
-        List<Map<String, Object>> out = new ArrayList<>(); for (var e : FLOWS.entrySet()) { List<Map<String, Object>> steps = new ArrayList<>(); for (String[] st : e.getValue()) steps.add(Map.of("name", st[0], "page", st[1], "hasPage", !st[1].isEmpty(), "checked", links.linked(e.getKey(), st[0]))); out.add(Map.of("type", e.getKey(), "steps", steps, "note", "Steps marked checked are proven by a record in another module. The others are ticked by a person.")); } return out;
+        List<Map<String, Object>> out = new ArrayList<>(); for (var e : FLOWS.entrySet()) { List<Map<String, Object>> steps = new ArrayList<>(); for (String[] st : e.getValue()) steps.add(Map.of("name", st[0], "page", st[1].isEmpty() ? links.pageFor(e.getKey(), st[0]) : st[1], "hasPage", !st[1].isEmpty() || !links.pageFor(e.getKey(), st[0]).isEmpty(), "checked", links.linked(e.getKey(), st[0]))); out.add(Map.of("type", e.getKey(), "steps", steps, "note", "Steps marked checked are proven by a record in another module. The others are ticked by a person.")); } return out;
     }
     private static String norm(String a) { return a.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "); }
 
     public Map<String, Object> start(OpsContext.Ctx c, Map<String, Object> b) {
         String type = oneOf(b, "type", FLOWS.keySet(), null), anchor = text(b, "anchor", 100, true); String id = c.org() + ":" + type + ":" + norm(anchor);
-        List<Document> stages = new ArrayList<>(); for (String[] st : FLOWS.get(type)) stages.add(new Document("name", st[0]).append("page", st[1]).append("state", "PENDING"));
+        List<Document> stages = new ArrayList<>(); for (String[] st : FLOWS.get(type)) stages.add(new Document("name", st[0]).append("page", st[1].isEmpty() ? links.pageFor(type, st[0]) : st[1]).append("state", "PENDING"));
         Document d = new Document("_id", id).append("type", type).append("anchor", anchor.trim()).append("title", text(b, "title", 150, false)).append("owner", c.email()).append("status", "ACTIVE").append("stages", stages).append("links", new ArrayList<Document>());
         try { store.insert(c, "fl_instances", d); } catch (DuplicateKeyException e) { throw OpsException.conflict("DUPLICATE_PROCESS", "A " + type.replace('_', ' ').toLowerCase(Locale.ROOT) + " for \"" + anchor.trim() + "\" already exists. Open it instead of starting another.").with("existingId", id); }
         store.audit(c, "flows", "instance", id, "STARTED", type); return OpsStore.view(d);
     }
     public List<Map<String, Object>> list(OpsContext.Ctx c, String type, String status) {
         Criteria cr = null; if (type != null && !type.isBlank()) cr = Criteria.where("type").is(type); if (status != null && !status.isBlank()) cr = (cr == null ? Criteria.where("status") : cr.and("status")).is(status);
-        List<Map<String, Object>> out = new ArrayList<>(); for (Document d : store.list(c, "fl_instances", cr, Sort.by(Sort.Direction.DESC, "createdAt"), 500)) { Map<String, Object> v = OpsStore.view(d); long done = 0; for (Object o : (List<?>) d.get("stages")) if (!"PENDING".equals(((Document) o).getString("state"))) done++; v.put("progress", done + "/" + ((List<?>) d.get("stages")).size()); out.add(v); } return out;
+        List<Map<String, Object>> out = new ArrayList<>(); for (Document d : store.list(c, "fl_instances", cr, Sort.by(Sort.Direction.DESC, "createdAt"), 500)) { Map<String, Object> v = OpsStore.view(redact(c, d)); long done = 0; for (Object o : (List<?>) d.get("stages")) if (!"PENDING".equals(((Document) o).getString("state"))) done++; v.put("progress", done + "/" + ((List<?>) d.get("stages")).size()); out.add(v); } return out;
     }
-    public Map<String, Object> get(OpsContext.Ctx c, String id) { return OpsStore.view(store.get(c, "fl_instances", id, "process")); }
+    /** What is stored about a linked record is shown only to someone who may read that module. */
+    private Document redact(OpsContext.Ctx c, Document d) {
+        Map<FlowLinks.Kind, Boolean> can = new HashMap<>();
+        java.util.function.Predicate<FlowLinks.Kind> ok = k -> can.computeIfAbsent(k, x -> links.canSee(x, c.org(), c.email()));
+        if (d.get("refs") instanceof Document r) { Document keep = new Document(); for (var e : r.entrySet()) { FlowLinks.Kind k = kindOfKey(e.getKey()); if (k != null && ok.test(k)) keep.put(e.getKey(), e.getValue()); } d.put("refs", keep); }
+        if (d.get("stages") instanceof List<?> sts) for (Object o : sts) if (o instanceof Document sg && sg.getString("evidenceKind") != null) { FlowLinks.Kind k; try { k = FlowLinks.Kind.valueOf(sg.getString("evidenceKind")); } catch (IllegalArgumentException e) { k = null; } if (k == null || !ok.test(k)) { sg.remove("evidence"); sg.remove("evidenceRef"); sg.put("evidenceHidden", true); } }
+        return d;
+    }
+    private static FlowLinks.Kind kindOfKey(String key) { for (FlowLinks.Kind k : FlowLinks.Kind.values()) if (k.name().equals(key) || key.equals(keyOf(k))) return k; return null; }
+    private static String keyOf(FlowLinks.Kind k) { return k.key(); }
+
+    public Map<String, Object> get(OpsContext.Ctx c, String id) { return OpsStore.view(redact(c, store.get(c, "fl_instances", id, "process"))); }
+    public List<FlowLinks.Option> options(OpsContext.Ctx c, String kind, String q) { try { return links.options(c.org(), c.email(), FlowLinks.Kind.valueOf(kind.toUpperCase(Locale.ROOT)), q); } catch (IllegalArgumentException e) { throw OpsException.invalid("BAD_KIND", "Choose requisition, application, employee, ticket, quote or contract."); } }
 
     /** Ticks step `index` as done, or skips it with a reason. Steps go in order: the one before must be done or skipped. */
     public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link) { return step(c, id, index, skip, note, link, false); }
@@ -94,7 +106,8 @@ public class FlowService {
     public Map<String, Object> checks(OpsContext.Ctx c, String id) {
         Document d = store.get(c, "fl_instances", id, "process"); Map<String, String> refs = refsOf(d); List<Map<String, Object>> out = new ArrayList<>(); int i = 0;
         for (Object o : (List<?>) d.get("stages")) { Document sg = (Document) o; FlowLinks.Result r = links.check(c.org(), c.email(), d.getString("type"), sg.getString("name"), refs); if (r != null) { Map<String, Object> m = new LinkedHashMap<>(); m.put("index", i); m.put("name", sg.getString("name")); m.put("stepState", sg.getString("state")); m.put("result", r.state()); m.put("detail", r.detail()); m.put("reference", r.reference()); out.add(m); } i++; }
-        return Map.of("refs", refs, "checks", out);
+        Map<String, String> shown = new LinkedHashMap<>(); for (var e : refs.entrySet()) { FlowLinks.Kind k = kindOfKey(e.getKey()); if (k != null && links.canSee(k, c.org(), c.email())) shown.put(e.getKey(), e.getValue()); }
+        return Map.of("refs", shown, "checks", out);
     }
 
     /** Ticks, in order, every next step that is tied to a module and whose record exists. It stops at the first step that is done by hand or isn't proven yet. */
@@ -117,7 +130,7 @@ public class FlowService {
         if (skip && (note == null || note.trim().length() < 5)) throw OpsException.invalid("REASON_REQUIRED", "Say why the step is skipped (5+ characters).");
         if (link != null && !link.isBlank() && !link.startsWith("https://") && !link.startsWith("/")) throw OpsException.invalid("INVALID_LINK", "A link must be https or a page of this product.");
         FlowLinks.Result proof = skip ? null : links.check(c.org(), c.email(), d.getString("type"), ((Document) st.get(index)).getString("name"), refsOf(d)); boolean overridden = false;
-        if (proof != null && !"FOUND".equals(proof.state())) {
+        if (proof != null && !"FOUND".equals(proof.state()) && !"NEEDS_REF".equals(proof.state())) {
             if (!override) throw OpsException.conflict("EVIDENCE_MISSING", "This step is checked against another module: " + proof.detail() + (c.manager() ? " A manager can tick it anyway with a reason." : "")).with("check", proof.state());
             if (!c.manager()) throw OpsException.forbidden("Only a manager can tick a checked step without its record.");
             if (note == null || note.trim().length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Say why the step is ticked without its record (5+ characters).");
@@ -125,7 +138,7 @@ public class FlowService {
         }
         Criteria cr = Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("stages." + index + ".state").is("PENDING"); if (index > 0) cr = cr.and("stages." + (index - 1) + ".state").in("DONE", "SKIPPED");
         Update u = new Update().set("stages." + index + ".state", skip ? "SKIPPED" : "DONE").set("stages." + index + ".by", c.email()).set("stages." + index + ".at", new Date()).set("stages." + index + ".note", note == null ? null : note.trim()).set("stages." + index + ".link", link == null || link.isBlank() ? null : link.trim());
-        if (proof != null) { u.set("stages." + index + ".evidence", overridden ? "Ticked without its record: " + proof.detail() : proof.detail()).set("stages." + index + ".evidenceRef", proof.reference()).set("stages." + index + ".overridden", overridden); if (!overridden) u.set("stages." + index + ".evidenceKey", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).key); }
+        if (proof != null && !"NEEDS_REF".equals(proof.state())) { u.set("stages." + index + ".evidence", overridden ? "Ticked without its record: " + proof.detail() : proof.detail()).set("stages." + index + ".evidenceRef", proof.reference()).set("stages." + index + ".overridden", overridden).set("stages." + index + ".evidenceKind", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).name()); if (!overridden) u.set("stages." + index + ".evidenceKey", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).key); }
         if (store.mongo().updateFirst(Query.query(cr), u, "fl_instances").getModifiedCount() != 1) throw OpsException.conflict("OUT_OF_ORDER", "That step is already done, or the step before it isn't done yet.");
         if (index == st.size() - 1) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "COMPLETE").set("completedAt", new Date()), "fl_instances");
         store.audit(c, "flows", "instance", id, skip ? "SKIPPED" : "DONE", ((Document) st.get(index)).getString("name")); return get(c, id);

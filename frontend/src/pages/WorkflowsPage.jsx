@@ -23,13 +23,20 @@ export default function WorkflowsPage() {
   );
 }
 
-const REF_LABELS = [["requisitionId", "Requisition ID"], ["applicationId", "Application ID"], ["employeeId", "Employee ID"], ["ticketId", "Ticket ID"], ["quoteId", "Quote ID"], ["contractId", "Contract ID"]];
-const RESULT_TEXT = { FOUND: "Found", NOT_FOUND: "Not yet", NEEDS_REF: "Needs a linked record", NO_ACCESS: "No access" };
+const REF_LABELS = [["requisitionId", "Requisition"], ["applicationId", "Application"], ["employeeId", "Employee"], ["ticketId", "Ticket"], ["quoteId", "Quote"], ["contractId", "Contract"]];
+const KIND_OF = { requisitionId: "requisition", applicationId: "application", employeeId: "employee", ticketId: "ticket", quoteId: "quote", contractId: "contract" };
+const RESULT_TEXT = {  FOUND: "Found", NOT_FOUND: "Not yet", NEEDS_REF: "Needs a linked record", NO_ACCESS: "No access" };
 
 /** Records in other modules that prove steps of this process: link them, see what each module says, and tick what is proven. Nothing is created or changed in those modules. */
 function Evidence({ open, setOpen, manager, run, busy }) {
   const [checks, setChecks] = useState(null);
   const [refs, setRefs] = useState({});
+  const [options, setOptions] = useState({});
+  useEffect(() => {
+    let live = true;
+    (async () => { const next = {}; for (const [k] of REF_LABELS) { try { next[k] = await api.flRecords(KIND_OF[k]); } catch (e) { next[k] = null; } } if (live) setOptions(next); })();
+    return () => { live = false; };
+  }, [open.id]);
   const load = async () => { try { const c = await api.flChecks(open.id); setChecks(c); setRefs(c.refs || {}); } catch (e) { setChecks({ checks: [], refs: {} }); } };
   useEffect(() => { load(); }, [open.id, open.stages]);
   if (!checks || checks.checks.length === 0 && Object.keys(checks.refs || {}).length === 0 && !["HIRE_TO_RETIRE", "SUPPORT_TO_RESOLUTION", "LEAD_TO_CASH"].includes(open.type)) return null;
@@ -39,7 +46,7 @@ function Evidence({ open, setOpen, manager, run, busy }) {
       <h4>Linked records</h4>
       <p className="muted">Some steps are proven by a record in another module. Link the record, then tick what the module confirms. This only reads; nothing is created or changed there.</p>
       {open.status === "ACTIVE" && <form onSubmit={async (e) => { e.preventDefault(); const r = await run(() => api.flSetRefs(open.id, refs), "Linked."); if (r) { setOpen(r); load(); } }}>
-        {used.map(([k, l]) => <label key={k}>{l} <input value={refs[k] || ""} onChange={(e) => setRefs({ ...refs, [k]: e.target.value })} /></label>)}
+        {used.map(([k, l]) => <label key={k}>{l} {options[k] === null ? <span className="muted">You can't list these records.</span> : <select value={refs[k] || ""} onChange={(e) => setRefs({ ...refs, [k]: e.target.value })}><option value="">Not linked</option>{(options[k] || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}{refs[k] && !(options[k] || []).some((o) => o.id === refs[k]) && <option value={refs[k]}>Linked record</option>}</select>}</label>)}
         <button className="btn btn-secondary" type="submit" disabled={busy}>Save links</button>
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={async () => { const r = await run(() => api.flSync(open.id), "Checked."); if (r) { setOpen(r.process); load(); } }}>Tick what the modules prove</button>
       </form>}

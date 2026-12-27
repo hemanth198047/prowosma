@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{title}</h1> }));
-const api = vi.hoisted(() => Object.fromEntries(["flMe", "flDefs", "flLimits", "flList", "flStart", "flGet", "flStep", "flCancel", "flBridges", "flSetRefs", "flChecks", "flSync"].map((k) => [k, vi.fn()])));
+const api = vi.hoisted(() => Object.fromEntries(["flMe", "flDefs", "flLimits", "flList", "flStart", "flGet", "flStep", "flCancel", "flBridges", "flRecords", "flSetRefs", "flChecks", "flSync"].map((k) => [k, vi.fn()])));
 vi.mock("../../api/ops", () => api);
 
 import WorkflowsPage from "../../pages/WorkflowsPage";
@@ -18,6 +18,7 @@ beforeEach(() => {
   api.flDefs.mockResolvedValue([{ type: "HIRE_TO_RETIRE", steps: [] }]);
   api.flList.mockResolvedValue([{ id: "p1", type: "HIRE_TO_RETIRE", anchor: "Engineer", status: "ACTIVE", progress: "0/2" }]);
   api.flGet.mockResolvedValue(proc);
+  api.flRecords.mockResolvedValue([{ id: "rq1", label: "Engineer (approved)" }]);
   api.flChecks.mockResolvedValue({ refs: {}, checks: [{ index: 0, name: "Hiring request", stepState: "PENDING", result: "NEEDS_REF", detail: "Link the requisition to check this step." }] });
 });
 const open = async () => { render(<MemoryRouter><WorkflowsPage /></MemoryRouter>); fireEvent.click(await screen.findByRole("button", { name: "Open" })); await screen.findByText("Linked records"); };
@@ -27,7 +28,8 @@ describe("Business workflows: linked records", () => {
     api.flSetRefs.mockResolvedValue(proc);
     await open();
     expect(await screen.findByText("Needs a linked record")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Requisition ID"), { target: { value: "rq1" } });
+    await screen.findAllByRole("option", { name: "Engineer (approved)" });
+    fireEvent.change(screen.getByLabelText("Requisition"), { target: { value: "rq1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save links" }));
     await waitFor(() => expect(api.flSetRefs).toHaveBeenCalledWith("p1", expect.objectContaining({ requisitionId: "rq1" })));
   });

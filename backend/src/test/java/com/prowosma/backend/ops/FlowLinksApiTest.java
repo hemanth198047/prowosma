@@ -1,11 +1,16 @@
 package com.prowosma.backend.ops;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+
+import com.prowosma.backend.crm.model.*;
+import com.prowosma.backend.hr.model.*;
+import com.prowosma.backend.hr.payroll.*;
+import com.prowosma.backend.hr.perf.PerfModels;
+import com.prowosma.backend.hr.recruit.*;
 
 import java.util.List;
 
@@ -21,34 +26,38 @@ class FlowLinksApiTest extends OpsApiTestBase {
         for (var n : mongoTemplate.getDb().listCollectionNames()) if (n.startsWith("fl_")) mongoTemplate.remove(new Query(), n);
         for (String n : COLLECTIONS) mongoTemplate.remove(new Query(), n);
     }
-    private void rec(String coll, String org, String id, Document extra) { Document d = new Document("_id", id).append("organizationId", org); d.putAll(extra); mongoTemplate.insert(d, coll); }
+    /** Records are saved through the real entities with no id set, so they get database-generated ids exactly as in production. */
+    private <T> T save(T entity) { return mongoTemplate.save(entity); }
     private JsonNode start(String type, String anchor) throws Exception { return owner(post(F + "/instances"), "{\"type\":\"" + type + "\",\"anchor\":\"" + anchor + "\"}", 201); }
     private static String names(JsonNode steps) { StringBuilder b = new StringBuilder(); steps.forEach(s -> b.append(s.asText()).append('|')); return b.toString(); }
 
+    String rq, jb, ap, iv, of, e1;
     private void hiringRecords() {
-        rec("rec_requisitions", workspaceId, "rq1", new Document("title", "Engineer").append("status", "APPROVED"));
-        rec("rec_jobs", workspaceId, "j1", new Document("requisitionId", "rq1").append("title", "Engineer").append("status", "OPEN"));
-        rec("rec_applications", workspaceId, "ap1", new Document("jobId", "j1").append("stage", "HIRED"));
-        rec("rec_interviews", workspaceId, "iv1", new Document("applicationId", "ap1").append("round", "Technical").append("status", "SCHEDULED"));
-        rec("rec_offers", workspaceId, "of1", new Document("applicationId", "ap1").append("status", "CONVERTED").append("employeeId", "e1"));
-        rec("hr_employees", workspaceId, "e1", new Document("status", "ACTIVE"));
+        RecRequisition r = new RecRequisition(); r.setOrganizationId(workspaceId); r.setTitle("Engineer"); r.setStatus("APPROVED"); rq = save(r).getId();
+        RecJob j = new RecJob(); j.setOrganizationId(workspaceId); j.setRequisitionId(rq); j.setTitle("Engineer"); j.setStatus("OPEN"); jb = save(j).getId();
+        RecCandidate cd = new RecCandidate(); cd.setOrganizationId(workspaceId); cd.setFirstName("Asha"); cd.setLastName("Rao"); String cid = save(cd).getId();
+        RecApplication a = new RecApplication(); a.setOrganizationId(workspaceId); a.setCandidateId(cid); a.setJobId(jb); a.setStage("HIRED"); ap = save(a).getId();
+        RecInterview i = new RecInterview(); i.setOrganizationId(workspaceId); i.setApplicationId(ap); i.setRound("Technical"); i.setStatus("SCHEDULED"); iv = save(i).getId();
+        HrEmployee e = new HrEmployee(); e.setOrganizationId(workspaceId); e.setFirstName("Asha"); e.setLastName("Rao"); e.setWorkEmail("asha@test.com"); e.setEmployeeNumber("E-1"); e.setStatus("ACTIVE"); e1 = save(e).getId();
+        RecOffer o = new RecOffer(); o.setOrganizationId(workspaceId); o.setApplicationId(ap); o.setStatus("CONVERTED"); o.setEmployeeId(e1); of = save(o).getId();
     }
+    private String refsJson(String... kv) { StringBuilder b = new StringBuilder("{"); for (int i = 0; i < kv.length; i += 2) b.append(i > 0 ? "," : "").append('"').append(kv[i]).append("\":\"").append(kv[i + 1]).append('"'); return b.append('}').toString(); }
 
     @Test void aHiringProcessIsTickedFromTheRecruitmentRecordsAndStopsAtTheFirstStepDoneByHand() throws Exception {
         hiringRecords();
         String id = start("HIRE_TO_RETIRE", "Engineer hire").get("id").asText();
         assertThat(owner(get(F + "/definitions"), null, 200).toString()).contains("\"checked\":true");
         assertThat(owner(get(F + "/instances/" + id + "/checks"), null, 200).get("checks").get(0).get("result").asText()).isEqualTo("NEEDS_REF");
-        assertThat(owner(put(F + "/instances/" + id + "/refs"), "{\"requisitionId\":\"nope\"}", 400).get("code").asText()).isEqualTo("BAD_LINK");
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("requisitionId", "nope"), 400).get("code").asText()).isEqualTo("BAD_LINK");
         assertThat(owner(put(F + "/instances/" + id + "/refs"), "{}", 400).get("code").asText()).isEqualTo("NOTHING_TO_LINK");
-        owner(put(F + "/instances/" + id + "/refs"), "{\"requisitionId\":\"rq1\",\"applicationId\":\"ap1\",\"employeeId\":\"e1\"}", 200);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("requisitionId", rq, "applicationId", ap, "employeeId", e1), 200);
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(names(r.get("ticked"))).isEqualTo("Hiring request|Job posting|Candidate|Interview|Offer|Employee onboarding|");
         assertThat(r.get("stoppedAt").asText()).isEqualTo("Asset assignment");
         assertThat(r.get("reason").asText()).contains("person");
         JsonNode st = owner(get(F + "/instances/" + id), null, 200).get("stages");
         assertThat(st.get(3).get("evidence").asText()).contains("Technical");
-        assertThat(st.get(5).get("evidenceRef").asText()).isEqualTo("e1");
+        assertThat(st.get(5).get("evidenceRef").asText()).isEqualTo(e1);
         assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked")).as("a second sync ticks nothing more").isEmpty();
         assertThat(owner(put(F + "/instances/" + id + "/refs"), "{\"employeeId\":\"\"}", 409).get("code").asText()).as("the record a step relied on can't be swapped").isEqualTo("REF_IN_USE");
     }
@@ -56,63 +65,104 @@ class FlowLinksApiTest extends OpsApiTestBase {
     @Test void aCheckedStepIsRefusedWithoutItsRecordAndOnlyAManagerCanOverrideWithAReason() throws Exception {
         hiringRecords();
         String id = start("HIRE_TO_RETIRE", "Override").get("id").asText();
-        owner(put(F + "/instances/" + id + "/refs"), "{\"requisitionId\":\"rq1\",\"applicationId\":\"ap1\",\"employeeId\":\"e1\"}", 200);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("requisitionId", rq, "applicationId", ap, "employeeId", e1), 200);
         owner(post(F + "/instances/" + id + "/sync"), null, 200);
         for (int i = 6; i <= 8; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);   // asset assignment, training, attendance: by hand
         assertThat(owner(post(F + "/instances/" + id + "/steps/9"), "{}", 409).get("code").asText()).isEqualTo("EVIDENCE_MISSING");
+        // a payslip that belongs to a draft run proves nothing
+        PayrollRun draft = new PayrollRun(); draft.setOrganizationId(workspaceId); draft.setStatus("DRAFT"); draft = save(draft);
+        Payslip slip = new Payslip(); slip.setOrganizationId(workspaceId); slip.setEmployeeId(e1); slip.setRunId(draft.getId()); slip.setMonth("2026-11"); save(slip);
+        assertThat(owner(post(F + "/instances/" + id + "/steps/9"), "{}", 409).get("message").asText()).contains("approved or posted");
         member(post(F + "/instances/" + id + "/steps/9"), "{\"override\":true,\"note\":\"Run happens outside\"}", 403);
         assertThat(owner(post(F + "/instances/" + id + "/steps/9"), "{\"override\":true,\"note\":\"no\"}", 400).get("code").asText()).isEqualTo("REASON_REQUIRED");
         JsonNode done = owner(post(F + "/instances/" + id + "/steps/9"), "{\"override\":true,\"note\":\"Paid by the outsourced bureau\"}", 200);
         assertThat(done.get("stages").get(9).get("overridden").asBoolean()).isTrue();
         assertThat(done.get("stages").get(9).get("evidence").asText()).contains("Ticked without its record");
-        // the record turns up later: the next checked step (performance) needs its own proof, and a skip with a reason is still allowed
-        assertThat(owner(post(F + "/instances/" + id + "/steps/10"), "{}", 409).get("code").asText()).isEqualTo("EVIDENCE_MISSING");
-        rec("pay_slips", workspaceId, "ps1", new Document("employeeId", "e1").append("month", "2026-11"));
-        rec("hr_reviews", workspaceId, "rv1", new Document("employeeId", "e1").append("status", "DRAFT"));
-        assertThat(owner(post(F + "/instances/" + id + "/steps/10"), "{}", 409).get("message").asText()).as("a draft review is not enough").contains("No calibrated review");
-        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is("rv1")), new org.springframework.data.mongodb.core.query.Update().set("status", "SHARED"), "hr_reviews");
+        // performance: a draft review is not enough, a shared one is
+        PerfModels.Review rv = new PerfModels.Review(); rv.setOrganizationId(workspaceId); rv.setEmployeeId(e1); rv.setStatus("PENDING"); rv = save(rv);
+        assertThat(owner(post(F + "/instances/" + id + "/steps/10"), "{}", 409).get("message").asText()).contains("No calibrated review");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(rv.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "SHARED"), PerfModels.Review.class);
         assertThat(owner(post(F + "/instances/" + id + "/steps/10"), "{}", 200).get("stages").get(10).get("evidence").asText()).contains("shared");
+        // promotion: a transfer is not a promotion
+        HrPromotion tr = new HrPromotion(); tr.setOrganizationId(workspaceId); tr.setEmployeeId(e1); tr.setKind("TRANSFER"); tr.setEffectiveDate("2026-12-01"); save(tr);
+        assertThat(owner(post(F + "/instances/" + id + "/steps/11"), "{}", 409).get("code").asText()).isEqualTo("EVIDENCE_MISSING");
     }
 
-    @Test void aSupportProcessFollowsTheTicketAndMixedUpRecordsAreRefused() throws Exception {
-        rec("crm_tickets", workspaceId, "t1", new Document("number", "TK-1").append("status", "OPEN").append("comments", List.of(new Document("internal", true).append("body", "note"))));
-        rec("crm_tickets", otherWorkspaceId, "tx", new Document("number", "TK-9").append("status", "OPEN"));
+    @Test void aProcessWithNothingLinkedStillWorksByHandAsBefore() throws Exception {
+        String id = start("HIRE_TO_RETIRE", "Old style").get("id").asText();
+        for (int i = 0; i < 3; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);
+        assertThat(owner(get(F + "/instances/" + id), null, 200).get("stages").get(2).get("state").asText()).isEqualTo("DONE");
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked")).isEmpty();
+    }
+
+    @Test void aSupportProcessFollowsTheTicketAndAnArchivedOrForeignTicketIsRefused() throws Exception {
+        CrmTicket t = new CrmTicket(); t.setOrganizationId(workspaceId); t.setNumber("TK-1"); t.setSubject("Billing"); t.setStatus("OPEN"); t = save(t);
+        CrmTicket foreign = new CrmTicket(); foreign.setOrganizationId(otherWorkspaceId); foreign.setNumber("TK-9"); foreign = save(foreign);
+        CrmTicket old = new CrmTicket(); old.setOrganizationId(workspaceId); old.setNumber("TK-0"); old.setArchived(true); old = save(old);
         String id = start("SUPPORT_TO_RESOLUTION", "Billing complaint").get("id").asText();
-        assertThat(owner(put(F + "/instances/" + id + "/refs"), "{\"ticketId\":\"tx\"}", 400).get("code").asText()).as("another workspace's ticket").isEqualTo("BAD_LINK");
-        owner(put(F + "/instances/" + id + "/refs"), "{\"ticketId\":\"t1\"}", 200);
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("ticketId", foreign.getId()), 400).get("code").asText()).as("another workspace's ticket").isEqualTo("BAD_LINK");
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("ticketId", old.getId()), 400).get("code").asText()).as("archived").isEqualTo("BAD_LINK");
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("ticketId", t.getId()), 200);
         owner(post(F + "/instances/" + id + "/steps/0"), "{}", 200);                       // Customer issue: by hand
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(names(r.get("ticked"))).isEqualTo("Ticket|");
         assertThat(r.get("reason").asText()).contains("no category");
-        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is("t1")), new org.springframework.data.mongodb.core.query.Update().set("category", "Billing").set("ownerEmail", "agent@test.com"), "crm_tickets");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(t.getId())), new org.springframework.data.mongodb.core.query.Update().set("category", "Billing").set("ownerEmail", "agent@test.com"), CrmTicket.class);
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Classification|Assignment|");
-        // an internal note is not a reply to the customer
-        JsonNode checks = owner(get(F + "/instances/" + id + "/checks"), null, 200).get("checks");
-        boolean sawCommunication = false;
-        for (JsonNode c : checks) if (c.get("name").asText().equals("Customer communication")) { sawCommunication = true; assertThat(c.get("result").asText()).isEqualTo("NOT_FOUND"); }
-        assertThat(sawCommunication).isTrue();
+        // an internal note does not set the first response, so it is not a reply to the customer
+        CrmTicket.Comment note = new CrmTicket.Comment(); note.setBody("internal"); note.setInternal(true); t = mongoTemplate.findById(t.getId(), CrmTicket.class); t.getComments().add(note); save(t);
+        boolean saw = false;
+        for (JsonNode c : owner(get(F + "/instances/" + id + "/checks"), null, 200).get("checks")) if (c.get("name").asText().equals("Customer communication")) { saw = true; assertThat(c.get("result").asText()).isEqualTo("NOT_FOUND"); }
+        assertThat(saw).isTrue();
     }
 
-    @Test void aMemberWithoutAccessToTheModuleCannotLinkOrLearnAnything() throws Exception {
+    @Test void whatWasLinkedAndProvedIsHiddenFromSomeoneWithoutAccessToThatModule() throws Exception {
         hiringRecords();
-        String id = member(post(F + "/instances"), "{\"type\":\"HIRE_TO_RETIRE\",\"anchor\":\"Member started\"}", 201).get("id").asText();
-        member(put(F + "/instances/" + id + "/refs"), "{\"employeeId\":\"e1\"}", 403);
-        assertThat(owner(get(F + "/instances/" + id + "/checks"), null, 200).get("refs").size()).isZero();
-        owner(put(F + "/instances/" + id + "/refs"), "{\"applicationId\":\"ap1\"}", 200);
-        JsonNode memberView = member(get(F + "/instances/" + id + "/checks"), null, 200);
-        for (JsonNode c : memberView.get("checks")) if (c.get("name").asText().equals("Candidate")) assertThat(c.get("result").asText()).isEqualTo("NO_ACCESS");
+        String id = owner(post(F + "/instances"), "{\"type\":\"HIRE_TO_RETIRE\",\"anchor\":\"Visible to all\"}", 201).get("id").asText();
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("requisitionId", rq, "applicationId", ap, "employeeId", e1), 200);
+        owner(post(F + "/instances/" + id + "/sync"), null, 200);
+        JsonNode seen = member(get(F + "/instances/" + id), null, 200);
+        assertThat(seen.toString()).as("no ids, details or names leak").doesNotContain(rq).doesNotContain(e1).doesNotContain(ap).doesNotContain("Technical");
+        assertThat(seen.get("stages").get(3).get("evidenceHidden").asBoolean()).isTrue();
+        assertThat(seen.get("stages").get(3).get("state").asText()).as("the step itself is still visible as done").isEqualTo("DONE");
+        assertThat(member(get(F + "/instances?status=ACTIVE"), null, 200).toString()).doesNotContain(e1).doesNotContain("Technical");
+        JsonNode checks = member(get(F + "/instances/" + id + "/checks"), null, 200);
+        assertThat(checks.get("refs").size()).isZero();
+        for (JsonNode c : checks.get("checks")) { assertThat(c.get("result").asText()).isEqualTo("NO_ACCESS"); assertThat(c.get("detail").asText()).doesNotContain("Technical"); }
         assertThat(member(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked")).isEmpty();
-        as(otherOwnerToken(), otherWorkspaceId, put(F + "/instances/" + id + "/refs"), "{\"applicationId\":\"ap1\"}", 404);
+        member(put(F + "/instances/" + id + "/refs"), refsJson("employeeId", e1), 403);
+        member(get(F + "/records?kind=employee"), null, 403);
+        as(otherOwnerToken(), otherWorkspaceId, get(F + "/instances/" + id), null, 404);
     }
 
-    @Test void aQuoteAndItsContractMustBelongTogether() throws Exception {
-        rec("crm_quotes", workspaceId, "q1", new Document("number", "Q-1").append("status", "ACCEPTED"));
-        rec("crm_quotes", workspaceId, "q2", new Document("number", "Q-2").append("status", "SENT"));
-        rec("crm_contracts", workspaceId, "c1", new Document("number", "C-1").append("status", "ACTIVE").append("quoteId", "q1"));
+    @Test void thePickerListsOnlyRecordsOfThisWorkspaceThatTheCallerMayRead() throws Exception {
+        hiringRecords();
+        HrEmployee other = new HrEmployee(); other.setOrganizationId(otherWorkspaceId); other.setFirstName("Zed"); other.setLastName("Other"); other.setWorkEmail("zed@test.com"); other.setEmployeeNumber("E-9"); save(other);
+        JsonNode emps = owner(get(F + "/records?kind=employee"), null, 200);
+        assertThat(emps.toString()).contains("Asha Rao").doesNotContain("Zed");
+        assertThat(owner(get(F + "/records?kind=application&q=asha"), null, 200).get(0).get("label").asText()).contains("Asha Rao for Engineer");
+        assertThat(owner(get(F + "/records?kind=employee&q=nobody"), null, 200)).isEmpty();
+        owner(get(F + "/records?kind=bogus"), null, 400);
+    }
+
+    @Test void anApplicationAndEmployeeMustBeTheSamePerson() throws Exception {
+        hiringRecords();
+        HrEmployee other = new HrEmployee(); other.setOrganizationId(workspaceId); other.setFirstName("Someone"); other.setLastName("Else"); other.setWorkEmail("else@test.com"); other.setEmployeeNumber("E-2"); other.setStatus("ACTIVE"); other = save(other);
+        String id = start("HIRE_TO_RETIRE", "Mixed").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("applicationId", ap, "employeeId", other.getId()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("applicationId", ap, "employeeId", e1), 200);
+    }
+
+    @Test void aQuoteAndItsContractMustBelongTogetherAndSigningIsReportedHonestly() throws Exception {
+        CrmQuote q1 = new CrmQuote(); q1.setOrganizationId(workspaceId); q1.setNumber("Q-1"); q1.setStatus("ACCEPTED"); q1 = save(q1);
+        CrmQuote q2 = new CrmQuote(); q2.setOrganizationId(workspaceId); q2.setNumber("Q-2"); q2.setStatus("SENT"); q2 = save(q2);
+        CrmContract c1 = new CrmContract(); c1.setOrganizationId(workspaceId); c1.setNumber("C-1"); c1.setStatus("ACTIVE"); c1.setQuoteId(q1.getId()); c1 = save(c1);
         String id = start("LEAD_TO_CASH", "Acme").get("id").asText();
-        assertThat(owner(put(F + "/instances/" + id + "/refs"), "{\"quoteId\":\"q2\",\"contractId\":\"c1\"}", 400).get("code").asText()).isEqualTo("BAD_LINK");
-        owner(put(F + "/instances/" + id + "/refs"), "{\"quoteId\":\"q1\",\"contractId\":\"c1\"}", 200);
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("quoteId", q2.getId(), "contractId", c1.getId()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("quoteId", q1.getId(), "contractId", c1.getId()), 200);
         for (int i = 0; i < 4; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);   // lead to quotation by hand
-        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Customer acceptance|Contract|");
+        JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
+        assertThat(names(r.get("ticked"))).isEqualTo("Customer acceptance|Contract|");
+        assertThat(r.get("process").get("stages").get(5).get("evidence").asText()).contains("signing is not checked");
     }
 }

@@ -23,7 +23,7 @@ import java.util.*;
 public class FlowLinks {
     public enum Kind { REQUISITION("requisitionId", "rec_requisitions", "HR"), APPLICATION("applicationId", "rec_applications", "HR"), EMPLOYEE("employeeId", "hr_employees", "HR"),
         TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT");
-        final String key, collection, module;
+        final String key, collection, module; public String key() { return key; }
         Kind(String key, String collection, String module) { this.key = key; this.collection = collection; this.module = module; }
     }
     public static final Set<String> REF_KEYS = new LinkedHashSet<>(); static { for (Kind k : Kind.values()) REF_KEYS.add(k.key); }
@@ -47,7 +47,8 @@ public class FlowLinks {
     /** A reference is looked up by id, so it needs the right to read every record of that kind, not only one's own. */
     private static boolean reachesAll(CrmContext.Ctx c, CrmObject o) { return c.can(o, CrmAction.READ) && c.scope(o, CrmAction.READ) == com.prowosma.backend.crm.core.CrmScope.ALL; }
     private Document one(String org, String collection, Criteria extra) { return mongo.findOne(Query.query(Criteria.where("organizationId").is(org).andOperator(extra)), Document.class, collection); }
-    private Document byId(String org, Kind k, String id) { return id == null ? null : one(org, k.collection, Criteria.where("_id").is(id)); }
+    private Document byId(String org, Kind k, String id) { return id == null ? null : one(org, k.collection, k.module.startsWith("CRM") ? new Criteria().andOperator(Criteria.where("_id").is(id), Criteria.where("archived").ne(true)) : Criteria.where("_id").is(id)); }
+    private static String idOf(Document d) { return d == null || d.get("_id") == null ? null : String.valueOf(d.get("_id")); }
 
     /** Every reference must name a record of this workspace, and the ones that belong together must agree. Returns the cleaned references. */
     public Map<String, String> validate(String org, String email, Map<String, Object> in) {
@@ -63,6 +64,31 @@ public class FlowLinks {
         if (out.containsKey("applicationId") && out.containsKey("requisitionId")) {
             Document app = byId(org, Kind.APPLICATION, out.get("applicationId")); Document job = app == null ? null : one(org, "rec_jobs", Criteria.where("_id").is(app.getString("jobId")));
             if (job == null || !out.get("requisitionId").equals(job.getString("requisitionId"))) throw com.prowosma.backend.ops.OpsException.invalid("BAD_LINK", "That application is not for a job opened from that requisition.");
+        }
+        if (out.containsKey("applicationId") && out.containsKey("employeeId") && one(org, "rec_offers", Criteria.where("applicationId").is(out.get("applicationId")).and("employeeId").is(out.get("employeeId"))) == null)
+            throw com.prowosma.backend.ops.OpsException.invalid("BAD_LINK", "That employee was not hired from that application.");
+        return out;
+    }
+
+    // ── what the other modules can show to this person ──
+    public record Option(String id, String label) { }
+    /** A short list of records a person may link, for a picker. Only for a kind the person may read. */
+    public List<Option> options(String org, String email, Kind k, String q) {
+        if (!canSee(k, org, email)) throw com.prowosma.backend.ops.OpsException.forbidden("You don't have access to that module.");
+        String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT); List<Option> out = new ArrayList<>();
+        Criteria c = Criteria.where("organizationId").is(org); if (k.module.startsWith("CRM")) c = c.and("archived").ne(true);
+        for (Document d : mongo.find(Query.query(c).limit(400), Document.class, k.collection)) {
+            String label;
+            switch (k) {
+                case REQUISITION: label = d.getString("title") + " (" + low(d.getString("status")) + ")"; break;
+                case EMPLOYEE: label = ((d.getString("firstName") == null ? "" : d.getString("firstName")) + " " + (d.getString("lastName") == null ? "" : d.getString("lastName"))).trim() + (d.getString("employeeNumber") == null ? "" : " (" + d.getString("employeeNumber") + ")"); break;
+                case APPLICATION: { Document cand = one(org, "rec_candidates", Criteria.where("_id").is(d.get("candidateId"))); Document job = one(org, "rec_jobs", Criteria.where("_id").is(d.get("jobId")));
+                    label = (cand == null ? "Candidate" : ((cand.getString("firstName") == null ? "" : cand.getString("firstName")) + " " + (cand.getString("lastName") == null ? "" : cand.getString("lastName"))).trim()) + " for " + (job == null ? "a job" : job.getString("title")) + " (" + low(d.getString("stage")) + ")"; break; }
+                case TICKET: label = d.getString("number") + " " + d.getString("subject"); break;
+                default: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title"));
+            }
+            if (needle.isEmpty() || label.toLowerCase(Locale.ROOT).contains(needle)) out.add(new Option(idOf(d), label.trim()));
+            if (out.size() >= 25) break;
         }
         return out;
     }
@@ -80,6 +106,19 @@ public class FlowLinks {
             default: return null;
         }
     }
+    /** The page where a checked step is done, when there is one. */
+    public String pageFor(String type, String step) {
+        switch (key(type, step)) {
+            case "HIRE_TO_RETIRE|Hiring request": case "HIRE_TO_RETIRE|Job posting": case "HIRE_TO_RETIRE|Candidate": case "HIRE_TO_RETIRE|Offer": return "/hr/recruiting";
+            case "HIRE_TO_RETIRE|Interview": return "/hr/interviews";
+            case "HIRE_TO_RETIRE|Payroll": case "HIRE_TO_RETIRE|Final settlement": return "/hr/payroll";
+            case "HIRE_TO_RETIRE|Performance": return "/hr/performance";
+            case "HIRE_TO_RETIRE|Promotion": return "/hr/people";
+            case "SUPPORT_TO_RESOLUTION|Ticket": case "SUPPORT_TO_RESOLUTION|Classification": case "SUPPORT_TO_RESOLUTION|Assignment": case "SUPPORT_TO_RESOLUTION|Customer communication": case "SUPPORT_TO_RESOLUTION|Feedback": return "/crm/desk";
+            case "LEAD_TO_CASH|Contract": return "/crm/contract-docs";
+            default: return "";
+        }
+    }
     public boolean linked(String type, String step) { return needed(type, step) != null; }
 
     public Result check(String org, String email, String type, String step, Map<String, String> refs) {
@@ -91,22 +130,30 @@ public class FlowLinks {
         String s = d.getString("status");
         switch (key(type, step)) {
             case "HIRE_TO_RETIRE|Hiring request": return "APPROVED".equals(s) ? found("Requisition approved", id) : notYet("The requisition is " + low(s) + ", not approved", id);
-            case "HIRE_TO_RETIRE|Job posting": { Document j = one(org, "rec_jobs", Criteria.where("requisitionId").is(id)); return j == null ? notYet("No job has been posted from this requisition", id) : found("Job \"" + j.getString("title") + "\" (" + low(j.getString("status")) + ")", j.getString("_id")); }
-            case "HIRE_TO_RETIRE|Candidate": return found("Application at stage " + low(s), id);
-            case "HIRE_TO_RETIRE|Interview": { Document i = one(org, "rec_interviews", Criteria.where("applicationId").is(id).and("status").ne("CANCELLED")); return i == null ? notYet("No interview is scheduled for this application", id) : found("Interview \"" + i.getString("round") + "\" (" + low(i.getString("status")) + ")", i.getString("_id")); }
-            case "HIRE_TO_RETIRE|Offer": { Document o = one(org, "rec_offers", Criteria.where("applicationId").is(id).and("status").in("ACCEPTED", "CONVERTED")); return o == null ? notYet("No accepted offer for this application", id) : found("Offer " + low(o.getString("status")), o.getString("_id")); }
+            case "HIRE_TO_RETIRE|Job posting": { Document j = one(org, "rec_jobs", Criteria.where("requisitionId").is(id)); return j == null ? notYet("No job has been posted from this requisition", id) : found("Job \"" + j.getString("title") + "\" (" + low(j.getString("status")) + ")", idOf(j)); }
+            case "HIRE_TO_RETIRE|Candidate": return found("Application at stage " + low(d.getString("stage")), id);
+            case "HIRE_TO_RETIRE|Interview": { Document i = one(org, "rec_interviews", Criteria.where("applicationId").is(id).and("status").ne("CANCELLED")); return i == null ? notYet("No interview is scheduled for this application", id) : found("Interview \"" + i.getString("round") + "\" (" + low(i.getString("status")) + ")", idOf(i)); }
+            case "HIRE_TO_RETIRE|Offer": { Document o = one(org, "rec_offers", Criteria.where("applicationId").is(id).and("status").in("ACCEPTED", "CONVERTED")); return o == null ? notYet("No accepted offer for this application", id) : found("Offer " + low(o.getString("status")), idOf(o)); }
             case "HIRE_TO_RETIRE|Employee onboarding": return "TERMINATED".equals(s) ? notYet("The employee record is terminated", id) : found("Employee record exists (" + low(s) + ")", id);
-            case "HIRE_TO_RETIRE|Payroll": { Document p = one(org, "pay_slips", Criteria.where("employeeId").is(id)); return p == null ? notYet("No payslip has been produced for this employee", id) : found("Payslip for " + p.getString("month"), p.getString("_id")); }
-            case "HIRE_TO_RETIRE|Performance": { Document r = one(org, "hr_reviews", Criteria.where("employeeId").is(id).and("status").in("CALIBRATED", "SHARED", "ACKNOWLEDGED")); return r == null ? notYet("No calibrated review for this employee", id) : found("Review " + low(r.getString("status")), r.getString("_id")); }
-            case "HIRE_TO_RETIRE|Promotion": { Document p = one(org, "hr_promotions", Criteria.where("employeeId").is(id)); return p == null ? notYet("No promotion or change is recorded for this employee", id) : found("Recorded effective " + p.getString("effectiveDate"), p.getString("_id")); }
-            case "HIRE_TO_RETIRE|Final settlement": { Document p = one(org, "pay_settlements", Criteria.where("employeeId").is(id).and("status").ne("APPLYING")); return p == null ? notYet("No completed final settlement for this employee", id) : found("Settlement " + low(p.getString("status")), p.getString("_id")); }
+            case "HIRE_TO_RETIRE|Payroll": {
+                for (Document p : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("employeeId").is(id)), Document.class, "pay_slips")) {
+                    Document run = one(org, "pay_runs", Criteria.where("_id").is(p.get("runId")).and("status").in("APPROVED", "POSTED"));
+                    if (run != null) return found("Payslip for " + p.getString("month") + " in an " + low(run.getString("status")) + " run", idOf(p));
+                }
+                return notYet("No payslip in an approved or posted payroll run for this employee", id); }
+            case "HIRE_TO_RETIRE|Performance": { Document r = one(org, "hr_reviews", Criteria.where("employeeId").is(id).and("status").in("CALIBRATED", "SHARED", "ACKNOWLEDGED")); return r == null ? notYet("No calibrated review for this employee", id) : found("Review " + low(r.getString("status")), idOf(r)); }
+            case "HIRE_TO_RETIRE|Promotion": { Document p = one(org, "hr_promotions", Criteria.where("employeeId").is(id).and("kind").is("PROMOTION")); return p == null ? notYet("No promotion is recorded for this employee", id) : found("Promotion effective " + p.getString("effectiveDate"), idOf(p)); }
+            case "HIRE_TO_RETIRE|Final settlement": { Document p = one(org, "pay_settlements", Criteria.where("employeeId").is(id).and("status").is("APPLIED")); return p == null ? notYet("No applied final settlement for this employee", id) : found("Settlement applied for " + p.getString("targetMonth"), idOf(p)); }
             case "SUPPORT_TO_RESOLUTION|Ticket": return found("Ticket " + d.getString("number") + " (" + low(s) + ")", id);
             case "SUPPORT_TO_RESOLUTION|Classification": return blank(d.getString("category")) ? notYet("The ticket has no category", id) : found("Category " + d.getString("category"), id);
             case "SUPPORT_TO_RESOLUTION|Assignment": return blank(d.getString("ownerEmail")) ? notYet("The ticket has no owner", id) : found("Owned by " + d.getString("ownerEmail"), id);
-            case "SUPPORT_TO_RESOLUTION|Customer communication": { boolean reply = false; for (Object o : d.getList("comments", Object.class, List.of())) if (o instanceof Document c && !Boolean.TRUE.equals(c.getBoolean("internal"))) reply = true; return reply ? found("A reply to the customer is on the ticket", id) : notYet("No reply to the customer is on the ticket", id); }
+            case "SUPPORT_TO_RESOLUTION|Customer communication": return d.get("firstResponseAt") != null ? found("The first reply to the customer was sent", id) : notYet("No reply to the customer is on the ticket", id);
             case "SUPPORT_TO_RESOLUTION|Feedback": return d.get("csatScore") == null ? notYet("The customer hasn't rated this ticket", id) : found("Customer rating " + d.get("csatScore"), id);
             case "LEAD_TO_CASH|Customer acceptance": return "ACCEPTED".equals(s) ? found("Quote " + d.getString("number") + " accepted", id) : notYet("Quote " + d.getString("number") + " is " + low(s), id);
-            case "LEAD_TO_CASH|Contract": return "ACTIVE".equals(s) ? found("Contract " + d.getString("number") + " is active", id) : notYet("Contract " + d.getString("number") + " is " + low(s), id);
+            case "LEAD_TO_CASH|Contract": {
+                if (!"ACTIVE".equals(s)) return notYet("Contract " + d.getString("number") + " is " + low(s), id);
+                Document doc = one(org, "crm_contract_docs", Criteria.where("contractId").is(id).and("status").is("SIGNED"));
+                return found("Contract " + d.getString("number") + " is active" + (doc != null ? "; signed document " + doc.getString("number") : "; no signed contract document is linked, so signing is not checked"), id); }
             default: return null;
         }
     }
