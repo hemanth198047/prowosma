@@ -33,7 +33,7 @@ export default function ProcurementPage() {
   const iname = (id) => items.find((i) => i.id === id)?.name || id;
   return (
     <div className="acc-page">
-      <PageHeader title="Procurement" description="Suppliers and purchase orders. Receiving goods adds stock to inventory at the order price. Invoices, matching and payments aren't built yet." />
+      <PageHeader title="Procurement" description="Suppliers and purchase orders. Receiving goods adds stock to inventory at the order price. Supplier bills, the three-way match, tolerance and recording payments are under each received order. Requisitions, bidding and supplier portals aren't built." />
       {me.manager && <>
         <form className="crm-panel acc-form-grid" aria-label="New supplier" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveSupplier(null, sup), "Supplier added. Approve it before ordering.")) setSup({ code: "", name: "", email: "", paymentTerms: "" }); }}>
           <label>Code<input required value={sup.code} onChange={(e) => setSup({ ...sup, code: e.target.value })} /></label>

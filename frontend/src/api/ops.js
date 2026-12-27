@@ -34,6 +34,12 @@ export const poAction = (id, action, body) => client.post(`/procurement/orders/$
 export const getOrderReceipts = (id) => client.get(`/procurement/orders/${id}/receipts`).then(unwrap);
 export const draftBillFromReceipt = (id, body) => client.post(`/procurement/receipts/${id}/draft-bill`, body).then(unwrap);
 export const getOrderMatch = (id) => client.get(`/procurement/orders/${id}/match`).then(unwrap);
+export const getPrcSettings = () => client.get("/procurement/settings").then(unwrap);
+export const savePrcSettings = (body) => client.put("/procurement/settings", body).then(unwrap);
+export const payOrderBill = (id, body) => client.post(`/procurement/orders/${id}/pay`, body).then(unwrap);
+export const getOrderPayments = (id) => client.get(`/procurement/orders/${id}/payments`).then(unwrap);
+export const attachReceiptInvoice = (id, file) => { const f = new FormData(); f.append("file", file); return client.post(`/procurement/receipts/${id}/invoice`, f).then(unwrap); };
+export const downloadReceiptInvoice = (id) => client.get(`/procurement/receipts/${id}/invoice`, { responseType: "blob" }).then(unwrap);
 export const getSupplierPerformance = () => client.get("/procurement/supplier-performance").then(unwrap);
 
 // Files

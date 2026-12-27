@@ -23,6 +23,8 @@ public class PrcReceipt {
     private java.time.Instant at;
     /** The draft supplier bill made from this receipt (set once; "PENDING" while it is being made). */
     private String billId;
+    /** The supplier's own invoice file: name, size, who and when, and the private storage name (never shown). */
+    private java.util.Map<String, Object> invoiceFile;
 
     @Data
     public static class Line {

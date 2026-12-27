@@ -36,5 +36,15 @@ public class ProcurementController {
     @GetMapping("/orders/{id}/receipts") public List<Map<String, Object>> receipts(Authentication a, @PathVariable String id) { return billing.receipts(ctx(a), id); }
     @PostMapping("/receipts/{id}/draft-bill") public Map<String, Object> draftBill(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return billing.draftBill(ctx(a), id, b); }
     @GetMapping("/orders/{id}/match") public Map<String, Object> match(Authentication a, @PathVariable String id) { return billing.match(ctx(a), id); }
+    @GetMapping("/settings") public Map<String, Object> settings(Authentication a) { return billing.settings(ctx(a)); }
+    @PutMapping("/settings") public Map<String, Object> saveSettings(Authentication a, @RequestBody Map<String, Object> b) { return billing.saveSettings(ctx(a), b); }
+    @PostMapping("/orders/{id}/pay") public Map<String, Object> pay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return billing.pay(ctx(a), id, b); }
+    @GetMapping("/orders/{id}/payments") public List<Map<String, Object>> payments(Authentication a, @PathVariable String id) { return billing.payments(ctx(a), id); }
+    @PostMapping(value = "/receipts/{id}/invoice", consumes = "multipart/form-data") public Map<String, Object> attachInvoice(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) { return billing.attachInvoice(ctx(a), id, file); }
+    @GetMapping("/receipts/{id}/invoice") public ResponseEntity<org.springframework.core.io.InputStreamResource> invoice(Authentication a, @PathVariable String id) {
+        PrcBilling.InvoiceFile f = billing.invoice(ctx(a), id);
+        String safe = f.name().replaceAll("[^A-Za-z0-9._ -]", "_");
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).body(new org.springframework.core.io.InputStreamResource(f.stream()));
+    }
     @GetMapping("/supplier-performance") public List<Map<String, Object>> performance(Authentication a) { return prc.performance(ctx(a)); }
 }

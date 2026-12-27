@@ -1748,11 +1748,11 @@
       "name": "Suppliers, purchase orders with separate approver, goods receipts into inventory, delivery record",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "PrcBillingApiTest (2) and OrderBilling.test.jsx (2) passed 2026-12-24 against in-memory Mongo; never viewed in a browser",
+      "evidence": "PrcBillingApiTest (2), PrcPaymentsAndToleranceApiTest (4) and OrderBilling.test.jsx (3) passed 2026-12-27 against in-memory Mongo; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Supplier bills from receipts added 2026-12-24 (PrcBilling): a manager makes one DRAFT supplier bill per goods receipt in Accounting (vendor and booking account chosen by the person; nothing is posted; refuses a currency other than the books' and a missing vendor/account) and can check ordered / received / billed per item (issues: not billed, part billed, billed more than received, price differs). The match reads the bills' lines by their \"SKU - name\" description, so a renamed line shows as unmatched; bills not made from a receipt are not counted. No supplier-invoice upload, no automatic matching tolerance, bidding, requisitions with budgets or payments from Procurement. Goods receipt does not post a stock journal."
+      "limitations": "Supplier bills from receipts (2026-12-24): a manager makes one DRAFT supplier bill per goods receipt in Accounting and checks ordered / received / billed per item. Added 2026-12-27: matching tolerance (price and quantity, 0-20%, one setting for the workspace, manager only); paying a bill from the order through Accounting (idempotent by client key, needs the order matched or a kept override reason, bill must come from this order's receipts, records the payment in the books only: no money is sent and no bank file is made); supplier invoice file (pdf/png/jpg, up to 10 MB) attached to a receipt and downloadable. The match reads bills' lines by their SKU - name description, so a renamed line shows as unmatched; bills not made from a receipt are not counted. Tolerance is workspace-wide, not per supplier or per item. NOT BUILT: requisitions with budget check against Planning and approval, bidding/RFQ and supplier quotes comparison, supplier portal, automatic stock journal on goods receipt."
     },
     {
       "id": "DOC-010",
