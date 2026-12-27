@@ -180,4 +180,5 @@ When goods on an order in another currency are received, Procurement puts them i
 Expense read from the posted ledger includes depreciation and other non-cash charges, and the rolling forecast treats expense as cash; planned capital spend is still deducted in months that use actuals. Cash and runway in a forecast that uses ledger actuals are therefore approximate. Not fixed.
 
 ## KI-120 Pay calendars: limits (2026-12-27)
+Reviewed by the advisor twice; the second review's money bugs were fixed (see DECISIONS). Still open: the second review is not repeated after the rework until the advisor signs off on the final code.
 Weekly and fortnightly runs are refused while statutory deductions are on; arrears are refused for people on another calendar; a whole monthly loan instalment is taken from the month's last weekly or fortnightly run; the unpaid-days screen shows a month-wide locked flag; the analytics biggest-changes list uses the default calendar only. Nothing was viewed in a browser. Not fixed.

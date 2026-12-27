@@ -124,7 +124,8 @@ public class HrAttendanceLopService {
         if (days.signum() < 0 || days.compareTo(BigDecimal.valueOf(m.lengthOfMonth())) > 0 || days.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0) throw HrException.invalid("INVALID_DAYS", "Unpaid days are in steps of half a day, from 0 to the days in the month.");
         String reason = b.get("reason") == null ? "" : String.valueOf(b.get("reason")).trim();
         if (days.signum() > 0 && (reason.isEmpty() || reason.length() > 300)) throw HrException.invalid("INVALID_REASON", "Say why, in at most 300 characters.");
-        if (calendars.monthOrLaterClosed(c.org(), e.getId(), m)) throw HrException.conflict("PAYROLL_APPROVED", "Payroll for " + m + " or a later month is approved, so unpaid days can't change.");
+        if (days.signum() > 0 && calendars.onNonMonthlyCalendar(c.org(), e.getId(), m.atDay(1), m.atEndOfMonth())) throw HrException.conflict("UNPAID_DAYS_PERIOD", "This person is paid weekly or fortnightly, and unpaid days from attendance are a count for the whole month that can't be taken off one period. Record the absence as unpaid leave (which is by date), or pay them monthly.");
+        if (calendars.monthOrLaterClosed(c.org(), e.getId(), m, true)) throw HrException.conflict("PAYROLL_APPROVED", "Payroll for " + m + " or a later month is approved, so unpaid days can't change.");
         String id = c.org() + ":" + e.getId() + ":" + m;
         // a zero is kept (not deleted) so payroll can tell that a calculated run predates the change
         HrAttendanceLop l = new HrAttendanceLop();

@@ -98,16 +98,81 @@ public class PayCalendars {
         return m == null || m.getCalendarId() == null ? null : byId(org, m.getCalendarId());
     }
 
-    /** True when the person is paid on a calendar other than the default on any day from..to. */
-    public boolean onOtherCalendar(String org, String employeeId, LocalDate from, LocalDate to) {
-        Map<String, List<PayCalendarMember>> ms = new HashMap<>();
-        ms.put(employeeId, mongo.find(Query.query(org(org).and("employeeId").is(employeeId)).with(Sort.by("effectiveFrom")), PayCalendarMember.class));
-        if (calendarIdOn(ms, employeeId, from) != null) return true;
-        for (PayCalendarMember x : ms.get(employeeId)) if (x.getCalendarId() != null && x.getEffectiveFrom().compareTo(from.toString()) > 0 && x.getEffectiveFrom().compareTo(to.toString()) <= 0) return true;
+    /** A stretch of days a person is paid on one calendar (null = default). The last window is open-ended. */
+    public record Win(String calendarId, LocalDate from, LocalDate to) {
+        boolean covers(LocalDate d) { return !d.isBefore(from) && !d.isAfter(to); }
+    }
+    static final LocalDate BEGIN = LocalDate.of(1900, 1, 1), FOREVER = LocalDate.of(9999, 12, 31);
+
+    /** Everything a person's calendar history says, as consecutive windows covering all time. */
+    public static List<Win> windows(Map<String, List<PayCalendarMember>> ms, String employeeId) {
+        List<PayCalendarMember> rows = ms.getOrDefault(employeeId, List.of());
+        List<Win> out = new ArrayList<>();
+        if (rows.isEmpty()) { out.add(new Win(null, BEGIN, FOREVER)); return out; }
+        out.add(new Win(null, BEGIN, LocalDate.parse(rows.get(0).getEffectiveFrom()).minusDays(1)));
+        for (int i = 0; i < rows.size(); i++) out.add(new Win(rows.get(i).getCalendarId(), LocalDate.parse(rows.get(i).getEffectiveFrom()), i + 1 < rows.size() ? LocalDate.parse(rows.get(i + 1).getEffectiveFrom()).minusDays(1) : FOREVER));
+        return out;
+    }
+
+    /** Whether the person is paid on this calendar (null = default) on that day. */
+    public static boolean onCalendar(List<Win> ws, String calendarId, LocalDate d) {
+        for (Win w : ws) if (w.covers(d) && Objects.equals(w.calendarId(), calendarId)) return true;
         return false;
     }
 
-    /** Whether a period of a calendar (or the default) already holds an approved or posted run: a person's membership can't change under it. */
+    /** True when the person is paid on this calendar on any day of the period. */
+    public static boolean overlaps(List<Win> ws, String calendarId, Period p) {
+        for (Win w : ws) if (Objects.equals(w.calendarId(), calendarId) && !w.from().isAfter(p.end()) && !w.to().isBefore(p.start())) return true;
+        return false;
+    }
+
+    /**
+     * The one period that takes this person's month-based inputs (one-offs, overtime, loan instalments, claims, benefits) for a month: of the periods that end in the month and overlap a stretch they are paid
+     * on a calendar, the one that ends last. Null when no period ends in the month inside such a stretch (for example someone who joins a weekly calendar in the last days of it).
+     */
+    public Period inputPeriod(List<Win> ws, Map<String, PayCalendar> byId, YearMonth ym) {
+        Period best = null;
+        LocalDate first = ym.atDay(1), last = ym.atEndOfMonth();
+        for (Win w : ws) {
+            if (w.from().isAfter(last) || w.to().isBefore(first)) continue;
+            PayCalendar cal = w.calendarId() == null ? null : byId.get(w.calendarId());
+            if (w.calendarId() != null && cal == null) continue;
+            LocalDate hi = w.to().isBefore(last) ? w.to() : last, lo = w.from().isAfter(first) ? w.from() : first;
+            Period p = periodContaining(cal, hi);
+            if (!p.month().equals(ym)) p = periodContaining(cal, p.start().minusDays(1));
+            if (p.month().equals(ym) && !p.end().isBefore(lo) && (best == null || p.end().isAfter(best.end()))) best = p;
+        }
+        return best;
+    }
+
+    public Map<String, PayCalendar> calendarsById(String org) {
+        Map<String, PayCalendar> m = new HashMap<>();
+        for (PayCalendar c : mongo.find(Query.query(org(org)), PayCalendar.class)) m.put(c.getId(), c);
+        return m;
+    }
+
+    private List<Win> windowsOf(String org, String employeeId) {
+        Map<String, List<PayCalendarMember>> ms = new HashMap<>();
+        ms.put(employeeId, mongo.find(Query.query(org(org).and("employeeId").is(employeeId)).with(Sort.by("effectiveFrom")), PayCalendarMember.class));
+        return windows(ms, employeeId);
+    }
+
+    public Period inputPeriodOf(String org, String employeeId, YearMonth ym) { return inputPeriod(windowsOf(org, employeeId), calendarsById(org), ym); }
+
+    /** True when the person is paid on a calendar other than the default on any day from..to. */
+    public boolean onOtherCalendar(String org, String employeeId, LocalDate from, LocalDate to) {
+        for (Win w : windowsOf(org, employeeId)) if (w.calendarId() != null && !w.from().isAfter(to) && !w.to().isBefore(from)) return true;
+        return false;
+    }
+
+    /** True when the person is paid weekly or fortnightly on any day from..to. */
+    public boolean onNonMonthlyCalendar(String org, String employeeId, LocalDate from, LocalDate to) {
+        Map<String, PayCalendar> cals = calendarsById(org);
+        for (Win w : windowsOf(org, employeeId)) if (w.calendarId() != null && !w.from().isAfter(to) && !w.to().isBefore(from) && cals.get(w.calendarId()) != null && !"MONTHLY".equals(cals.get(w.calendarId()).getFrequency())) return true;
+        return false;
+    }
+
+    /** Whether a calendar (or the default) already holds an approved or posted run that ends on or after a day: a person's membership can't change under it. */
     private boolean finalRunFrom(String org, String calendarId, LocalDate from) {
         Criteria c = org(org).and("status").in("APPROVED", "POSTED").and("periodEnd").gte(from.toString());
         c = calendarId == null ? c.and("calendarId").is(null) : c.and("calendarId").is(calendarId);
@@ -124,11 +189,7 @@ public class PayCalendars {
         PayCalendar old = calendarOf(org, e.getId(), from.minusDays(1));
         String oldId = old == null ? null : old.getId();
         if (Objects.equals(oldId, to == null ? null : to.getId())) throw HrException.conflict("NO_CHANGE", "This person is already paid on that calendar.");
-        boolean alreadyJoined = e.getJoinDate() != null && e.getJoinDate().compareTo(from.toString()) < 0;      // someone who joins on or after the date has no earlier days to cover
-        Period oldPeriod = periodContaining(old, from);
-        if (alreadyJoined && !oldPeriod.start().equals(from)) throw HrException.invalid("NOT_A_PERIOD_START", "The change must start on the first day of a pay period of the calendar they leave" + (old == null ? " (the default monthly calendar)" : " (" + old.getName() + ")") + ": " + oldPeriod.start() + " or " + periodContaining(old, oldPeriod.end().plusDays(1)).start() + ".");
-        Period newPeriod = periodContaining(to, from);
-        if (!newPeriod.start().equals(from)) throw HrException.invalid("NOT_A_PERIOD_START", "The change must also start on the first day of a pay period of the new calendar" + (to == null ? " (the default monthly calendar)" : " (" + to.getName() + ")") + ": " + newPeriod.start() + " or " + periodContaining(to, newPeriod.end().plusDays(1)).start() + ".");
+        // from this day the old calendar stops paying them and the new one starts: the days before are paid by the old calendar's runs (cut short on this day), the days from it by the new one's
         if (finalRunFrom(org, oldId, from) || finalRunFrom(org, to == null ? null : to.getId(), from))
             throw HrException.conflict("PAYROLL_LOCKED", "A payroll run that covers " + from + " or later is already approved on one of the two calendars. Choose a later date.");
         PayCalendarMember m = new PayCalendarMember(); m.setId(org + ":" + e.getId() + ":" + from); m.setOrganizationId(org); m.setEmployeeId(e.getId()); m.setCalendarId(to == null ? null : to.getId()); m.setEffectiveFrom(from.toString()); m.setCreatedBy(email); m.setCreatedAt(Instant.now());
@@ -139,22 +200,34 @@ public class PayCalendars {
     }
 
     // ───────────── locks ─────────────
-    /** True when the run that takes this person's inputs for the month (the last period ending in it, on their calendar) is approved or posted. */
+    /** True when the run that takes this person's month-based inputs for the month is approved or posted. */
     public boolean monthClosed(String org, String employeeId, YearMonth ym) {
-        PayCalendar cal = calendarOf(org, employeeId, ym.atEndOfMonth());
-        Criteria cr = org(org).and("status").in("APPROVED", "POSTED").and("month").is(ym.toString()).and("closing").ne(false);
-        cr = cal == null ? cr.and("calendarId").is(null) : cr.and("calendarId").is(cal.getId());
-        return mongo.exists(Query.query(cr), PayrollRun.class);
+        Period p = inputPeriodOf(org, employeeId, ym);
+        return p != null && mongo.exists(Query.query(org(org).and("_id").is(runIdOf(org, p)).and("status").in("APPROVED", "POSTED")), PayrollRun.class);
     }
 
-    /** True when an approved or posted run for the month or any later one exists on a calendar this person is paid on from that month: a pay change effective then would rewrite it. */
-    public boolean monthOrLaterClosed(String org, String employeeId, YearMonth ym) {
+    /** The person is paid in that month, but no period ends in it inside the time they are on a calendar, so nothing would ever pay an input for it. */
+    public boolean noInputPeriod(String org, String employeeId, YearMonth ym) {
+        List<Win> ws = windowsOf(org, employeeId);
+        boolean paidSomewhere = false;
+        for (Win w : ws) if (!w.from().isAfter(ym.atEndOfMonth()) && !w.to().isBefore(ym.atDay(1))) paidSomewhere = true;
+        return paidSomewhere && inputPeriod(ws, calendarsById(org), ym) == null;
+    }
+
+    public static String runIdOf(String org, Period p) { return p.cal() == null ? org + ":payroll:" + p.month() : org + ":payroll:" + p.cal().getCode() + ":" + p.start(); }
+
+    /**
+     * True when an approved or posted run exists that a change effective from the month would reach, on a calendar this person is paid on from the month on.
+     * inputsOnly: only the month-closing runs count (for things taken once a month: unpaid days from attendance, loan instalments). Otherwise a run counts if it starts on or after the first of the month,
+     * which is what a pay revision effective then would rewrite.
+     */
+    public boolean monthOrLaterClosed(String org, String employeeId, YearMonth ym, boolean inputsOnly) {
         Set<String> ids = new HashSet<>();
-        PayCalendar cal = calendarOf(org, employeeId, ym.atEndOfMonth());
-        ids.add(cal == null ? null : cal.getId());
-        for (PayCalendarMember m : mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("effectiveFrom").gt(ym.atEndOfMonth().toString())), PayCalendarMember.class)) ids.add(m.getCalendarId());
+        for (Win w : windowsOf(org, employeeId)) if (!w.to().isBefore(ym.atDay(1))) ids.add(w.calendarId());
         for (String id : ids) {
-            Criteria cr = org(org).and("status").in("APPROVED", "POSTED").and("month").gte(ym.toString());
+            Criteria cr = org(org).and("status").in("APPROVED", "POSTED");
+            if (inputsOnly) cr = cr.and("month").gte(ym.toString()).and("closing").ne(false);
+            else cr = cr.orOperator(Criteria.where("periodStart").gte(ym.atDay(1).toString()), Criteria.where("periodStart").is(null).and("month").gte(ym.toString()));
             if (mongo.exists(Query.query(id == null ? cr.and("calendarId").is(null) : cr.and("calendarId").is(id)), PayrollRun.class)) return true;
         }
         return false;
@@ -193,8 +266,19 @@ public class PayCalendars {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", c.getId()); m.put("code", c.getCode()); m.put("name", c.getName()); m.put("frequency", c.getFrequency()); m.put("anchorDate", c.getAnchorDate()); m.put("payDay", c.getPayDay());
         m.put("paidInNextMonth", c.isPaidInNextMonth()); m.put("inputCutoffDay", c.getInputCutoffDay()); m.put("active", c.isActive());
-        m.put("hasRuns", hasRuns(org, c.getId()));
+        m.put("hasRuns", hasRuns(org, c.getId()) || mongo.exists(Query.query(org(org).and("calendarId").is(c.getId())), PayCalendarMember.class));
         return m;
+    }
+
+    /** People who have not left whose calendar from the latest change is this one. */
+    private long peopleOn(String org, String calendarId) {
+        long n = 0;
+        Map<String, List<PayCalendarMember>> ms = memberships(org);
+        for (HrEmployee e : mongo.find(Query.query(org(org).and("status").ne("TERMINATED")).limit(20000), HrEmployee.class)) {
+            List<PayCalendarMember> rows = ms.getOrDefault(e.getId(), List.of());
+            if (!rows.isEmpty() && Objects.equals(rows.get(rows.size() - 1).getCalendarId(), calendarId)) n++;
+        }
+        return n;
     }
 
     private boolean hasRuns(String org, String id) { return mongo.exists(Query.query(org(org).and("calendarId").is(id)), PayrollRun.class); }
@@ -214,9 +298,11 @@ public class PayCalendars {
 
     public Map<String, Object> save(String org, String id, Map<String, Object> b) {
         PayCalendar c = byId(org, id);
-        boolean locked = hasRuns(org, c.getId());
+        boolean locked = hasRuns(org, c.getId()) || mongo.exists(Query.query(org(org).and("calendarId").is(c.getId())), PayCalendarMember.class);
+        if (b.containsKey("active") && !Boolean.parseBoolean(String.valueOf(b.get("active"))) && c.isActive() && peopleOn(org, c.getId()) > 0)
+            throw HrException.conflict("CALENDAR_HAS_PEOPLE", "People are still paid on this calendar and no run would pay them once it is switched off. Move them to another calendar first.");
         if (locked && (b.containsKey("frequency") && !Objects.equals(b.get("frequency"), c.getFrequency()) || b.containsKey("anchorDate") && !Objects.equals(b.get("anchorDate"), c.getAnchorDate())))
-            throw HrException.conflict("CALENDAR_IN_USE", "Frequency and the first day can't change once a payroll run exists on this calendar.");
+            throw HrException.conflict("CALENDAR_IN_USE", "Frequency and the first day can't change once anyone has been placed on this calendar or a payroll run exists on it.");
         apply(org, c, b, false);
         mongo.save(c);
         return view(org, c);
@@ -246,12 +332,19 @@ public class PayCalendars {
         if (b.containsKey("active")) c.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
     }
 
-    /** Employees paid on a calendar (null = default) on the last day of a period, among everyone who has joined by then. */
+    /** Employees paid on the period's calendar (null = default) on any day of the period, among everyone who has joined by its end. */
     public List<HrEmployee> membersOf(String org, Period p, Map<String, List<PayCalendarMember>> ms) {
         List<HrEmployee> out = new ArrayList<>();
-        String id = p.calendarId();
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(p.end().toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class))
-            if (Objects.equals(id, calendarIdOn(ms, e.getId(), p.end()))) out.add(e);
+            if (overlaps(windows(ms, e.getId()), p.calendarId(), p)) out.add(e);
+        return out;
+    }
+
+    /** The people of a period whose month-based inputs this period takes. */
+    public Set<String> inputMembersOf(String org, Period p, Map<String, List<PayCalendarMember>> ms) {
+        Map<String, PayCalendar> byId = calendarsById(org);
+        Set<String> out = new HashSet<>();
+        for (HrEmployee e : membersOf(org, p, ms)) { Period ip = inputPeriod(windows(ms, e.getId()), byId, p.month()); if (ip != null && Objects.equals(ip.calendarId(), p.calendarId()) && ip.start().equals(p.start())) out.add(e.getId()); }
         return out;
     }
 }

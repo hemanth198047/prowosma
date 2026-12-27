@@ -61,7 +61,7 @@ export default function PayCalendarsSection() {
   return (
     <section aria-label="Pay calendars">
       <h3>Pay calendars</h3>
-      <p className="muted">The default calendar is monthly and is run above. Add a calendar to pay a group weekly, fortnightly or monthly on a different day. A person moves between calendars only from the first day of a pay period on both, so no day is paid twice or missed. Weekly and fortnightly runs are refused while provident fund, ESI, professional tax or income tax deductions are switched on, because those rules are monthly. Month-based items (one-offs, loan instalments, benefits, claims, unpaid days from attendance) are taken once, in the last run that ends in the month.</p>
+      <p className="muted">The default calendar is monthly and is run above. Add a calendar to pay a group weekly, fortnightly or monthly on a different day. A person can move to another calendar from any date after the last approved run; each day is paid once, on the calendar they are on that day. Weekly and fortnightly runs are refused while provident fund, ESI, professional tax or income tax deductions are switched on, because those rules are monthly. Month-based items (one-offs, loan instalments, benefits, claims, unpaid days from attendance) are taken once, in the last run that ends in the month. Unpaid days confirmed from attendance are not available to weekly or fortnightly people; record unpaid leave by date instead.</p>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {ok && <p role="status">{ok}</p>}
       <form aria-label="New pay calendar" onSubmit={(e) => { e.preventDefault(); go(async () => { await createPayCalendar(body(f)); setF(blank); }, "Calendar added."); }}>
@@ -84,7 +84,7 @@ export default function PayCalendarsSection() {
 
       {cals.length > 0 && <>
         <h4>Who is paid on which calendar</h4>
-        <table className="crm-table" aria-label="Calendar of each person"><thead><tr><th>Person</th><th>Paid on</th><th>Since</th><th>Move to</th><th>From (first day of a period)</th><th /></tr></thead>
+        <table className="crm-table" aria-label="Calendar of each person"><thead><tr><th>Person</th><th>Paid on</th><th>Since</th><th>Move to</th><th>From (date)</th><th /></tr></thead>
           <tbody>{members.map((m) => { const mv = moves[m.employeeId] || { calendarId: "", from: "" }; return <tr key={m.employeeId}><td>{m.name}</td><td>{m.calendarName}</td><td>{m.since || ""}</td>
             <td><select aria-label={`Move ${m.name} to`} value={mv.calendarId} onChange={(e) => setMoves({ ...moves, [m.employeeId]: { ...mv, calendarId: e.target.value } })}><option value="">Choose…</option><option value="DEFAULT">Default (monthly)</option>{cals.filter((c) => c.active && c.id !== m.calendarId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
             <td><input type="date" aria-label={`Move ${m.name} from`} value={mv.from} onChange={(e) => setMoves({ ...moves, [m.employeeId]: { ...mv, from: e.target.value } })} /></td>

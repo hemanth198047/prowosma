@@ -192,18 +192,90 @@ class HrPayCalendarApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.count(new Query(Criteria.where("calendarId").is(weekly)), "pay_runs")).isZero();
     }
 
-    @Test void movingBetweenCalendarsOnlyOnAPeriodStartAndNeverUnderAnApprovedRun() throws Exception {
+    @Test void aPersonCanMoveOnAnyDayButNotUnderAnApprovedRun() throws Exception {
         String x = hire("Ex", "x@corp.test", "2020-01-05");
-        assertThat(code(put(BASE + "/payroll/employees/" + x + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-03-08\"}", 400)).contains("NOT_A_PERIOD_START");     // a week start but not the first of a month
-        assertThat(code(put(BASE + "/payroll/employees/" + x + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-04-01\"}", 400)).contains("NOT_A_PERIOD_START");
         calc(M); approve(M);
-        assertThat(code(put(BASE + "/payroll/employees/" + x + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-03-01\"}", 409)).contains("PAYROLL_LOCKED");
-        assertThat(code(put(BASE + "/payroll/employees/" + w + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-03-01\"}", 409)).contains("LATER_ASSIGNMENT");
-        // the person list shows who is where
+        assertThat(code(put(BASE + "/payroll/employees/" + x + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-03-12\"}", 409)).contains("PAYROLL_LOCKED");     // March is approved on the default calendar
+        move(x, weekly, "2025-04-09");                                                                                                                                   // any day, not only the first of a period
+        assertThat(code(put(BASE + "/payroll/employees/" + x + "/calendar"), "{\"calendarId\":null,\"effectiveFrom\":\"2025-04-09\"}", 409)).contains("LATER_ASSIGNMENT");
+        assertThat(code(put(BASE + "/payroll/employees/" + w + "/calendar"), "{\"calendarId\":\"" + weekly + "\",\"effectiveFrom\":\"2025-05-01\"}", 409)).contains("NO_CHANGE");
         boolean found = false;
         for (JsonNode m : owner(get(BASE + "/payroll/calendar-members"), null, 200)) if (w.equals(m.get("employeeId").asText())) { found = true; assertThat(m.get("calendarName").asText()).isEqualTo("Weekly crew"); assertThat(m.get("since").asText()).isEqualTo("2025-03-01"); }
         assertThat(found).isTrue();
     }
+
+    @Test void movingAfterCalculatingMakesTheMonthlyRunStaleSoNobodyIsPaidTwice() throws Exception {
+        String x = hire("Ex", "x@corp.test", "2020-01-05"); pay(x, "30000.00");
+        assertThat(calc(M).get("employeeCount").asInt()).isEqualTo(2);
+        move(x, weekly, "2025-03-01");
+        assertThat(code(post(BASE + "/payroll/runs/" + M + "/approve"), null, 409)).contains("STALE_RUN");
+        assertThat(calc(M).get("employeeCount").asInt()).isEqualTo(1);       // recalculated: the weekly crew pays Ex now
+        approve(M);
+    }
+
+    @Test void weeklyApprovalDoesNotLockOtherPeoplesUnpaidDaysOrLoansAndTheClosingWeekLocksTheWeeklyPerson() throws Exception {
+        calc(key("2025-03-01")); approve(key("2025-03-01"));
+        // week 1 is approved, but the month's inputs are taken in the closing week: a loan can still start in March, and the monthly person is untouched
+        owner(post(BASE + "/payroll/employees/" + w + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"1200.00\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 201);
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"month\":\"2025-03\",\"employeeId\":\"" + d + "\",\"days\":2,\"reason\":\"absent\"}", 200);
+        for (String st : List.of("2025-03-08", "2025-03-15", "2025-03-22")) { calc(key(st)); approve(key(st)); }
+        assertThat(code(post(BASE + "/payroll/employees/" + w + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"1200.00\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 409)).contains("PAYROLL_LOCKED");
+        owner(put(BASE + "/attendance/unpaid-days"), "{\"month\":\"2025-03\",\"employeeId\":\"" + d + "\",\"days\":3,\"reason\":\"absent\"}", 200);     // still open for the monthly person
+    }
+
+    @Test void unpaidDaysFromAttendanceAreRefusedForWeeklyPeopleNotSilentlyCappedAtAWeek() throws Exception {
+        assertThat(code(put(BASE + "/attendance/unpaid-days"), "{\"month\":\"2025-03\",\"employeeId\":\"" + w + "\",\"days\":10,\"reason\":\"absent\"}", 409)).contains("UNPAID_DAYS_PERIOD");
+        var lop = new com.prowosma.backend.hr.model.HrAttendanceLop();      // a confirmation that got there some other way must stop the run that would take it
+        lop.setId(workspaceId + ":" + w + ":2025-03"); lop.setOrganizationId(workspaceId); lop.setEmployeeId(w); lop.setMonth("2025-03"); lop.setDays(new BigDecimal("10"));
+        mongoTemplate.insert(lop);
+        calc(key("2025-03-01"));                                                                                           // the first week does not take the month's inputs
+        assertThat(code(post(BASE + "/payroll/runs/" + key("2025-03-22") + "/calculate"), null, 409)).contains("UNPAID_DAYS_PERIOD");
+    }
+
+    @Test void aJoinerInAWeekThatCrossesTheMonthEndIsPaidForTheDaysInAprilFromAprilPay() throws Exception {
+        String j = hire("Apr", "apr@corp.test", "2025-04-02");
+        owner(post(BASE + "/payroll/employees/" + j + "/assignments"), "{\"effectiveMonth\":\"2025-04\",\"monthlyBasic\":\"52000.00\",\"items\":[]}", 201);
+        move(j, weekly, "2025-04-02");
+        JsonNode run = calc(key("2025-03-29"));                      // 29 March to 4 April: the pay that starts in April is the pay in force when they joined
+        assertThat(run.get("skipped")).isEmpty();
+        JsonNode s = slipOf(key("2025-03-29"), j);
+        assertThat(s.get("employedDays").asInt()).isEqualTo(3);
+        assertThat(lineSum(s, "Basic")).isEqualByComparingTo("5142.86");      // 12,000 x 3 / 7
+    }
+
+    @Test void frequencyAndFirstDayAreFixedAsSoonAsAnyoneIsPlacedOnACalendar() throws Exception {
+        JsonNode spare = calendar("Spare", "WEEKLY", "2025-03-01", 0);
+        String x = hire("Ex", "x@corp.test", "2025-03-01");
+        owner(put(BASE + "/payroll/calendars/" + spare.get("id").asText()), "{\"anchorDate\":\"2025-03-02\"}", 200);      // nobody on it yet: free to change
+        move(x, spare.get("id").asText(), "2025-03-02");
+        assertThat(code(put(BASE + "/payroll/calendars/" + spare.get("id").asText()), "{\"anchorDate\":\"2025-03-03\"}", 409)).contains("CALENDAR_IN_USE");
+        assertThat(code(put(BASE + "/payroll/calendars/" + spare.get("id").asText()), "{\"active\":false}", 409)).contains("CALENDAR_HAS_PEOPLE");
+    }
+
+    @Test void movingMidMonthPaysEachDayOnceAndTakesTheMonthsInputsOnce() throws Exception {
+        String x = hire("Mover", "m@corp.test", "2020-01-05"); pay(x, "31000.00");
+        owner(post(BASE + "/payroll/employees/" + x + "/adjustments"), "{\"month\":\"2025-03\",\"kind\":\"EARNING\",\"name\":\"Bonus\",\"amount\":\"300.00\"}", 201);
+        owner(post(BASE + "/payroll/employees/" + x + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"2000.00\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 201);
+        move(x, weekly, "2025-03-12");                                // Wednesday: the monthly run pays 1 to 11 March, the weekly runs pay 12 March on
+        BigDecimal bonus = BigDecimal.ZERO, loan = BigDecimal.ZERO, basic = BigDecimal.ZERO; int days = 0;
+        JsonNode m = slipOfAfterCalc(M, x);
+        assertThat(lineSum(m, "Basic")).isEqualByComparingTo("11000.00");       // 31,000 x 11 / 31
+        assertThat(m.get("employedDays").asInt()).isEqualTo(11);
+        bonus = bonus.add(lineSum(m, "Bonus")); loan = loan.add(lineSum(m, "Loan recovery")); basic = basic.add(lineSum(m, "Basic")); days += m.get("employedDays").asInt();
+        for (String st : List.of("2025-03-08", "2025-03-15", "2025-03-22")) {
+            JsonNode sl = slipOfAfterCalc(key(st), x);
+            bonus = bonus.add(lineSum(sl, "Bonus")); loan = loan.add(lineSum(sl, "Loan recovery")); basic = basic.add(lineSum(sl, "Basic")); days += sl.get("employedDays").asInt();
+        }
+        assertThat(days).isEqualTo(11 + 3 + 7 + 7);                                    // 1-11 March, then 12-14, 15-21 and 22-28: the last three days of the month are in the week that ends in April
+        assertThat(bonus).isEqualByComparingTo("300.00"); assertThat(loan).isEqualByComparingTo("1000.00");
+        JsonNode apr = slipOfAfterCalc(key("2025-03-29"), x);
+        assertThat(apr.get("employedDays").asInt()).isEqualTo(7);
+        assertThat(lineSum(apr, "Bonus")).isEqualByComparingTo("0");
+        assertThat(basic).isEqualByComparingTo(new BigDecimal("11000.00").add(new BigDecimal("31000.00").multiply(BigDecimal.valueOf(12)).divide(BigDecimal.valueOf(52), 10, java.math.RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(17)).divide(BigDecimal.valueOf(7), 2, java.math.RoundingMode.HALF_UP)).setScale(2, java.math.RoundingMode.HALF_UP));
+        approve(M);
+        assertThat(mongoTemplate.count(new Query(Criteria.where("status").is("DEDUCTED").and("employeeId").is(x)), "pay_loan_instalments")).isEqualTo(1);
+    }
+    JsonNode slipOfAfterCalc(String k, String emp) throws Exception { calc(k); return slipOf(k, emp); }
 
     @Test void calendarSettingsAreChecked() throws Exception {
         assertThat(code(post(BASE + "/payroll/calendars"), "{\"name\":\"Bad\",\"frequency\":\"DAILY\"}", 400)).contains("INVALID_FREQUENCY");
@@ -214,8 +286,10 @@ class HrPayCalendarApiTest extends TwoWorkspaceTestBase {
         assertThat(code(put(BASE + "/payroll/calendars/" + weekly), "{\"frequency\":\"FORTNIGHTLY\"}", 409)).contains("CALENDAR_IN_USE");
         assertThat(code(put(BASE + "/payroll/calendars/" + weekly), "{\"anchorDate\":\"2025-03-02\"}", 409)).contains("CALENDAR_IN_USE");
         owner(put(BASE + "/payroll/calendars/" + weekly), "{\"payDay\":5}", 200);       // the pay day can still change
-        owner(put(BASE + "/payroll/calendars/" + weekly), "{\"active\":false}", 200);
-        assertThat(code(post(BASE + "/payroll/runs/" + key("2025-03-08") + "/calculate"), null, 409)).contains("CALENDAR_INACTIVE");
+        JsonNode spare = calendar("Spare", "WEEKLY", "2025-03-01", 0);
+        owner(put(BASE + "/payroll/calendars/" + spare.get("id").asText()), "{\"active\":false}", 200);
+        assertThat(code(post(BASE + "/payroll/runs/" + spare.get("code").asText() + "~2025-03-08/calculate"), null, 409)).contains("CALENDAR_INACTIVE");
+        assertThat(code(put(BASE + "/payroll/calendars/" + weekly), "{\"active\":false}", 409)).contains("CALENDAR_HAS_PEOPLE");
     }
 
     @Test void arrearsAreRefusedForSomeoneOnAnotherCalendarRatherThanSkippedSilently() throws Exception {
