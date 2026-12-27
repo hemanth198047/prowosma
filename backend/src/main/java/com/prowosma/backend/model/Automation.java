@@ -41,6 +41,11 @@ public class Automation {
     private int maxRunsPerHour = 0;
     private LocalDateTime windowStart;
     private int windowRuns = 0;
+    /** How many times a failed run is tried again (0 to 3, empty means none), and the minutes before the first retry (1 to 60, default 5; each later retry waits longer). */
+    private Integer retryMax;
+    private Integer retryDelayMinutes;
+    /** When the last failure e-mail went out, so a rule that keeps failing mails its owner at most once an hour. */
+    private LocalDateTime lastFailureMailAt;
     private int runCount  = 0;
     private int failCount = 0;
     private LocalDateTime lastRunAt;

@@ -23,6 +23,7 @@ public class SprintService {
     private final WorkspaceContext workspaceContext;
     private final ActivityLogService activityLogService;
     private final VisibilityService visibility;
+    private final AutomationEvents events;
 
     private static final java.util.function.Function<Sprint, List<String>> PEOPLE = s -> VisibilityService.people(s.getCreatedBy());
     private static final java.util.function.Function<Sprint, List<String>> PROJECTS = s -> VisibilityService.projectsOf(s.getProjectId());
@@ -51,6 +52,7 @@ public class SprintService {
 
     public Sprint update(String id, Sprint patch) {
         Sprint existing = getById(id);
+        String statusBefore = existing.getStatus();
         visibility.requireCapability(com.prowosma.backend.access.AccessConstants.CAP_MANAGE_PLANNING);
         if (patch.getProjectId() != null) visibility.requireProjectIdVisible(patch.getProjectId());
         if (patch.getName()      != null) existing.setName(patch.getName());
@@ -60,7 +62,11 @@ public class SprintService {
         if (patch.getEndDate()   != null) existing.setEndDate(patch.getEndDate());
         if (patch.getProjectId() != null) existing.setProjectId(patch.getProjectId());
         existing.setUpdatedAt(LocalDateTime.now());
-        return sprintRepository.save(existing);
+        Sprint saved = sprintRepository.save(existing);
+        String now = saved.getStatus();
+        if (now != null && !now.equals(statusBefore) && ("ACTIVE".equals(now) || "COMPLETED".equals(now)))
+            events.fire("ACTIVE".equals(now) ? "SPRINT_STARTED" : "SPRINT_COMPLETED", "SPRINT", saved.getId(), new java.util.HashMap<>(java.util.Map.of("title", String.valueOf(saved.getName()), "name", String.valueOf(saved.getName()), "goal", String.valueOf(saved.getGoal()), "status", now, "project", saved.getProjectId() == null ? "" : saved.getProjectId())));
+        return saved;
     }
 
     public void delete(String id) {

@@ -24,6 +24,13 @@ public class GoalService {
     private final FileStorageService fileStorageService;
     private final VisibilityService visibility;
     private final com.prowosma.backend.repository.ProjectRepository projectRepository;
+    private final AutomationEvents events;
+
+    /** Rules that start when a goal is achieved. Fired once, when the status becomes ACHIEVED. */
+    private void achieved(String before, Goal g) {
+        if (!"ACHIEVED".equals(before) && "ACHIEVED".equals(g.getStatus()))
+            events.fire("GOAL_ACHIEVED", "GOAL", g.getId(), new java.util.HashMap<>(java.util.Map.of("title", String.valueOf(g.getTitle()), "status", "ACHIEVED", "level", String.valueOf(g.getLevel()), "owner", String.valueOf(g.getOwner()), "quarter", String.valueOf(g.getQuarter()), "progress", String.valueOf(g.getProgress()))));
+    }
 
     // A goal is seen by whoever made or owns it, or through a project that is linked to it and visible to them.
     private static final java.util.function.Function<Goal, List<String>> PEOPLE = g -> VisibilityService.people(g.getCreatedBy(), g.getOwner());
@@ -74,6 +81,7 @@ public class GoalService {
     public Goal update(String id, Goal updated) {
         Goal existing = writable(id);
         String oldTitle = existing.getTitle();
+        String statusBefore = existing.getStatus();
         existing.setTitle(updated.getTitle());
         existing.setDescription(updated.getDescription());
         existing.setTargetDate(updated.getTargetDate());
@@ -88,6 +96,7 @@ public class GoalService {
         activityLogService.logFull("GOAL", saved.getId(), saved.getTitle(),
                 "GOAL_UPDATED", oldTitle, saved.getTitle(), null,
                 null, null, saved.getId());
+        achieved(statusBefore, saved);
         return saved;
     }
 
@@ -102,6 +111,7 @@ public class GoalService {
     public Goal updateProgress(String id, int progress) {
         Goal existing = writable(id);
         int oldProgress = existing.getProgress();
+        String statusBefore = existing.getStatus();
         existing.setProgress(Math.min(100, Math.max(0, progress)));
         if (existing.getProgress() == 100) existing.setStatus("ACHIEVED");
         existing.setUpdatedAt(LocalDateTime.now());
@@ -110,6 +120,7 @@ public class GoalService {
         activityLogService.logFull("GOAL", saved.getId(), saved.getTitle(),
                 action, oldProgress + "", saved.getProgress() + "", null,
                 null, null, saved.getId());
+        achieved(statusBefore, saved);
         if (saved.getProgress() == 100) {
             notificationService.create("Goal Achieved! 🎉",
                     saved.getTitle() + " is 100% complete!", "SUCCESS", "GOAL", saved.getId());
@@ -290,7 +301,9 @@ public class GoalService {
                 .mapToLong(sg -> sg.getSteps() == null ? 0 :
                         sg.getSteps().stream().filter(Step::isCompleted).count()).sum();
         goal.setProgress((int)((done * 100) / total));
+        String before = goal.getStatus();
         if (goal.getProgress() == 100) goal.setStatus("ACHIEVED");
+        achieved(before, goal);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -332,7 +345,9 @@ public class GoalService {
             if (!children.isEmpty()) {
                 int avgProgress = (int) children.stream().mapToInt(Goal::getProgress).average().orElse(0);
                 parent.setProgress(avgProgress);
+                String before = parent.getStatus();
                 if (avgProgress == 100) parent.setStatus("ACHIEVED");
+                achieved(before, parent);
                 parent.setUpdatedAt(java.time.LocalDateTime.now());
                 goalRepository.save(parent);
                 // bubble further up

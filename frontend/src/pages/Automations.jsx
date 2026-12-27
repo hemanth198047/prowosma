@@ -405,6 +405,17 @@ function AutomationBuilder({ initial, onSave, onCancel }) {
             <input value={form.description} onChange={e => set("description", e.target.value)}
               placeholder="What does this automation do?" id={"automations-description"} />
           </div>
+          <div className="form-group">
+            <label htmlFor="automations-retry-max">If a run fails, try again</label>
+            <select id="automations-retry-max" value={form.retryMax ?? 0} onChange={e => set("retryMax", Number(e.target.value))}>
+              <option value={0}>Never</option><option value={1}>Once</option><option value={2}>Twice</option><option value={3}>Three times</option>
+            </select>
+            {(form.retryMax ?? 0) > 0 && <>
+              <label htmlFor="automations-retry-delay">Minutes before the first retry (later ones wait longer)</label>
+              <input id="automations-retry-delay" type="number" min={1} max={60} value={form.retryDelayMinutes ?? 5} onChange={e => set("retryDelayMinutes", Number(e.target.value))} />
+            </>}
+            <small>A retry carries on from the action that failed; actions that already worked are not repeated. When a rule finally fails, you get one e-mail (at most one an hour for this rule).</small>
+          </div>
 
           {/* Visual flow: TRIGGER → CONDITIONS → ACTIONS */}
           <div className="auto-flow">

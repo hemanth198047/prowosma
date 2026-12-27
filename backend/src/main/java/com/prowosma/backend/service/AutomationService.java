@@ -22,6 +22,10 @@ public class AutomationService {
     private final NotificationService      notificationService;
     private final WorkspaceContext         workspaceContext;
     private final ActivityLogService      activityLogService;
+    private final org.springframework.data.mongodb.core.MongoTemplate mongo;
+    private final EmailService emailService;
+    private final TeamMemberRepository teamMembers;
+    private final WorkspaceRepository workspaces;
 
     // ── CRUD ─────────────────────────────────────────────────────
 
@@ -35,6 +39,7 @@ public class AutomationService {
     }
 
     public Automation create(Automation a, String author) {
+        checkRetry(a);
         a.setOrganizationId(workspaceContext.getWorkspaceId());
         a.setCreatedBy(author);
         a.setCreatedAt(LocalDateTime.now());
@@ -52,6 +57,9 @@ public class AutomationService {
 
     public Automation update(String id, Automation patch) {
         Automation existing = getById(id);
+        checkRetry(patch);
+        if (patch.getRetryMax() != null) existing.setRetryMax(patch.getRetryMax());
+        if (patch.getRetryDelayMinutes() != null) existing.setRetryDelayMinutes(patch.getRetryDelayMinutes());
         if (patch.getName()        != null) existing.setName(patch.getName());
         if (patch.getDescription() != null) existing.setDescription(patch.getDescription());
         if (patch.getTriggerType() != null) existing.setTriggerType(patch.getTriggerType());
@@ -81,6 +89,11 @@ public class AutomationService {
         return saved;
     }
 
+    private static void checkRetry(Automation a) {
+        if (a.getRetryMax() != null && (a.getRetryMax() < 0 || a.getRetryMax() > 3)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Retries can be 0 to 3.");
+        if (a.getRetryDelayMinutes() != null && (a.getRetryDelayMinutes() < 1 || a.getRetryDelayMinutes() > 60)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "The wait before a retry is 1 to 60 minutes.");
+    }
+
     // ── Execution engine ─────────────────────────────────────────
 
     /**
@@ -101,12 +114,13 @@ public class AutomationService {
                 if (!matchesTriggerConfig(automation, context)) continue;
                 if (evaluateConditions(automation, context)) {
                     if (!withinRateLimit(automation)) { logExecution(automation, entityType, entityId, false, "Skipped: more than " + limitOf(automation) + " runs in an hour"); continue; }
-                    executeActions(automation, entityType, entityId, context);
+                    executeActions(automation, entityType, entityId, context, 0);
                     logExecution(automation, entityType, entityId, true, "OK");
+                    automationRepository.save(automation);
                 }
             } catch (Exception e) {
                 log.warn("Automation {} failed: {}", automation.getId(), e.getMessage());
-                logExecution(automation, entityType, entityId, false, e.getMessage());
+                handleFailure(automation, entityType, entityId, context, e, 0, 0);
             }
         }
     }
@@ -163,9 +177,27 @@ public class AutomationService {
         };
     }
 
+    /** A run stopped at one action. The ones before it already happened and are not repeated by a retry. */
+    static final class ActionFailed extends RuntimeException {
+        final int index;
+        ActionFailed(int index, Throwable cause) { super(cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage(), cause); this.index = index; }
+    }
+
     private void executeActions(Automation automation, String entityType,
+                                String entityId, Map<String, Object> ctx, int from) {
+        List<Automation.Action> all = automation.getActions();
+        for (int i = from; i < all.size(); i++) {
+            try { runAction(automation, all.get(i), entityType, entityId, ctx); }
+            catch (RuntimeException e) { throw new ActionFailed(i, e); }
+        }
+        automation.setRunCount(automation.getRunCount() + 1);
+        automation.setLastRunAt(LocalDateTime.now());
+        automationRepository.save(automation);
+    }
+
+    private void runAction(Automation automation, Automation.Action action, String entityType,
                                 String entityId, Map<String, Object> ctx) {
-        for (Automation.Action action : automation.getActions()) {
+        {
             Map<String, Object> cfg = action.getConfig() != null ? action.getConfig() : Map.of();
             switch (action.getType()) {
                 case "SEND_NOTIFICATION" -> {
@@ -240,9 +272,61 @@ public class AutomationService {
                 default -> log.debug("Unknown action type: {}", action.getType());
             }
         }
-        automation.setRunCount(automation.getRunCount() + 1);
-        automation.setLastRunAt(LocalDateTime.now());
-        automationRepository.save(automation);
+    }
+
+    // ── Failures: retries and failure e-mails ─────────────────────
+
+    /** A run failed. With retries on, the rest of the run is queued; otherwise (or when the retries are used up) the failure is logged and the rule's owner is e-mailed. */
+    private void handleFailure(Automation a, String entityType, String entityId, Map<String, Object> ctx, Exception e, int failedAt, int retriesMade) {
+        int failedIndex = e instanceof ActionFailed af ? af.index : failedAt;
+        int max = a.getRetryMax() == null ? 0 : a.getRetryMax();
+        String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        if (retriesMade < max) {
+            int delay = (a.getRetryDelayMinutes() == null ? 5 : a.getRetryDelayMinutes()) * (retriesMade + 1);
+            AutomationRetry r = new AutomationRetry();
+            r.setOrganizationId(a.getOrganizationId()); r.setAutomationId(a.getId()); r.setEntityType(entityType); r.setEntityId(entityId);
+            r.setContext(new HashMap<>(ctx)); r.setDoneActions(failedIndex); r.setAttempt(retriesMade); r.setNextAt(LocalDateTime.now().plusMinutes(delay)); r.setLastError(reason);
+            mongo.save(r);
+            logExecution(a, entityType, entityId, false, "Failed: " + reason + ". Will try again in " + delay + " minutes (retry " + (retriesMade + 1) + " of " + max + ").");
+            automationRepository.save(a);
+            return;
+        }
+        logExecution(a, entityType, entityId, false, retriesMade > 0 ? "Gave up after " + retriesMade + " retries: " + reason : reason);
+        notifyFailure(a, entityType, entityId, reason, retriesMade);
+        automationRepository.save(a);
+    }
+
+    /** The owner of the rule hears about a failure by e-mail, at most once an hour per rule. Only a current member of the workspace is mailed. */
+    private void notifyFailure(Automation a, String entityType, String entityId, String reason, int retriesMade) {
+        LocalDateTime now = LocalDateTime.now();
+        if (a.getLastFailureMailAt() != null && a.getLastFailureMailAt().plusHours(1).isAfter(now)) return;
+        String to = a.getCreatedBy();
+        if (to == null || !to.contains("@")) return;
+        String org = a.getOrganizationId();
+        boolean member = !teamMembers.findAllByEmailAndOrganizationId(to, org).isEmpty()
+                || workspaces.findById(org).map(w -> to.equalsIgnoreCase(w.getOwnerEmail())).orElse(false);
+        if (!member) return;
+        String html = "<p>Your automation <b>" + esc(a.getName()) + "</b> failed" + (retriesMade > 0 ? " after " + retriesMade + " retries" : "") + ".</p><p>It was working on " + esc(entityType) + " " + esc(entityId) + ".</p><p>Reason: " + esc(reason) + "</p><p>Open Automations to see its recent runs. Further failures of this rule are not e-mailed for an hour.</p>";
+        try {
+            if (emailService.sendHtmlEmailForWorkspace(org, to, null, "Automation failed: " + a.getName(), html)) a.setLastFailureMailAt(now);
+        } catch (RuntimeException ex) { log.warn("failure e-mail for automation {} could not be sent: {}", a.getId(), ex.getMessage()); }
+    }
+    private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+    /** Runs one queued retry. The caller has already claimed it and set the workspace. Returns true when the retry was run (it may have failed again), false when it was dropped because the rule is gone or switched off. */
+    public boolean runRetry(AutomationRetry r) {
+        Automation a = automationRepository.findById(r.getAutomationId()).orElse(null);
+        if (a == null || !a.isEnabled() || !Objects.equals(a.getOrganizationId(), r.getOrganizationId())) { mongo.remove(r); return false; }   // dropped, not run
+        try {
+            executeActions(a, r.getEntityType(), r.getEntityId(), r.getContext(), r.getDoneActions());
+            logExecution(a, r.getEntityType(), r.getEntityId(), true, "OK after " + (r.getAttempt() + 1) + (r.getAttempt() == 0 ? " retry" : " retries"));
+            automationRepository.save(a); mongo.remove(r); return true;
+        } catch (RuntimeException e) {
+            mongo.remove(r);
+            int failedAt = e instanceof ActionFailed af ? af.index : r.getDoneActions();
+            handleFailure(a, r.getEntityType(), r.getEntityId(), r.getContext(), e, failedAt, r.getAttempt() + 1);
+            return true;
+        }
     }
 
     private String interpolate(String template, Map<String, Object> ctx) {

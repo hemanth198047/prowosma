@@ -24,6 +24,7 @@ public class ProjectService {
     private final WorkspaceContext workspaceContext;
     private final VisibilityService visibility;
     private final PersonalAlertService alerts;
+    private final AutomationEvents events;
 
     public List<Project> getAll() {
         return visibility.filterProjects(projectRepository.findByOrganizationId(workspaceContext.getWorkspaceId()));
@@ -125,6 +126,8 @@ public class ProjectService {
                     saved.getId(), null, null);
         }
 
+        if (oldStatus != null && !oldStatus.equals(saved.getStatus()))
+            events.fire("PROJECT_STATUS_CHANGED", "PROJECT", saved.getId(), new java.util.HashMap<>(java.util.Map.of("title", String.valueOf(saved.getName()), "name", String.valueOf(saved.getName()), "status", String.valueOf(saved.getStatus()), "oldStatus", oldStatus, "category", String.valueOf(saved.getCategory()), "project", saved.getId())));
         notificationService.create("Project Updated", "Updated: " + saved.getName(),
                 "SUCCESS", "PROJECT", saved.getId());
         realtimeService.broadcast(workspaceContext.getWorkspaceId(), "PROJECT_UPDATED",
