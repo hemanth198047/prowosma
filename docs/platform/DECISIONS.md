@@ -119,3 +119,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Unpaid days confirmed from attendance are a month-wide count and are refused for weekly/fortnightly people (UNPAID_DAYS_PERIOD); unpaid leave by date works. A calendar's frequency and first day are fixed once anyone has been placed on it; a calendar with people cannot be switched off.
 - Locks ("is this month closed", "is this month or later closed") look only at runs of the calendars the person is paid on. Approving a run checks and settles only its own calendar's people.
 - Arrears are refused for people on another calendar rather than comparing against the wrong slip.
+
+## 2026-12-27 success plan automation (CRM-015)
+- Actions on a step: FOLLOW_UP, EMAIL_OWNER, ADD_TAG (tag), SET_LIFECYCLE_STAGE (stage, upper-cased with underscores), CREATE_TICKET (priority). The argument is checked when the playbook or plan is saved.
+- A step with `waitFor` (TICKET_RESOLVED, DEAL_WON, SURVEY_ANSWERED) is never run on its due date; the nightly job ticks it when the event has happened for the company since the plan was created (ticket resolvedAt, deal WON and updated, ticket csatAt), then runs its action once. The claim is one conditional write, so it can't run twice.
+- A survey answer is tied to ticket.companyId, else the deal's company, else the contact's primary company (or only company); otherwise nothing starts.

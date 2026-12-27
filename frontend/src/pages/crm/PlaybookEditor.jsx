@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { deleteCustomPlaybook, getSuccessPlanReport, getSurveyTrigger, saveCustomPlaybook, saveSurveyTrigger } from "../../api/crm";
 import { apiErrorMessage } from "../../utils/apiError";
 
-/** CRM admins define their own playbooks: one step per line, "text | days after the plan starts | optional: FOLLOW_UP or EMAIL_OWNER, done by the system when the step is due". Plans already started keep the steps they were given. */
+/** CRM admins define their own playbooks: one step per line, "text | days after the plan starts | optional action done by the system (FOLLOW_UP, EMAIL_OWNER, ADD_TAG:tag, SET_LIFECYCLE_STAGE:stage, CREATE_TICKET:priority) | optional event to wait for instead of the date (TICKET_RESOLVED, DEAL_WON, SURVEY_ANSWERED)". Plans already started keep the steps they were given. */
 export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
   const [trigger, setTrigger] = useState({ playbook: "", csatAtMost: 2, npsAtMost: 6 });
   const [triggerMsg, setTriggerMsg] = useState("");
@@ -18,7 +18,7 @@ export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
   const [lines, setLines] = useState("");
   const [error, setError] = useState("");
   function parse() {
-    return lines.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [text, days, auto] = l.split("|").map((x) => x.trim()); return { text, days: days === undefined || days === "" ? 0 : days, ...(auto ? { auto: auto.toUpperCase() } : {}) }; });
+    return lines.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [text, days, action, wait] = l.split("|").map((x) => x.trim()); const at = (action || "").indexOf(":"); const auto = at < 0 ? action : action.slice(0, at); const arg = at < 0 ? "" : action.slice(at + 1).trim(); return { text, days: days === undefined || days === "" ? 0 : days, ...(auto ? { auto: auto.toUpperCase() } : {}), ...(arg ? { autoArg: arg } : {}), ...(wait ? { waitFor: wait.toUpperCase() } : {}) }; });
   }
   async function submit(e) {
     e.preventDefault(); setError("");
@@ -49,7 +49,7 @@ export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
       </form>
       <form aria-label="New playbook" onSubmit={submit}>
         <label>Playbook name<input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Steps, one per line as: text | days | optional FOLLOW_UP (the system plans a follow-up for the owner) or EMAIL_OWNER (the system e-mails the owner), done once when the step is due<textarea required rows={5} value={lines} onChange={(e) => setLines(e.target.value)} /></label>
+        <label>Steps, one per line as: text | days | optional action | optional event. Actions: FOLLOW_UP (plans a follow-up for the owner), EMAIL_OWNER, ADD_TAG:tag, SET_LIFECYCLE_STAGE:stage, CREATE_TICKET:priority. Each runs once when the step is due, or when its event happens (TICKET_RESOLVED, DEAL_WON or SURVEY_ANSWERED for the company after the plan started)<textarea required rows={5} value={lines} onChange={(e) => setLines(e.target.value)} /></label>
         {error && <p role="alert" className="crm-error">{error}</p>}
         <button className="btn" type="submit">Save playbook</button>
       </form>

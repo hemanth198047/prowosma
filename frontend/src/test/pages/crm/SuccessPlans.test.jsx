@@ -85,6 +85,20 @@ describe("SuccessPlans", () => {
     await waitFor(() => expect(api.saveCustomPlaybook).toHaveBeenCalledWith(null, { name: "Care", steps: [{ text: "Call them", days: "0", auto: "FOLLOW_UP" }, { text: "Plain step", days: "3" }] }));
   });
 
+  it("saves a playbook step with a tag action and an event to wait for, and shows a waiting step", async () => {
+    api.saveCustomPlaybook.mockResolvedValue({});
+    api.getSuccessPlans.mockResolvedValue([{ ...PLAN, steps: [{ id: "w1", text: "Ticket closed", done: false, waitFor: "TICKET_RESOLVED", auto: "ADD_TAG", autoArg: "supported" }, { id: "w2", text: "Deal won", done: true, waitFor: "DEAL_WON", eventAt: "2027-01-02T00:00:00Z" }] }]);
+    render(<SuccessPlans company={{ id: "c1" }} can={() => true} />);
+    expect(await screen.findByText(/waits for: a ticket resolved/)).toBeTruthy();
+    expect(screen.getByText(/the system will add a tag \(supported\) when that happens/)).toBeTruthy();
+    expect(screen.getByText(/ticked by the system when it happened/)).toBeTruthy();
+    const pb = screen.getByRole("form", { name: "New playbook" });
+    fireEvent.change(pb.querySelector("input"), { target: { value: "Watch" } });
+    fireEvent.change(pb.querySelector("textarea"), { target: { value: "Wait for ticket | 5 | add_tag:supported | ticket_resolved\nOpen ticket | 0 | CREATE_TICKET:high" } });
+    fireEvent.submit(pb);
+    await waitFor(() => expect(api.saveCustomPlaybook).toHaveBeenCalledWith(null, { name: "Watch", steps: [{ text: "Wait for ticket", days: "5", auto: "ADD_TAG", autoArg: "supported", waitFor: "TICKET_RESOLVED" }, { text: "Open ticket", days: "0", auto: "CREATE_TICKET", autoArg: "high" }] }));
+  });
+
   it("shows the plan report to CRM admins", async () => {
     api.getSuccessPlanReport.mockResolvedValue({ plansByStatus: { ACTIVE: 3, DONE: 1, CANCELLED: 0 }, openSteps: 7, doneSteps: 4, overdueSteps: [{ plan: "Renewal plan", step: "Send quote", dueDate: "2026-12-01" }] });
     render(<SuccessPlans company={{ id: "c1" }} can={() => true} />);

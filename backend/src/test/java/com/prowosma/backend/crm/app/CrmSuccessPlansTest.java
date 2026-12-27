@@ -22,7 +22,7 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
     String companyId;
 
     @BeforeEach void setUp() {
-        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit", "crm_playbooks", "crm_activities", "crm_tickets", "crm_success_settings"}) mongoTemplate.dropCollection(c);
+        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit", "crm_playbooks", "crm_activities", "crm_tickets", "crm_success_settings", "crm_deals", "crm_contacts"}) mongoTemplate.dropCollection(c);
         admin = new CrmContext.Ctx(workspaceId, "boss@a.com", CrmRole.CRM_ADMIN);
         reader = new CrmContext.Ctx(workspaceId, "ro@a.com", CrmRole.READ_ONLY);
         outsider = new CrmContext.Ctx("another-workspace", "boss@b.com", CrmRole.CRM_ADMIN);
@@ -151,6 +151,81 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         mongoTemplate.dropCollection("crm_success_plans");
         deskPlus.csatAnswer(ticketWithToken("tok-poor-eeeeeeeeeeeeeeeeeeee"), Map.of("score", 1));
         assertThat(plans.forCompany(admin, companyId)).as("switched off").isEmpty();
+    }
+
+    private String playbookWith(java.util.List<Map<String, Object>> steps) {
+        return "CUSTOM:" + plans.saveCustomPlaybook(admin, null, Map.of("name", "Auto " + java.util.UUID.randomUUID().toString().substring(0, 6), "steps", steps)).get("id");
+    }
+
+    @Test void tagStageAndTicketActionsRunOnceWhenDueAndAreValidated() {
+        String key = playbookWith(java.util.List.of(
+                Map.of("text", "Flag the account", "days", 0, "auto", "ADD_TAG", "autoArg", "at-risk"),
+                Map.of("text", "Mark at risk", "days", 0, "auto", "SET_LIFECYCLE_STAGE", "autoArg", "at risk"),
+                Map.of("text", "Open a health-check ticket", "days", 0, "auto", "CREATE_TICKET", "autoArg", "high")));
+        plans.create(admin, companyId, Map.of("playbook", key));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).isEqualTo(3);
+        CrmCompany c = mongoTemplate.findById(companyId, CrmCompany.class);
+        assertThat(c.getTags()).contains("at-risk"); assertThat(c.getLifecycleStage()).isEqualTo("AT_RISK");
+        java.util.List<CrmTicket> ts = mongoTemplate.findAll(CrmTicket.class);
+        assertThat(ts).hasSize(1);
+        assertThat(ts.get(0).getSubject()).isEqualTo("Open a health-check ticket"); assertThat(ts.get(0).getPriority()).isEqualTo("HIGH"); assertThat(ts.get(0).getCompanyId()).isEqualTo(companyId); assertThat(ts.get(0).getOwnerEmail()).isEqualTo("boss@a.com"); assertThat(ts.get(0).getNumber()).startsWith("T-");
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).isZero();
+        assertThat(mongoTemplate.findAll(CrmTicket.class)).hasSize(1);
+        assertThat(mongoTemplate.findAll(CrmSuccessPlan.class).get(0).getSteps()).extracting(CrmSuccessPlan.Step::getAutoResult).containsOnly("DONE");
+        for (Map<String, Object> bad : java.util.List.<Map<String, Object>>of(Map.of("text", "x", "days", 0, "auto", "ADD_TAG"), Map.of("text", "x", "days", 0, "auto", "ADD_TAG", "autoArg", "a,b"),
+                Map.of("text", "x", "days", 0, "auto", "SET_LIFECYCLE_STAGE", "autoArg", "9 lives"), Map.of("text", "x", "days", 0, "auto", "CREATE_TICKET", "autoArg", "SOON"), Map.of("text", "x", "days", 0, "waitFor", "FULL_MOON")))
+            assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "Bad", "steps", java.util.List.of(bad)))).isInstanceOf(CrmException.class);
+    }
+
+    @Test void aStepThatWaitsForAnEventTicksItselfAndRunsItsActionOnlyWhenItHappensAfterThePlanStarted() {
+        String key = playbookWith(java.util.List.of(
+                Map.of("text", "Customer's first ticket resolved", "days", 0, "waitFor", "TICKET_RESOLVED", "auto", "ADD_TAG", "autoArg", "supported"),
+                Map.of("text", "Upsell won", "days", 30, "waitFor", "DEAL_WON"),
+                Map.of("text", "Customer rated us", "days", 0, "waitFor", "SURVEY_ANSWERED", "auto", "ADD_TAG", "autoArg", "rated")));
+        CrmTicket old = new CrmTicket(); old.setOrganizationId(workspaceId); old.setCompanyId(companyId); old.setSubject("Before"); old.setNumber("T-0001"); old.setResolvedAt(java.time.Instant.now().minusSeconds(86400)); mongoTemplate.save(old);
+        CrmSuccessPlan p = plans.create(admin, companyId, Map.of("playbook", key));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(60))).as("waiting steps never run on a date").isZero();
+        assertThat(plans.runEventSteps(workspaceId)).as("a ticket resolved before the plan started does not count").isZero();
+        CrmTicket fresh = new CrmTicket(); fresh.setOrganizationId(workspaceId); fresh.setCompanyId(companyId); fresh.setSubject("After"); fresh.setNumber("T-0002"); fresh.setResolvedAt(java.time.Instant.now().plusSeconds(5)); mongoTemplate.save(fresh);
+        CrmCompany other = new CrmCompany(); other.setOrganizationId(workspaceId); other.setName("Other"); String otherId = mongoTemplate.save(other).getId();
+        CrmDeal wrong = new CrmDeal(); wrong.setOrganizationId(workspaceId); wrong.setName("Not ours"); wrong.setCompanyId(otherId); wrong.setStatus("WON"); wrong.setUpdatedAt(java.time.Instant.now().plusSeconds(5)); mongoTemplate.save(wrong);
+        assertThat(plans.runEventSteps(workspaceId)).isEqualTo(1);
+        CrmSuccessPlan q = mongoTemplate.findById(p.getId(), CrmSuccessPlan.class);
+        assertThat(q.getSteps().get(0).isDone()).isTrue(); assertThat(q.getSteps().get(0).getDoneBy()).isEqualTo("automation"); assertThat(q.getSteps().get(0).getAutoResult()).isEqualTo("DONE");
+        assertThat(q.getSteps().get(1).isDone()).isFalse();
+        assertThat(mongoTemplate.findById(companyId, CrmCompany.class).getTags()).containsExactly("supported");
+        assertThat(plans.runEventSteps(workspaceId)).as("ticked once").isZero();
+        CrmDeal won = new CrmDeal(); won.setOrganizationId(workspaceId); won.setName("Add-on"); won.setCompanyId(companyId); won.setStatus("WON"); won.setUpdatedAt(java.time.Instant.now().plusSeconds(5)); mongoTemplate.save(won);
+        assertThat(plans.runEventSteps(workspaceId)).isEqualTo(1);
+        assertThat(plans.runEventSteps("another-workspace")).isZero();
+        // a survey answered on a ticket that has no company of its own counts through the ticket's contact
+        deskPlus.csatAnswer(contactOnlyTicket("tok-cont-ffffffffffffffffffff"), Map.of("score", 5));
+        assertThat(plans.runEventSteps(workspaceId)).isEqualTo(1);
+        assertThat(mongoTemplate.findById(companyId, CrmCompany.class).getTags()).containsExactlyInAnyOrder("supported", "rated");
+        assertThat(mongoTemplate.findById(p.getId(), CrmSuccessPlan.class).getSteps()).allSatisfy(st -> assertThat(st.isDone()).isTrue());
+    }
+
+    @Test void aPoorAnswerOnATicketWithNoCompanyStartsThePlanForTheContactsCompanyOrTheDealsCompany() {
+        plans.saveSurveyTrigger(admin, Map.of("playbook", "AT_RISK", "csatAtMost", 2, "npsAtMost", 6));
+        deskPlus.csatAnswer(contactOnlyTicket("tok-poor-gggggggggggggggggggg"), Map.of("score", 1));
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+        mongoTemplate.dropCollection("crm_success_plans");
+        CrmDeal d = new CrmDeal(); d.setOrganizationId(workspaceId); d.setName("D"); d.setCompanyId(companyId); String dealId = mongoTemplate.save(d).getId();
+        CrmTicket t = new CrmTicket(); t.setOrganizationId(workspaceId); t.setDealId(dealId); t.setSubject("Deal help"); t.setNumber("T-9"); t.setCsatTokenHash(SignatureRules.sha256("tok-deal-hhhhhhhhhhhhhhhhhhhh")); t.setCsatExpiresAt(java.time.Instant.now().plusSeconds(3600)); mongoTemplate.save(t);
+        deskPlus.csatAnswer("tok-deal-hhhhhhhhhhhhhhhhhhhh", Map.of("score", 1));
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+        CrmTicket nowhere = new CrmTicket(); nowhere.setOrganizationId(workspaceId); nowhere.setSubject("Nobody"); nowhere.setNumber("T-10"); nowhere.setCsatTokenHash(SignatureRules.sha256("tok-none-iiiiiiiiiiiiiiiiiiii")); nowhere.setCsatExpiresAt(java.time.Instant.now().plusSeconds(3600)); mongoTemplate.save(nowhere);
+        mongoTemplate.dropCollection("crm_success_plans");
+        deskPlus.csatAnswer("tok-none-iiiiiiiiiiiiiiiiiiii", Map.of("score", 1));
+        assertThat(plans.forCompany(admin, companyId)).as("a ticket tied to no company starts nothing").isEmpty();
+    }
+
+    private String contactOnlyTicket(String tok) {
+        CrmContact c = new CrmContact(); c.setOrganizationId(workspaceId); c.setFirstName("Pat"); c.setPrimaryCompanyId(companyId); String cid = mongoTemplate.save(c).getId();
+        CrmTicket t = new CrmTicket(); t.setOrganizationId(workspaceId); t.setContactId(cid); t.setSubject("Help"); t.setNumber("T-" + tok.substring(4, 8));
+        t.setCsatTokenHash(SignatureRules.sha256(tok)); t.setCsatExpiresAt(java.time.Instant.now().plusSeconds(3600));
+        mongoTemplate.save(t);
+        return tok;
     }
 
     private String ticketWithToken(String tok) {

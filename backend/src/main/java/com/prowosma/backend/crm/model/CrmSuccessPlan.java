@@ -30,11 +30,17 @@ public class CrmSuccessPlan extends CrmBase {
         private LocalDate dueDate;
         private boolean done;
         private String doneBy;
-        /** Optional action the system takes by itself when the step comes due: FOLLOW_UP (a planned task for the company owner) or EMAIL_OWNER. */
+        /** Optional action the system takes by itself when the step comes due: FOLLOW_UP (a planned task for the company owner), EMAIL_OWNER, ADD_TAG, SET_LIFECYCLE_STAGE or CREATE_TICKET. */
         private String auto;
         /** When that action ran; it runs once. */
         private java.time.Instant autoRanAt;
         /** What came of it: DONE, or SKIPPED/FAILED with the reason. */
         private String autoResult;
+        /** What the action needs: the tag for ADD_TAG, the stage for SET_LIFECYCLE_STAGE, the priority for CREATE_TICKET. */
+        private String autoArg;
+        /** A step that waits for something that happens rather than a date: TICKET_RESOLVED, DEAL_WON or SURVEY_ANSWERED (for this company, after the plan started). It ticks itself, and runs its action, when that happens. */
+        private String waitFor;
+        /** When the event was seen. */
+        private java.time.Instant eventAt;
     }
 }

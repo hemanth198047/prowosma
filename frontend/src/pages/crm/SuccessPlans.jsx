@@ -7,6 +7,9 @@ import { apiErrorMessage } from "../../utils/apiError";
 const NAMES = { ONBOARDING: "Onboarding", RENEWAL: "Renewal", AT_RISK: "At risk" };
 
 /** Success plans of one company: start from a playbook or from nothing, tick steps off. A playbook is a starting checklist; a step can also run by itself (a planned follow-up or an e-mail to the owner) when it comes due. */
+const AUTO_TEXT = { FOLLOW_UP: "plan a follow-up", EMAIL_OWNER: "e-mail the owner", ADD_TAG: "add a tag", SET_LIFECYCLE_STAGE: "set the lifecycle stage", CREATE_TICKET: "open a ticket" };
+const WAIT_TEXT = { TICKET_RESOLVED: "a ticket resolved", DEAL_WON: "a deal won", SURVEY_ANSWERED: "a survey answer" };
+
 export default function SuccessPlans({ company, can }) {
   const { show } = useToast();
   const [plans, setPlans] = useState(null);
@@ -48,7 +51,7 @@ export default function SuccessPlans({ company, can }) {
           <ul>
             {p.steps.map((s) => (
               <li key={s.id}>
-                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>{s.auto && <small> · {s.autoRanAt ? (s.autoResult === "DONE" ? "done by the system" : s.autoResult ? `not carried out (${s.autoResult.toLowerCase()})` : "running") : s.auto === "FOLLOW_UP" ? "the system will plan a follow-up" : "the system will e-mail the owner"}</small>}
+                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>{s.waitFor && !s.done && <small> · waits for: {WAIT_TEXT[s.waitFor] || s.waitFor}</small>}{s.eventAt && <small> · ticked by the system when it happened</small>}{s.auto && <small> · {s.autoRanAt ? (s.autoResult === "DONE" ? "done by the system" : s.autoResult ? `not carried out (${s.autoResult.toLowerCase()})` : "running") : `the system will ${AUTO_TEXT[s.auto] || s.auto.toLowerCase()}${s.autoArg ? ` (${s.autoArg})` : ""}${s.waitFor ? " when that happens" : ""}`}</small>}
                 {s.dueDate && <span className="crm-muted"> due {s.dueDate}</span>}{s.done && s.doneBy && <span className="crm-muted"> · {s.doneBy}</span>}
               </li>
             ))}

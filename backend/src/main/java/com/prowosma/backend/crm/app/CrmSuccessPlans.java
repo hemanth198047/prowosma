@@ -17,7 +17,7 @@ import java.util.*;
 
 /**
  * Customer success plans and the playbooks they start from. A plan belongs to one company and is visible to, and editable by, whoever can see or
- * change that company. Playbooks are fixed starting checklists, not automations: nothing happens by itself when a plan is created.
+ * change that company. Playbooks are starting checklists; a step can carry an automatic action and can wait for an event (see AUTO and WAIT), run by the nightly job.
  */
 @Service
 public class CrmSuccessPlans {
@@ -28,7 +28,23 @@ public class CrmSuccessPlans {
         PLAYBOOKS.put("AT_RISK", List.of(new Object[]{"Call the main contact to hear the problem", 1}, new Object[]{"Agree a recovery plan with the customer", 7}, new Object[]{"Review progress with a manager", 21}));
     }
     private static final Set<String> FIELDS = Set.of("title", "goal", "targetDate", "status", "steps");
-    static final Set<String> AUTO = Set.of("FOLLOW_UP", "EMAIL_OWNER");
+    static final Set<String> AUTO = Set.of("FOLLOW_UP", "EMAIL_OWNER", "ADD_TAG", "SET_LIFECYCLE_STAGE", "CREATE_TICKET");
+    static final Set<String> WAIT = Set.of("TICKET_RESOLVED", "DEAL_WON", "SURVEY_ANSWERED");
+    private static final java.util.regex.Pattern STAGE = java.util.regex.Pattern.compile("[A-Z][A-Z_]{1,29}");
+
+    /** Checks and tidies a step's action, its argument and what it waits for; returns the argument to keep. */
+    static String checkAction(String auto, String arg, String waitFor) {
+        if (waitFor != null && !waitFor.isEmpty() && !WAIT.contains(waitFor)) throw CrmException.invalid("A step can wait for TICKET_RESOLVED, DEAL_WON or SURVEY_ANSWERED, or nothing.");
+        if (auto == null || auto.isEmpty()) return null;
+        if (!AUTO.contains(auto)) throw CrmException.invalid("A step can run by itself as " + String.join(", ", new TreeSet<>(AUTO)) + ", or be left blank.");
+        String a = arg == null ? "" : arg.trim();
+        switch (auto) {
+            case "ADD_TAG" -> { if (a.isEmpty() || a.length() > 40 || a.contains(",")) throw CrmException.invalid("Adding a tag needs the tag, up to 40 characters and no commas."); return a; }
+            case "SET_LIFECYCLE_STAGE" -> { a = a.toUpperCase(Locale.ROOT).replace(' ', '_'); if (!STAGE.matcher(a).matches()) throw CrmException.invalid("Setting the lifecycle stage needs a stage such as CUSTOMER or AT_RISK (letters and underscores)."); return a; }
+            case "CREATE_TICKET" -> { a = a.isEmpty() ? "MEDIUM" : a.toUpperCase(Locale.ROOT); if (!CrmServiceDesk.PRIORITIES.contains(a)) throw CrmException.invalid("A ticket priority is LOW, MEDIUM, HIGH or URGENT."); return a; }
+            default -> { return null; }
+        }
+    }
     private static final Set<String> STATUSES = Set.of("ACTIVE", "DONE", "CANCELLED");
 
     private final CrmStore store;
@@ -38,13 +54,15 @@ public class CrmSuccessPlans {
 
     private com.prowosma.backend.repository.TeamMemberRepository members;
     private com.prowosma.backend.service.EmailService mail;
+    private CrmServiceDesk desk;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setDesk(@org.springframework.context.annotation.Lazy CrmServiceDesk d) { this.desk = d; }
     @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
     @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMail(com.prowosma.backend.service.EmailService m) { this.mail = m; }
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CrmSuccessPlans.class);
 
     // ── steps that run by themselves ─────────────────────────────────────────
     private static Criteria dueAuto(LocalDate today) {
-        return Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null).and("dueDate").lte(today);
+        return Criteria.where("auto").ne(null).and("waitFor").is(null).and("done").is(false).and("autoRanAt").is(null).and("dueDate").lte(today);
     }
 
     /** Every night: steps with an automatic action that have come due (and are not done) run once. */
@@ -54,7 +72,8 @@ public class CrmSuccessPlans {
             LocalDate today = LocalDate.now();
             Set<String> orgs = new LinkedHashSet<>();
             for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(dueAuto(today))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
-            for (String org : orgs) { try { runDueSteps(org, today); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
+            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
+            for (String org : orgs) { try { runDueSteps(org, today); runEventSteps(org); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
         } catch (RuntimeException e) { log.warn("success plan steps could not run: {}", e.toString()); }
     }
 
@@ -83,15 +102,90 @@ public class CrmSuccessPlans {
         return ran;
     }
 
+    /** Steps that wait for something that happens: when it has happened for the plan's company since the plan started, the step ticks itself (once) and runs its action. */
+    public int runEventSteps(String org) {
+        int ticked = 0;
+        List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))).limit(500), CrmSuccessPlan.class);
+        for (CrmSuccessPlan p : plans) {
+            CrmCompany company = store.mongo().findOne(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org).and("archived").is(false)), CrmCompany.class);
+            if (company == null || p.getCreatedAt() == null) continue;
+            for (int ix = 0; ix < p.getSteps().size(); ix++) {
+                CrmSuccessPlan.Step st = p.getSteps().get(ix);
+                if (st.getWaitFor() == null || st.isDone() || st.getEventAt() != null || !happened(org, p, st.getWaitFor())) continue;
+                String pre = "steps." + ix;
+                Update u = new Update().set(pre + ".done", true).set(pre + ".doneBy", "automation").set(pre + ".eventAt", Instant.now());
+                if (st.getAuto() != null && st.getAutoRanAt() == null) u.set(pre + ".autoRanAt", Instant.now());
+                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".eventAt").is(null)), u, CrmSuccessPlan.class);
+                if (claim.getModifiedCount() == 0) continue;
+                ticked++;
+                if (st.getAuto() == null || st.getAutoRanAt() != null) continue;
+                String result;
+                try { result = carryOut(org, p, company, st); }
+                catch (RuntimeException e) { log.warn("plan step action failed: {}", e.toString()); result = "FAILED: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); }
+                store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org)), new Update().set(pre + ".autoResult", result.length() > 200 ? result.substring(0, 200) : result), CrmSuccessPlan.class);
+            }
+        }
+        return ticked;
+    }
+
+    private boolean happened(String org, CrmSuccessPlan p, String event) {
+        Instant since = p.getCreatedAt();
+        Criteria base = Criteria.where("organizationId").is(org).and("archived").is(false);
+        return switch (event) {
+            case "TICKET_RESOLVED" -> store.mongo().exists(Query.query(base.and("companyId").is(p.getCompanyId()).and("resolvedAt").gte(since)), com.prowosma.backend.crm.model.CrmTicket.class);
+            case "DEAL_WON" -> store.mongo().exists(Query.query(base.and("companyId").is(p.getCompanyId()).and("status").is("WON").and("updatedAt").gte(since)), com.prowosma.backend.crm.model.CrmDeal.class);
+            case "SURVEY_ANSWERED" -> {
+                for (com.prowosma.backend.crm.model.CrmTicket t : store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("archived").is(false).and("csatAt").gte(since)).limit(500), com.prowosma.backend.crm.model.CrmTicket.class))
+                    if (p.getCompanyId().equals(companyOfTicket(t))) yield true;
+                yield false;
+            }
+            default -> false;
+        };
+    }
+
+    /** The company a ticket is about: its own, else its deal's, else its contact's main company. */
+    public String companyOfTicket(com.prowosma.backend.crm.model.CrmTicket t) {
+        if (t.getCompanyId() != null && !t.getCompanyId().isBlank()) return t.getCompanyId();
+        if (t.getDealId() != null && !t.getDealId().isBlank()) {
+            com.prowosma.backend.crm.model.CrmDeal d = store.mongo().findOne(Query.query(Criteria.where("_id").is(t.getDealId()).and("organizationId").is(t.getOrganizationId())), com.prowosma.backend.crm.model.CrmDeal.class);
+            if (d != null && d.getCompanyId() != null && !d.getCompanyId().isBlank()) return d.getCompanyId();
+        }
+        if (t.getContactId() != null && !t.getContactId().isBlank()) {
+            com.prowosma.backend.crm.model.CrmContact c = store.mongo().findOne(Query.query(Criteria.where("_id").is(t.getContactId()).and("organizationId").is(t.getOrganizationId())), com.prowosma.backend.crm.model.CrmContact.class);
+            if (c != null) {
+                if (c.getPrimaryCompanyId() != null && !c.getPrimaryCompanyId().isBlank()) return c.getPrimaryCompanyId();
+                if (c.getCompanyIds() != null && c.getCompanyIds().size() == 1) return c.getCompanyIds().get(0);
+            }
+        }
+        return null;
+    }
+
     private String carryOut(String org, CrmSuccessPlan p, CrmCompany company, CrmSuccessPlan.Step st) {
         String owner = company.getOwnerEmail() == null ? "" : company.getOwnerEmail().trim();
-        if (owner.isEmpty()) return "SKIPPED: the company has no owner";
+        boolean needsOwner = "FOLLOW_UP".equals(st.getAuto()) || "EMAIL_OWNER".equals(st.getAuto());
+        if (owner.isEmpty() && needsOwner) return "SKIPPED: the company has no owner";
         if ("FOLLOW_UP".equals(st.getAuto())) {
             CrmActivity a = new CrmActivity();
             a.setOrganizationId(org); a.setType("FOLLOW_UP"); a.setSubject(st.getText()); a.setStatus("PLANNED"); a.setSource("AUTOMATION");
             a.setDueAt(Instant.now()); a.setLinks(new ArrayList<>(List.of("COMPANY:" + p.getCompanyId()))); a.setOwnerEmail(owner); a.setCreatedBy("automation"); a.setUpdatedBy("automation");
             a.setCreatedAt(Instant.now()); a.setUpdatedAt(a.getCreatedAt());
             store.mongo().insert(a);
+            return "DONE";
+        }
+        if ("ADD_TAG".equals(st.getAuto())) {
+            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), new Update().addToSet("tags", st.getAutoArg()), CrmCompany.class);
+            return "DONE";
+        }
+        if ("SET_LIFECYCLE_STAGE".equals(st.getAuto())) {
+            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), new Update().set("lifecycleStage", st.getAutoArg()), CrmCompany.class);
+            return "DONE";
+        }
+        if ("CREATE_TICKET".equals(st.getAuto())) {
+            if (desk == null) return "SKIPPED: the service desk is not available";
+            Map<String, Object> tb = new LinkedHashMap<>();
+            tb.put("subject", st.getText()); tb.put("description", "Created by the customer success plan \"" + p.getTitle() + "\"."); tb.put("companyId", p.getCompanyId()); tb.put("priority", st.getAutoArg() == null ? "MEDIUM" : st.getAutoArg()); tb.put("channel", "AUTOMATION");
+            if (!owner.isEmpty()) tb.put("ownerEmail", owner);
+            desk.create(new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN), tb);
             return "DONE";
         }
         if (mail == null || members == null) return "SKIPPED: e-mail is not available";
@@ -152,7 +246,7 @@ public class CrmSuccessPlans {
         Map<String, List<Object[]>> all = new LinkedHashMap<>(PLAYBOOKS);
         for (org.bson.Document d : customDocs(ctx.org())) {
             List<Object[]> steps = new ArrayList<>();
-            for (Object o : (List<?>) d.get("steps")) { org.bson.Document st = (org.bson.Document) o; steps.add(new Object[]{st.getString("text"), st.getInteger("days", 0), st.getString("auto")}); }
+            for (Object o : (List<?>) d.get("steps")) { org.bson.Document st = (org.bson.Document) o; steps.add(new Object[]{st.getString("text"), st.getInteger("days", 0), st.getString("auto"), st.getString("autoArg"), st.getString("waitFor")}); }
             all.put("CUSTOM:" + d.getString("_id"), steps);
         }
         return all;
@@ -183,8 +277,9 @@ public class CrmSuccessPlans {
             try { days = m.get("days") == null ? 0 : Integer.parseInt(String.valueOf(m.get("days"))); } catch (NumberFormatException e) { throw CrmException.invalid("Days must be a whole number."); }
             if (days < 0 || days > 730) throw CrmException.invalid("Days must be between 0 and 730.");
             String auto = m.get("auto") == null ? "" : String.valueOf(m.get("auto")).trim().toUpperCase(Locale.ROOT);
-            if (!auto.isEmpty() && !AUTO.contains(auto)) throw CrmException.invalid("A step can run by itself as FOLLOW_UP or EMAIL_OWNER, or be left blank.");
-            steps.add(new org.bson.Document("text", text).append("days", days).append("auto", auto.isEmpty() ? null : auto));
+            String waitFor = m.get("waitFor") == null ? "" : String.valueOf(m.get("waitFor")).trim().toUpperCase(Locale.ROOT);
+            String arg = checkAction(auto, m.get("autoArg") == null ? null : String.valueOf(m.get("autoArg")), waitFor);
+            steps.add(new org.bson.Document("text", text).append("days", days).append("auto", auto.isEmpty() ? null : auto).append("autoArg", arg).append("waitFor", waitFor.isEmpty() ? null : waitFor));
         }
         for (org.bson.Document other : customDocs(ctx.org())) if (other.getString("name").equalsIgnoreCase(name) && !other.getString("_id").equals(id)) throw CrmException.invalid("A playbook with that name already exists.");
         org.bson.Document existing = id == null ? null : store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), org.bson.Document.class, CUSTOM);
@@ -241,7 +336,7 @@ public class CrmSuccessPlans {
             if (!all.containsKey(playbook)) throw CrmException.invalid("Choose one of the playbooks: " + String.join(", ", all.keySet()) + ".");
             p.setPlaybook(playbook);
             LocalDate start = LocalDate.now();
-            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); st.setDueDate(start.plusDays((Integer) s[1])); if (s.length > 2 && s[2] != null) st.setAuto((String) s[2]); p.getSteps().add(st); }
+            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); st.setDueDate(start.plusDays((Integer) s[1])); if (s.length > 2 && s[2] != null) st.setAuto((String) s[2]); if (s.length > 3) st.setAutoArg((String) s[3]); if (s.length > 4) st.setWaitFor((String) s[4]); p.getSteps().add(st); }
             if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle(playbook.startsWith("CUSTOM:") ? customName(ctx, playbook) + " plan" : playbook.charAt(0) + playbook.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ') + " plan");
         }
         check(p);
@@ -300,6 +395,11 @@ public class CrmSuccessPlans {
         for (CrmSuccessPlan.Step s : p.getSteps()) {
             if (s.getText() == null || s.getText().isBlank() || s.getText().length() > 200) throw CrmException.invalid("Every step needs text of up to 200 characters.");
             if (s.getId() == null || s.getId().isBlank()) s.setId(UUID.randomUUID().toString().substring(0, 8));
+            if (s.getAuto() != null && s.getAuto().isBlank()) s.setAuto(null);
+            if (s.getWaitFor() != null && s.getWaitFor().isBlank()) s.setWaitFor(null);
+            if (s.getAuto() != null) s.setAuto(s.getAuto().trim().toUpperCase(Locale.ROOT));
+            if (s.getWaitFor() != null) s.setWaitFor(s.getWaitFor().trim().toUpperCase(Locale.ROOT));
+            s.setAutoArg(checkAction(s.getAuto(), s.getAutoArg(), s.getWaitFor()));
         }
     }
 }
