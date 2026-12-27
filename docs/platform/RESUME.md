@@ -335,3 +335,7 @@ AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now 
 - Outstanding defects: KI-108, KI-109, KI-111, KI-113 to KI-119 (new: KI-118 Procurement foreign-currency stock, KI-119 ledger expense includes non-cash).
 - Decisions waiting for the user: (a) hotfix of the invoice workspace-check bug to main yes/no; (b) accountant's view/correcting journals for KI-116 and KI-117; (c) bank's official file spec for NEFT/ACH/SEPA; (d) official rules for gratuity, settlement tax, statutory arrears; AI-actions approval design (CRM-026); native-language review (I18N-010). No PR to main until all features are done (user decision); main is untouched at 2ed4904a.
 - Immediate next task: choose the next row from the list above after reading its requirement section.
+
+## Checkpoint 2026-12-27 (ACC-012 exports)
+- Added AccExport (xlsx via POI, pdf via PDFBox), GET /api/accounting/reports/export, FileButtons on the four statements. Tests: AccountingExportApiTest 4, FileButtons.test 2, AccountingApiTest and AccountingCashFlowApiTest pass. Full suites not re-run after this change (last full: backend 2,010 / frontend 1,865).
+- ACC-012 stays partial: stored period balances not built (needs an invalidation design for back-dated postings in open periods; KI-012).

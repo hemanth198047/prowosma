@@ -36,9 +36,10 @@ public class AccountingController {
     private final AccStatements statements;
     private final AccScheduledReversals reversals;
     private final AccForeignCurrency fx;
+    private final AccExport exporter;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements, AccForeignCurrency fx) { this.statements = statements;
-        this.fx = fx;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements, AccForeignCurrency fx, AccExport exporter) { this.statements = statements;
+        this.fx = fx; this.exporter = exporter;
         this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs; this.reversals = reversals;
     }
 
@@ -260,6 +261,11 @@ public class AccountingController {
 
     @GetMapping("/reports/profit-and-loss")
     public AccReports.ProfitAndLoss pnl(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.profitAndLoss(ctx(a), from, to); }
+    @GetMapping("/reports/export")
+    public ResponseEntity<byte[]> export(Authentication a, @RequestParam String report, @RequestParam String format, @RequestParam(required = false) String from, @RequestParam(required = false) String to, @RequestParam(required = false) String asOf) {
+        AccExport.File f = exporter.export(ctx(a), report, format, from, to, asOf);
+        return ResponseEntity.ok().header("Content-Type", f.contentType()).header("Content-Disposition", "attachment; filename=\"" + f.filename() + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store").body(f.bytes());
+    }
     @GetMapping("/reports/budget-vs-actual")
     public Map<String, Object> budgetVsActual(Authentication a, @RequestParam int year) { return reports.budgetVsActual(ctx(a), year); }
     @GetMapping("/reports/balance-sheet")

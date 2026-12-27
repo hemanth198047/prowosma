@@ -28,6 +28,13 @@ export const reverseJournal = (id, body) => client.post(`/accounting/journals/${
 
 export const getLedger = (params) => client.get("/accounting/reports/general-ledger", { params }).then(unwrap);
 export const getTrialBalance = (params) => client.get("/accounting/reports/trial-balance", { params }).then(unwrap);
+/** Fetches a statement as an .xlsx or .pdf file (with the sign-in and workspace headers) and hands it to the browser as a download. */
+export async function downloadReportFile(report, format, params) {
+  const res = await client.get("/accounting/reports/export", { params: { report, format, ...params }, responseType: "blob" });
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement("a"); a.href = url; a.download = `${report}.${format}`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export const getBudgetVsActual = (params) => client.get("/accounting/reports/budget-vs-actual", { params }).then(unwrap);
 export const getProfitAndLoss = (params) => client.get("/accounting/reports/profit-and-loss", { params }).then(unwrap);
 export const getBalanceSheet = (params) => client.get("/accounting/reports/balance-sheet", { params }).then(unwrap);

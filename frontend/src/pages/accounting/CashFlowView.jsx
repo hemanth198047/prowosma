@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCashFlow } from "../../api/accounting";
 import CsvButton from "./CsvButton";
+import FileButtons from "./FileButtons";
 import { N } from "./csv";
 import { digits, fmt, today } from "./accHelpers";
 
@@ -27,6 +28,7 @@ export default function CashFlowView() {
         <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit">Run</button>
         {data && <CsvButton filename={`cash-flow-${data.from}-to-${data.to}.csv`} rows={() => [["Section", "Code", "Account", "Amount"], ["", "", "Opening cash", N(data.opening)], ...data.sections.flatMap((s) => [...s.rows.map((r) => [s.title, r.code, r.name, N(r.amount)]), [s.title, "", `Net cash from ${s.title.toLowerCase()}`, N(s.total)]]), ["", "", "Net change in cash", N(data.netChange)], ["", "", "Closing cash", N(data.closing)]]} />}
+        {data && <FileButtons report="cash-flow" params={{ from: data.from, to: data.to }} />}
       </form>
       {error && <p role="alert" className="crm-error">{error}{/Setup/.test(error) ? "" : ""}</p>}
       {data && (
