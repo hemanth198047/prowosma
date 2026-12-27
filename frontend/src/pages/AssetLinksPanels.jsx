@@ -3,6 +3,7 @@ import { Table, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
 
 const REL_TYPES = [["DEPENDS_ON", "depends on"], ["INSTALLED_ON", "is installed on"], ["PART_OF", "is part of"], ["CONNECTED_TO", "is connected to"]];
+const INVERSE = { DEPENDS_ON: "is needed by", INSTALLED_ON: "hosts", PART_OF: "contains", CONNECTED_TO: "is connected to" };
 const REL_TEXT = Object.fromEntries(REL_TYPES);
 
 /** The asset's QR label: the same tag as the barcode, readable by a phone camera. */
@@ -20,7 +21,7 @@ export function AssetRelations({ id, manager }) {
   const [other, setOther] = useState(""), [type, setType] = useState("DEPENDS_ON");
   if (!state.data) return null;
   const { rel, impact } = state.data;
-  const rows = [...rel.outgoing.map((r) => ({ ...r, how: REL_TEXT[r.type] || r.type })), ...rel.incoming.map((r) => ({ ...r, how: `has ${REL_TEXT[r.type] || r.type} this` }))];
+  const rows = [...rel.outgoing.map((r) => ({ ...r, how: REL_TEXT[r.type] || r.type })), ...rel.incoming.map((r) => ({ ...r, how: INVERSE[r.type] || r.type }))];
   async function add(e) {
     e.preventDefault();
     const tag = other.trim().toUpperCase();
@@ -44,14 +45,30 @@ export function AssetRelations({ id, manager }) {
   );
 }
 
-/** The device list from a discovery tool's export: pasted as CSV with a header row (serial, name, hostname, ip, mac, model, vendor, os) or as JSON. */
+const ALIASES = { "serial number": "serial", serialnumber: "serial", serial_number: "serial", sn: "serial", "service tag": "serial", "computer name": "hostname", "device name": "hostname", host: "hostname", "host name": "hostname", "ip address": "ip", ipaddress: "ip", ip_address: "ip", "mac address": "mac", macaddress: "mac", mac_address: "mac", manufacturer: "vendor", make: "vendor", "operating system": "os", os_name: "os", "device model": "model" };
+
+/** One CSV line, with quoted fields (a comma or a doubled quote inside quotes is kept). */
+function csvLine(line) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { out.push(cur.trim()); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/** The device list from a discovery tool's export: CSV with a header row (common column names such as "Serial Number" or "IP Address" are understood) or JSON. */
 export function parseDevices(text) {
   const t = text.trim();
   if (!t) return [];
   if (t.startsWith("[") || t.startsWith("{")) { const j = JSON.parse(t); return Array.isArray(j) ? j : j.devices || []; }
   const lines = t.split(/\r?\n/).filter((l) => l.trim());
-  const head = lines[0].split(",").map((h) => h.trim().toLowerCase());
-  return lines.slice(1).map((l) => { const cells = l.split(",").map((c) => c.trim()); return Object.fromEntries(head.map((h, i) => [h, cells[i] || ""])); });
+  const head = csvLine(lines[0]).map((h) => { const k = h.toLowerCase(); return ALIASES[k] || k; });
+  return lines.slice(1).map((l) => { const cells = csvLine(l); return Object.fromEntries(head.map((h, i) => [h, cells[i] || ""])); });
 }
 
 export function DiscoveryTab() {
@@ -92,14 +109,14 @@ export function DiscoveryTab() {
 
 /** Look up a purchase order from Procurement and register the goods that arrived as assets. */
 export function PurchaseOrdersTab() {
-  const [number, setNumber] = useState(""), [po, setPo] = useState(null), [err, setErr] = useState(""), [msg, setMsg] = useState(""), [count, setCount] = useState({});
+  const [life, setLife] = useState(""), [cost, setCost] = useState(""), [number, setNumber] = useState(""), [po, setPo] = useState(null), [err, setErr] = useState(""), [msg, setMsg] = useState(""), [count, setCount] = useState({});
   async function look(n) {
     setErr(""); setMsg("");
     try { setPo(await api.astPurchaseOrder(n)); } catch (x) { setPo(null); setErr(x?.response?.data?.message || "That order wasn't found."); }
   }
   async function register(line) {
     setErr(""); setMsg("");
-    try { const r = await api.astRegisterFromPo({ number: po.number, line: line.line, count: Number(count[line.line] || 1) }); await look(po.number); setMsg(`${r.created} asset(s) registered: ${r.tags.join(", ")}.`); }
+    try { const r = await api.astRegisterFromPo({ number: po.number, line: line.line, count: Number(count[line.line] || 1), ...(life ? { usefulLifeMonths: life } : {}), ...(cost ? { costPerUnit: cost } : {}) }); await look(po.number); setMsg(`${r.created} asset(s) registered: ${r.tags.join(", ")}.`); }
     catch (x) { setErr(x?.response?.data?.message || "Nothing was registered."); }
   }
   return (
@@ -110,6 +127,10 @@ export function PurchaseOrdersTab() {
       </form>
       {err && <p role="alert" className="crm-error">{err}</p>}
       {msg && <p role="status">{msg}</p>}
+      {po && (<>
+        <label>Useful life of what you register (months, so it depreciates)<input type="number" min={1} max={600} value={life} onChange={(e) => setLife(e.target.value)} /></label>
+        {po.currency && <label>Cost per unit in your books' currency (needed if the order is in another currency)<input type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></label>}
+        <p className="muted">Registering takes the units out of stock, because Procurement receiving counted them as stock.</p></>)}
       {po && (
         <>
           <p><strong>{po.number}</strong> from {po.supplier || "an unknown supplier"}: {po.status.toLowerCase().replace("_", " ")}, total {po.total} {po.currency}</p>

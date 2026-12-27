@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const ops = vi.hoisted(() => ({ mfTerminalQueue: vi.fn(), mfTerminalOp: vi.fn(), mfAtSuppliers: vi.fn(), mfRateHelp: vi.fn() }));
+const ops = vi.hoisted(() => ({ mfTerminalQueue: vi.fn(), mfTerminalOp: vi.fn(), mfAtSuppliers: vi.fn(), mfRateHelp: vi.fn(), mfSaveWc: vi.fn() }));
 vi.mock("../../api/ops", () => ops);
 vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 import { ShopFloor, AtSuppliers, RateHelp } from "../../pages/ManufacturingPage";
@@ -34,5 +34,15 @@ describe("Shop floor", () => {
     expect(await screen.findByText(/Labour 50.00 per hour, machine 8.00 per hour, overhead 6.43%/)).toBeTruthy();
     fireEvent.submit(form);
     expect(await screen.findByText("Utilisation can't be above 100%.")).toBeTruthy();
+  });
+  it("copies the suggested rates into a work centre without losing its other settings", async () => {
+    ops.mfRateHelp.mockResolvedValue({ laborCostPerHour: "50.00", machineCostPerHour: "4.00", overheadPercent: "6.43", steps: [], note: "" });
+    ops.mfSaveWc.mockResolvedValue({});
+    render(<RateHelp wcs={[{ id: "w1", code: "PRESS", name: "Press line", machines: 2, hoursPerDay: "16", pmEveryDays: 90 }]} />);
+    fireEvent.submit(screen.getByRole("form", { name: "Rate help", hidden: true }));
+    await screen.findByText(/Labour 50.00/);
+    fireEvent.change(screen.getByLabelText("Copy these into work centre"), { target: { value: "w1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply the rates" }));
+    await waitFor(() => expect(ops.mfSaveWc).toHaveBeenCalledWith("w1", { code: "PRESS", name: "Press line", machines: 2, hoursPerDay: "16", pmEveryDays: 90, laborCostPerHour: "50.00", machineCostPerHour: "4.00", overheadPercent: "6.43" }));
   });
 });

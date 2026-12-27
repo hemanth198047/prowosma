@@ -96,8 +96,8 @@ public class CrmSuccessPlans {
         }
         if (mail == null || members == null) return "SKIPPED: e-mail is not available";
         if (members.findAllByEmailAndOrganizationId(owner.toLowerCase(Locale.ROOT), org).isEmpty()) return "SKIPPED: the owner is not a member of this workspace";
-        mail.sendHtmlEmailForWorkspace(org, owner, null, "Customer success step due: " + st.getText(), "<p>" + esc(st.getText()) + "</p><p>Plan: " + esc(p.getTitle()) + "</p>");
-        return "DONE";
+        boolean sent = mail.sendHtmlEmailForWorkspace(org, owner, null, "Customer success step due: " + st.getText(), "<p>" + esc(st.getText()) + "</p><p>Plan: " + esc(p.getTitle()) + "</p>");
+        return sent ? "DONE" : "FAILED: the e-mail was not sent";
     }
 
     // ── a poor survey answer starts a playbook ───────────────────────────────

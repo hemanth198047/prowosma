@@ -24,7 +24,7 @@ class AssetLinksApiTest extends OpsApiTestBase {
 
     @BeforeEach
     void clean() throws Exception {
-        for (String c : new String[]{"ast_assets", "ast_assignments", "ast_depreciation", "ast_settings", "ast_relations", "ast_discovered", "prc_orders", "prc_suppliers", "inv_items", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts"})
+        for (String c : new String[]{"ast_assets", "ast_assignments", "ast_depreciation", "ast_settings", "ast_relations", "ast_discovered", "prc_orders", "prc_suppliers", "inv_items", "inv_warehouses", "inv_stock", "inv_movements", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts"})
             mongoTemplate.remove(new Query(), c);
         ids.clear();
         owner(post(ACC + "/accounts/seed-default"), null, 201);
@@ -111,6 +111,15 @@ class AssetLinksApiTest extends OpsApiTestBase {
         owner(post(A + "/discovery/" + printer + "/dismiss"), null, 204);
         assertThat(owner(get(A + "/discovery"), null, 200)).isEmpty();
         assertThat(owner(get(A + "/discovery?status=DISMISSED"), null, 200)).hasSize(1);
+        // a MAC-only device that was registered is matched again on the next import instead of piling up or looking missing
+        JsonNode printerAsset = owner(post(A + "/discovery/" + printer + "/register"), "{}", 409);   // dismissed above
+        String mac2 = "{\"devices\":[{\"mac\":\"11:22:33:44:55:66\",\"hostname\":\"cam\",\"ip\":\"10.0.0.50\"}]}";
+        owner(post(A + "/discovery/import"), mac2, 200);
+        String camId = owner(get(A + "/discovery"), null, 200).get(0).get("id").asText();
+        String camAsset = owner(post(A + "/discovery/" + camId + "/register"), "{}", 200).get("assetId").asText();
+        JsonNode third = owner(post(A + "/discovery/import"), mac2.replace("10.0.0.50", "10.0.0.51"), 200);
+        assertThat(third.get("matchedRegister").asInt()).isEqualTo(1); assertThat(third.get("newInInbox").asInt()).isZero();
+        assertThat(owner(get(A + "/items/" + camAsset), null, 200).get("discovery").get("ip").asText()).isEqualTo("10.0.0.51");
         // an asset a scan saw long ago but not lately is flagged
         mongoTemplate.getCollection("ast_assets").updateOne(new Document("tag", "LAP-1"), new Document("$set", new Document("discovery.seenAt", new Date(System.currentTimeMillis() - 90L * 86400000))));
         assertThat(owner(get(A + "/discovery/not-seen?days=30"), null, 200)).hasSize(1);
@@ -121,72 +130,119 @@ class AssetLinksApiTest extends OpsApiTestBase {
     void disposalAccounts(boolean all) throws Exception {
         owner(put(A + "/depreciation/accounts"), "{\"expenseAccountId\":\"" + ids.get("5800") + "\",\"accumulatedAccountId\":\"" + ids.get("1300") + "\"" + (all ? ",\"costAccountId\":\"" + ids.get("1500") + "\",\"proceedsAccountId\":\"" + ids.get("1120") + "\",\"gainLossAccountId\":\"" + ids.get("4900") + "\"" : "") + "}", 200);
     }
-    String disposed(String tag, String proceeds) throws Exception {
+    /** Bought 2025-01-15 for 1200 over 12 months; February to May posted (4 x 100); disposed of on 2025-05-20, so book value is 800. */
+    String disposed(String tag, String proceeds, boolean postMay) throws Exception {
         String id = asset(tag, ",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":12,\"purchaseDate\":\"2025-01-15\"");
-        for (String m : new String[]{"2025-02", "2025-03", "2025-04"}) owner(post(A + "/depreciation/run"), "{\"month\":\"" + m + "\"}", 200);   // 3 x 100.00 posted
+        for (String m : postMay ? new String[]{"2025-02", "2025-03", "2025-04", "2025-05"} : new String[]{"2025-02", "2025-03", "2025-04"}) owner(post(A + "/depreciation/run"), "{\"month\":\"" + m + "\"}", 200);
         owner(post(A + "/items/" + id + "/dispose"), "{\"method\":\"SOLD\",\"reason\":\"Replaced\",\"proceeds\":\"" + proceeds + "\",\"buyer\":\"Reseller Ltd\",\"reference\":\"INV-9\"}", 200);
         admin(post(A + "/items/" + id + "/dispose/approve"), "{}", 200);
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", id), new Document("$set", new Document("disposedAt", java.sql.Timestamp.valueOf("2025-05-20 10:00:00"))));
         return id;
     }
 
     @Test void aSaleBelowBookValueIsPostedAsABalancedLossOnceOnly() throws Exception {
         disposalAccounts(false);
-        String id = disposed("D-1", "600.00");                                   // cost 1200, accumulated 300, book 900, proceeds 600: loss 300
+        String id = disposed("D-1", "600.00", true);                             // cost 1200, accumulated 400, book 800, proceeds 600: loss 200
         assertThat(code(owner(post(A + "/items/" + id + "/dispose/post"), null, 409))).isEqualTo("ACCOUNTS_MISSING");
         disposalAccounts(true);
         JsonNode r = owner(post(A + "/items/" + id + "/dispose/post"), null, 200);
-        assertThat(r.get("bookValue").decimalValue()).isEqualByComparingTo("900.00"); assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("-300.00");
+        assertThat(r.get("bookValue").decimalValue()).isEqualByComparingTo("800.00"); assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("-200.00");
         assertThat(bal("1120")).isEqualByComparingTo("600.00");
         assertThat(bal("1500")).isEqualByComparingTo("-1200.00");
-        assertThat(bal("1300")).as("the 300 credited by three months of depreciation is cleared").isEqualByComparingTo("0.00");
-        assertThat(bal("5800")).isEqualByComparingTo("300.00");
-        assertThat(bal("4900")).isEqualByComparingTo("300.00");                 // the loss is a debit
+        assertThat(bal("1300")).as("the 400 credited by four months of depreciation is cleared").isEqualByComparingTo("0.00");
+        assertThat(bal("5800")).isEqualByComparingTo("400.00");
+        assertThat(bal("4900")).isEqualByComparingTo("200.00");                 // the loss is a debit
         assertThat(code(owner(post(A + "/items/" + id + "/dispose/post"), null, 409))).isEqualTo("ALREADY_POSTED");
         member(post(A + "/items/" + id + "/dispose/post"), null, 403);
         JsonNode shown = owner(get(A + "/items/" + id), null, 200).get("disposal");
         assertThat(shown.get("entryId").asText()).isNotBlank(); assertThat(shown.get("buyer").asText()).isEqualTo("Reseller Ltd");
+        // a later month-end run does not charge an asset that has left the books
+        JsonNode later = owner(post(A + "/depreciation/run"), "{\"month\":\"2025-06\"}", 200);
+        assertThat(later.get("posted").asInt()).isZero();
+        // and the entry can't be reversed from Accounting
+        String entry = shown.get("entryId").asText();
+        assertThat(code(owner(post(ACC + "/journals/" + entry + "/reverse"), "{\"date\":\"2025-06-30\",\"memo\":\"undo\"}", 409))).isEqualTo("DISPOSAL_ENTRY");
     }
 
-    @Test void aSaleAboveBookValueIsAGainAndAnUnapprovedDisposalCannotBePosted() throws Exception {
+    @Test void aDisposalWaitsUntilEveryChargeableMonthIsPostedAndTheDisposalMonthIsOver() throws Exception {
         disposalAccounts(true);
-        String pending = asset("D-2", ",\"purchaseCost\":\"500.00\"");
-        owner(post(A + "/items/" + pending + "/dispose"), "{\"method\":\"SCRAPPED\",\"reason\":\"Old\"}", 200);
-        assertThat(code(owner(post(A + "/items/" + pending + "/dispose/post"), null, 409))).isEqualTo("NOT_DISPOSED");
-        String id = disposed("D-3", "1000.00");                                  // book 900: gain 100
+        String id = disposed("D-4", "800.00", false);                            // May 2025 not posted yet
+        assertThat(code(owner(post(A + "/items/" + id + "/dispose/post"), null, 409))).isEqualTo("DEPRECIATION_UNPOSTED");
+        owner(post(A + "/depreciation/run"), "{\"month\":\"2025-05\"}", 200);
         JsonNode r = owner(post(A + "/items/" + id + "/dispose/post"), null, 200);
-        assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("100.00");
-        assertThat(bal("4900")).isEqualByComparingTo("-100.00");
-        assertThat(mongoTemplate.count(new Query(), "acc_journal_entries")).isEqualTo(4);   // three depreciation months and the disposal
+        assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("0.00");
+        // disposal in the current month cannot be posted yet
+        String now = asset("D-5", ",\"purchaseCost\":\"100.00\"");
+        owner(post(A + "/items/" + now + "/dispose"), "{\"method\":\"SCRAPPED\",\"reason\":\"Broken\"}", 200);
+        admin(post(A + "/items/" + now + "/dispose/approve"), "{}", 200);
+        assertThat(code(owner(post(A + "/items/" + now + "/dispose/post"), null, 409))).isEqualTo("MONTH_NOT_OVER");
+    }
+
+    @Test void anAssetOlderThanTheBooksCarriesAnOpeningFigureThatTheDisposalRemoves() throws Exception {
+        disposalAccounts(true);
+        String id = asset("OLD-1", ",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":120,\"purchaseDate\":\"2020-01-15\",\"openingAccumulated\":\"1000.00\",\"openingThrough\":\"2024-12\"");
+        owner(post(A + "/items/" + id + "/dispose"), "{\"method\":\"SCRAPPED\",\"reason\":\"Old\"}", 200);
+        admin(post(A + "/items/" + id + "/dispose/approve"), "{}", 200);
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", id), new Document("$set", new Document("disposedAt", java.sql.Timestamp.valueOf("2025-03-10 10:00:00"))));
+        owner(post(A + "/depreciation/run"), "{\"month\":\"2025-01\"}", 200);   // months to the end of 2024 are covered by the opening figure
+        owner(post(A + "/depreciation/run"), "{\"month\":\"2025-02\"}", 200); owner(post(A + "/depreciation/run"), "{\"month\":\"2025-03\"}", 200);
+        JsonNode r = owner(post(A + "/items/" + id + "/dispose/post"), null, 200);
+        assertThat(r.get("bookValue").decimalValue()).isEqualByComparingTo("170.00");    // 1200 - 1000 opening - 3 x 10
+        assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("-170.00");
+    }
+
+    @Test void aSaleAboveBookValueIsAGain() throws Exception {
+        disposalAccounts(true);
+        String id = disposed("D-3", "1000.00", true);                            // book 800: gain 200
+        JsonNode r = owner(post(A + "/items/" + id + "/dispose/post"), null, 200);
+        assertThat(r.get("gainLoss").decimalValue()).isEqualByComparingTo("200.00");
+        assertThat(bal("4900")).isEqualByComparingTo("-200.00");
+        assertThat(mongoTemplate.count(new Query(), "acc_journal_entries")).isEqualTo(5);   // four depreciation months and the disposal
     }
 
     // ───────── purchase orders ─────────
-    void order(String status, String received) {
+    String item, warehouse;
+    void order(String status, String received, String currency) throws Exception {
+        item = owner(post("/api/inventory/items"), "{\"sku\":\"L-14\",\"name\":\"Laptop 14\",\"uom\":\"pcs\"}", 201).get("id").asText();
+        warehouse = owner(post("/api/inventory/warehouses"), "{\"code\":\"MAIN\",\"name\":\"Main\"}", 201).get("id").asText();
+        int units = Integer.parseInt(received);
+        if (units > 0) owner(post("/api/inventory/receive"), "{\"itemId\":\"" + item + "\",\"warehouseId\":\"" + warehouse + "\",\"quantity\":\"" + units + "\",\"unitCost\":\"1000.00\"}", 200);
         mongoTemplate.getCollection("prc_suppliers").insertOne(new Document("_id", "sup1").append("organizationId", workspaceId).append("name", "Dell Direct"));
-        mongoTemplate.getCollection("inv_items").insertOne(new Document("_id", "item1").append("organizationId", workspaceId).append("name", "Laptop 14"));
-        mongoTemplate.getCollection("prc_orders").insertOne(new Document("_id", "po1").append("organizationId", workspaceId).append("number", "PO-0001").append("supplierId", "sup1").append("currency", "USD").append("status", status)
+        mongoTemplate.getCollection("prc_orders").insertOne(new Document("_id", "po1").append("organizationId", workspaceId).append("number", "PO-0001").append("supplierId", "sup1").append("warehouseId", warehouse).append("currency", currency).append("status", status)
                 .append("total", new org.bson.types.Decimal128(new BigDecimal("3000.00"))).append("receivedAt", new Date())
-                .append("lines", List.of(new Document("itemId", "item1").append("quantity", new org.bson.types.Decimal128(new BigDecimal("3"))).append("unitPrice", new org.bson.types.Decimal128(new BigDecimal("1000.00"))).append("received", new org.bson.types.Decimal128(new BigDecimal(received))))));
+                .append("lines", List.of(new Document("itemId", item).append("quantity", new org.bson.types.Decimal128(new BigDecimal("3"))).append("unitPrice", new org.bson.types.Decimal128(new BigDecimal("1000.00"))).append("received", new org.bson.types.Decimal128(new BigDecimal(received))))));
     }
+    BigDecimal onHand() throws Exception { JsonNode r = owner(get("/api/inventory/stock?itemId=" + item), null, 200); return r.size() == 0 ? BigDecimal.ZERO : r.get(0).get("onHand").decimalValue(); }
 
-    @Test void goodsReceivedOnAnOrderBecomeAssetsUpToTheReceivedQuantity() throws Exception {
-        order("PARTIALLY_RECEIVED", "2");
+    @Test void goodsReceivedOnAnOrderBecomeAssetsAndLeaveStock() throws Exception {
+        order("PARTIALLY_RECEIVED", "2", "INR");
         JsonNode summary = owner(get(A + "/purchase-orders/PO-0001"), null, 200);
         assertThat(summary.get("supplier").asText()).isEqualTo("Dell Direct"); assertThat(summary.get("lines").get(0).get("item").asText()).isEqualTo("Laptop 14");
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":3}", 409))).isEqualTo("MORE_THAN_RECEIVED");
         JsonNode made = owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":2,\"usefulLifeMonths\":36}", 201);
         assertThat(made.get("created").asInt()).isEqualTo(2);
+        assertThat(onHand()).as("registered units are no longer counted as stock").isEqualByComparingTo("0");
         JsonNode after = owner(get(A + "/purchase-orders/PO-0001"), null, 200);
         assertThat(after.get("lines").get(0).get("registered").asInt()).isEqualTo(2); assertThat(after.get("assets")).hasSize(2);
         JsonNode first = after.get("assets").get(0);
         assertThat(first.get("vendor").asText()).isEqualTo("Dell Direct"); assertThat(first.get("purchaseCost").decimalValue()).isEqualByComparingTo("1000.00"); assertThat(first.get("name").asText()).isEqualTo("Laptop 14");
+        assertThat(first.get("usefulLifeMonths").asInt()).isEqualTo(36);
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("MORE_THAN_RECEIVED");
         member(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 403);
         outsider(get(A + "/purchase-orders/PO-0001"), null, 404);
         owner(get(A + "/purchase-orders/PO-9999"), null, 404);
     }
 
+    @Test void unitsAlreadyUsedFromStockCannotAlsoBeRegisteredAndOtherCurrenciesNeedAConvertedCost() throws Exception {
+        order("RECEIVED", "2", "USD");
+        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("CURRENCY_DIFFERS");
+        owner(post("/api/inventory/issue"), "{\"itemId\":\"" + item + "\",\"warehouseId\":\"" + warehouse + "\",\"quantity\":\"2\"}", 200);   // sold or used already
+        owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1,\"costPerUnit\":\"83000.00\"}", 409);
+        assertThat(owner(get(A + "/items?q=Laptop"), null, 200)).as("nothing was registered").isEmpty();
+    }
+
     @Test void anOrderNotYetReceivedCannotBeRegistered() throws Exception {
-        order("APPROVED", "0");
+        order("APPROVED", "0", "INR");
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("NOT_RECEIVED");
     }
 }

@@ -433,7 +433,9 @@ public class MfgService {
     public Map<String, Object> terminalStart(OpsContext.Ctx c, String id, int seq) {
         Document w = wo(mo(c, id), seq);
         if (Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("SUBCONTRACTED", "That operation is done by a supplier. Send it out instead.");
-        return doStart(c, id, seq);
+        Map<String, Object> r = doStart(c, id, seq);
+        Document d = mo(c, id); wo(d, seq).put("operator", c.email()); saveMo(c, d);
+        return orderView(c, d);
     }
 
     /** The operator reports the finish; if no time is given it is the time since the start, rounded up to the minute. The operator is the person signed in. */
@@ -460,9 +462,12 @@ public class MfgService {
         if (!Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("NOT_SUBCONTRACT", "That operation is done in house.");
         if (!"PENDING".equals(w.getString("status"))) throw OpsException.conflict("WRONG_STATE", "That operation has already been sent out or finished.");
         for (Document o : docs(d.get("workOrders"))) if (o.getInteger("seq") < seq && !"DONE".equals(o.getString("status"))) throw OpsException.conflict("PREVIOUS_NOT_DONE", "Finish operation " + o.getInteger("seq") + " first.");
-        String po = text(b, "poNumber", 40, false);
+        String po = Optional.ofNullable(text(b, "poNumber", 40, false)).orElse("");
         if (!po.isEmpty() && !store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("number").is(po)), "prc_orders")) throw OpsException.invalid("UNKNOWN_PO", "No purchase order with that number in Procurement.");
-        BigDecimal qty = Optional.ofNullable(num(b.get("quantity"), "Quantity sent", 3, false, false)).orElse(bd(d.get("quantity")));
+        BigDecimal good = bd(d.get("quantity")).subtract(bd(d.get("scrapQty")));
+        BigDecimal qty = Optional.ofNullable(num(b.get("quantity"), "Quantity sent", 3, false, false)).orElse(good);
+        if (qty.compareTo(good) > 0) throw OpsException.invalid("MORE_THAN_MADE", "Only " + good.toPlainString() + " good unit(s) are on this order.");
+        if (qty.compareTo(good) < 0) throw OpsException.invalid("SEND_ALL", "Send all " + good.toPlainString() + " good unit(s); the operation is done on the whole order.");
         LocalDate back = date(b.get("expectedBack"), "Expected back", true);
         w.put("status", "AT_SUPPLIER"); w.put("sentAt", new Date()); w.put("sentBy", c.email()); w.put("sentQty", dec(qty)); w.put("expectedBack", back.toString()); w.put("poNumber", po.isEmpty() ? null : po);
         d.put("status", "IN_PROGRESS");
@@ -471,15 +476,31 @@ public class MfgService {
         return orderView(c, d);
     }
 
-    /** Takes the work back from the supplier. Receiving fewer than were sent is allowed but recorded; the supplier's charge becomes the operation's subcontract cost. */
+    /**
+     * Takes work back from the supplier, in as many deliveries as needed. The operation stays with the supplier until everything sent has come back,
+     * or a manager closes it short: the missing units are then written off as scrap, so finished stock and unit cost reflect what really exists.
+     * Each delivery's charge is added to the operation's subcontract cost.
+     */
     public Map<String, Object> receiveBack(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
         c.requireManager();
         Document d = mo(c, id); Document w = wo(d, seq);
         if (!"AT_SUPPLIER".equals(w.getString("status"))) throw OpsException.conflict("NOT_AT_SUPPLIER", "That operation hasn't been sent out.");
-        BigDecimal got = num(b.get("quantity"), "Quantity received", 3, false, true), cost = num(b.get("cost"), "Supplier charge", 2, true, true);
-        if (got.compareTo(bd(w.get("sentQty"))) > 0) throw OpsException.invalid("MORE_THAN_SENT", "More came back than was sent.");
-        w.put("status", "DONE"); w.put("receivedQty", dec(got)); w.put("receivedAt", new Date()); w.put("subcontractCost", dec(cost)); w.put("finishedAt", new Date());
-        w.put("shortBy", dec(bd(w.get("sentQty")).subtract(got)));
+        BigDecimal got = num(b.get("quantity"), "Quantity received", 3, true, true), cost = num(b.get("cost"), "Supplier charge", 2, true, true);
+        BigDecimal sent = bd(w.get("sentQty")), before = bd(w.get("receivedQty")), total = before.add(got);
+        if (total.compareTo(sent) > 0) throw OpsException.invalid("MORE_THAN_SENT", "More came back than was sent (" + sent.toPlainString() + " sent, " + before.toPlainString() + " already back).");
+        boolean closeShort = Boolean.parseBoolean(str(b.get("closeShort")));
+        if (got.signum() == 0 && cost.signum() == 0 && !closeShort) throw OpsException.invalid("NOTHING_RECEIVED", "Enter what came back or the charge.");
+        w.put("receivedQty", dec(total)); w.put("subcontractCost", dec(bd(w.get("subcontractCost")).add(cost)));
+        BigDecimal missing = sent.subtract(total);
+        if (missing.signum() == 0 || closeShort) {
+            if (missing.signum() > 0) {
+                if (str(b.get("reason")).length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Say why the missing units are written off (5+ characters).");
+                BigDecimal scrap = bd(d.get("scrapQty")).add(missing);
+                if (scrap.compareTo(bd(d.get("quantity"))) > 0) throw OpsException.invalid("TOO_MUCH_SCRAP", "That is more than the order quantity.");
+                d.put("scrapQty", dec(scrap)); w.put("shortReason", str(b.get("reason")));
+            }
+            w.put("status", "DONE"); w.put("receivedAt", new Date()); w.put("finishedAt", new Date()); w.put("shortBy", dec(missing));
+        }
         saveMo(c, d);
         store.audit(c, "manufacturing", "order", id, "RECEIVED_BACK", w.getString("vendor") + " " + got.toPlainString());
         return orderView(c, d);
@@ -510,20 +531,20 @@ public class MfgService {
     public Map<String, Object> rateHelp(OpsContext.Ctx c, Map<String, Object> b) {
         c.requireManager();
         BigDecimal people = num(b.get("people"), "People", 2, false, true), machines = num(b.get("machines"), "Machines", 2, false, true);
-        BigDecimal hoursYear = num(b.get("hoursPerYear"), "Hours per person per year", 2, false, true), utilisation = num(b.get("utilisationPercent"), "Utilisation %", 2, false, true);
+        BigDecimal hoursYear = num(b.get("hoursPerYear"), "Hours per person per year", 2, false, true), machineHoursYear = num(b.get("machineHoursPerYear"), "Hours per machine per year", 2, false, true), utilisation = num(b.get("utilisationPercent"), "Utilisation %", 2, false, true);
         if (utilisation.compareTo(new BigDecimal("100")) > 0) throw OpsException.invalid("INVALID_PERCENT", "Utilisation can't be above 100%.");
         BigDecimal pay = Optional.ofNullable(num(b.get("yearlyPayAndOnCosts"), "Yearly pay and on-costs", 2, true, false)).orElse(BigDecimal.ZERO);
         BigDecimal machineCosts = Optional.ofNullable(num(b.get("yearlyMachineCosts"), "Yearly machine costs", 2, true, false)).orElse(BigDecimal.ZERO);
         BigDecimal overheadYear = Optional.ofNullable(num(b.get("yearlyOverhead"), "Yearly overhead", 2, true, false)).orElse(BigDecimal.ZERO);
         BigDecimal factor = utilisation.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
-        BigDecimal labourHours = people.multiply(hoursYear).multiply(factor), machineHours = machines.multiply(hoursYear).multiply(factor);
+        BigDecimal labourHours = people.multiply(hoursYear).multiply(factor), machineHours = machines.multiply(machineHoursYear).multiply(factor);
         BigDecimal labour = pay.signum() == 0 ? BigDecimal.ZERO : pay.divide(labourHours, 2, RoundingMode.HALF_UP);
         BigDecimal machine = machineCosts.signum() == 0 ? BigDecimal.ZERO : machineCosts.divide(machineHours, 2, RoundingMode.HALF_UP);
         BigDecimal base = pay.add(machineCosts);
         BigDecimal overhead = base.signum() == 0 ? BigDecimal.ZERO : overheadYear.multiply(new BigDecimal("100")).divide(base, 2, RoundingMode.HALF_UP);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("laborCostPerHour", labour); out.put("machineCostPerHour", machine); out.put("overheadPercent", overhead);
-        out.put("steps", List.of("Productive hours: " + people.stripTrailingZeros().toPlainString() + " person(s) x " + hoursYear.stripTrailingZeros().toPlainString() + " h x " + utilisation.stripTrailingZeros().toPlainString() + "% = " + labourHours.setScale(1, RoundingMode.HALF_UP) + " h of labour and " + machineHours.setScale(1, RoundingMode.HALF_UP) + " h of machine time a year",
+        out.put("steps", List.of("Productive hours: " + people.stripTrailingZeros().toPlainString() + " person(s) x " + hoursYear.stripTrailingZeros().toPlainString() + " h x " + utilisation.stripTrailingZeros().toPlainString() + "% = " + labourHours.setScale(1, RoundingMode.HALF_UP) + " h of labour; " + machines.stripTrailingZeros().toPlainString() + " machine(s) x " + machineHoursYear.stripTrailingZeros().toPlainString() + " h x " + utilisation.stripTrailingZeros().toPlainString() + "% = " + machineHours.setScale(1, RoundingMode.HALF_UP) + " h of machine time a year",
                 "Labour rate: " + pay.toPlainString() + " / " + labourHours.setScale(1, RoundingMode.HALF_UP) + " h = " + labour,
                 "Machine rate: " + machineCosts.toPlainString() + " / " + machineHours.setScale(1, RoundingMode.HALF_UP) + " h = " + machine,
                 "Overhead: " + overheadYear.toPlainString() + " / (" + base.toPlainString() + ") = " + overhead + "%"));

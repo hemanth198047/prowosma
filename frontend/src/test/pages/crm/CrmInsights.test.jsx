@@ -34,13 +34,13 @@ beforeEach(() => {
 });
 
 describe("tabs", () => {
-  it("shows Automations only to people who can configure, and Reports when any reportable record can be read", async () => {
+  it("shows Automations to everyone (approvers need it), and Reports when any reportable record can be read", async () => {
     api.crmMe.mockResolvedValue({ email: "r@a.com", role: "SALES_REP", can: { DEAL: ["READ"] } });
     api.getReportSummary.mockResolvedValue({ hidden: [], partial: [] });
     app("/crm/reports");
     await screen.findByRole("navigation", { name: "CRM sections" });
     expect(screen.getByRole("link", { name: "Reports" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Automations" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Automations" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Customer success" })).not.toBeInTheDocument();
   });
 });
@@ -169,11 +169,12 @@ describe("Automations", () => {
   it("lets someone who only approves (refused the rule list) still see and decide their approvals", async () => {
     const refused = Object.assign(new Error("no"), { response: { status: 403 } });
     api.getRules.mockRejectedValue(refused); api.getRuns.mockRejectedValue(refused);
-    const wait = { id: "p9", title: "Check this deal", recordType: "DEAL", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }], status: "PENDING" };
+    const wait = { id: "p9", title: "Check this deal", facts: { name: "Acme renewal" }, recordType: "DEAL", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }], status: "PENDING" };
     api.getApprovals.mockImplementation((mine) => Promise.resolve(mine ? [wait] : []));
     app("/crm/automations");
     const box = await screen.findByRole("region", { name: "Waiting for your approval" });
     expect(box.textContent).toMatch(/Check this deal/);
+    expect(box.textContent).toMatch(/Acme renewal/);
     expect(screen.queryByRole("button", { name: "Add rule" })).toBeNull();
   });
   it("lets an approver decide when it is their turn, and saves a rule that asks for approval first", async () => {

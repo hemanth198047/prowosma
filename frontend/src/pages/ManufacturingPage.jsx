@@ -18,7 +18,7 @@ export default function ManufacturingPage() {
   return (
     <Gate state={state} name="Manufacturing" flag="manufacturing" onRetry={reload}>{({ me, orders, boms, wcs, due }) => (
       <div className="acc-page">
-        <PageHeader title="Manufacturing" description="Make products from components held in Inventory. Rates for labour, machines and overhead are the ones you type on each work centre; nothing is assumed and nothing is posted to accounting." />
+        <PageHeader title="Manufacturing" description="Make products from components held in Inventory. Rates for labour, machines and overhead are the ones you type on each work centre; nothing is assumed. A manager can post a finished order's conversion cost to accounting." />
         {!me.manager && <p role="note">You can look but not change. Ask an admin to make you a manager of this module.</p>}
         {due.length > 0 && <p role="alert">Maintenance due: {due.map((d) => `${d.name} (${d.dueOn}${d.overdue ? ", overdue" : ""})`).join("; ")}</p>}
         <Tabs tabs={[["orders", "Production orders"], ["boms", "Bills of materials"], ["mrp", "Material needs"], ["floor", "Shop floor"], ["wcs", "Work centres"], ["suppliers", "With suppliers"], ["capacity", "Capacity"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
@@ -37,7 +37,7 @@ export default function ManufacturingPage() {
         {tab === "suppliers" && <AtSuppliers />}
         {tab === "wcs" && <>
           {me.manager && <Form title="New work centre" fields={[{ k: "code", label: "Code", req: true }, { k: "name", label: "Name", req: true }, { k: "machines", label: "Machines", type: "number" }, { k: "hoursPerDay", label: "Hours per day", type: "number" }, { k: "laborCostPerHour", label: "Labour cost per hour", type: "number" }, { k: "machineCostPerHour", label: "Machine cost per hour", type: "number" }, { k: "overheadPercent", label: "Overhead % of labour and machine cost", type: "number" }, { k: "pmEveryDays", label: "Maintenance every (days)", type: "number" }]} submit="Add" busy={busy} onSubmit={(b) => run(() => api.mfSaveWc(null, b), "Added.")} />}
-          {me.manager && <RateHelp />}
+          {me.manager && <RateHelp wcs={wcs} onApplied={reload} />}
           <Table rows={wcs} cols={[["code", "Code"], ["name", "Name"], ["machines", "Machines"], ["hoursPerDay", "Hours/day"], ["laborCostPerHour", "Labour/h"], ["machineCostPerHour", "Machine/h"], ["overheadPercent", "Overhead %"], ["lastPmOn", "Last maintained"]]} actions={(w) => me.manager && <button className="btn btn-secondary" type="button" onClick={() => { const cost = window.prompt("Maintenance cost (0 if none)", "0"); if (cost !== null) run(() => api.mfPm(w.id, { cost, note: window.prompt("Note (optional)") || undefined }), "Maintenance recorded."); }}>Maintenance done</button>} />
         </>}
         {tab === "capacity" && <Capacity />}
@@ -70,7 +70,7 @@ export function OrderDetail({ id, manager, close }) {
           {w.status === "PENDING" && ["RELEASED", "IN_PROGRESS", "DRAFT"].includes(o.status) && <button className="btn btn-secondary" type="button" onClick={() => { const start = window.prompt("Start (YYYY-MM-DDTHH:MM)", `${today()}T09:00`), end = start && window.prompt("End (YYYY-MM-DDTHH:MM)", `${today()}T17:00`); if (end) run(() => api.mfOp(id, w.seq, "schedule", { start, end }), "Scheduled."); }}>Schedule</button>}
           {w.status === "PENDING" && !w.subcontract && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOp(id, w.seq, "start"), "Started.")}>Start</button>}
           {w.status === "PENDING" && w.subcontract && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <button className="btn" type="button" disabled={busy} onClick={() => { const expectedBack = window.prompt(`Send to ${w.vendor}. Expected back (YYYY-MM-DD)`, today()); if (!expectedBack) return; const poNumber = window.prompt("Purchase order number (optional)") || undefined; run(() => api.mfOp(id, w.seq, "send-out", { expectedBack, poNumber }), "Sent out."); }}>Send out</button>}
-          {w.status === "AT_SUPPLIER" && <button className="btn" type="button" disabled={busy} onClick={() => { const quantity = window.prompt(`Quantity back from ${w.vendor} (sent ${w.sentQty})`, w.sentQty); if (!quantity) return; const cost = window.prompt("Supplier's charge"); if (cost) run(() => api.mfOp(id, w.seq, "receive-back", { quantity, cost }), "Received back."); }}>Receive back</button>}
+          {w.status === "AT_SUPPLIER" && <button className="btn" type="button" disabled={busy} onClick={() => { const quantity = window.prompt(`Quantity back from ${w.vendor} now (sent ${w.sentQty}, already back ${w.receivedQty || 0})`); if (quantity === null) return; const cost = window.prompt("Supplier's charge for this delivery (0 if none)", "0"); if (cost === null) return; const closeShort = window.confirm("Is this the last delivery, even if some units are missing? OK = close it and write the missing units off as scrap."); const reason = closeShort ? window.prompt("Why are units missing? (needed only if some are)") || undefined : undefined; run(() => api.mfOp(id, w.seq, "receive-back", { quantity, cost, closeShort, reason }), "Recorded."); }}>Receive back</button>}
           {w.status === "RUNNING" && <button className="btn" type="button" disabled={busy} onClick={() => { const actualMinutes = window.prompt("Minutes it took"); if (!actualMinutes) return; const body = { actualMinutes, laborMinutes: window.prompt("Labour minutes (blank = same)") || undefined, operator: window.prompt("Operator (optional)") || undefined }; if (w.subcontract) body.subcontractCost = window.prompt(`Cost charged by ${w.vendor}`) || "0"; run(() => api.mfOp(id, w.seq, "finish", body), "Finished."); }}>Finish</button>}
         </>} />
       {manager && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <>
@@ -149,23 +149,33 @@ export function AtSuppliers() {
 }
 
 /** Works out suggested labour, machine and overhead rates from yearly figures and shows each step. Nothing is saved. */
-export function RateHelp() {
-  const [f, setF] = useState({ people: "1", hoursPerYear: "1800", utilisationPercent: "80", yearlyPayAndOnCosts: "", machines: "1", yearlyMachineCosts: "", yearlyOverhead: "" });
+export function RateHelp({ wcs = [], onApplied }) {
+  const [target, setTarget] = useState(""), [applied, setApplied] = useState("");
+  const [f, setF] = useState({ people: "1", hoursPerYear: "1800", machineHoursPerYear: "3600", utilisationPercent: "80", yearlyPayAndOnCosts: "", machines: "1", yearlyMachineCosts: "", yearlyOverhead: "" });
   const [res, setRes] = useState(null), [err, setErr] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  async function apply() {
+    setErr(""); setApplied("");
+    const w = wcs.find((x) => x.id === target);
+    try { await api.mfSaveWc(w.id, { code: w.code, name: w.name, machines: w.machines, hoursPerDay: w.hoursPerDay, pmEveryDays: w.pmEveryDays, laborCostPerHour: res.laborCostPerHour, machineCostPerHour: res.machineCostPerHour, overheadPercent: res.overheadPercent }); setApplied(`Rates saved on ${w.name}.`); onApplied?.(); }
+    catch (x) { setErr(x?.response?.data?.message || "The rates weren't saved."); }
+  }
   async function go(e) { e.preventDefault(); setErr(""); try { setRes(await api.mfRateHelp(f)); } catch (x) { setRes(null); setErr(x?.response?.data?.message || "Couldn't work out the rates."); } }
-  const field = (k, label) => <label>{label}<input type="number" min="0" step="any" value={f[k]} onChange={set(k)} required={["people", "hoursPerYear", "utilisationPercent", "machines"].includes(k)} /></label>;
+  const field = (k, label) => <label>{label}<input type="number" min="0" step="any" value={f[k]} onChange={set(k)} required={["people", "hoursPerYear", "machineHoursPerYear", "utilisationPercent", "machines"].includes(k)} /></label>;
   return (
     <details>
       <summary>Help me set the rates</summary>
       <form aria-label="Rate help" onSubmit={go}>
         <p className="muted">Type yearly figures for one work centre. You get suggested rates and the working; copy them into the work centre.</p>
-        {field("people", "People working there")}{field("hoursPerYear", "Hours per person per year")}{field("utilisationPercent", "Share of that time that is productive (%)")}
+        {field("people", "People working there")}{field("hoursPerYear", "Hours per person per year")}{field("machineHoursPerYear", "Hours per machine per year (two shifts is about double one)")}{field("utilisationPercent", "Share of that time that is productive (%)")}
         {field("yearlyPayAndOnCosts", "Yearly pay and on-costs")}{field("machines", "Machines")}{field("yearlyMachineCosts", "Yearly machine cost (depreciation, upkeep, energy, space)")}{field("yearlyOverhead", "Yearly shared overhead")}
         <button className="btn" type="submit">Work out the rates</button>
       </form>
       {err && <p role="alert" className="crm-error">{err}</p>}
-      {res && <div role="status"><p>Labour {res.laborCostPerHour} per hour, machine {res.machineCostPerHour} per hour, overhead {res.overheadPercent}%.</p><ul>{res.steps.map((x, i) => <li key={i}>{x}</li>)}</ul><p className="muted">{res.note}</p></div>}
+      {res && <div role="status"><p>Labour {res.laborCostPerHour} per hour, machine {res.machineCostPerHour} per hour, overhead {res.overheadPercent}%.</p><ul>{res.steps.map((x, i) => <li key={i}>{x}</li>)}</ul><p className="muted">{res.note}</p>
+        {wcs.length > 0 && <p><label>Copy these into work centre<select value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Choose…</option>{wcs.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}</select></label>{" "}
+          <button type="button" className="btn" disabled={!target} onClick={apply}>Apply the rates</button></p>}
+        {applied && <p role="status">{applied}</p>}</div>}
     </details>
   );
 }

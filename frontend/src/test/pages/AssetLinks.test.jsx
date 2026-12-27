@@ -19,7 +19,7 @@ beforeEach(() => {
   api.astList.mockResolvedValue([{ id: "a1", tag: "DB-1", name: "Database", type: "HARDWARE", status: "IN_STOCK" }]);
   api.astGet.mockResolvedValue({ id: "a1", tag: "DB-1", name: "Database", type: "HARDWARE", status: "DISPOSED", poNumber: "PO-1", maintenance: [], history: [], log: [], disposal: { method: "SOLD", proceeds: "600.00", buyer: "Reseller" } });
   api.astLabel.mockResolvedValue({ qrSvg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>" });
-  api.astRelations.mockResolvedValue({ outgoing: [{ id: "r1", type: "DEPENDS_ON", tag: "RACK-1", name: "Rack", status: "IN_STOCK" }], incoming: [] });
+  api.astRelations.mockResolvedValue({ outgoing: [{ id: "r1", type: "DEPENDS_ON", tag: "RACK-1", name: "Rack", status: "IN_STOCK" }], incoming: [{ id: "r2", type: "DEPENDS_ON", tag: "APP-9", name: "Other", status: "IN_STOCK" }] });
   api.astImpact.mockResolvedValue({ affected: [{ tag: "APP-1", name: "App", steps: 1 }] });
   api.astInbox.mockResolvedValue([{ id: "f1", name: "Build server", serial: "SN-2", ip: "10.0.0.9", source: "Endpoint tool" }]);
 });
@@ -29,6 +29,7 @@ describe("Asset links", () => {
     expect(parseDevices("serial, hostname\nSN-1, lap1\nSN-2, lap2")).toEqual([{ serial: "SN-1", hostname: "lap1" }, { serial: "SN-2", hostname: "lap2" }]);
     expect(parseDevices('{"devices":[{"serial":"X"}]}')).toEqual([{ serial: "X" }]);
     expect(parseDevices("  ")).toEqual([]);
+    expect(parseDevices('"Serial Number","Computer Name","IP Address",Manufacturer\n"SN-1","lap1","10.0.0.1","Dell, Inc."')).toEqual([{ serial: "SN-1", hostname: "lap1", ip: "10.0.0.1", vendor: "Dell, Inc." }]);
   });
 
   it("shows the QR code, relationships and impact on an asset, and offers to post an approved disposal", async () => {
@@ -44,6 +45,7 @@ describe("Asset links", () => {
     api.astList.mockResolvedValue([{ id: "a2", tag: "APP-1", name: "App" }]);
     fireEvent.submit(form);
     await waitFor(() => expect(api.astAddRelation).toHaveBeenCalledWith("a1", { to: "a2", type: "DEPENDS_ON" }));
+    expect(screen.getByText("is needed by")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove link to RACK-1" }));
     await waitFor(() => expect(api.astRemoveRelation).toHaveBeenCalledWith("r1"));
     fireEvent.click(screen.getByText("Post disposal to accounting"));

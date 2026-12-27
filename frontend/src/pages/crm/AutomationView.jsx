@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import { cancelApproval, createRule, decideApproval, deleteRule, getApprovals, getRules, getRuns, updateRule } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
@@ -6,6 +7,14 @@ import { apiErrorMessage } from "../../utils/apiError";
 const EVENTS = { LEAD_CREATED: "A lead is created", DEAL_CREATED: "A deal is created", DEAL_STAGE_CHANGED: "A deal changes stage", TICKET_CREATED: "A ticket is created", LEAD_INACTIVE: "An open lead has had no activity (checked nightly; use the field daysInactive)", DEAL_INACTIVE: "An open deal has not changed (checked nightly; use the field daysInactive)" };
 const OPS = { EQUALS: "is", NOT_EQUALS: "is not", CONTAINS: "contains", IN: "is one of (a|b)", GT: "is more than", LT: "is less than", EXISTS: "is filled in" };
 const ACTIONS = { CREATE_FOLLOW_UP: "Create a follow-up", ADD_TAG: "Add a tag", ASSIGN_OWNER: "Assign to someone", SEND_EMAIL: "E-mail a team member" };
+
+const LISTS = { LEAD: "leads", DEAL: "deals", COMPANY: "companies", CONTACT: "contacts", TICKET: "tickets" };
+/** What the record is called, so two requests with the same title can be told apart. */
+function recordLabel(a) {
+  const f = a.facts || {};
+  const who = f.name || f.title || f.subject || [f.firstName, f.lastName].filter(Boolean).join(" ") || f.companyName || f.company || "";
+  return String(who).trim();
+}
 
 export default function AutomationView() {
   const { show } = useToast();
@@ -34,7 +43,7 @@ export default function AutomationView() {
         <div role="region" aria-label="Waiting for your approval">
           <h3>Waiting for your approval</h3>
           <ul className="crm-timeline">{waiting.map((a) => (
-            <li key={a.id}><strong>{a.title}</strong> <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
+            <li key={a.id}><strong>{a.title}</strong> {recordLabel(a) && <> — {LISTS[a.recordType] ? <Link to={`/crm/${LISTS[a.recordType]}`}>{recordLabel(a)}</Link> : recordLabel(a)}</>} <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
               <button type="button" className="btn-primary" onClick={() => decide(a, "APPROVE")}>Approve</button>{" "}
               <button type="button" className="btn-secondary" onClick={() => decide(a, "REJECT")}>Reject</button></li>
           ))}</ul>

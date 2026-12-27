@@ -111,6 +111,7 @@ public class AccJournals {
         if ("FX_REALISED".equals(orig.getKind())) throw AccException.conflict("FX_REALISED_ENTRY", "A realised exchange difference is final and can't be reversed. Post a new entry if it needs correcting.");
         if ("PAYROLL".equals(orig.getKind())) throw AccException.conflict("PAYROLL_ENTRY", "This entry came from a payroll run. It can't be reversed from here.");
         if ("DEPRECIATION".equals(orig.getKind())) throw AccException.conflict("DEPRECIATION_ENTRY", "This entry came from asset depreciation. It can't be reversed from here.");
+        if ("ASSET_DISPOSAL".equals(orig.getKind())) throw AccException.conflict("DISPOSAL_ENTRY", "This entry came from an asset disposal. It can't be reversed from here.");
         if ("INVENTORY".equals(orig.getKind())) throw AccException.conflict("INVENTORY_ENTRY", "This entry came from stock movements. It can't be reversed from here.");
         if ("MANUFACTURING".equals(orig.getKind())) throw AccException.conflict("MANUFACTURING_ENTRY", "This entry came from a production order. It can't be reversed from here.");
         if ("EXPENSE".equals(orig.getKind())) throw AccException.conflict("EXPENSE_ENTRY", "This entry came from an expense claim. It can't be reversed from here.");

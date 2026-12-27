@@ -160,6 +160,18 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         return tok;
     }
 
+    @org.junit.jupiter.api.BeforeEach void mailWorks() {
+        org.mockito.Mockito.when(email.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+    }
+
+    @Test void anEmailThatTheMailServiceReportsAsNotSentIsFailedNotDone() {
+        CrmCompany c = mongoTemplate.findById(companyId, CrmCompany.class); c.setOwnerEmail(memberEmail); mongoTemplate.save(c);
+        org.mockito.Mockito.when(email.sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10))).as("only the follow-up counts").isEqualTo(1);
+        assertThat(plans.forCompany(admin, companyId).get(0).getSteps().get(1).getAutoResult()).startsWith("FAILED");
+    }
+
     @Test void anEmailStepGoesToAMemberOwnerOnceAndIsSkippedForAnyoneElse() {
         plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
         // company owned by someone who is not a workspace member: the e-mail step is skipped and says so

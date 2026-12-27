@@ -59,6 +59,12 @@ public class AssetService {
         if (b.containsKey("purchaseCost")) { BigDecimal v = num(b.get("purchaseCost"), "Purchase cost", 2, true, false); d.put("purchaseCost", v == null ? null : dec(v)); }
         if (b.containsKey("salvageValue")) { BigDecimal v = num(b.get("salvageValue"), "Salvage value", 2, true, false); d.put("salvageValue", v == null ? null : dec(v)); }
         if (b.containsKey("usefulLifeMonths")) { BigDecimal v = num(b.get("usefulLifeMonths"), "Useful life", 0, false, false); if (v != null && v.intValue() > 600) throw OpsException.invalid("INVALID_LIFE", "At most 600 months."); d.put("usefulLifeMonths", v == null ? null : v.intValue()); }
+        if (b.containsKey("openingAccumulated") || b.containsKey("openingThrough")) {
+            BigDecimal oa = num(b.get("openingAccumulated"), "Opening depreciation", 2, true, false);
+            String through = str(b.get("openingThrough"));
+            if (oa != null && oa.signum() > 0) { try { YearMonth.parse(through); } catch (Exception e) { throw OpsException.invalid("INVALID_MONTH", "Say the month the opening depreciation runs to, like 2024-12."); } }
+            d.put("openingAccumulated", oa == null ? null : dec(oa)); d.put("openingThrough", oa == null || oa.signum() == 0 ? null : through);
+        }
         if (b.containsKey("warrantyEnds")) { LocalDate w = date(b.get("warrantyEnds"), "Warranty end", false); d.put("warrantyEnds", w == null ? null : w.toString()); }
         if (b.containsKey("insurer") || b.containsKey("insurancePolicy") || b.containsKey("insuranceEnds")) {
             LocalDate e = date(b.get("insuranceEnds"), "Insurance end", false);
@@ -321,6 +327,9 @@ public class AssetService {
                 int life = a.getInteger("usefulLifeMonths", 0);
                 BigDecimal base = bd(a.get("purchaseCost")).subtract(bd(a.get("salvageValue"))).max(BigDecimal.ZERO);
                 Date disposed = a.getString("status") != null && "DISPOSED".equals(a.getString("status")) ? (Date) a.get("disposedAt") : null;
+                Document dispDoc = a.get("disposal", Document.class);
+                if (dispDoc != null && dispDoc.getString("entryId") != null) { skipped++; continue; }          // already off the books
+                if (a.getString("openingThrough") != null && !month.isAfter(YearMonth.parse(a.getString("openingThrough")))) { skipped++; continue; }   // covered by the opening figure
                 if (life <= 0 || base.signum() == 0 || (disposed != null && YearMonth.from(disposed.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()).isBefore(month))) { skipped++; continue; }
                 long k = ChronoUnit.MONTHS.between(YearMonth.from(LocalDate.parse(a.getString("purchaseDate"))), month);
                 if (k < 1 || k > life) { skipped++; continue; }

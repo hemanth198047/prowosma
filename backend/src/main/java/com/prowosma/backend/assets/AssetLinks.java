@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 import static com.prowosma.backend.assets.AssetService.*;
@@ -35,12 +36,13 @@ public class AssetLinks {
     private static final Set<String> DIRECTED = Set.of("DEPENDS_ON", "PART_OF", "INSTALLED_ON");
 
     private final OpsStore store;
+    private final com.prowosma.backend.inventory.InventoryService inventory;
     private final AssetService assets;
     private final com.prowosma.backend.accounting.app.AccContext accCtx;
     private final com.prowosma.backend.accounting.app.AccJournals journals;
 
-    public AssetLinks(OpsStore store, AssetService assets, com.prowosma.backend.accounting.app.AccContext accCtx, com.prowosma.backend.accounting.app.AccJournals journals) {
-        this.store = store; this.assets = assets; this.accCtx = accCtx; this.journals = journals;
+    public AssetLinks(OpsStore store, com.prowosma.backend.inventory.InventoryService inventory, AssetService assets, com.prowosma.backend.accounting.app.AccContext accCtx, com.prowosma.backend.accounting.app.AccJournals journals) {
+        this.store = store; this.inventory = inventory; this.assets = assets; this.accCtx = accCtx; this.journals = journals;
     }
 
     // ───────────── QR label ─────────────
@@ -153,10 +155,16 @@ public class AssetLinks {
      */
     public Map<String, Object> importDiscovered(OpsContext.Ctx c, Map<String, Object> b) {
         c.requireManager();
-        String source = text(b, "source", 60, false);
+        String source = Optional.ofNullable(text(b, "source", 60, false)).orElse("");
         List<Map<String, Object>> rows = OpsStore.maps(b.get("devices"));
         if (rows.isEmpty() || rows.size() > 500) throw OpsException.invalid("INVALID_DEVICES", "Send 1 to 500 devices.");
         int matched = 0, added = 0, refreshed = 0, rejected = 0; List<String> problems = new ArrayList<>();
+        Map<String, Document> bySerial = new HashMap<>(), byMac = new HashMap<>();
+        for (Document a : store.list(c, ASSETS, new Criteria().orOperator(Criteria.where("serial").ne(null), Criteria.where("discovery.mac").ne(null)), null, 20000)) {
+            if (a.getString("serial") != null && !a.getString("serial").isBlank()) bySerial.putIfAbsent(lower(a.getString("serial")), a);
+            Document dd = a.get("discovery", Document.class);
+            if (dd != null && dd.getString("mac") != null && !dd.getString("mac").isBlank()) byMac.putIfAbsent(mac(dd.getString("mac")), a);
+        }
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> r = rows.get(i);
             String serial = trim(r.get("serial"), 100), macAddr = mac(trim(r.get("mac"), 40)), host = trim(r.get("hostname"), 100);
@@ -164,8 +172,8 @@ public class AssetLinks {
             if (serial.isEmpty() && macAddr.isEmpty()) { rejected++; if (problems.size() < 10) problems.add("Row " + (i + 1) + ": a serial number or MAC address is needed."); continue; }
             String ip = trim(r.get("ip"), 60), model = trim(r.get("model"), 100), vendor = trim(r.get("vendor"), 100), os = trim(r.get("os"), 100);
             Date seen = now();
-            Document asset = serial.isEmpty() ? null : store.mongo().findOne(Query.query(org(c).and("serial").regex("^" + java.util.regex.Pattern.quote(serial) + "$", "i")), Document.class, ASSETS);
-            if (asset == null && !serial.isEmpty()) for (Document a : store.list(c, ASSETS, Criteria.where("serial").ne(null), null, 5000)) if (serial.equalsIgnoreCase(a.getString("serial"))) { asset = a; break; }
+            Document asset = serial.isEmpty() ? null : bySerial.get(lower(serial));
+            if (asset == null && !macAddr.isEmpty()) asset = byMac.get(macAddr);
             if (asset != null) {
                 store.mongo().updateFirst(Query.query(org(c).and("_id").is(asset.getString("_id"))), new Update().set("discovery", new Document("ip", ip).append("mac", macAddr).append("hostname", host).append("os", os).append("source", source).append("seenAt", seen)), ASSETS);
                 matched++; continue;
@@ -244,7 +252,23 @@ public class AssetLinks {
         if (cost == null || accumulated == null || gl == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the asset cost, accumulated depreciation and gain or loss accounts first.");
         BigDecimal proceeds = bd(disp.get("proceeds")).setScale(2, RoundingMode.HALF_UP);
         if (proceeds.signum() > 0 && proceedsAcc == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the account that receives sale proceeds first.");
-        BigDecimal costAmt = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP), accum = BigDecimal.ZERO;
+        Date disposedOn = (Date) d.get("disposedAt");
+        YearMonth disposalMonth = YearMonth.from((disposedOn == null ? LocalDate.now() : disposedOn.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()));
+        if (disposalMonth.atEndOfMonth().isAfter(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Post the disposal after the month of disposal (" + disposalMonth + ") has ended, once that month's depreciation can be posted.");
+        if (d.get("usefulLifeMonths") != null && d.getString("purchaseDate") != null) {
+            int life = d.getInteger("usefulLifeMonths", 0);
+            YearMonth bought = YearMonth.from(LocalDate.parse(d.getString("purchaseDate")));
+            long last = Math.min(life, java.time.temporal.ChronoUnit.MONTHS.between(bought, disposalMonth));
+            YearMonth through = d.getString("openingThrough") == null ? null : YearMonth.parse(d.getString("openingThrough"));
+            List<String> missing = new ArrayList<>();
+            for (long k = 1; k <= last; k++) {
+                YearMonth m = bought.plusMonths(k);
+                if (through != null && !m.isAfter(through)) continue;
+                if (!store.mongo().exists(Query.query(Criteria.where("_id").is(c.org() + ":" + id + ":" + m)), "ast_depreciation")) missing.add(m.toString());
+            }
+            if (!missing.isEmpty()) throw OpsException.conflict("DEPRECIATION_UNPOSTED", "Post depreciation for " + (missing.size() > 3 ? missing.subList(0, 3) + " and " + (missing.size() - 3) + " more month(s)" : missing.toString()) + " first, so the disposal removes the right accumulated amount.");
+        }
+        BigDecimal costAmt = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP), accum = bd(d.get("openingAccumulated"));
         for (Document dep : store.list(c, "ast_depreciation", Criteria.where("assetId").is(id), null, 2000)) accum = accum.add(bd(dep.get("amount")));
         accum = accum.setScale(2, RoundingMode.HALF_UP);
         if (accum.compareTo(costAmt) > 0) throw OpsException.conflict("DEPRECIATION_EXCEEDS_COST", "More depreciation was posted than the asset cost.");
@@ -314,19 +338,39 @@ public class AssetLinks {
         long registered = store.mongo().count(Query.query(org(c).and("poNumber").is(number).and("poLine").is(line)), ASSETS);
         long receivedUnits = bd(l.get("received")).setScale(0, RoundingMode.DOWN).longValue();
         if (registered + count > receivedUnits) throw OpsException.conflict("MORE_THAN_RECEIVED", "Only " + Math.max(0, receivedUnits - registered) + " more can be registered from this line: " + receivedUnits + " received, " + registered + " already registered.");
+        String poCurrency = o.getString("currency") == null ? "" : o.getString("currency").trim();
+        Document accSet = store.mongo().findOne(Query.query(org(c)), Document.class, "acc_settings");
+        String base = accSet == null || accSet.getString("baseCurrency") == null ? "INR" : accSet.getString("baseCurrency");
+        BigDecimal unitCost = bd(l.get("unitPrice"));
+        if (!poCurrency.isEmpty() && !poCurrency.equalsIgnoreCase(base)) {
+            BigDecimal conv = num(b.get("costPerUnit"), "Cost per unit in " + base, 2, true, false);
+            if (conv == null) throw OpsException.conflict("CURRENCY_DIFFERS", "This order is in " + poCurrency + " but the books are in " + base + ". Give the cost per unit in " + base + ".");
+            unitCost = conv;
+        } else if (b.get("costPerUnit") != null && !str(b.get("costPerUnit")).isEmpty()) unitCost = num(b.get("costPerUnit"), "Cost per unit", 2, true, true);
         Document item = l.getString("itemId") == null ? null : store.mongo().findOne(Query.query(org(c).and("_id").is(l.getString("itemId"))), Document.class, "inv_items");
         Document sup = o.getString("supplierId") == null ? null : store.mongo().findOne(Query.query(org(c).and("_id").is(o.getString("supplierId"))), Document.class, "prc_suppliers");
         String name = b.get("name") != null && !str(b.get("name")).isEmpty() ? text(b, "name", 150, true) : item != null ? item.getString("name") : "Item from " + number;
         String when = o.get("receivedAt") instanceof Date rd ? rd.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate().toString() : LocalDate.now().toString();
+        // Procurement receiving put these units into stock; an asset is not stock, so they leave it (refused if they are no longer there)
+        boolean tookFromStock = false;
+        if (l.getString("itemId") != null && o.getString("warehouseId") != null) {
+            inventory.issue(c, l.getString("itemId"), o.getString("warehouseId"), new BigDecimal(count), number, "Registered as " + count + " asset(s)");
+            tookFromStock = true;
+        }
         List<String> tags = new ArrayList<>();
+        try {
         for (int i = 0; i < count; i++) {
             Map<String, Object> in = new LinkedHashMap<>();
-            in.put("type", "HARDWARE"); in.put("name", name); in.put("poNumber", number); in.put("purchaseDate", when); in.put("purchaseCost", bd(l.get("unitPrice")).toPlainString());
+            in.put("type", "HARDWARE"); in.put("name", name); in.put("poNumber", number); in.put("purchaseDate", when); in.put("purchaseCost", unitCost.toPlainString());
             if (sup != null) in.put("vendor", sup.getString("name"));
             if (b.get("usefulLifeMonths") != null) in.put("usefulLifeMonths", b.get("usefulLifeMonths"));
             Map<String, Object> created = assets.save(c, null, in);
             store.mongo().updateFirst(Query.query(org(c).and("_id").is(created.get("id"))), new Update().set("poLine", line), ASSETS);
             tags.add((String) created.get("tag"));
+        }
+        } catch (RuntimeException e) {
+            if (tookFromStock) inventory.receive(c, l.getString("itemId"), o.getString("warehouseId"), new BigDecimal(count - tags.size()), bd(l.get("unitPrice")), number, "Put back: asset registration failed");
+            throw e;
         }
         return Map.of("created", tags.size(), "tags", tags);
     }

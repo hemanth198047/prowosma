@@ -43,7 +43,8 @@ class MfgFloorApiTest extends OpsApiTestBase {
         member(post(M + "/terminal/orders/" + order + "/operations/1/start"), null, 200);
         assertThat(code(member(post(M + "/terminal/orders/" + order + "/operations/1/start"), null, 409))).isEqualTo("WRONG_STATE");
         assertThat(code(member(post(M + "/terminal/orders/" + order + "/operations/2/start"), null, 409))).isEqualTo("SUBCONTRACTED");
-        assertThat(member(get(M + "/terminal/queue?workCenterId=" + press), null, 200).get(0).get("status").asText()).isEqualTo("RUNNING");
+        JsonNode running = member(get(M + "/terminal/queue?workCenterId=" + press), null, 200).get(0);
+        assertThat(running.get("status").asText()).isEqualTo("RUNNING"); assertThat(running.get("operator").asText()).as("who started it").isEqualTo(memberEmail);
         JsonNode done = member(post(M + "/terminal/orders/" + order + "/operations/1/finish"), "{}", 200);
         JsonNode op = done.get("workOrders").get(0);
         assertThat(op.get("status").asText()).isEqualTo("DONE"); assertThat(op.get("operator").asText()).isEqualTo(memberEmail);
@@ -66,23 +67,36 @@ class MfgFloorApiTest extends OpsApiTestBase {
         assertThat(out).hasSize(1); assertThat(out.get(0).get("vendor").asText()).isEqualTo("Plating Co"); assertThat(out.get(0).get("late").asBoolean()).isTrue(); assertThat(out.get(0).get("poNumber").asText()).isEqualTo("PO-7");
         assertThat(member(get(M + "/terminal/queue?workCenterId=" + press), null, 200)).as("the pack step must wait for the plating").isEmpty();
         assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"11\",\"cost\":\"80.00\"}", 400))).isEqualTo("MORE_THAN_SENT");
-        JsonNode back = owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"9\",\"cost\":\"80.00\"}", 200);
+        JsonNode part = owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"6\",\"cost\":\"50.00\"}", 200);
+        assertThat(part.get("workOrders").get(1).get("status").asText()).as("still with the supplier").isEqualTo("AT_SUPPLIER");
+        assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"3\",\"cost\":\"30.00\",\"closeShort\":true}", 400))).isEqualTo("REASON_REQUIRED");
+        JsonNode back = owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"3\",\"cost\":\"30.00\",\"closeShort\":true,\"reason\":\"One lost in plating\"}", 200);
         assertThat(back.get("workOrders").get(1).get("status").asText()).isEqualTo("DONE"); assertThat(back.get("workOrders").get(1).get("shortBy").decimalValue()).isEqualByComparingTo("1");
+        assertThat(back.get("scrapQty").decimalValue()).as("the missing unit is written off").isEqualByComparingTo("1");
         assertThat(back.get("costing").get("subcontract").decimalValue()).isEqualByComparingTo("80.00");
-        assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"9\",\"cost\":\"80.00\"}", 409))).isEqualTo("NOT_AT_SUPPLIER");
+        assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/receive-back"), "{\"quantity\":\"1\",\"cost\":\"1.00\"}", 409))).isEqualTo("NOT_AT_SUPPLIER");
         assertThat(owner(get(M + "/at-suppliers"), null, 200)).isEmpty();
         assertThat(member(get(M + "/terminal/queue?workCenterId=" + press), null, 200)).hasSize(1);
         member(post(M + "/terminal/orders/" + order + "/operations/3/start"), null, 200);
         member(post(M + "/terminal/orders/" + order + "/operations/3/finish"), "{\"actualMinutes\":\"10\"}", 200);
         owner(post(M + "/orders/" + order + "/complete"), "{}", 200);
+        JsonNode stock = owner(get("/api/inventory/stock?itemId=" + widget), null, 200).get(0);
+        assertThat(stock.get("onHand").decimalValue()).as("only the 9 that exist are in stock").isEqualByComparingTo("9");
+    }
+
+    @Test void onlyTheWholeGoodQuantityCanBeSentOut() throws Exception {
+        owner(post(M + "/terminal/orders/" + order + "/operations/1/start"), null, 200);
+        owner(post(M + "/terminal/orders/" + order + "/operations/1/finish"), "{\"actualMinutes\":\"20\"}", 200);
+        assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/send-out"), "{\"expectedBack\":\"2030-01-01\",\"quantity\":\"5\"}", 400))).isEqualTo("SEND_ALL");
+        assertThat(code(owner(post(M + "/orders/" + order + "/operations/2/send-out"), "{\"expectedBack\":\"2030-01-01\",\"quantity\":\"50\"}", 400))).isEqualTo("MORE_THAN_MADE");
     }
 
     @Test void rateHelpShowsItsWorkAndRefusesNonsense() throws Exception {
-        String body = "{\"people\":\"2\",\"hoursPerYear\":\"1800\",\"utilisationPercent\":\"80\",\"yearlyPayAndOnCosts\":\"144000\",\"machines\":\"1\",\"yearlyMachineCosts\":\"11520\",\"yearlyOverhead\":\"10000\"}";
+        String body = "{\"people\":\"2\",\"hoursPerYear\":\"1800\",\"machineHoursPerYear\":\"3600\",\"utilisationPercent\":\"80\",\"yearlyPayAndOnCosts\":\"144000\",\"machines\":\"1\",\"yearlyMachineCosts\":\"11520\",\"yearlyOverhead\":\"10000\"}";
         JsonNode r = owner(post(M + "/rate-help"), body, 200);
         assertThat(r.get("laborCostPerHour").decimalValue()).isEqualByComparingTo("50.00");    // 144000 / (2 x 1800 x 0.8 = 2880)
-        assertThat(r.get("machineCostPerHour").decimalValue()).isEqualByComparingTo("8.00");   // 11520 / 1440
-        assertThat(r.get("overheadPercent").decimalValue()).isEqualByComparingTo("6.43");      // 10000 / 155520
+        assertThat(r.get("machineCostPerHour").decimalValue()).isEqualByComparingTo("4.00");   // 11520 / (1 x 3600 x 0.8): two shifts, not one person's hours
+        assertThat(r.get("overheadPercent").decimalValue()).isEqualByComparingTo("6.43");      // 10000 / (144000 + 11520)
         assertThat(r.get("steps")).hasSize(4);
         member(post(M + "/rate-help"), body, 403);
         owner(post(M + "/rate-help"), body.replace("\"80\"", "\"120\""), 400);
