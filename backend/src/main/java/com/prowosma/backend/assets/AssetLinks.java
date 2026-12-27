@@ -255,7 +255,11 @@ public class AssetLinks {
         Date disposedOn = (Date) d.get("disposedAt");
         YearMonth disposalMonth = YearMonth.from((disposedOn == null ? LocalDate.now() : disposedOn.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()));
         if (disposalMonth.atEndOfMonth().isAfter(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Post the disposal after the month of disposal (" + disposalMonth + ") has ended, once that month's depreciation can be posted.");
-        if (d.get("usefulLifeMonths") != null && d.getString("purchaseDate") != null) {
+        BigDecimal costAmt = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP), accum = bd(d.get("openingAccumulated"));
+        for (Document dep : store.list(c, "ast_depreciation", Criteria.where("assetId").is(id), null, 2000)) accum = accum.add(bd(dep.get("amount")));
+        accum = accum.setScale(2, RoundingMode.HALF_UP);
+        boolean fullyDepreciated = accum.compareTo(costAmt.subtract(bd(d.get("salvageValue")))) >= 0;   // nothing is left to post, so no month can be missing
+        if (!fullyDepreciated && d.get("usefulLifeMonths") != null && d.getString("purchaseDate") != null) {
             int life = d.getInteger("usefulLifeMonths", 0);
             YearMonth bought = YearMonth.from(LocalDate.parse(d.getString("purchaseDate")));
             long last = Math.min(life, java.time.temporal.ChronoUnit.MONTHS.between(bought, disposalMonth));
@@ -268,9 +272,6 @@ public class AssetLinks {
             }
             if (!missing.isEmpty()) throw OpsException.conflict("DEPRECIATION_UNPOSTED", "Post depreciation for " + (missing.size() > 3 ? missing.subList(0, 3) + " and " + (missing.size() - 3) + " more month(s)" : missing.toString()) + " first, so the disposal removes the right accumulated amount.");
         }
-        BigDecimal costAmt = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP), accum = bd(d.get("openingAccumulated"));
-        for (Document dep : store.list(c, "ast_depreciation", Criteria.where("assetId").is(id), null, 2000)) accum = accum.add(bd(dep.get("amount")));
-        accum = accum.setScale(2, RoundingMode.HALF_UP);
         if (accum.compareTo(costAmt) > 0) throw OpsException.conflict("DEPRECIATION_EXCEEDS_COST", "More depreciation was posted than the asset cost.");
         BigDecimal book = costAmt.subtract(accum), gainLoss = proceeds.subtract(book);
         String label = "Disposal of " + d.getString("tag") + " (" + disp.getString("method") + ")";
@@ -348,6 +349,8 @@ public class AssetLinks {
         String base = accSet == null || accSet.getString("baseCurrency") == null ? "INR" : accSet.getString("baseCurrency");
         boolean stockBacked = l.getString("itemId") != null && o.getString("warehouseId") != null;
         BigDecimal unitCost = bd(l.get("unitPrice"));
+        if (stockBacked && !poCurrency.isEmpty() && !poCurrency.equalsIgnoreCase(base))
+            throw OpsException.conflict("CURRENCY_DIFFERS", "This order is in " + poCurrency + " but the books are in " + base + ", and Procurement put the received units into stock at the order's own amounts without converting them. Correct the stock cost first.");
         if (stockBacked) {
             // the units sit in stock at the books' own average cost; the asset takes exactly that cost, so what leaves stock is what is capitalised
             if (b.get("costPerUnit") != null && !str(b.get("costPerUnit")).isEmpty()) throw OpsException.conflict("COST_FROM_STOCK", "These units come out of stock, so the asset takes the stock cost. Correct the stock cost first if it is wrong.");
@@ -373,7 +376,9 @@ public class AssetLinks {
         try {
         for (int i = 0; i < count; i++) {
             Map<String, Object> in = new LinkedHashMap<>();
-            in.put("type", "HARDWARE"); in.put("name", name); in.put("poNumber", number); in.put("purchaseDate", when); in.put("purchaseCost", unitCost.toPlainString());
+            BigDecimal thisCost = unitCost.setScale(2, RoundingMode.HALF_UP);
+            if (stockBacked && i == count - 1) thisCost = unitCost.multiply(BigDecimal.valueOf(count)).setScale(2, RoundingMode.HALF_UP).subtract(unitCost.setScale(2, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(count - 1)));   // the batch adds up to exactly what left stock
+            in.put("type", "HARDWARE"); in.put("name", name); in.put("poNumber", number); in.put("purchaseDate", when); in.put("purchaseCost", thisCost.toPlainString());
             if (sup != null) in.put("vendor", sup.getString("name"));
             if (b.get("usefulLifeMonths") != null) in.put("usefulLifeMonths", b.get("usefulLifeMonths"));
             Map<String, Object> created = assets.save(c, null, in);

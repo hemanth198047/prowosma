@@ -7,7 +7,7 @@ vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{tit
 
 import PlanningPage from "../../pages/PlanningPage";
 
-const plan = (status) => ({ id: "p1", name: "FY25", year: 2025, version: 1, status, currency: "INR", openingCash: "0", scenarios: [{ name: "Base", drivers: { price: "50" }, lines: [{ type: "REVENUE", name: "Sales", formula: "price * (1 + month * 0.1)", startMonth: 1 }] }] });
+const plan = (status) => ({ id: "p1", name: "FY25", year: 2025, startMonth: 4, version: 1, status, currency: "INR", openingCash: "0", scenarios: [{ name: "Base", drivers: { price: "50" }, lines: [{ type: "REVENUE", name: "Sales", formula: "price * (1 + month * 0.1)", startMonth: 1 }] }] });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -28,6 +28,25 @@ describe("planning and the ledger", () => {
     fireEvent.change(box, { target: { value: "REVENUE | Sales | | = min(price, 40) * month | | 2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save lines" }));
     await waitFor(() => expect(api.plLines).toHaveBeenCalledWith("p1", "Base", { lines: [{ type: "REVENUE", name: "Sales", department: "", formula: "min(price, 40) * month", startMonth: "2", headcount: undefined }] }));
+  });
+
+  it("saves the lines it shows without changing them (headcount, start month, growth and formulas all survive)", async () => {
+    const twelve = Array(12).fill("1000");
+    const p = plan("DRAFT");
+    p.scenarios[0].lines = [
+      { type: "HIRING", name: "Two engineers", monthly: twelve, headcount: 2, startMonth: 7 },
+      { type: "REVENUE", name: "Subs", driverA: "price", driverB: "units", growthPercent: "3.0000", startMonth: 2 },
+      { type: "REVENUE", name: "Sales", formula: "price * month", startMonth: 1 },
+    ];
+    api.plPlan.mockResolvedValue(p); api.plLines.mockResolvedValue({});
+    await open();
+    await screen.findByDisplayValue(/Two engineers/);
+    fireEvent.click(screen.getByRole("button", { name: "Save lines" }));
+    await waitFor(() => expect(api.plLines).toHaveBeenCalledWith("p1", "Base", { lines: [
+      { type: "HIRING", name: "Two engineers", department: "", monthly: twelve, headcount: "2", startMonth: "7" },
+      { type: "REVENUE", name: "Subs", department: "", driverA: "price", driverB: "units", growthPercent: "3.0000", startMonth: "2", headcount: "" },
+      { type: "REVENUE", name: "Sales", department: "", formula: "price * month", startMonth: "1", headcount: "" },
+    ] }));
   });
 
   it("reads actuals from accounting and says which months were read, kept or empty", async () => {

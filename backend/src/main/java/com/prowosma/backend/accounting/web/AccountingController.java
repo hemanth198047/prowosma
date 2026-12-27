@@ -260,6 +260,8 @@ public class AccountingController {
 
     @GetMapping("/reports/profit-and-loss")
     public AccReports.ProfitAndLoss pnl(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.profitAndLoss(ctx(a), from, to); }
+    @GetMapping("/reports/budget-vs-actual")
+    public Map<String, Object> budgetVsActual(Authentication a, @RequestParam int year) { return reports.budgetVsActual(ctx(a), year); }
     @GetMapping("/reports/balance-sheet")
     public AccReports.BalanceSheet balanceSheet(Authentication a, @RequestParam(required = false) String asOf) { return reports.balanceSheet(ctx(a), asOf); }
 

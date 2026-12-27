@@ -31,6 +31,9 @@ class PlanFormulaTest {
         assertThat(e("if(month >= 4, 100, 10)")).isEqualByComparingTo("10");
         assertThat(e("if(month >= 3, units * 2, 0)")).isEqualByComparingTo("80");
         assertThat(e("if(month == 3, 1, 2)")).isEqualByComparingTo("1");
+        assertThat(e("if(month == 3, 0, units / (month - 3))")).as("the branch not taken is never worked out").isEqualByComparingTo("0");
+        assertThat(e("if(month != 3, units / (month - 3), 7)")).isEqualByComparingTo("7");
+        assertThatThrownBy(() -> e("if(month == 3, units / (month - 3), 0)")).hasMessageContaining("divides by zero");
     }
     @Test void reportsProblemsInPlainWords() {
         assertThatThrownBy(() -> e("1 / rate")).hasMessageContaining("divides by zero");
@@ -45,6 +48,7 @@ class PlanFormulaTest {
         assertThatThrownBy(() -> e("(".repeat(60) + "1" + ")".repeat(60))).hasMessageContaining("nested");
         assertThatThrownBy(() -> e("1".repeat(301))).hasMessageContaining("300");
         assertThatThrownBy(() -> e("if(1, 2)")).hasMessageContaining("if needs");
+        assertThatThrownBy(() -> e("if(1, 2, 3, 4)")).hasMessageContaining("closing bracket");
     }
     @Test void listsTheNamesAFormulaUses() {
         assertThat(PlanFormula.names("price * units + max(month, rate)")).containsExactlyInAnyOrder("price", "units", "month", "rate");

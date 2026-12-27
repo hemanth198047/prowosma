@@ -199,6 +199,12 @@ class AssetLinksApiTest extends OpsApiTestBase {
         BigDecimal total = BigDecimal.ZERO;
         for (Document d : mongoTemplate.getCollection("ast_depreciation").find(new Document("assetId", id))) total = total.add(new BigDecimal(d.get("amount").toString()));
         assertThat(total).as("only the 200 that was left, never more").isEqualByComparingTo("200.00");
+        // used up, so a disposal can be posted: no month is "missing" that could never be posted
+        owner(post(A + "/items/" + id + "/dispose"), "{\"method\":\"SCRAPPED\",\"reason\":\"Worn out\"}", 200);
+        admin(post(A + "/items/" + id + "/dispose/approve"), "{}", 200);
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", id), new Document("$set", new Document("disposedAt", java.sql.Timestamp.valueOf("2026-10-20 10:00:00"))));
+        JsonNode r = owner(post(A + "/items/" + id + "/dispose/post"), null, 200);
+        assertThat(r.get("bookValue").decimalValue()).isEqualByComparingTo("0.00");
     }
 
     @Test void aSaleAboveBookValueIsAGain() throws Exception {
@@ -244,12 +250,33 @@ class AssetLinksApiTest extends OpsApiTestBase {
     }
 
     @Test void unitsAlreadyUsedFromStockCannotAlsoBeRegisteredAndStockBackedUnitsTakeTheStockCost() throws Exception {
-        order("RECEIVED", "2", "USD");
+        order("RECEIVED", "2", "INR");
         // the units sit in stock at the books' own cost, so a typed-in cost is refused and the stock cost is used
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1,\"costPerUnit\":\"83000.00\"}", 409))).isEqualTo("COST_FROM_STOCK");
         owner(post("/api/inventory/issue"), "{\"itemId\":\"" + item + "\",\"warehouseId\":\"" + warehouse + "\",\"quantity\":\"2\"}", 200);   // sold or used already
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("INSUFFICIENT_STOCK");
         assertThat(owner(get(A + "/items?q=Laptop"), null, 200)).as("nothing was registered").isEmpty();
+    }
+
+    @Test void stockReceivedInAnotherCurrencyIsNotCapitalisedAsIfItWereInTheBooksCurrency() throws Exception {
+        order("RECEIVED", "2", "USD");
+        assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("CURRENCY_DIFFERS");
+        assertThat(onHand()).isEqualByComparingTo("2");
+    }
+
+    @Test void anAverageCostWithManyDecimalsStillRegistersAndTheBatchAddsUpToWhatLeftStock() throws Exception {
+        order("RECEIVED", "3", "INR");
+        mongoTemplate.getCollection("inv_stock").updateMany(new Document(), new Document("$set", new Document("avgCost", new org.bson.types.Decimal128(new BigDecimal("333.3333")))));
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document(), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-05 10:00:00"))));
+        owner(put("/api/inventory/posting/accounts"), "{\"stockAccountId\":\"" + ids.get("1300") + "\",\"clearingAccountId\":\"" + ids.get("2300") + "\",\"cogsAccountId\":\"" + ids.get("5100") + "\",\"adjustmentAccountId\":\"" + ids.get("5900") + "\"}", 200);
+        disposalAccounts(true);
+        assertThat(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":3}", 201).get("created").asInt()).isEqualTo(3);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (JsonNode a : owner(get(A + "/items?q=Laptop"), null, 200)) sum = sum.add(a.get("purchaseCost").decimalValue());
+        assertThat(sum).as("3 x 333.3333 left stock").isEqualByComparingTo("1000.00");
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document("type", "ISSUE"), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-06 10:00:00"))));
+        owner(post("/api/inventory/posting/run"), "{\"month\":\"2025-03\"}", 200);
+        assertThat(bal("1500")).as("the asset cost account holds exactly what the assets cost").isEqualByComparingTo(sum);
     }
 
     @Test void anOrderWithoutStockInAnotherCurrencyNeedsAConvertedCost() throws Exception {

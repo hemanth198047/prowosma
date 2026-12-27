@@ -142,6 +142,38 @@ public class AccReports {
         return new ProfitAndLoss(f, t, cur, inc, exp, AccMoney.fit(inc.total().subtract(exp.total()), cur));
     }
 
+    private static BigDecimal money(Object o) { return o == null ? BigDecimal.ZERO : o instanceof org.bson.types.Decimal128 d ? d.bigDecimalValue() : new BigDecimal(String.valueOf(o)); }
+
+    /**
+     * The budget published for a year (from an approved plan in Business planning) against the posted profit and loss, month by month for the months that have
+     * ended. The budget lives in the acc_budgets collection; nothing in it is ever posted to the ledger.
+     */
+    public Map<String, Object> budgetVsActual(AccContext.Ctx c, int year) {
+        c.require(AccAction.READ);
+        org.bson.Document bud = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + year)), org.bson.Document.class, "acc_budgets");
+        if (bud == null) throw AccException.notFound("budget for " + year);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        BigDecimal bR = BigDecimal.ZERO, aR = BigDecimal.ZERO, bE = BigDecimal.ZERO, aE = BigDecimal.ZERO;
+        for (org.bson.Document m : bud.getList("months", org.bson.Document.class)) {
+            java.time.YearMonth ym = java.time.YearMonth.parse(m.getString("calendar"));
+            BigDecimal budR = money(m.get("revenue")).setScale(2, java.math.RoundingMode.HALF_UP), budE = money(m.get("expense")).setScale(2, java.math.RoundingMode.HALF_UP);
+            Map<String, Object> r = new LinkedHashMap<>(); r.put("month", m.get("month")); r.put("calendar", ym.toString()); r.put("budgetRevenue", budR); r.put("budgetExpense", budE);
+            if (ym.atEndOfMonth().isBefore(LocalDate.now())) {
+                ProfitAndLoss pl = profitAndLoss(c, ym.atDay(1).toString(), ym.atEndOfMonth().toString());
+                BigDecimal ar = pl.income().total(), ae = pl.expense().total();
+                r.put("actualRevenue", ar); r.put("actualExpense", ae); r.put("revenueVariance", ar.subtract(budR)); r.put("expenseVariance", ae.subtract(budE));
+                bR = bR.add(budR); bE = bE.add(budE); aR = aR.add(ar); aE = aE.add(ae);
+            }
+            rows.add(r);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("year", year); out.put("planId", bud.getString("planId")); out.put("budgetFrom", bud.getString("planName") + " v" + bud.getInteger("planVersion", 1) + ", scenario " + bud.getString("scenario")); out.put("currency", bud.getString("currency"));
+        out.put("months", rows);
+        Map<String, Object> to = new LinkedHashMap<>(); to.put("budgetRevenue", bR); to.put("actualRevenue", aR); to.put("budgetExpense", bE); to.put("actualExpense", aE); to.put("revenueVariance", aR.subtract(bR)); to.put("expenseVariance", aE.subtract(bE));
+        out.put("toDate", to);
+        return out;
+    }
+
     public BalanceSheet balanceSheet(AccContext.Ctx c, String asOf) {
         c.require(AccAction.READ);
         String t = asOf == null || asOf.isBlank() ? LocalDate.now().toString() : PostingGate.parse(asOf, "as-of date").toString();

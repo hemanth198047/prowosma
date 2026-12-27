@@ -172,3 +172,9 @@ Before this fix a final settlement recovered the loan balance as an ordinary ded
 
 ## KI-117 Earlier notice-period and arrears recoveries posted to deductions payable (found 2026-12-26)
 Before this fix a deduction that takes back overpaid pay (the "Notice period recovery" line of a final settlement, and "Arrears recovery" lines from a downward pay revision) was credited to deductions payable like a statutory deduction, although nobody is owed that money. Payroll runs already posted keep that journal (posted entries are immutable). New runs credit salary expense instead (payslip lines marked RECOVERY) and the reconciliation checks it. An accountant may want a correcting journal for earlier posted months. Needs the user.
+
+## KI-118 Procurement receives foreign-currency orders into stock at the order's own amounts (found 2026-12-27)
+When goods on an order in another currency are received, Procurement puts them into stock at the order price without converting to the books' currency, so stock value (and anything that uses it) is wrong for such orders. Asset registration from a purchase order now refuses stock-backed lines on a foreign-currency order (CURRENCY_DIFFERS) rather than capitalise the wrong figure. Not fixed: needs a decision on which rate to use at receiving.
+
+## KI-119 Forecast actuals read from the ledger include non-cash expense (found 2026-12-27)
+Expense read from the posted ledger includes depreciation and other non-cash charges, and the rolling forecast treats expense as cash; planned capital spend is still deducted in months that use actuals. Cash and runway in a forecast that uses ledger actuals are therefore approximate. Not fixed.

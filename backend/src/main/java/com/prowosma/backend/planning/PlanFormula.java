@@ -51,7 +51,8 @@ final class PlanFormula {
         return f;
     }
 
-    private boolean eval() { return vars != null; }
+    private int skipping;   // above zero while reading the branch of an if() that is not taken: read it, never work it out
+    private boolean eval() { return vars != null && skipping == 0; }
     private void skip() { while (pos < src.length() && Character.isWhitespace(src.charAt(pos))) pos++; }
     private boolean eat(String s) { skip(); if (src.startsWith(s, pos)) { pos += s.length(); return true; } return false; }
 
@@ -112,6 +113,7 @@ final class PlanFormula {
                 if (pos < src.length() && src.charAt(pos) == '(') {
                     if (!FUNCTIONS.contains(name)) throw new FormulaException("Unknown function \"" + name + "\". Use min, max, abs, round or if.");
                     pos++;
+                    if (name.equals("if")) return ifCall();
                     List<BigDecimal> args = new ArrayList<>();
                     if (!eat(")")) { do args.add(parseComparison()); while (eat(",")); if (!eat(")")) throw new FormulaException("A closing bracket is missing."); }
                     return call(name, args);
@@ -124,6 +126,23 @@ final class PlanFormula {
             }
             throw new FormulaException("Unexpected \"" + ch + "\" at position " + (pos + 1) + ".");
         } finally { depth--; }
+    }
+
+    /** if(test, then, else): only the branch that is taken is worked out, so if(month == 3, 0, 100 / (month - 3)) is fine in March. */
+    private BigDecimal ifCall() {
+        BigDecimal test = parseComparison();
+        if (!eat(",")) throw new FormulaException("if needs a test, a value when true and a value when false.");
+        boolean yes = eval() && test.signum() != 0;
+        boolean live = eval();
+        if (live && !yes) skipping++;
+        BigDecimal a = parseComparison();
+        if (live && !yes) skipping--;
+        if (!eat(",")) throw new FormulaException("if needs a test, a value when true and a value when false.");
+        if (live && yes) skipping++;
+        BigDecimal b = parseComparison();
+        if (live && yes) skipping--;
+        if (!eat(")")) throw new FormulaException("A closing bracket is missing or if has too many values.");
+        return !live ? BigDecimal.ZERO : yes ? a : b;
     }
 
     private BigDecimal call(String f, List<BigDecimal> a) {

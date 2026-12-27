@@ -32,7 +32,7 @@ class PlanningLedgerApiTest extends OpsApiTestBase {
     }
     String plan(String year, String currency, String linesJson) throws Exception {
         String id = owner(post(P), "{\"name\":\"FY" + year + "\",\"year\":" + year + ",\"currency\":\"" + currency + "\",\"openingCash\":\"0\"}", 201).get("id").asText();
-        owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"units\":100,\"price\":50,\"churn\":5}", 200);
+        owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"units\":100,\"price\":50,\"churn\":0}", 200);
         owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":" + linesJson + "}", 200);
         return id;
     }
@@ -112,5 +112,54 @@ class PlanningLedgerApiTest extends OpsApiTestBase {
         assertThat(mongoTemplate.getCollection("acc_budgets").countDocuments()).isEqualTo(1);
         assertThat(owner(get(P + "/" + id + "/budget/variance"), null, 200).get("fromThisPlan").asBoolean()).isFalse();
         outsider(get(P + "/" + id + "/budget/variance"), null, 404);
+    }
+
+    @Test void aBranchNotTakenIsNeverWorkedOutAndZeroDriversAndTheWordMonthAreHandled() throws Exception {
+        String id = plan("2025", "INR", "[{\"type\":\"REVENUE\",\"name\":\"S\",\"formula\":\"if(month == 3, 0, units / (month - 3))\"}]");
+        assertThat(owner(get(P + "/" + id + "/scenarios/Base/result"), null, 200).get("months").get(2).get("revenue").decimalValue()).isEqualByComparingTo("0.00");
+        owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"REVENUE\",\"name\":\"Late\",\"formula\":\"units / (month - 3)\",\"startMonth\":4}]}", 200);   // March is before it starts
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"month\":5}", 400))).isEqualTo("INVALID_DRIVER");
+        owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"units\":0,\"price\":50,\"churn\":0}", 200);   // zero is a normal input
+    }
+
+    @Test void aYearThatStartsInAprilReadsTheRightCalendarMonthsAndStaleLedgerFiguresAreCleared() throws Exception {
+        journal("2025-04-10", "a1", "1120", "4100", "700");           // plan month 1
+        journal("2025-05-10", "a2", "1120", "4100", "900");           // plan month 2
+        String id = owner(post(P), "{\"name\":\"FY25-26\",\"year\":2025,\"startMonth\":4,\"currency\":\"INR\",\"openingCash\":\"0\"}", 201).get("id").asText();
+        owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":" + FLAT + "}", 200);
+        JsonNode res = owner(get(P + "/" + id + "/scenarios/Base/result"), null, 200);
+        assertThat(res.get("months").get(0).get("calendar").asText()).isEqualTo("2025-04"); assertThat(res.get("months").get(11).get("calendar").asText()).isEqualTo("2026-03");
+        JsonNode r = owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);
+        assertThat(r.get("filled")).extracting(JsonNode::asInt).containsExactly(1, 2);
+        assertThat(owner(get(P + "/" + id), null, 200).get("actuals").get("1").get("revenue").decimalValue()).isEqualByComparingTo("700.00");
+        // the ledger no longer shows the first month's entry (taken out here to stand for a reversal to nothing): the old figure must not stay
+        assertThat(mongoTemplate.getCollection("acc_journal_entries").deleteMany(new org.bson.Document("date", "2025-04-10")).getDeletedCount()).isEqualTo(1);
+        JsonNode again = owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);
+        assertThat(again.get("cleared")).extracting(JsonNode::asInt).containsExactly(1);
+        assertThat(owner(get(P + "/" + id), null, 200).get("actuals").has("1")).isFalse();
+        assertThat(owner(get(P + "/" + id), null, 200).get("actuals").get("2").get("revenue").decimalValue()).isEqualByComparingTo("900.00");
+    }
+
+    @Test void aNewVersionForAnotherYearDoesNotCarryActualsAndApprovalSurvivesALedgerRead() throws Exception {
+        ledger();
+        String id = plan("2025", "INR", FLAT);
+        owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);
+        String next = owner(post(P), "{\"name\":\"FY2026\",\"year\":2026,\"currency\":\"INR\",\"copyOf\":\"" + id + "\"}", 201).get("id").asText();
+        assertThat(owner(get(P + "/" + next), null, 200).get("actuals").size()).isZero();
+        owner(post(P + "/" + id + "/submit"), null, 200); admin(post(P + "/" + id + "/approve"), null, 200);
+        owner(post(P + "/" + id + "/actuals/from-accounting"), "{\"overwrite\":true}", 200);
+        assertThat(owner(get(P + "/" + id), null, 200).get("status").asText()).as("reading the ledger leaves the approval alone").isEqualTo("APPROVED");
+    }
+
+    @Test void theAccountingReportShowsTheSameBudgetAgainstActual() throws Exception {
+        ledger();
+        String id = plan("2025", "INR", FLAT);
+        owner(post(P + "/" + id + "/submit"), null, 200); admin(post(P + "/" + id + "/approve"), null, 200);
+        owner(post(P + "/" + id + "/budget/publish"), "{\"scenario\":\"Base\"}", 200);
+        JsonNode v = owner(get(ACC + "/reports/budget-vs-actual?year=2025"), null, 200);
+        assertThat(v.get("months").get(0).get("revenueVariance").decimalValue()).isEqualByComparingTo("-500.00");
+        assertThat(v.get("toDate").get("actualRevenue").decimalValue()).isEqualByComparingTo("3000.00");
+        assertThat(code(owner(get(ACC + "/reports/budget-vs-actual?year=2030"), null, 404))).isEqualTo("NOT_FOUND");
+        outsider(get(ACC + "/reports/budget-vs-actual?year=2025"), null, 404);
     }
 }
