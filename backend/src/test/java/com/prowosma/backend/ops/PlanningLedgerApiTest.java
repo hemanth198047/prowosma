@@ -101,6 +101,10 @@ class PlanningLedgerApiTest extends OpsApiTestBase {
         assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[" + one.formatted("9999") + "]}", 400))).isEqualTo("UNKNOWN_ACCOUNT");
         String two = "{\"lines\":[" + one.formatted("4100") + "," + one.formatted("4100").replace("\"A\"", "\"B\"") + "]}";
         assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), two, 400))).isEqualTo("ACCOUNT_TWICE");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[" + one.formatted("5300") + "]}", 400))).as("an expense account on a revenue line").isEqualTo("WRONG_ACCOUNT_TYPE");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[" + one.formatted("4100").replace("REVENUE", "EXPENSE") + "]}", 400))).as("an income account on an expense line").isEqualTo("WRONG_ACCOUNT_TYPE");
+        String group = mongoTemplate.findAll(org.bson.Document.class, "acc_accounts").stream().filter(a -> Boolean.TRUE.equals(a.getBoolean("group")) && "INCOME".equals(a.getString("rootType"))).map(a -> a.getString("code")).findFirst().orElseThrow();
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[" + one.formatted(group) + "]}", 400))).as("a group heading").isEqualTo("GROUP_ACCOUNT");
         assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"CAPEX\",\"name\":\"Press\",\"accounts\":[\"1200\"],\"monthly\":[1,1,1,1,1,1,1,1,1,1,1,1]}]}", 400))).isEqualTo("CAPEX_NOT_IN_PL");
         assertThat(code(owner(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 409))).as("no line names accounts").isEqualTo("NO_MAPPED_LINES");
         member(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 403);

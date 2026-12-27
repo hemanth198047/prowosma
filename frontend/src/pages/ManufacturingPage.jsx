@@ -55,7 +55,7 @@ export function OrderDetail({ id, manager, close }) {
   const c = o.costing || {};
   return (
     <div className="crm-panel">
-      <h3>{o.number}: {o.quantity} × {o.productItemId} ({o.status})</h3>
+      <h3>{o.number}: {o.quantity} × {o.productItemId} ({o.status})</h3><Code39 value={String(o.number)} />
       <button className="btn btn-secondary" type="button" onClick={close}>Close</button>
       {manager && <p>
         {o.status === "DRAFT" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOrderAct(id, "release"), "Released. Components are held.")}>Release (hold components)</button>}
@@ -121,16 +121,18 @@ export function ShopFloor({ wcs }) {
   const [scan, setScan] = useState("");
   const key = (j) => `${j.orderId}:${j.seq}`;
   // a handheld scanner types the barcode and presses Enter, so a scan is just typing: the list narrows to that order
-  const shown = (state.data || []).filter((j) => !scan.trim() || String(j.number).toUpperCase().includes(scan.trim().toUpperCase()));
+  const q = scan.trim().toUpperCase(), all = state.data || [];
+  const exact = q ? all.filter((j) => String(j.number).toUpperCase() === q) : [];
+  const shown = !q ? all : exact.length ? exact : all.filter((j) => String(j.number).toUpperCase().includes(q));
   return (
     <div>
-      <label>Work centre<select value={wc} onChange={(e) => setWc(e.target.value)}><option value="">Choose…</option>{wcs.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}</select></label>
-      {wc && <label>Scan or type an order number<input value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} autoComplete="off" /></label>}
+      <label>Work centre<select value={wc} onChange={(e) => { setWc(e.target.value); setScan(""); }}><option value="">Choose…</option>{wcs.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}</select></label>
+      {wc && <label>Scan or type an order number<input value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.select(); } }} autoComplete="off" /></label>}
       {!wc ? <p>Choose where you are working.</p> : !state.data || state.data.length === 0 ? <p>Nothing is waiting at this work centre.</p> : shown.length === 0 ? <p>No job for order "{scan.trim()}" is waiting at this work centre.</p> : (
         <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
           {shown.map((j) => (
             <li key={key(j)} className="crm-panel" style={{ padding: 16 }}>
-              <h3 style={{ margin: 0 }}>{j.number}: {j.operation}</h3><Code39 value={String(j.number)} />
+              <h3 style={{ margin: 0 }}>{j.number}: {j.operation}</h3>
               <p>Quantity {j.quantity}. Planned {j.standardMinutes} min.{j.scheduledStart ? ` Scheduled ${j.scheduledStart.replace("T", " ")}.` : ""}{j.status === "RUNNING" ? ` Running${j.operator ? ` (${j.operator})` : ""}.` : ""}</p>
               {j.status === "PENDING"
                 ? <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => api.mfTerminalOp(j.orderId, j.seq, "start"), "Started.")}>Start</button>

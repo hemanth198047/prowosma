@@ -147,6 +147,8 @@ public class CrmApprovals {
         com.prowosma.backend.config.TenantGate.require(r.getOrganizationId());
         CrmApprovalRequest.Step cur = r.getCurrentStep() < r.getSteps().size() ? r.getSteps().get(r.getCurrentStep()) : null;
         if (cur == null || !hash.equals(cur.getTokenHash()) || cur.getTokenExpiresAt() == null || cur.getTokenExpiresAt().isBefore(Instant.now())) throw CrmException.notFound("approval link");
+        // a link belongs to a person who is still in the workspace; once they have left it decides nothing
+        if (members != null && members.findAllByEmailAndOrganizationId(cur.getApproverEmail(), r.getOrganizationId()).isEmpty()) throw CrmException.notFound("approval link");
         return r;
     }
 

@@ -126,7 +126,11 @@ public class PlanService {
                 for (Object o : acs) {
                     String code = str(o).trim();
                     if (code.isEmpty() || code.length() > 20 || codes.contains(code)) throw OpsException.invalid("INVALID_ACCOUNT", "Line \"" + x.getString("name") + "\": give each account code once.");
-                    if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("code").is(code)), "acc_accounts")) throw OpsException.invalid("UNKNOWN_ACCOUNT", "Line \"" + x.getString("name") + "\": no account " + code + " in the books.");
+                    Document acct = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.org()).and("code").is(code)), Document.class, "acc_accounts");
+                    if (acct == null) throw OpsException.invalid("UNKNOWN_ACCOUNT", "Line \"" + x.getString("name") + "\": no account " + code + " in the books.");
+                    if (Boolean.TRUE.equals(acct.getBoolean("group"))) throw OpsException.invalid("GROUP_ACCOUNT", "Line \"" + x.getString("name") + "\": " + code + " is a group heading; name the accounts under it.");
+                    String want = "REVENUE".equals(x.getString("type")) ? "INCOME" : "EXPENSE";
+                    if (!want.equals(acct.getString("rootType"))) throw OpsException.invalid("WRONG_ACCOUNT_TYPE", "Line \"" + x.getString("name") + "\": " + code + " is not an " + want.toLowerCase(Locale.ROOT) + " account, so it can't be read for a " + x.getString("type").toLowerCase(Locale.ROOT) + " line.");
                     for (Document earlier : out) if (earlier.get("accounts") instanceof List<?> el && el.contains(code)) throw OpsException.invalid("ACCOUNT_TWICE", "Account " + code + " is on two lines, so its actual would be counted twice.");
                     codes.add(code);
                 }

@@ -130,3 +130,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Cover is self-service and per approver (crm_approval_cover, one row per person): the cover decides as themselves; decidedBy/decidedVia (SCREEN, COVER, LINK) and an audit `onBehalfOf` say what happened. Cover must be a workspace member; up to 90 days.
 - The e-mailed link carries a random 32-byte token; only its SHA-256 is stored on the step. It decides as the step's approver. GET shows, POST decides (so a mail scanner can't approve). The cover gets the notification without the link.
 - Link base is app.frontend.url (FRONTEND_URL).
+
+## 2026-12-27 (AST-010, MFG-010, PLN-010 extensions)
+- Declining balance: each month takes yearly rate/12 of what is still on the books, but never less than straight line over the months left, so the asset ends exactly at cost less salvage with no lump. Months are rounded to 2 decimals as charged; register and posting use the same running figure (AssetService.cumulativeFor).
+- Terminal order lookup is a text box (a keyboard-style scanner types into it); no camera scanning and no scanner hardware was tried.
+- Plan lines name ledger account codes (revenue lines read income accounts, expense and hiring lines read expense accounts, capex refused, an account on one line only). Per-line actuals are a comparison report (POST /plans/{id}/scenarios/{name}/line-actuals); they are not written into the rolling forecast.

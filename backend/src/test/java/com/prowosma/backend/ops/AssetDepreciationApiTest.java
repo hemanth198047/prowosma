@@ -59,13 +59,18 @@ class AssetDepreciationApiTest extends OpsApiTestBase {
         assertThat(owner(get(A + "/depreciation?month=2025-07"), null, 200)).hasSize(1);
     }
 
-    @Test void aDecliningBalanceAssetIsPostedMonthByMonthAndTheRegisterShowsTheSameBookValue() throws Exception {
+    @Test void aDecliningBalanceAssetIsPostedMonthByMonthAndItsMethodIsLockedOnceDepreciationIsPosted() throws Exception {
         accounts();
         String id = owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Press\",\"tag\":\"D-1\",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":24,\"purchaseDate\":\"2025-01-10\",\"depreciationMethod\":\"DECLINING_BALANCE\",\"decliningRatePct\":\"60\"}", 201).get("id").asText();
         assertThat(run("2025-02", 200).get("total").decimalValue()).isEqualByComparingTo("60.00");
         assertThat(run("2025-03", 200).get("total").decimalValue()).isEqualByComparingTo("57.00");
         assertThat(run("2025-04", 200).get("total").decimalValue()).isEqualByComparingTo("54.15");
         assertThat(bal("5300")).isEqualByComparingTo("171.15");
+        assertThat(run("2025-03", 200).get("posted").asInt()).as("running the month again posts nothing").isZero();
+        assertThat(bal("5300")).isEqualByComparingTo("171.15");
+        assertThat(code(owner(put(A + "/items/" + id), "{\"name\":\"Press\",\"decliningRatePct\":\"30\",\"depreciationMethod\":\"DECLINING_BALANCE\"}", 409))).isEqualTo("DEPRECIATION_STARTED");
+        assertThat(code(owner(put(A + "/items/" + id), "{\"name\":\"Press\",\"depreciationMethod\":\"STRAIGHT_LINE\"}", 409))).isEqualTo("DEPRECIATION_STARTED");
+        owner(put(A + "/items/" + id), "{\"name\":\"Press 2\",\"decliningRatePct\":\"60\",\"depreciationMethod\":\"DECLINING_BALANCE\"}", 200);
         owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Bad\",\"purchaseCost\":\"10.00\",\"depreciationMethod\":\"DECLINING_BALANCE\"}", 400);
         owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Bad2\",\"depreciationMethod\":\"MAGIC\"}", 400);
         assertThat(owner(get(A + "/items/" + id), null, 200).get("depreciationMethod").asText()).isEqualTo("DECLINING_BALANCE");

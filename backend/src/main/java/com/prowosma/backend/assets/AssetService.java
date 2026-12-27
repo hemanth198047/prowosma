@@ -64,6 +64,11 @@ public class AssetService {
             if (!Set.of("STRAIGHT_LINE", "DECLINING_BALANCE").contains(m)) throw OpsException.invalid("INVALID_METHOD", "Depreciation is STRAIGHT_LINE or DECLINING_BALANCE.");
             BigDecimal r = num(b.get("decliningRatePct"), "Yearly rate", 2, false, false);
             if ("DECLINING_BALANCE".equals(m) && (r == null || r.signum() <= 0 || r.compareTo(BigDecimal.valueOf(100)) > 0)) throw OpsException.invalid("INVALID_RATE", "Declining balance needs a yearly rate above 0 and up to 100 percent.");
+            String oldM = d.getString("depreciationMethod") == null ? "STRAIGHT_LINE" : d.getString("depreciationMethod");
+            BigDecimal oldR = d.get("decliningRatePct") == null ? null : bd(d.get("decliningRatePct"));
+            boolean changed = !oldM.equals(m) || ("DECLINING_BALANCE".equals(m) && (oldR == null || oldR.compareTo(r) != 0));
+            if (id != null && changed && store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("assetId").is(id)), DEP))
+                throw OpsException.conflict("DEPRECIATION_STARTED", "Depreciation has already been posted for this asset, so its method and rate can't change.");
             d.put("depreciationMethod", m); d.put("decliningRatePct", "DECLINING_BALANCE".equals(m) ? dec(r) : null);
         }
         if (b.containsKey("openingAccumulated") || b.containsKey("openingThrough")) {

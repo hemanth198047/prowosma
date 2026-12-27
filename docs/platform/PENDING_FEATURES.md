@@ -19,14 +19,14 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | PAY-011 | Salary advances and employee loans | 2 | 0 | Interest-free advances and loans recovered in equal monthly instalments (remainder on the ; No interest, no disbursement posting, no auto-recovery on exit (FnF). |
 | PAY-027 | Statutory reporting | 2 | 0 | No returns, challans or payment files; nothing is sent to any authority |
 | SUP-010 | Service desk: assignment groups with round-robin, category r | 2 | 0 | No e-mail-to-ticket, customer portal login, live chat, chatbot, incident/problem/change ma; Feedback links are shown to the agent and nothing is e-mailed. |
-| AST-010 | Asset register (hardware, licences, accessories, consumables | 2 | 0 | Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation post; declining-balance or other methods, disposal gain/loss journal, purchase journal, asset cl |
+| AST-010 | Asset register | 2 | 0 | Extended (declining balance added). No network scanner/agent (works from an export), no purchase journal for assets bought without stock, no per-class accounts, no non-books-currency depreciation, no relationship diagram drawing |
 | PERF-010 | Instance health, request timing from existing metrics, state | 2 | 0 | No load or scale test was run, so no capacity claim is made; caching layer, background job review, streaming exports, search indexing review, partition |
 | PAY-001 | Salary structures and compensation components | 3 | 0 | Earning and deduction components: fixed amount, % of basic, % of gross (deductions only); taxable flag recorded but not used yet Components (fixed, % of basic, % of gross deduction |
 | PAY-017 | Employee tax declarations | 3 | 0 | Employees submit tax declarations by year and category; another payroll administrator verifies or rejects |
 | PAY-021 | ESI | 3 | 0 | Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file |
 | PAY-024 | Gratuity | 3 | 0 | Preview only: not added to full-and-final settlement; the Rs 20 lakh cap comes from the FAQ, not the notification |
 | PRF-010 | Review cycles with transparent weighted criteria, self and m | 3 | 0 | Goals, OKRs, KPIs, check-ins and dependencies pre-exist and were not changed; No rewards, career paths UI, competency matrix editor screen, anonymous feedback or goal l |
-| PLN-010 | Plans with scenarios, drivers, revenue/expense/hiring/capex  | 3 | 0 | Simulation only: no read from or write to accounting; actuals typed by hand |
+| PLN-010 | Plans with scenarios, drivers, formulas | 3 | 0 | Extended (per-line ledger accounts). No budgets by account/department, no separate budget approval, cash-basis actuals (KI-119), one budget per year, no cross-module drivers, per-line actuals not fed into the forecast |
 | CMD-010 | Rule-based module recommendation reviewed by an admin and un | 3 | 0 | No AI generation: not built: automatic process generation, self-repair assistant (delibera; digital twin only through planning scenarios |
 | CRM-017 | Scheduled triggers, e-mail actions, approval engine | 4 | 0 | RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation); Scheduled triggers added 2026-12-23 (LEAD_INACTIVE and DEAL_INACTIVE, nightly, once per re |
 | CRM-020 | Scheduled delivery, PDF export, dashboard builder | 4 | 0 | Report tables, saved reports and CSV export existed; Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or month |
@@ -43,7 +43,7 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | EXP-010 | Expense claims with mileage and per-diem lines, receipt chec | 8 | 0 | Posting to accounting added 2026-12-24: a manager posts a PAID claim (POST /api/expense/cl; idempotent per claim |
 | HR-021 | Grievances and disciplinary records | 9 | 0 | Confidential grievance cases visible only to the raiser and HR; append-only notes |
 | INV-001 | Items, warehouses, stock ledger, receive/issue/count/transfe | 9 | 0 | no batches, serials, barcodes scanning or valuation methods besides weighted average; Month-end posting to accounting added 2026-12-24 (InvPosting): one balanced INVENTORY jour |
-| MFG-010 | Work centres, multi-level BOM with loop check, MRP, producti | 12 | 0 | Sub-assemblies are made by their own orders; rates are typed by an admin |
+| MFG-010 | Manufacturing | 12 | 0 | Extended (scan-or-type order lookup). No badge/PIN sign-in, no camera scanning, scanner untested with real hardware, subcontracting creates no PO or invoice match, rate help reads no payroll/assets |
 | COM-010 | Chat extras: pins, saved messages, unread counts, read recei | 0 | 1 |  |
 | BI-010 | Business overview: headline metrics across modules with defi | 0 | 1 |  |
 | COM-010 | Multi-store shop with variants, coupons and offers, server-s | 0 | 1 |  |

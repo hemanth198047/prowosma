@@ -235,4 +235,15 @@ class CrmApprovalsTest extends ProwosmaTestBase {
         assertThatThrownBy(() -> approvals.linkDecide(fresh, "APPROVE", null)).isInstanceOf(CrmException.class);
         assertThat(only().getStatus()).isEqualTo("PENDING");
     }
+
+    @Test void aLinkStopsWorkingOnceItsPersonHasLeftTheWorkspaceAndTheCoverIsNeverGivenOne() {
+        rule("second@test.com, " + memberEmail);
+        CrmLead l = lead(); automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        String tok = lastLinkTokenTo("second@test.com");
+        assertThat(approvals.linkView(tok).get("approver")).isEqualTo("second@test.com");
+        teamMemberRepository.deleteAll(teamMemberRepository.findAllByEmailAndOrganizationId("second@test.com", workspaceId));
+        assertThatThrownBy(() -> approvals.linkView(tok)).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> approvals.linkDecide(tok, "APPROVE", null)).isInstanceOf(CrmException.class);
+        assertThat(only().getStatus()).isEqualTo("PENDING"); assertThat(only().getCurrentStep()).isZero();
+    }
 }
