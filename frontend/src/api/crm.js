@@ -54,6 +54,9 @@ export const getRules = () => client.get("/crm/automation/rules").then(unwrap);
 export const createRule = (body) => client.post("/crm/automation/rules", body).then(unwrap);
 export const updateRule = (id, body) => client.patch(`/crm/automation/rules/${id}`, body).then(unwrap);
 export const deleteRule = (id) => client.delete(`/crm/automation/rules/${id}`);
+export const getApprovals = (mine) => client.get("/crm/approvals", { params: { mine: !!mine } }).then(unwrap);
+export const decideApproval = (id, decision, comment) => client.post(`/crm/approvals/${id}/decision`, { decision, comment }).then(unwrap);
+export const cancelApproval = (id) => client.post(`/crm/approvals/${id}/cancel`).then(unwrap);
 export const getRuns = (ruleId) => client.get("/crm/automation/runs", { params: { ruleId: ruleId || undefined } }).then(unwrap);
 export const getReportSummary = () => client.get("/crm/reports/summary").then(unwrap);
 

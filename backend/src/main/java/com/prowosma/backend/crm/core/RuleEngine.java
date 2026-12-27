@@ -13,7 +13,7 @@ public final class RuleEngine {
     public static final Set<String> EVENTS = Set.of("LEAD_CREATED", "DEAL_CREATED", "DEAL_STAGE_CHANGED", "TICKET_CREATED", "LEAD_INACTIVE", "DEAL_INACTIVE");
     /** Events a daily job raises (the record is open and has had no activity or change for some days; conditions can test {@code daysInactive}). Not raised by a person's edit. */
     public static final Set<String> SCHEDULED_EVENTS = Set.of("LEAD_INACTIVE", "DEAL_INACTIVE");
-    public static final Set<String> ACTIONS = Set.of("CREATE_FOLLOW_UP", "ADD_TAG", "ASSIGN_OWNER", "SEND_EMAIL");
+    public static final Set<String> ACTIONS = Set.of("CREATE_FOLLOW_UP", "ADD_TAG", "ASSIGN_OWNER", "SEND_EMAIL", "REQUEST_APPROVAL");
     public static final Set<String> OPS = Set.of("EQUALS", "NOT_EQUALS", "CONTAINS", "IN", "GT", "LT", "EXISTS");
 
     public record Condition(String field, String op, String value) {}
@@ -73,11 +73,27 @@ public final class RuleEngine {
                     if (m.getOrDefault("subject", "").isBlank() || m.get("subject").length() > 150) p.add("An e-mail needs a subject of up to 150 characters.");
                     if (m.getOrDefault("body", "").length() > 1000) p.add("An e-mail body can be up to 1000 characters.");
                 }
+                case "REQUEST_APPROVAL" -> {
+                    List<String> who = approvers(m.get("approvers"));
+                    if (who.isEmpty() || who.size() > 5) p.add("An approval needs 1 to 5 approvers, as e-mail addresses separated by commas.");
+                    else if (who.stream().anyMatch(x -> !CrmNormalize.validEmail(x))) p.add("Every approver must be a valid e-mail address.");
+                    else if (who.stream().distinct().count() != who.size()) p.add("Each approver can appear once.");
+                    if (m.getOrDefault("title", "").length() > 120) p.add("An approval title can be up to 120 characters.");
+                }
                 default -> { }
             }
         }
+        if (actions.stream().filter(a -> "REQUEST_APPROVAL".equals(a.type())).count() > 1) p.add("A rule can ask for approval once. Put what should wait for it after that step.");
         return p;
     }
 
     public static int days(String s) { try { return s == null || s.isBlank() ? 0 : Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return -1; } }
+
+    /** The approvers named in an approval action, in order, lower-cased. */
+    public static List<String> approvers(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String x : raw.split("[,;\\s]+")) { String e = CrmNormalize.email(x); if (e != null && !e.isBlank()) out.add(e); }
+        return out;
+    }
 }

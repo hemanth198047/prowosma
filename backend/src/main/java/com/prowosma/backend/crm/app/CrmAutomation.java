@@ -48,7 +48,7 @@ public class CrmAutomation {
     public CrmAutomationRule create(CrmContext.Ctx ctx, Map<String, Object> body) {
         ctx.require(CrmObject.SETTINGS, CrmAction.CONFIGURE);
         CrmAutomationRule r = store.create(CrmAutomationRule.class, body, FIELDS);
-        check(r);
+        check(ctx, r);
         if (store.mongo().count(Query.query(Criteria.where("organizationId").is(ctx.org()).and("archived").is(false)), CrmAutomationRule.class) >= 50) throw CrmException.conflict("TOO_MANY", "A workspace can have 50 automation rules. Remove one first.");
         CrmAutomationRule saved = store.insert(r, ctx, CrmObject.SETTINGS);
         audit.record(ctx, "CREATE", "AUTOMATION", saved.getId(), Map.of("name", Arrays.asList(null, saved.getName()), "event", Arrays.asList(null, saved.getEvent())), null);
@@ -59,7 +59,7 @@ public class CrmAutomation {
         ctx.require(CrmObject.SETTINGS, CrmAction.CONFIGURE);
         CrmAutomationRule r = store.load(CrmAutomationRule.class, ctx, CrmObject.SETTINGS, CrmAction.CONFIGURE, id, "rule");
         Map<String, Object> changes = store.patch(r, body, FIELDS);
-        check(r);
+        check(ctx, r);
         CrmAutomationRule saved = store.save(r, ctx, body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "AUTOMATION", id, changes, null);
         return saved;
@@ -80,12 +80,14 @@ public class CrmAutomation {
         return store.mongo().find(new Query(c).with(Sort.by(Sort.Direction.DESC, "at")).limit(100), CrmAutomationRun.class);
     }
 
-    private void check(CrmAutomationRule r) {
+    private void check(CrmContext.Ctx ctx, CrmAutomationRule r) {
         List<RuleEngine.Condition> conds = r.getConditions() == null ? List.of() : r.getConditions().stream().map(c -> new RuleEngine.Condition(c.getField(), c.getOp(), c.getValue())).toList();
         List<RuleEngine.Action> acts = r.getActions() == null ? List.of() : r.getActions().stream().map(a -> new RuleEngine.Action(a.getType(), a.getParams())).toList();
         List<String> problems = RuleEngine.validate(r.getName(), r.getEvent(), conds, acts);
         // an action must make sense for the thing the event is about
         if (r.getEvent() != null && r.getEvent().startsWith("TICKET") && r.getActions() != null) for (CrmAutomationRule.Act a : r.getActions()) if ("CREATE_FOLLOW_UP".equals(a.getType())) problems.add("A follow-up is attached to a company, lead or deal, so it can't be created from a ticket event.");
+        if (r.getActions() != null) for (CrmAutomationRule.Act a : r.getActions()) if ("REQUEST_APPROVAL".equals(a.getType()) && a.getParams() != null)
+            for (String e : RuleEngine.approvers(a.getParams().get("approvers"))) if (members.findAllByEmailAndOrganizationId(e, ctx.org()).isEmpty()) problems.add(e + " isn't a member of this workspace.");
         if (!problems.isEmpty()) throw CrmException.invalid(String.join(" ", problems));
         r.setName(r.getName().trim());
     }
@@ -151,7 +153,14 @@ public class CrmAutomation {
 
     private void runRule(CrmContext.Ctx ctx, CrmAutomationRule rule, String event, String recordType, String recordId, Map<String, Object> facts) {
         List<String> done = new ArrayList<>(), failed = new ArrayList<>();
-        for (CrmAutomationRule.Act a : rule.getActions()) {
+        List<CrmAutomationRule.Act> all = rule.getActions();
+        for (int i = 0; i < all.size(); i++) {
+            CrmAutomationRule.Act a = all.get(i);
+            if ("REQUEST_APPROVAL".equals(a.getType())) {
+                try { done.add(requestApproval(ctx, rule, a, all.subList(i + 1, all.size()), recordType, recordId, facts)); }
+                catch (RuntimeException e) { failed.add("REQUEST_APPROVAL: could not be done"); log.warn("CRM approval request failed: {}", e.toString()); }
+                break;      // what comes after the approval step waits for it
+            }
             try { done.add(act(ctx, a, recordType, recordId, facts)); }
             catch (CrmException e) { failed.add(a.getType() + ": " + e.getMessage()); }
             catch (RuntimeException e) { failed.add(a.getType() + ": could not be done"); log.warn("CRM automation action {} failed: {}", a.getType(), e.toString()); }
@@ -163,6 +172,33 @@ public class CrmAutomation {
         run.setMessage(String.join("; ", done) + (failed.isEmpty() ? "" : (done.isEmpty() ? "" : " | ") + String.join("; ", failed)));
         store.mongo().insert(run);
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(rule.getId()).and("organizationId").is(ctx.org())), new Update().set("lastRunAt", run.getAt()), CrmAutomationRule.class);
+    }
+
+    private String requestApproval(CrmContext.Ctx ctx, CrmAutomationRule rule, CrmAutomationRule.Act a, List<CrmAutomationRule.Act> after, String recordType, String recordId, Map<String, Object> facts) {
+        Map<String, String> p = a.getParams() == null ? Map.of() : a.getParams();
+        List<String> who = RuleEngine.approvers(p.get("approvers"));
+        CrmApprovalRequest r = new CrmApprovalRequest();
+        r.setOrganizationId(ctx.org()); r.setRuleId(rule.getId()); r.setRuleName(rule.getName());
+        r.setTitle(p.getOrDefault("title", "").isBlank() ? rule.getName() : p.get("title").trim());
+        r.setRecordType(recordType); r.setRecordId(recordId);
+        Map<String, Object> keep = new LinkedHashMap<>();
+        facts.forEach((k, v) -> { if (v instanceof String || v instanceof Number || v instanceof Boolean) keep.put(k, v); });
+        r.setFacts(keep);
+        for (String e : who) { CrmApprovalRequest.Step st = new CrmApprovalRequest.Step(); st.setApproverEmail(e); st.setStatus("WAITING"); r.getSteps().add(st); }
+        r.setAfterApproval(new ArrayList<>(after));
+        r.setStatus("PENDING"); r.setCurrentStep(0); r.setCreatedAt(Instant.now());
+        store.mongo().insert(r);
+        notifyApprover(ctx.org(), r);
+        return "asked " + String.join(", then ", who) + " to approve" + (after.isEmpty() ? "" : "; " + after.size() + " action(s) wait for it");
+    }
+
+    /** Best effort: a failed e-mail never blocks the approval, the person also sees it in their list. */
+    void notifyApprover(String org, CrmApprovalRequest r) {
+        if (mail == null || r.getCurrentStep() >= r.getSteps().size()) return;
+        try {
+            String to = r.getSteps().get(r.getCurrentStep()).getApproverEmail();
+            mail.sendHtmlEmailForWorkspace(org, to, null, "Approval needed: " + r.getTitle(), "<p>" + esc(r.getTitle()) + "</p><p>Open Prowosma CRM, Automation, Approvals to approve or reject.</p>");
+        } catch (RuntimeException e) { log.warn("approval e-mail failed: {}", e.toString()); }
     }
 
     private com.prowosma.backend.service.EmailService mail;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { createRule, deleteRule, getRules, getRuns, updateRule } from "../../api/crm";
+import { cancelApproval, createRule, decideApproval, deleteRule, getApprovals, getRules, getRuns, updateRule } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 
@@ -13,7 +13,9 @@ export default function AutomationView() {
   const [runs, setRuns] = useState([]);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
-  const load = useCallback(() => Promise.all([getRules(), getRuns()]).then(([r, u]) => { setRules(r); setRuns(u); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
+  const [waiting, setWaiting] = useState([]);
+  const [allApprovals, setAllApprovals] = useState([]);
+  const load = useCallback(() => Promise.all([getRules(), getRuns(), getApprovals(true).catch(() => []), getApprovals(false).catch(() => [])]).then(([r, u, w, a]) => { setRules(r); setRuns(u); setWaiting(w); setAllApprovals(a); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
   useEffect(() => { load(); }, [load]);
   if (error) return <p role="alert" className="crm-error">{error}</p>;
   if (!rules) return <p role="status">Loading…</p>;
@@ -21,8 +23,21 @@ export default function AutomationView() {
   const toggle = (r) => updateRule(r.id, { enabled: !r.enabled }).then(() => { show(r.enabled ? "Rule turned off" : "Rule turned on", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't change the rule."), "error"));
   const remove = (r) => deleteRule(r.id).then(() => { show("Rule removed", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't remove the rule."), "error"));
 
+  const decide = (a, d) => decideApproval(a.id, d, "").then(() => { show(d === "APPROVE" ? "Approved" : "Rejected", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't save your decision."), "error"));
+  const cancel = (a) => cancelApproval(a.id).then(() => { show("Approval cancelled", "success"); load(); }).catch((e) => show(apiErrorMessage(e, "Couldn't cancel the approval."), "error"));
+
   return (
     <section aria-label="Automations">
+      {waiting.length > 0 && (
+        <div role="region" aria-label="Waiting for your approval">
+          <h3>Waiting for your approval</h3>
+          <ul className="crm-timeline">{waiting.map((a) => (
+            <li key={a.id}><strong>{a.title}</strong> <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
+              <button type="button" className="btn-primary" onClick={() => decide(a, "APPROVE")}>Approve</button>{" "}
+              <button type="button" className="btn-secondary" onClick={() => decide(a, "REJECT")}>Reject</button></li>
+          ))}</ul>
+        </div>
+      )}
       <div className="crm-toolbar"><button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add rule</button></div>
       <p className="crm-muted">A rule runs after someone's change is saved. It can add a follow-up, a tag or an owner. A rule that fails never blocks the change; the problem shows in the run log below.</p>
       {adding && <RuleForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); show("Rule added", "success"); load(); }} />}
@@ -31,12 +46,21 @@ export default function AutomationView() {
         {rules.map((r) => (
           <li key={r.id}>
             <strong>{r.name}</strong> <span className="crm-muted">{r.enabled ? "On" : "Off"}{r.lastRunAt ? ` · last ran ${new Date(r.lastRunAt).toLocaleString()}` : " · hasn't run yet"}</span>
-            <p>When {EVENTS[r.event]?.toLowerCase()}{r.conditions.length > 0 && <> and {r.conditions.map((c) => `${c.field} ${OPS[c.op]} ${c.value || ""}`.trim()).join(" and ")}</>}, then {r.actions.map((a) => `${ACTIONS[a.type]?.toLowerCase()} (${Object.values(a.params || {}).join(", ")})`).join(", ")}.</p>
+            <p>When {EVENTS[r.event]?.toLowerCase()}{r.conditions.length > 0 && <> and {r.conditions.map((c) => `${c.field} ${OPS[c.op]} ${c.value || ""}`.trim()).join(" and ")}</>}, then {r.actions.map((a) => `${(a.type === "REQUEST_APPROVAL" ? "ask for approval" : ACTIONS[a.type]?.toLowerCase())} (${Object.values(a.params || {}).join(", ")})`).join(", ")}.</p>
             <button type="button" className="btn-secondary" onClick={() => toggle(r)}>{r.enabled ? "Turn off" : "Turn on"}</button>{" "}
             <button type="button" className="btn-secondary" onClick={() => remove(r)}>Remove</button>
           </li>
         ))}
       </ul>
+      {allApprovals.length > 0 && (
+        <>
+          <h3>Approvals</h3>
+          <table className="crm-table">
+            <thead><tr><th scope="col">Approval</th><th scope="col">Status</th><th scope="col">Approvers</th><th scope="col"></th></tr></thead>
+            <tbody>{allApprovals.map((a) => <tr key={a.id}><td>{a.title}</td><td>{a.status}{a.outcome ? ` · ${a.outcome}` : ""}</td><td>{a.steps.map((s) => `${s.approverEmail} (${s.status.toLowerCase()})`).join(", ")}</td><td>{a.status === "PENDING" && <button type="button" className="btn-secondary" onClick={() => cancel(a)}>Cancel</button>}</td></tr>)}</tbody>
+          </table>
+        </>
+      )}
       <h3>Recent runs</h3>
       {runs.length === 0 ? <p className="crm-muted">Nothing has run yet.</p> : (
         <table className="crm-table">
@@ -54,13 +78,15 @@ function RuleForm({ onClose, onSaved }) {
   const [cond, setCond] = useState({ field: "", op: "EQUALS", value: "" });
   const [action, setAction] = useState("CREATE_FOLLOW_UP");
   const [p, setP] = useState({ subject: "", dueInDays: "3", tag: "", ownerEmail: "" });
+  const [ask, setAsk] = useState(false);
+  const [approvers, setApprovers] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault(); setSaving(true); setError("");
     const params = action === "CREATE_FOLLOW_UP" ? { subject: p.subject.trim(), dueInDays: p.dueInDays } : action === "ADD_TAG" ? { tag: p.tag.trim() } : { ownerEmail: p.ownerEmail.trim() };
-    try { await createRule({ name: name.trim(), event, conditions: cond.field.trim() ? [{ field: cond.field.trim(), op: cond.op, value: cond.value.trim() }] : [], actions: [{ type: action, params }] }); onSaved(); }
+    try { await createRule({ name: name.trim(), event, conditions: cond.field.trim() ? [{ field: cond.field.trim(), op: cond.op, value: cond.value.trim() }] : [], actions: [...(ask ? [{ type: "REQUEST_APPROVAL", params: { approvers: approvers.trim(), title: name.trim() } }] : []), { type: action, params }] }); onSaved(); }
     catch (err) { setError(apiErrorMessage(err, "Couldn't save the rule.")); } finally { setSaving(false); }
   };
   return (
@@ -83,6 +109,8 @@ function RuleForm({ onClose, onSaved }) {
         </>
       )}
       {action === "ASSIGN_OWNER" && <input aria-label="Owner e-mail" type="email" placeholder="owner@company.com" value={p.ownerEmail} onChange={(e) => setP({ ...p, ownerEmail: e.target.value })} required />}
+      <label className="crm-field"><span><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} /> Ask for approval first</span></label>
+      {ask && <input aria-label="Approvers" placeholder="Approvers' e-mails in order, separated by commas (up to 5)" value={approvers} onChange={(e) => setApprovers(e.target.value)} required />}
       {error && <p role="alert" className="crm-error">{error}</p>}
       <div className="crm-actions"><button type="submit" className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>
     </form>

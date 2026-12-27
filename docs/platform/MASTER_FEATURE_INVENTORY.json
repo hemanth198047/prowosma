@@ -274,13 +274,13 @@
       "master_part": 8,
       "category": "Automation",
       "name": "Scheduled triggers, e-mail actions, approval engine",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "backend CrmScheduledRulesTest (3) passed 2026-12-23",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "CrmScheduledRulesTest, CrmApprovalsTest (3), CrmInsights.test.jsx (12) pass; in-memory MongoDB and jsdom, no browser run",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "RECONCILED 2026-12-23 (row was stale): event rules with run log exist (CrmAutomation). Scheduled triggers added 2026-12-23 (LEAD_INACTIVE and DEAL_INACTIVE, nightly, once per record per 30 days; backend CrmScheduledRulesTest 3 passed). Not found: e-mail actions, multi-step approval engine."
+      "limitations": "Event rules with run log; nightly inactivity triggers; e-mail action to the record's owner or a team member (never to customers or outsiders, by design). Multi-step approvals: a rule can ask 1 to 5 workspace members to approve in order (the next is asked, and e-mailed, only after the one before approves); one rejection ends it; only the person whose turn it is can decide, an administrator can cancel but never decide for someone; the actions placed after the approval step in the rule run once, as the system, when the last person approves (a conditional write prevents a double run); decisions are audited; screen shows waiting approvals with Approve/Reject, all approvals with Cancel, and a checkbox 'Ask for approval first' on new rules. Not built: delegation or out-of-office cover, approval deadlines or reminders, approving by e-mail link, approvers outside the workspace, approvals not started by a rule (quotes keep their own discount approval)."
     },
     {
       "id": "CRM-018",

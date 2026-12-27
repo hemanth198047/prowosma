@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  crmStatus: vi.fn(), crmMe: vi.fn(), getAccounts: vi.fn(), getRules: vi.fn(), createRule: vi.fn(), updateRule: vi.fn(), deleteRule: vi.fn(), getRuns: vi.fn(), getReportSummary: vi.fn(),
+  crmStatus: vi.fn(), crmMe: vi.fn(), getAccounts: vi.fn(), getRules: vi.fn(), getApprovals: vi.fn(), decideApproval: vi.fn(), cancelApproval: vi.fn(), createRule: vi.fn(), updateRule: vi.fn(), deleteRule: vi.fn(), getRuns: vi.fn(), getReportSummary: vi.fn(),
 }));
 vi.mock("../../../api/crm", () => ({ getCustomFields: () => Promise.resolve({}), getSavedReports: () => Promise.resolve([]), getPriceBooks: () => Promise.resolve([]), getAcceptanceLinks: () => Promise.resolve([]), ...api }));
 
@@ -120,6 +120,7 @@ describe("Reports", () => {
 });
 
 describe("Automations", () => {
+  beforeEach(() => { api.getApprovals.mockResolvedValue([]); });
   const rule = { id: "r1", name: "Chase proposals", enabled: true, event: "DEAL_STAGE_CHANGED", conditions: [{ field: "stageId", op: "EQUALS", value: "proposal" }], actions: [{ type: "CREATE_FOLLOW_UP", params: { subject: "Chase the proposal", dueInDays: "3" } }], lastRunAt: null };
   it("describes a rule in a sentence, lists the run log and toggles a rule", async () => {
     api.getRules.mockResolvedValue([rule]);
@@ -164,5 +165,25 @@ describe("Automations", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
     await waitFor(() => expect(api.createRule).toHaveBeenCalled());
     expect(api.createRule.mock.calls[0][0]).toMatchObject({ event: "LEAD_CREATED", conditions: [], actions: [{ type: "ADD_TAG", params: { tag: "new" } }] });
+  });
+  it("lets an approver decide when it is their turn, and saves a rule that asks for approval first", async () => {
+    api.getRules.mockResolvedValue([]); api.getRuns.mockResolvedValue([]); api.createRule.mockResolvedValue({});
+    const wait = { id: "p1", title: "Check this lead", recordType: "LEAD", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }, { approverEmail: "b@x.test", status: "WAITING" }], status: "PENDING" };
+    api.getApprovals.mockImplementation((mine) => Promise.resolve(mine ? [wait] : [wait]));
+    api.decideApproval.mockResolvedValue({});
+    app("/crm/automations");
+    const box = await screen.findByRole("region", { name: "Waiting for your approval" });
+    fireEvent.click(within(box).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(api.decideApproval).toHaveBeenCalledWith("p1", "APPROVE", ""));
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    const form = screen.getByRole("form", { name: "New rule" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Big lead" } });
+    fireEvent.change(within(form).getByLabelText("Then"), { target: { value: "ADD_TAG" } });
+    fireEvent.change(within(form).getByLabelText("Tag"), { target: { value: "ok" } });
+    fireEvent.click(within(form).getByLabelText(/Ask for approval first/));
+    fireEvent.change(within(form).getByLabelText("Approvers"), { target: { value: "a@x.test, b@x.test" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(api.createRule).toHaveBeenCalled());
+    expect(api.createRule.mock.calls[0][0].actions).toEqual([{ type: "REQUEST_APPROVAL", params: { approvers: "a@x.test, b@x.test", title: "Big lead" } }, { type: "ADD_TAG", params: { tag: "ok" } }]);
   });
 });

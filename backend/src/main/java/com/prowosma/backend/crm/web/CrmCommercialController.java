@@ -21,11 +21,13 @@ public class CrmCommercialController {
     private final CrmServiceDesk desk;
     private final CrmSuccess success;
     private final CrmAutomation automation;
+    private final CrmApprovals approvals;
     private final CrmReports reports;
     private final CrmQuotePdf quotePdf;
     private final CrmSuccessPlans plans;
 
-    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports, CrmQuotePdf quotePdf, CrmSuccessPlans plans) {
+    public CrmCommercialController(CrmContext context, CrmCommercial commercial, CrmMarketing marketing, CrmServiceDesk desk, CrmSuccess success, CrmAutomation automation, CrmReports reports, CrmQuotePdf quotePdf, CrmSuccessPlans plans, CrmApprovals approvals) {
+        this.approvals = approvals;
         this.quotePdf = quotePdf; this.plans = plans;
         this.context = context; this.commercial = commercial; this.marketing = marketing; this.desk = desk; this.success = success; this.automation = automation; this.reports = reports;
     }
@@ -133,6 +135,11 @@ public class CrmCommercialController {
     @PatchMapping("/automation/rules/{id}") public CrmAutomationRule updateRule(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return automation.update(ctx(a), id, b); }
     @DeleteMapping("/automation/rules/{id}") public ResponseEntity<Void> deleteRule(Authentication a, @PathVariable String id) { automation.remove(ctx(a), id); return ResponseEntity.noContent().build(); }
     @GetMapping("/automation/runs") public List<CrmAutomationRun> runs(Authentication a, @RequestParam(required = false) String ruleId) { return automation.runs(ctx(a), ruleId); }
+
+    // ── approvals asked for by rules ──
+    @GetMapping("/approvals") public List<CrmApprovalRequest> approvals(Authentication a, @RequestParam(defaultValue = "false") boolean mine) { return approvals.list(ctx(a), mine); }
+    @PostMapping("/approvals/{id}/decision") public CrmApprovalRequest decide(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return approvals.decide(ctx(a), id, b.get("decision"), b.get("comment")); }
+    @PostMapping("/approvals/{id}/cancel") public CrmApprovalRequest cancelApproval(Authentication a, @PathVariable String id) { return approvals.cancel(ctx(a), id); }
 
     // ── reports ──
     @GetMapping("/reports/summary") public Map<String, Object> reportSummary(Authentication a) { return reports.summary(ctx(a)); }
