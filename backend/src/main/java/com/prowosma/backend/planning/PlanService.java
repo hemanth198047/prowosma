@@ -1,5 +1,8 @@
 package com.prowosma.backend.planning;
 
+import com.prowosma.backend.accounting.app.AccContext;
+import com.prowosma.backend.accounting.app.AccReports;
+import com.prowosma.backend.accounting.core.AccException;
 import com.prowosma.backend.ops.OpsContext;
 import com.prowosma.backend.ops.OpsException;
 import com.prowosma.backend.ops.OpsStore;
@@ -19,16 +22,18 @@ import static com.prowosma.backend.ops.OpsStore.*;
 /**
  * Business planning. Plans hold scenarios; a scenario has drivers (numbers you type) and lines for revenue, expense, hiring and capital spend.
  * A line is either twelve typed monthly amounts, or driver-based: first driver × second driver, growing a typed percent each month.
- * Everything here is a simulation kept in its own collections: it reads nothing from and writes nothing to accounting.
- * Actuals for the rolling forecast are typed in by hand. An approved plan is locked; change it by making a new version.
+ * Plans live in their own collections. Actuals for the rolling forecast are typed in, or read from the posted ledger (month by month, with the source shown);
+ * an approved plan can be published as the year's budget (collection acc_budgets) and compared with the ledger. Lines can use a small formula language (PlanFormula). An approved plan is locked; change it by making a new version.
  */
 @Service
 public class PlanService {
-    static final String PLANS = "pl_plans", ITEMS = "pl_items";
+    static final String PLANS = "pl_plans", ITEMS = "pl_items", BUDGETS = "acc_budgets";
     static final Set<String> KINDS = Set.of("OBJECTIVE", "INITIATIVE", "RISK", "SWOT", "MARKET");
     private final OpsStore store;
+    private final AccReports reports;
+    private final AccContext accCtx;
 
-    public PlanService(OpsStore store) { this.store = store; }
+    public PlanService(OpsStore store, AccReports reports, AccContext accCtx) { this.store = store; this.reports = reports; this.accCtx = accCtx; }
 
     @SuppressWarnings("unchecked") private static List<Document> docs(Object v) { return v == null ? List.of() : (List<Document>) v; }
     private static BigDecimal m2(BigDecimal b) { return b.setScale(2, RoundingMode.HALF_UP); }
@@ -81,6 +86,11 @@ public class PlanService {
         Document d = editable(c, id); Document s = scenario(d, scenario); Document dr = new Document();
         for (Map.Entry<String, Object> e : b.entrySet()) { String k = e.getKey().trim().toLowerCase(Locale.ROOT); if (!k.matches("[a-z][a-z0-9_]{0,29}")) throw OpsException.invalid("INVALID_DRIVER", "Driver names are lower-case letters, digits and _."); dr.put(k, dec(num(e.getValue(), "Driver " + k, 4, false, false))); }
         if (dr.size() > 40) throw OpsException.invalid("TOO_MANY", "At most 40 drivers.");
+        for (Document l : docs(s.get("lines"))) if (l.getString("formula") != null) {   // the formulas must still work with the new numbers
+            Map<String, BigDecimal> env = new HashMap<>(); for (String k : dr.keySet()) env.put(k, bd(dr.get(k)));
+            try { for (int mo = 1; mo <= 12; mo++) { env.put("month", BigDecimal.valueOf(mo)); PlanFormula.eval(l.getString("formula"), env); } }
+            catch (PlanFormula.FormulaException e) { throw OpsException.conflict("FORMULA_BREAKS", "Line \"" + l.getString("name") + "\" would stop working: " + e.getMessage()); }
+        }
         s.put("drivers", dr); savePlan(c, d); return OpsStore.view(d);
     }
 
@@ -89,7 +99,15 @@ public class PlanService {
         Set<String> drivers = new HashSet<>(((Document) s.get("drivers")).keySet());
         for (Map<String, Object> l : maps(b.get("lines"))) {
             Document x = new Document("type", oneOf(l, "type", TYPES, null)).append("name", text(l, "name", 100, true)).append("department", text(l, "department", 60, false));
-            if (l.get("driverA") != null && !str(l.get("driverA")).isEmpty()) {
+            if (l.get("formula") != null && !str(l.get("formula")).isBlank()) {
+                String f = str(l.get("formula")).trim();
+                try {
+                    for (String n : PlanFormula.names(f)) if (!n.equals("month") && !drivers.contains(n)) throw new PlanFormula.FormulaException("\"" + n + "\" is not a driver of this scenario.");
+                    Map<String, BigDecimal> env = new HashMap<>(); for (String k : drivers) env.put(k, bd(((Document) s.get("drivers")).get(k)));
+                    for (int mo = 1; mo <= 12; mo++) { env.put("month", BigDecimal.valueOf(mo)); PlanFormula.eval(f, env); }
+                } catch (PlanFormula.FormulaException e) { throw OpsException.invalid("INVALID_FORMULA", "Line \"" + x.getString("name") + "\": " + e.getMessage()); }
+                x.append("formula", f).append("startMonth", Optional.ofNullable(num(l.get("startMonth"), "Start month", 0, true, false)).orElse(BigDecimal.ONE).intValue());
+            } else if (l.get("driverA") != null && !str(l.get("driverA")).isEmpty()) {
                 String a = str(l.get("driverA")).toLowerCase(Locale.ROOT), bb = str(l.get("driverB")).toLowerCase(Locale.ROOT);
                 if (!drivers.contains(a) || (!bb.isEmpty() && !drivers.contains(bb))) throw OpsException.invalid("UNKNOWN_DRIVER", "A line uses a driver that isn't defined.");
                 x.append("driverA", a).append("driverB", bb.isEmpty() ? null : bb).append("growthPercent", dec(Optional.ofNullable(num(l.get("growthPercent"), "Growth %", 4, true, false)).orElse(BigDecimal.ZERO))).append("startMonth", Optional.ofNullable(num(l.get("startMonth"), "Start month", 0, true, false)).orElse(BigDecimal.ONE).intValue());
@@ -121,10 +139,103 @@ public class PlanService {
         d.put("actuals", act); savePlan(c, d); return OpsStore.view(d);
     }
 
+    // ───────────── the posted ledger ─────────────
+    private AccContext.Ctx ledger(OpsContext.Ctx c) { return accCtx.of(c.email()); }
+
+    /**
+     * Fills the typed-actuals table from the posted ledger: for each month of the plan's year that has ended, revenue is the income total and expense the expense total
+     * of the profit and loss for that month. A month someone typed by hand is kept unless {@code overwrite} is true; a month with no posted income or expense is left
+     * empty rather than recorded as zero. The plan's currency must be the books' currency.
+     */
+    public Map<String, Object> actualsFromAccounting(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireManager();
+        Document d = store.get(c, PLANS, id, "plan");
+        int year = d.getInteger("year"); boolean overwrite = Boolean.TRUE.equals(b.get("overwrite")) || "true".equals(String.valueOf(b.get("overwrite")));
+        int through = b.get("through") == null || str(b.get("through")).isEmpty() ? 12 : num(b.get("through"), "Through month", 0, false, true).intValue();
+        if (through < 1 || through > 12) throw OpsException.invalid("INVALID_MONTH", "Month is 1 to 12.");
+        Document act = d.get("actuals") instanceof Document a ? a : new Document();
+        List<Integer> filled = new ArrayList<>(), keptTyped = new ArrayList<>(), noActivity = new ArrayList<>(), notOver = new ArrayList<>();
+        try {
+            AccContext.Ctx ac = ledger(c);
+            for (int mo = 1; mo <= through; mo++) {
+                java.time.YearMonth ym = java.time.YearMonth.of(year, mo);
+                if (!ym.atEndOfMonth().isBefore(java.time.LocalDate.now())) { notOver.add(mo); continue; }
+                Document had = act.get(String.valueOf(mo)) instanceof Document x ? x : null;
+                if (had != null && !"ACCOUNTING".equals(had.getString("source")) && !overwrite) { keptTyped.add(mo); continue; }
+                AccReports.ProfitAndLoss pl = reports.profitAndLoss(ac, ym.atDay(1).toString(), ym.atEndOfMonth().toString());
+                if (!pl.currency().equalsIgnoreCase(d.getString("currency"))) throw OpsException.conflict("CURRENCY_DIFFERS", "The plan is in " + d.getString("currency") + " but the books are in " + pl.currency() + ".");
+                if (pl.income().total().signum() == 0 && pl.expense().total().signum() == 0) { noActivity.add(mo); continue; }
+                act.put(String.valueOf(mo), new Document("revenue", dec(pl.income().total())).append("expense", dec(pl.expense().total())).append("by", c.email()).append("source", "ACCOUNTING").append("readAt", new Date()));
+                filled.add(mo);
+            }
+        } catch (AccException ex) { throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage()); }
+        if (!filled.isEmpty()) { d.put("actuals", act); savePlan(c, d); store.audit(c, "planning", "plan", id, "ACTUALS_FROM_ACCOUNTING", "months " + filled); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("filled", filled); out.put("keptTyped", keptTyped); out.put("noActivity", noActivity); out.put("notOver", notOver);
+        return out;
+    }
+
+    /** Publishes one scenario of an approved plan as the budget for its year in the accounting books' budget store, replacing an earlier one for that year. */
+    public Map<String, Object> publishBudget(OpsContext.Ctx c, String id, String scenario) {
+        c.requireManager();
+        Document d = store.get(c, PLANS, id, "plan");
+        if (!"APPROVED".equals(d.getString("status"))) throw OpsException.conflict("NOT_APPROVED", "Only an approved plan can become the budget.");
+        Document sc = scenario(d, scenario);
+        String cur; try { cur = reports.profitAndLoss(ledger(c), d.getInteger("year") + "-01-01", d.getInteger("year") + "-01-31").currency(); } catch (AccException ex) { throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage()); }
+        if (!cur.equalsIgnoreCase(d.getString("currency"))) throw OpsException.conflict("CURRENCY_DIFFERS", "The plan is in " + d.getString("currency") + " but the books are in " + cur + ".");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> months = (List<Map<String, Object>>) compute(d, sc, Map.of(), false).get("months");
+        List<Document> rows = new ArrayList<>();
+        for (Map<String, Object> m : months) rows.add(new Document("month", m.get("month")).append("revenue", dec((BigDecimal) m.get("revenue"))).append("expense", dec((BigDecimal) m.get("expense"))).append("capex", dec((BigDecimal) m.get("capex"))));
+        String key = c.org() + ":" + d.getInteger("year");
+        Document old = store.mongo().findOne(Query.query(Criteria.where("_id").is(key)), Document.class, BUDGETS);
+        Document doc = new Document("_id", key).append("organizationId", c.org()).append("year", d.getInteger("year")).append("planId", id).append("planName", d.getString("name")).append("planVersion", d.getInteger("version", 1))
+                .append("scenario", scenario).append("currency", cur).append("months", rows).append("publishedBy", c.email()).append("publishedAt", new Date()).append("replaced", old == null ? 0 : old.getInteger("replaced", 0) + 1);
+        store.mongo().save(doc, BUDGETS);
+        store.audit(c, "planning", "plan", id, "BUDGET_PUBLISHED", scenario + (old == null ? "" : " (replaced " + old.getString("planName") + " v" + old.getInteger("planVersion", 1) + ")"));
+        return OpsStore.view(doc);
+    }
+
+    /** The published budget of the plan's year against the posted ledger, month by month for the months that have ended. */
+    public Map<String, Object> budgetVsActual(OpsContext.Ctx c, String id) {
+        Document d = store.get(c, PLANS, id, "plan"); int year = d.getInteger("year");
+        Document bud = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + year)), Document.class, BUDGETS);
+        if (bud == null) throw OpsException.notFound("budget for " + year);
+        List<Map<String, Object>> rows = new ArrayList<>(); BigDecimal bR = BigDecimal.ZERO, aR = BigDecimal.ZERO, bE = BigDecimal.ZERO, aE = BigDecimal.ZERO;
+        try {
+            AccContext.Ctx ac = ledger(c);
+            for (Document m : bud.getList("months", Document.class)) {
+                int mo = m.getInteger("month"); java.time.YearMonth ym = java.time.YearMonth.of(year, mo);
+                Map<String, Object> r = new LinkedHashMap<>(); r.put("month", mo); r.put("budgetRevenue", m2(bd(m.get("revenue")))); r.put("budgetExpense", m2(bd(m.get("expense"))));
+                if (ym.atEndOfMonth().isBefore(java.time.LocalDate.now())) {
+                    AccReports.ProfitAndLoss pl = reports.profitAndLoss(ac, ym.atDay(1).toString(), ym.atEndOfMonth().toString());
+                    BigDecimal ar = pl.income().total(), ae = pl.expense().total();
+                    r.put("actualRevenue", ar); r.put("actualExpense", ae); r.put("revenueVariance", ar.subtract(bd(m.get("revenue")))); r.put("expenseVariance", ae.subtract(bd(m.get("expense"))));
+                    bR = bR.add(bd(m.get("revenue"))); bE = bE.add(bd(m.get("expense"))); aR = aR.add(ar); aE = aE.add(ae);
+                }
+                rows.add(r);
+            }
+        } catch (AccException ex) { throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage()); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("year", year); out.put("budgetFrom", bud.getString("planName") + " v" + bud.getInteger("planVersion", 1) + ", scenario " + bud.getString("scenario")); out.put("fromThisPlan", id.equals(bud.getString("planId")));
+        out.put("currency", bud.getString("currency")); out.put("months", rows);
+        out.put("toDate", Map.of("budgetRevenue", m2(bR), "actualRevenue", m2(aR), "budgetExpense", m2(bE), "actualExpense", m2(aE), "revenueVariance", m2(aR.subtract(bR)), "expenseVariance", m2(aE.subtract(bE))));
+        return out;
+    }
+
     // ───────────── calculation ─────────────
     private BigDecimal[] lineMonths(Document line, Document drivers, Map<String, BigDecimal> override) {
         BigDecimal[] m = new BigDecimal[12];
-        if (line.get("monthly") != null) { List<?> l = (List<?>) line.get("monthly"); for (int i = 0; i < 12; i++) m[i] = bd(l.get(i)); }
+        if (line.getString("formula") != null) {
+            Map<String, BigDecimal> env = new HashMap<>();
+            for (String k : drivers.keySet()) env.put(k, override.containsKey(k) ? override.get(k) : bd(drivers.get(k)));
+            int start = line.getInteger("startMonth", 1);
+            for (int i = 0; i < 12; i++) {
+                if (i + 1 < start) { m[i] = BigDecimal.ZERO; continue; }
+                env.put("month", BigDecimal.valueOf(i + 1));
+                try { m[i] = PlanFormula.eval(line.getString("formula"), env); }
+                catch (PlanFormula.FormulaException e) { throw OpsException.conflict("FORMULA_ERROR", "Line \"" + line.getString("name") + "\": " + e.getMessage()); }
+            }
+        } else if (line.get("monthly") != null) { List<?> l = (List<?>) line.get("monthly"); for (int i = 0; i < 12; i++) m[i] = bd(l.get(i)); }
         else {
             BigDecimal a = override.containsKey(line.getString("driverA")) ? override.get(line.getString("driverA")) : bd(drivers.get(line.getString("driverA")));
             BigDecimal b = line.getString("driverB") == null ? BigDecimal.ONE : (override.containsKey(line.getString("driverB")) ? override.get(line.getString("driverB")) : bd(drivers.get(line.getString("driverB"))));

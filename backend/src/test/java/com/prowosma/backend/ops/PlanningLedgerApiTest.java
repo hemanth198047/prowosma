@@ -1,0 +1,116 @@
+package com.prowosma.backend.ops;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.query.Query;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+/** PLN-010: formulas for lines, actuals read from the posted ledger, and an approved plan published as the year's budget and compared with the ledger. */
+class PlanningLedgerApiTest extends OpsApiTestBase {
+    static final String P = "/api/planning/plans", ACC = "/api/accounting";
+    Map<String, String> ids = new HashMap<>();
+
+    @BeforeEach void clean() throws Exception {
+        for (String c : new String[]{"pl_plans", "pl_items", "acc_budgets", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts"}) mongoTemplate.remove(new Query(), c);
+        ids.clear();
+        owner(post(ACC + "/accounts/seed-default"), null, 201);
+        for (JsonNode a : owner(get(ACC + "/accounts"), null, 200)) ids.put(a.get("code").asText(), a.get("id").asText());
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2025\",\"startDate\":\"2025-01-01\",\"endDate\":\"2025-12-31\"}", 201);
+    }
+    void journal(String date, String key, String debit, String credit, String amount) throws Exception {
+        owner(post(ACC + "/journals"), "{\"date\":\"" + date + "\",\"memo\":\"t\",\"idempotencyKey\":\"" + key + "\",\"lines\":[{\"accountId\":\"" + ids.get(debit) + "\",\"debit\":" + amount + "},{\"accountId\":\"" + ids.get(credit) + "\",\"credit\":" + amount + "}]}", 201);
+    }
+    void ledger() throws Exception {
+        journal("2025-01-10", "j1", "1120", "4100", "1000"); journal("2025-01-20", "j2", "5300", "1120", "400");
+        journal("2025-02-05", "j3", "1120", "4100", "2000");
+    }
+    String plan(String year, String currency, String linesJson) throws Exception {
+        String id = owner(post(P), "{\"name\":\"FY" + year + "\",\"year\":" + year + ",\"currency\":\"" + currency + "\",\"openingCash\":\"0\"}", 201).get("id").asText();
+        owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"units\":100,\"price\":50,\"churn\":5}", 200);
+        owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":" + linesJson + "}", 200);
+        return id;
+    }
+    static final String FLAT = "[{\"type\":\"REVENUE\",\"name\":\"Sales\",\"monthly\":[1500,1500,1500,1500,1500,1500,1500,1500,1500,1500,1500,1500]},{\"type\":\"EXPENSE\",\"name\":\"Rent\",\"monthly\":[500,500,500,500,500,500,500,500,500,500,500,500]}]";
+
+    @Test void aLineCanBeAFormulaOverDriversAndTheMonthNumber() throws Exception {
+        String f = "[{\"type\":\"REVENUE\",\"name\":\"Sales\",\"formula\":\"units * price * (1 + month * 0.1)\"}]";
+        String id = plan("2025", "INR", f);
+        JsonNode r = owner(get(P + "/" + id + "/scenarios/Base/result"), null, 200);
+        assertThat(r.get("months").get(0).get("revenue").decimalValue()).isEqualByComparingTo("5500.00");    // 5000 x 1.1
+        assertThat(r.get("months").get(2).get("revenue").decimalValue()).isEqualByComparingTo("6500.00");
+        assertThat(r.get("revenue").decimalValue()).as("5000 x (12 + 0.1 x 78)").isEqualByComparingTo("99000.00");
+        JsonNode s = owner(get(P + "/" + id + "/scenarios/Base/sensitivity?driver=price&steps=10"), null, 200);
+        assertThat(s.get(0).get("difference").decimalValue()).as("price +10% moves revenue by a tenth").isEqualByComparingTo("9900.00");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"REVENUE\",\"name\":\"X\",\"formula\":\"units * nope\"}]}", 400))).isEqualTo("INVALID_FORMULA");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"REVENUE\",\"name\":\"X\",\"formula\":\"units / (month - 3)\"}]}", 400))).as("divides by zero in March").isEqualTo("INVALID_FORMULA");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"REVENUE\",\"name\":\"X\",\"formula\":\"units *\"}]}", 400))).isEqualTo("INVALID_FORMULA");
+        owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"REVENUE\",\"name\":\"Ratio\",\"formula\":\"units / (churn - 2)\"}]}", 200);
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/drivers"), "{\"units\":100,\"price\":50,\"churn\":2}", 409))).as("a driver change that would break the formula").isEqualTo("FORMULA_BREAKS");
+    }
+
+    @Test void actualsAreReadFromTheLedgerMonthByMonthAndTypedMonthsAreKept() throws Exception {
+        ledger();
+        String id = plan("2025", "INR", FLAT);
+        owner(put(P + "/" + id + "/actuals/4"), "{\"revenue\":\"700\",\"expense\":\"300\"}", 200);
+        JsonNode r = owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);
+        assertThat(r.get("filled")).extracting(JsonNode::asInt).containsExactly(1, 2);
+        assertThat(r.get("noActivity")).extracting(JsonNode::asInt).contains(3, 5, 12);
+        assertThat(r.get("keptTyped")).extracting(JsonNode::asInt).containsExactly(4);
+        JsonNode f = owner(get(P + "/" + id + "/scenarios/Base/result?forecast=true"), null, 200);
+        assertThat(f.get("months").get(0).get("actual").asBoolean()).isTrue();
+        assertThat(f.get("months").get(0).get("revenue").decimalValue()).isEqualByComparingTo("1000.00");
+        assertThat(f.get("months").get(0).get("expense").decimalValue()).isEqualByComparingTo("400.00");
+        assertThat(f.get("months").get(1).get("revenue").decimalValue()).isEqualByComparingTo("2000.00");
+        assertThat(f.get("months").get(2).get("actual").asBoolean()).as("no postings: still the plan").isFalse();
+        assertThat(f.get("months").get(3).get("revenue").decimalValue()).as("typed month kept").isEqualByComparingTo("700.00");
+        JsonNode saved = owner(get(P + "/" + id), null, 200);
+        assertThat(saved.get("actuals").get("1").get("source").asText()).isEqualTo("ACCOUNTING");
+        owner(post(P + "/" + id + "/actuals/from-accounting"), "{\"overwrite\":true}", 200);
+        assertThat(owner(get(P + "/" + id), null, 200).get("actuals").get("4").get("revenue").decimalValue()).as("nothing posted in April, so the typed month stays").isEqualByComparingTo("700.00");
+        journal("2025-01-25", "j9", "1120", "4100", "500");
+        owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);   // months read from the ledger are refreshed without overwrite
+        assertThat(owner(get(P + "/" + id), null, 200).get("actuals").get("1").get("revenue").decimalValue()).isEqualByComparingTo("1500.00");
+    }
+
+    @Test void theFutureAndAnotherCurrencyAndNonManagersAreRefused() throws Exception {
+        ledger();
+        String usd = plan("2025", "USD", FLAT);
+        assertThat(code(owner(post(P + "/" + usd + "/actuals/from-accounting"), "{}", 409))).isEqualTo("CURRENCY_DIFFERS");
+        String future = plan("2027", "INR", FLAT);
+        JsonNode r = owner(post(P + "/" + future + "/actuals/from-accounting"), "{}", 200);
+        assertThat(r.get("filled")).isEmpty(); assertThat(r.get("notOver")).hasSize(12);
+        member(post(P + "/" + future + "/actuals/from-accounting"), "{}", 403);
+        outsider(post(P + "/" + future + "/actuals/from-accounting"), "{}", 404);
+    }
+
+    @Test void anApprovedPlanBecomesTheBudgetAndIsComparedWithTheLedger() throws Exception {
+        ledger();
+        String id = plan("2025", "INR", FLAT);
+        assertThat(code(owner(post(P + "/" + id + "/budget/publish"), "{\"scenario\":\"Base\"}", 409))).isEqualTo("NOT_APPROVED");
+        owner(post(P + "/" + id + "/submit"), null, 200); admin(post(P + "/" + id + "/approve"), null, 200);
+        member(post(P + "/" + id + "/budget/publish"), "{\"scenario\":\"Base\"}", 403);
+        owner(post(P + "/" + id + "/budget/publish"), "{\"scenario\":\"Base\"}", 200);
+        assertThat(mongoTemplate.getCollection("acc_budgets").countDocuments()).isEqualTo(1);
+        JsonNode v = owner(get(P + "/" + id + "/budget/variance"), null, 200);
+        assertThat(v.get("fromThisPlan").asBoolean()).isTrue();
+        assertThat(v.get("months").get(0).get("budgetRevenue").decimalValue()).isEqualByComparingTo("1500.00");
+        assertThat(v.get("months").get(0).get("actualRevenue").decimalValue()).isEqualByComparingTo("1000.00");
+        assertThat(v.get("months").get(0).get("revenueVariance").decimalValue()).isEqualByComparingTo("-500.00");
+        assertThat(v.get("months").get(0).get("expenseVariance").decimalValue()).isEqualByComparingTo("-100.00");
+        assertThat(v.get("toDate").get("budgetRevenue").decimalValue()).as("only months that have ended").isEqualByComparingTo("18000.00");
+        assertThat(v.get("toDate").get("actualRevenue").decimalValue()).isEqualByComparingTo("3000.00");
+        // a newer approved plan for the same year replaces the budget; the old plan then says it is no longer the budget
+        String id2 = owner(post(P), "{\"name\":\"FY2025 v2\",\"year\":2025,\"currency\":\"INR\",\"copyOf\":\"" + id + "\"}", 201).get("id").asText();
+        owner(post(P + "/" + id2 + "/submit"), null, 200); admin(post(P + "/" + id2 + "/approve"), null, 200);
+        owner(post(P + "/" + id2 + "/budget/publish"), "{\"scenario\":\"Base\"}", 200);
+        assertThat(mongoTemplate.getCollection("acc_budgets").countDocuments()).isEqualTo(1);
+        assertThat(owner(get(P + "/" + id + "/budget/variance"), null, 200).get("fromThisPlan").asBoolean()).isFalse();
+        outsider(get(P + "/" + id + "/budget/variance"), null, 404);
+    }
+}

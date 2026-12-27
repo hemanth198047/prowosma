@@ -1,0 +1,62 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+
+const api = vi.hoisted(() => ({ plMe: vi.fn(), plPlans: vi.fn(), plPlan: vi.fn(), plLines: vi.fn(), plActualsFromAccounting: vi.fn(), plPublishBudget: vi.fn(), plBudgetVariance: vi.fn() }));
+vi.mock("../../api/ops", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = vi.fn().mockResolvedValue([]))) }));
+vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{title}</h1> }));
+
+import PlanningPage from "../../pages/PlanningPage";
+
+const plan = (status) => ({ id: "p1", name: "FY25", year: 2025, version: 1, status, currency: "INR", openingCash: "0", scenarios: [{ name: "Base", drivers: { price: "50" }, lines: [{ type: "REVENUE", name: "Sales", formula: "price * (1 + month * 0.1)", startMonth: 1 }] }] });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.plMe.mockResolvedValue({ manager: true });
+  api.plPlans.mockResolvedValue([{ id: "p1", name: "FY25", year: 2025, version: 1, status: "DRAFT", currency: "INR", openingCash: "0" }]);
+});
+
+async function open() {
+  render(<PlanningPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+}
+
+describe("planning and the ledger", () => {
+  it("shows a formula line as typed and sends a formula line back as a formula", async () => {
+    api.plPlan.mockResolvedValue(plan("DRAFT")); api.plLines.mockResolvedValue({});
+    await open();
+    const box = await screen.findByDisplayValue(/= price \* \(1 \+ month \* 0\.1\)/);
+    fireEvent.change(box, { target: { value: "REVENUE | Sales | | = min(price, 40) * month | | 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save lines" }));
+    await waitFor(() => expect(api.plLines).toHaveBeenCalledWith("p1", "Base", { lines: [{ type: "REVENUE", name: "Sales", department: "", formula: "min(price, 40) * month", startMonth: "2", headcount: undefined }] }));
+  });
+
+  it("reads actuals from accounting and says which months were read, kept or empty", async () => {
+    api.plPlan.mockResolvedValue(plan("DRAFT"));
+    api.plActualsFromAccounting.mockResolvedValue({ filled: [1, 2], keptTyped: [4], noActivity: [3], notOver: [] });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Read actuals from accounting" }));
+    expect(await screen.findByText(/months 1, 2/)).toBeTruthy();
+    expect(screen.getByText(/Kept what was typed for 4/)).toBeTruthy();
+    expect(screen.getByText(/Nothing posted in 3/)).toBeTruthy();
+  });
+
+  it("publishes an approved plan as the budget and shows it against the ledger", async () => {
+    api.plPlan.mockResolvedValue(plan("APPROVED")); api.plPublishBudget.mockResolvedValue({});
+    api.plBudgetVariance.mockResolvedValue({ year: 2025, fromThisPlan: true, budgetFrom: "FY25 v1, scenario Base", months: [{ month: 1, budgetRevenue: "1500", budgetExpense: "500", actualRevenue: "1000", actualExpense: "400", revenueVariance: "-500", expenseVariance: "-100" }, { month: 12, budgetRevenue: "1500", budgetExpense: "500" }] });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: /Publish this scenario as the 2025 budget/ }));
+    await waitFor(() => expect(api.plPublishBudget).toHaveBeenCalledWith("p1", "Base"));
+    fireEvent.click(screen.getByRole("button", { name: "Budget against the ledger" }));
+    expect(await screen.findByText("Budget against the ledger")).toBeTruthy();
+    expect(screen.getByText(/FY25 v1, scenario Base/)).toBeTruthy();
+    expect(screen.getByText("-500")).toBeTruthy();
+  });
+
+  it("offers no ledger buttons to someone who is not a manager", async () => {
+    api.plMe.mockResolvedValue({ manager: false }); api.plPlan.mockResolvedValue(plan("APPROVED"));
+    await open();
+    await screen.findByText(/FY25 v1/);
+    expect(screen.queryByRole("button", { name: "Read actuals from accounting" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Publish this scenario/ })).toBeNull();
+  });
+});
