@@ -1928,13 +1928,13 @@
       "master_part": 29,
       "category": null,
       "name": "Asset register (hardware, licences, accessories, consumables), atomic checkout and return, maintenance, audits by scan, disposal approval, service requests, depreciation shown on screen",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": null,
-      "evidence": "AssetDepreciationApiTest (2) and AssetDepreciation.test.jsx (1) passed 2026-12-24 against in-memory Mongo; never viewed in a browser",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "AssetDepreciationApiTest (2) and AssetDepreciation.test.jsx (1) passed 2026-12-24 against in-memory Mongo; never viewed in a browser | AssetLinksApiTest (7: QR decoded back to the tag with the zxing reader, relationships and loop refusal, impact, discovery import, disposal gain and loss journal, purchase-order registering) and AssetLinks.test.jsx (4) passed 2026-12-27; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Code 39 barcode only (no QR), no device discovery or CMDB relationships, depreciation posted by month (see below), procurement link is a PO number check only Depreciation posting added 2026-12-24: a manager posts a finished month (POST /api/assets/depreciation/run), one DEPRECIATION journal per asset and month, idempotent, straight line from the month after purchase to the salvage value (months add up exactly), disposed assets stop at their disposal month, accounts chosen under the Depreciation tab, refusals ACCOUNTS_MISSING / MONTH_NOT_OVER / accounting errors (period lock). Not built: declining-balance or other methods, disposal gain/loss journal, purchase journal, asset classes with their own accounts, depreciation in a currency other than the books."
+      "limitations": "Register, check-out, maintenance, audits, disposal approval, service requests, depreciation posting (see above). ADDED 2026-12-27: QR label (the tag, read back by a QR reader in the test) next to the Code 39 barcode; relationships between assets (depends on, installed on, part of, connected to) with loop refusal and an impact list of what a failure reaches; discovery inbox fed by pasting the export of the company's own scanning tool (CSV or JSON): known devices (same serial) are refreshed, new ones wait to be registered or dismissed, and assets not seen for N days are listed; disposals record buyer, reference and proceeds and a manager posts a balanced gain or loss journal once (cost, accumulated depreciation actually posted, proceeds, gain or loss accounts chosen under the Depreciation tab); an asset links to its Procurement purchase order (supplier, status, lines) and received goods can be registered as assets up to the received quantity. NOT built: Prowosma does not scan a network or run an agent itself (discovery works from an export), purchase journal for the cost of an asset, declining-balance depreciation, asset classes with their own accounts, depreciation in a currency other than the books, relationship diagram drawing."
     },
     {
       "id": "FRM-010",

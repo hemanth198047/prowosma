@@ -31,7 +31,7 @@ describe("Asset depreciation", () => {
     expect([...accounts.querySelectorAll("option")].some((o) => o.textContent.includes("Assets"))).toBe(false);
     fireEvent.change(accounts.querySelectorAll("select")[1], { target: { value: "a2" } });
     fireEvent.submit(accounts);
-    await waitFor(() => expect(api.astSaveDepAccounts).toHaveBeenCalledWith({ expenseAccountId: "a1", accumulatedAccountId: "a2" }));
+    await waitFor(() => expect(api.astSaveDepAccounts).toHaveBeenCalledWith({ expenseAccountId: "a1", accumulatedAccountId: "a2", costAccountId: "", proceedsAccountId: "", gainLossAccountId: "" }));
     const form = screen.getByRole("form", { name: "Post depreciation" });
     fireEvent.change(form.querySelector("input"), { target: { value: "2025-02" } });
     fireEvent.submit(form);

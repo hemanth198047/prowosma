@@ -25,7 +25,7 @@ import static com.prowosma.backend.ops.OpsStore.*;
  * Asset register: hardware, software licences (seats), accessories and consumables (quantity).
  * A hardware asset is out with one person at a time (conditional status change), a licence never has more people than seats, and a consumable never goes below zero.
  * Disposal needs a second manager. Depreciation is straight-line; a manager can post a month of it to accounting (one journal per asset and month, idempotent).
- * Device-discovery integrations and configuration-item relationships are not built.
+ * QR labels, relationships between assets, the discovery inbox, the disposal journal and purchase-order links are in {@link AssetLinks}.
  */
 @Service
 public class AssetService {
@@ -119,10 +119,10 @@ public class AssetService {
         return v;
     }
 
-    /** Printable label content. The tag is limited to characters a Code 39 barcode can carry. */
+    /** Printable label content. The tag is limited to characters a Code 39 barcode can carry; the same tag is also given as a QR code picture. */
     public Map<String, Object> label(OpsContext.Ctx c, String id) {
         Document d = store.get(c, ASSETS, id, "asset");
-        return Map.of("tag", d.getString("tag"), "name", d.getString("name"), "barcodeText", d.getString("tag"), "format", "CODE39");
+        return Map.of("tag", d.getString("tag"), "name", d.getString("name"), "barcodeText", d.getString("tag"), "format", "CODE39", "qrSvg", AssetLinks.qrSvg(d.getString("tag")));
     }
 
     // ───────────── checkout and return ─────────────
@@ -244,7 +244,7 @@ public class AssetService {
     public Map<String, Object> requestDisposal(OpsContext.Ctx c, String id, Map<String, Object> b) {
         c.requireManager();
         Update u = new Update().set("disposal", new Document("method", oneOf(b, "method", Set.of("SOLD", "SCRAPPED", "DONATED", "RECYCLED"), null)).append("reason", text(b, "reason", 300, true))
-                .append("proceeds", dec(Optional.ofNullable(num(b.get("proceeds"), "Proceeds", 2, true, false)).orElse(BigDecimal.ZERO))).append("requestedBy", c.email()).append("at", now()));
+                .append("proceeds", dec(Optional.ofNullable(num(b.get("proceeds"), "Proceeds", 2, true, false)).orElse(BigDecimal.ZERO))).append("buyer", text(b, "buyer", 150, false)).append("reference", text(b, "reference", 80, false)).append("requestedBy", c.email()).append("at", now()));
         if (!store.claim(c, ASSETS, id, List.of("IN_STOCK", "RETIRED", "IN_REPAIR"), u.set("status", "DISPOSAL_PENDING"))) throw OpsException.conflict("NOT_DISPOSABLE", "Check the asset in first. Only assets in stock, retired or in repair can be disposed of.");
         store.audit(c, "assets", "asset", id, "DISPOSAL_REQUESTED", null);
         return view(c, store.get(c, ASSETS, id, "asset"));
@@ -255,7 +255,7 @@ public class AssetService {
         Document d = store.get(c, ASSETS, id, "asset");
         Document disp = d.get("disposal", Document.class);
         if (disp != null && c.email().equals(disp.getString("requestedBy"))) throw OpsException.forbidden("A different manager must decide on the disposal.");
-        Update u = approve ? new Update().set("status", "DISPOSED").set("disposal.approvedBy", c.email()).set("disposedAt", now()) : new Update().set("status", "RETIRED").unset("disposal");
+        Update u = approve ? new Update().set("status", "DISPOSED").set("disposal.approvedBy", c.email()).set("disposedAt", now()).set("disposal.bookValueEstimate", view(c, d).get("bookValue") instanceof BigDecimal bv ? dec(bv) : null) : new Update().set("status", "RETIRED").unset("disposal");
         if (!store.claim(c, ASSETS, id, List.of("DISPOSAL_PENDING"), u)) throw OpsException.conflict("NOT_PENDING", "No disposal is waiting for this asset.");
         store.audit(c, "assets", "asset", id, approve ? "DISPOSED" : "DISPOSAL_REFUSED", null);
         return view(c, store.get(c, ASSETS, id, "asset"));
@@ -268,6 +268,7 @@ public class AssetService {
         Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("expenseAccountId", d == null ? null : d.getString("expenseAccountId")); m.put("accumulatedAccountId", d == null ? null : d.getString("accumulatedAccountId"));
+        m.put("costAccountId", d == null ? null : d.getString("costAccountId")); m.put("proceedsAccountId", d == null ? null : d.getString("proceedsAccountId")); m.put("gainLossAccountId", d == null ? null : d.getString("gainLossAccountId"));
         return m;
     }
 
@@ -279,6 +280,13 @@ public class AssetService {
         Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
         if (d == null) d = new Document("_id", c.org()).append("organizationId", c.org());
         d.put("expenseAccountId", e.isEmpty() ? null : e); d.put("accumulatedAccountId", a.isEmpty() ? null : a); d.put("updatedBy", c.email());
+        // accounts for the journal that records a disposal (optional until a disposal is posted)
+        for (String k : new String[]{"costAccountId", "proceedsAccountId", "gainLossAccountId"}) {
+            if (!b.containsKey(k)) continue;
+            String v = str(b.get(k));
+            if (v.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid.");
+            d.put(k, v.isEmpty() ? null : v);
+        }
         store.save(SETTINGS, d);
         store.audit(c, "assets", "depreciation", c.org(), "ACCOUNTS_SAVED", null);
         return depreciationAccounts(c);

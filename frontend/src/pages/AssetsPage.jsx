@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Code39, Form, Gate, Kv, Table, Tabs, asCsvDownload, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import { AssetQr, AssetRelations, DiscoveryTab, PurchaseOrdersTab } from "./AssetLinksPanels";
 import { getAccounts } from "../api/accounting";
 
 const TYPES = [["HARDWARE", "Hardware"], ["LICENSE", "Software licence"], ["ACCESSORY", "Accessory"], ["CONSUMABLE", "Consumable"]];
@@ -20,8 +21,8 @@ export default function AssetsPage() {
   return (
     <Gate state={state} name="Assets" flag="assets" onRetry={reload}>{({ me, items, requests }) => (
       <div className="acc-page">
-        <PageHeader title="Assets and IT service" description="Register, check-out, maintenance, audits and requests. Depreciation is a straight-line figure for information only; nothing is posted to accounting. Automatic device discovery and configuration-item maps are not built." />
-        <Tabs tabs={[["register", "Register"], ["requests", "Service requests"], ...(me.manager ? [["audits", "Audits"], ["depreciation", "Depreciation"], ["report", "Reports"]] : [])]} value={tab} onChange={setTab} />
+        <PageHeader title="Assets and IT service" description="Register, check-out, maintenance, audits and requests. Managers can post depreciation and disposals to accounting. Discovery works from an export of your own scanning tool; Prowosma does not scan your network." />
+        <Tabs tabs={[["register", "Register"], ["requests", "Service requests"], ...(me.manager ? [["audits", "Audits"], ["depreciation", "Depreciation"], ["discovery", "Discovery"], ["orders", "Purchase orders"], ["report", "Reports"]] : [])]} value={tab} onChange={setTab} />
         {tab === "register" && <>
           <div className="crm-panel" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input aria-label="Search" placeholder="Search name, tag or serial" value={filter.q} onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
@@ -43,6 +44,8 @@ export default function AssetsPage() {
         </>}
         {tab === "audits" && me.manager && <AuditTab run={run} busy={busy} />}
         {tab === "depreciation" && me.manager && <DepreciationTab />}
+        {tab === "discovery" && me.manager && <DiscoveryTab />}
+        {tab === "orders" && me.manager && <PurchaseOrdersTab />}
         {tab === "report" && me.manager && <ReportTab />}
       </div>
     )}</Gate>
@@ -58,6 +61,7 @@ function AssetPanel({ id, me, run, busy, onClose }) {
     <div className="crm-panel" style={{ margin: "12px 0" }}>
       <h3>{a.tag}: {a.name} <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button></h3>
       <Code39 value={a.tag} />
+      <AssetQr id={id} />
       <Kv data={a} labels={{ type: "Type", status: "Status", assignedTo: "With", serial: "Serial", location: "Where", purchaseCost: "Cost", accumulatedDepreciation: "Depreciation so far (information only)", bookValue: "Book value", warrantyEnds: "Warranty ends", poNumber: "Purchase order", seatsUsed: "Seats used", totalSeats: "Seats", quantity: "In stock" }} />
       {me.manager && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {["HARDWARE", "ACCESSORY", "LICENSE", "CONSUMABLE"].includes(a.type) && !(a.status === "ASSIGNED") && !["DISPOSED", "LOST", "RETIRED", "DISPOSAL_PENDING"].includes(a.status) && <button className="btn" type="button" disabled={busy} onClick={() => { const to = window.prompt("Person's email?"); if (!to) return; const body = { to }; if (a.type === "CONSUMABLE") body.quantity = window.prompt("How many?"); else if (a.type !== "LICENSE") body.dueBack = window.prompt("Due back (yyyy-mm-dd, optional)") || undefined; run2(() => api.astAction(id, "checkout", body), "Checked out."); }}>{a.type === "LICENSE" ? "Give a seat" : a.type === "CONSUMABLE" ? "Issue" : "Check out"}</button>}
@@ -65,10 +69,14 @@ function AssetPanel({ id, me, run, busy, onClose }) {
         {["HARDWARE", "ACCESSORY"].includes(a.type) && a.status === "ASSIGNED" && <button className="btn" type="button" onClick={() => { const condition = window.prompt("Condition: GOOD, DAMAGED or NEEDS_REPAIR", "GOOD"); if (condition) run2(() => api.astAction(id, "checkin", { condition }), "Returned."); }}>Return</button>}
         {a.type === "CONSUMABLE" && <button className="btn btn-secondary" type="button" onClick={() => { const quantity = window.prompt("How many added?"); if (quantity) run2(() => api.astAction(id, "stock", { quantity }), "Stock added."); }}>Add stock</button>}
         {["HARDWARE", "ACCESSORY"].includes(a.type) && <button className="btn btn-secondary" type="button" onClick={() => run2(() => api.astAction(id, "maintenance", { kind: window.prompt("SERVICE or REPAIR", "SERVICE") || "SERVICE", note: window.prompt("Note") || undefined }), "Job opened.")}>Open maintenance</button>}
-        {!["DISPOSED", "DISPOSAL_PENDING"].includes(a.status) && <button className="btn btn-secondary" type="button" onClick={() => { const reason = window.prompt("Why dispose of it?"); const method = reason && window.prompt("SOLD, SCRAPPED, DONATED or RECYCLED", "SCRAPPED"); if (method) run2(() => api.astAction(id, "dispose", { reason, method }), "Disposal requested. A different manager must approve."); }}>Dispose</button>}
+        {!["DISPOSED", "DISPOSAL_PENDING"].includes(a.status) && <button className="btn btn-secondary" type="button" onClick={() => { const reason = window.prompt("Why dispose of it?"); const method = reason && window.prompt("SOLD, SCRAPPED, DONATED or RECYCLED", "SCRAPPED"); if (method) { const proceeds = window.prompt("Sale proceeds (0 if none)", "0") || "0"; const buyer = window.prompt("Buyer or recipient (optional)") || undefined; run2(() => api.astAction(id, "dispose", { reason, method, proceeds, buyer }), "Disposal requested. A different manager must approve."); } }}>Dispose</button>}
         {a.status === "DISPOSAL_PENDING" && <><button className="btn" type="button" onClick={() => run2(() => api.astAction(id, "dispose/approve"), "Disposal approved.")}>Approve disposal</button><button className="btn btn-secondary" type="button" onClick={() => run2(() => api.astAction(id, "dispose/refuse"), "Disposal refused.")}>Refuse</button></>}
         {!["DISPOSED", "DISPOSAL_PENDING", "LOST"].includes(a.status) && <button className="btn btn-secondary" type="button" onClick={() => { const reason = window.prompt("Reason for marking it lost or retired?"); const status = reason && window.prompt("RETIRED or LOST", "RETIRED"); if (status) run2(() => api.astAction(id, "status", { status, reason }), "Updated."); }}>Retire or mark lost</button>}
       </div>}
+      {a.disposal && <p>Disposal: {a.disposal.method?.toLowerCase()}, proceeds {a.disposal.proceeds}{a.disposal.buyer ? `, to ${a.disposal.buyer}` : ""}{a.disposal.entryLabel ? `. Posted as ${a.disposal.entryLabel} (book value ${a.disposal.bookValue}, ${Number(a.disposal.gainLoss) >= 0 ? "gain" : "loss"} ${Math.abs(Number(a.disposal.gainLoss))})` : ""}</p>}
+      {me.manager && a.status === "DISPOSED" && a.disposal && !a.disposal.entryId && <button className="btn" type="button" onClick={() => run2(() => api.astPostDisposal(id), "Disposal posted to accounting.")}>Post disposal to accounting</button>}
+      {a.poNumber && <p>Bought on purchase order {a.poNumber}.</p>}
+      <AssetRelations id={id} manager={me.manager} />
       <Table title="Maintenance" rows={a.maintenance} cols={[["kind", "Kind"], ["status", "Status"], ["vendor", "Vendor"], ["note", "Note"], ["cost", "Cost"]]} actions={(m) => me.manager && m.status === "OPEN" && <button className="btn" type="button" onClick={() => run2(() => api.astCloseMaint(m.id, { cost: window.prompt("Cost (optional)") || undefined }), "Closed.")}>Close job</button>} />
       <Table title="Check-out history" rows={a.history} cols={[["at", "When"], ["to", "Person"], ["kind", "Kind"], ["dueBack", "Due"], ["returnedAt", "Returned"], ["returnCondition", "Condition"]]} />
       <Table title="Log" rows={a.log} cols={[["at", "When"], ["by", "Who"], ["action", "What"], ["note", "Note"]]} />
@@ -100,12 +108,12 @@ function AuditTab({ run, busy }) {
 
 /** Posts one finished month of straight-line depreciation to accounting. Running a month again posts nothing twice. */
 function DepreciationTab() {
-  const [accts, setAccts] = useState(null), [list, setList] = useState([]), [pick, setPick] = useState({ expenseAccountId: "", accumulatedAccountId: "" });
+  const [accts, setAccts] = useState(null), [list, setList] = useState([]), [pick, setPick] = useState({ expenseAccountId: "", accumulatedAccountId: "", costAccountId: "", proceedsAccountId: "", gainLossAccountId: "" });
   const [month, setMonth] = useState(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString().slice(0, 7));
   const [rows, setRows] = useState([]), [msg, setMsg] = useState(""), [err, setErr] = useState(""), [working, setWorking] = useState(false);
   useEffect(() => {
     let live = true;
-    Promise.all([api.astDepAccounts(), getAccounts()]).then(([cur, a]) => { if (!live) return; setPick({ expenseAccountId: cur.expenseAccountId || "", accumulatedAccountId: cur.accumulatedAccountId || "" }); setList(a.filter((x) => !x.group)); setAccts(true); })
+    Promise.all([api.astDepAccounts(), getAccounts()]).then(([cur, a]) => { if (!live) return; setPick({ expenseAccountId: cur.expenseAccountId || "", accumulatedAccountId: cur.accumulatedAccountId || "", costAccountId: cur.costAccountId || "", proceedsAccountId: cur.proceedsAccountId || "", gainLossAccountId: cur.gainLossAccountId || "" }); setList(a.filter((x) => !x.group)); setAccts(true); })
       .catch(() => { if (live) setAccts(false); });
     return () => { live = false; };
   }, []);
@@ -122,7 +130,7 @@ function DepreciationTab() {
   return (
     <div>
       <form aria-label="Depreciation accounts" onSubmit={save}>
-        <h3>Accounts</h3>{sel("expenseAccountId", "Depreciation expense account")}{sel("accumulatedAccountId", "Accumulated depreciation account")}
+        <h3>Accounts</h3>{sel("expenseAccountId", "Depreciation expense account")}{sel("accumulatedAccountId", "Accumulated depreciation account")}{sel("costAccountId", "Asset cost account (for disposals)")}{sel("proceedsAccountId", "Account that receives sale proceeds (bank or cash)")}{sel("gainLossAccountId", "Gain or loss on disposal account")}
         <button className="btn" type="submit">Save accounts</button>
       </form>
       <form aria-label="Post depreciation" onSubmit={post}>

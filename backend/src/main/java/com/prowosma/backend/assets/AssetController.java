@@ -15,8 +15,9 @@ import java.util.Map;
 public class AssetController {
     private final OpsContext context;
     private final AssetService svc;
+    private final AssetLinks links;
 
-    public AssetController(OpsContext context, AssetService svc) { this.context = context; this.svc = svc; }
+    public AssetController(OpsContext context, AssetService svc, AssetLinks links) { this.context = context; this.svc = svc; this.links = links; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.ASSETS); }
 
     @GetMapping("/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
@@ -51,4 +52,18 @@ public class AssetController {
 
     @GetMapping("/report") public Map<String, Object> report(Authentication a) { return svc.report(ctx(a)); }
     @GetMapping(value = "/register.csv", produces = MediaType.TEXT_PLAIN_VALUE) public String csv(Authentication a) { return svc.registerCsv(ctx(a)); }
+
+    // relationships, discovery, disposal journal and purchase orders
+    @GetMapping("/items/{id}/relations") public Map<String, Object> relations(Authentication a, @PathVariable String id) { return links.relations(ctx(a), id); }
+    @PostMapping("/items/{id}/relations") public Map<String, Object> addRelation(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return links.addRelation(ctx(a), id, b); }
+    @DeleteMapping("/relations/{rid}") public ResponseEntity<Void> removeRelation(Authentication a, @PathVariable String rid) { links.removeRelation(ctx(a), rid); return ResponseEntity.noContent().build(); }
+    @GetMapping("/items/{id}/impact") public Map<String, Object> impact(Authentication a, @PathVariable String id) { return links.impact(ctx(a), id); }
+    @PostMapping("/discovery/import") public Map<String, Object> importDiscovered(Authentication a, @RequestBody Map<String, Object> b) { return links.importDiscovered(ctx(a), b); }
+    @GetMapping("/discovery") public List<Map<String, Object>> inbox(Authentication a, @RequestParam(required = false) String status) { return links.inbox(ctx(a), status); }
+    @PostMapping("/discovery/{id}/register") public Map<String, Object> registerDiscovered(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return links.registerDiscovered(ctx(a), id, b); }
+    @PostMapping("/discovery/{id}/dismiss") public ResponseEntity<Void> dismissDiscovered(Authentication a, @PathVariable String id) { links.dismissDiscovered(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @GetMapping("/discovery/not-seen") public List<Map<String, Object>> notSeen(Authentication a, @RequestParam(defaultValue = "30") int days) { return links.notSeenLately(ctx(a), days); }
+    @PostMapping("/items/{id}/dispose/post") public Map<String, Object> postDisposal(Authentication a, @PathVariable String id) { return links.postDisposal(ctx(a), id); }
+    @GetMapping("/purchase-orders/{number}") public Map<String, Object> purchaseOrder(Authentication a, @PathVariable String number) { return links.purchaseOrder(ctx(a), number); }
+    @PostMapping("/purchase-orders/register") public ResponseEntity<Map<String, Object>> fromPo(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(links.createFromPurchaseOrder(ctx(a), b)); }
 }
