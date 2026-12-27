@@ -267,8 +267,9 @@ public class MfgService {
         return orderView(c, d);
     }
 
-    public Map<String, Object> startOp(OpsContext.Ctx c, String id, int seq) {
-        c.requireManager();
+    public Map<String, Object> startOp(OpsContext.Ctx c, String id, int seq) { c.requireManager(); return doStart(c, id, seq); }
+
+    private Map<String, Object> doStart(OpsContext.Ctx c, String id, int seq) {
         Document d = mo(c, id);
         if (!Set.of("RELEASED", "IN_PROGRESS").contains(d.getString("status"))) throw OpsException.conflict("NOT_RUNNING", "Release the order first.");
         Document w = wo(d, seq);
@@ -278,8 +279,9 @@ public class MfgService {
         return orderView(c, d);
     }
 
-    public Map<String, Object> finishOp(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
-        c.requireManager();
+    public Map<String, Object> finishOp(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) { c.requireManager(); return doFinish(c, id, seq, b); }
+
+    private Map<String, Object> doFinish(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
         Document d = mo(c, id); Document w = wo(d, seq);
         if (!"RUNNING".equals(w.getString("status"))) throw OpsException.conflict("NOT_RUNNING", "Start the operation first.");
         BigDecimal mins = num(b.get("actualMinutes"), "Actual minutes", 2, false, true);
@@ -400,6 +402,133 @@ public class MfgService {
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(wcId).and("organizationId").is(c.org())), new Update().set("lastPmOn", LocalDate.now().toString()), WC);
         store.audit(c, "manufacturing", "workcenter", wcId, "MAINTAINED", wc.getString("code"));
         return Map.of("ok", true);
+    }
+
+    // ───────────── shop-floor terminal ─────────────
+    /**
+     * What an operator at a work centre can work on now: operations of released or running orders at that centre whose earlier operations are done,
+     * that are not sent out to a supplier. Anyone in the workspace who may use manufacturing can start and finish these; nothing else is exposed.
+     */
+    public List<Map<String, Object>> terminalQueue(OpsContext.Ctx c, String workCenterId) {
+        Document wc = store.get(c, WC, workCenterId, "work centre");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Document d : store.list(c, MOS, Criteria.where("status").in("RELEASED", "IN_PROGRESS"), Sort.by("createdAt"), 500)) {
+            boolean earlierDone = true;
+            for (Document w : docs(d.get("workOrders"))) {
+                boolean mine = workCenterId.equals(w.getString("workCenterId")) && !Boolean.TRUE.equals(w.getBoolean("subcontract")) && Set.of("PENDING", "RUNNING").contains(w.getString("status"));
+                if (mine && earlierDone) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("orderId", d.getString("_id")); m.put("number", d.getString("number")); m.put("seq", w.getInteger("seq")); m.put("operation", w.getString("name")); m.put("quantity", bd(d.get("quantity")));
+                    m.put("status", w.getString("status")); m.put("standardMinutes", bd(w.get("stdMinutes"))); m.put("scheduledStart", w.getString("scheduledStart")); m.put("startedAt", w.get("startedAt")); m.put("operator", w.getString("operator"));
+                    m.put("workCenter", wc.getString("name"));
+                    out.add(m);
+                }
+                if (!"DONE".equals(w.getString("status"))) earlierDone = false;
+            }
+        }
+        out.sort(Comparator.comparing((Map<String, Object> m) -> m.get("scheduledStart") == null ? "9999" : (String) m.get("scheduledStart")).thenComparing(m -> String.valueOf(m.get("number"))));
+        return out;
+    }
+
+    public Map<String, Object> terminalStart(OpsContext.Ctx c, String id, int seq) {
+        Document w = wo(mo(c, id), seq);
+        if (Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("SUBCONTRACTED", "That operation is done by a supplier. Send it out instead.");
+        return doStart(c, id, seq);
+    }
+
+    /** The operator reports the finish; if no time is given it is the time since the start, rounded up to the minute. The operator is the person signed in. */
+    public Map<String, Object> terminalFinish(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
+        Document d = mo(c, id); Document w = wo(d, seq);
+        if (Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("SUBCONTRACTED", "That operation is done by a supplier. Receive it back instead.");
+        Map<String, Object> in = new HashMap<>(b == null ? Map.of() : b);
+        if (str(in.get("actualMinutes")).isEmpty()) {
+            if (!(w.get("startedAt") instanceof Date started)) throw OpsException.conflict("NOT_RUNNING", "Start the operation first.");
+            long mins = Math.max(1, (long) Math.ceil((System.currentTimeMillis() - started.getTime()) / 60000.0));
+            in.put("actualMinutes", String.valueOf(mins));
+        }
+        in.put("operator", c.email());
+        return doFinish(c, id, seq, in);
+    }
+
+    // ───────────── subcontracting ─────────────
+    /** Sends a subcontract operation to its supplier: records the purchase order (checked in Procurement), the quantity sent and when it should be back. */
+    public Map<String, Object> sendOut(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
+        c.requireManager();
+        Document d = mo(c, id);
+        if (!Set.of("RELEASED", "IN_PROGRESS").contains(d.getString("status"))) throw OpsException.conflict("NOT_RUNNING", "Release the order first.");
+        Document w = wo(d, seq);
+        if (!Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("NOT_SUBCONTRACT", "That operation is done in house.");
+        if (!"PENDING".equals(w.getString("status"))) throw OpsException.conflict("WRONG_STATE", "That operation has already been sent out or finished.");
+        for (Document o : docs(d.get("workOrders"))) if (o.getInteger("seq") < seq && !"DONE".equals(o.getString("status"))) throw OpsException.conflict("PREVIOUS_NOT_DONE", "Finish operation " + o.getInteger("seq") + " first.");
+        String po = text(b, "poNumber", 40, false);
+        if (!po.isEmpty() && !store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("number").is(po)), "prc_orders")) throw OpsException.invalid("UNKNOWN_PO", "No purchase order with that number in Procurement.");
+        BigDecimal qty = Optional.ofNullable(num(b.get("quantity"), "Quantity sent", 3, false, false)).orElse(bd(d.get("quantity")));
+        LocalDate back = date(b.get("expectedBack"), "Expected back", true);
+        w.put("status", "AT_SUPPLIER"); w.put("sentAt", new Date()); w.put("sentBy", c.email()); w.put("sentQty", dec(qty)); w.put("expectedBack", back.toString()); w.put("poNumber", po.isEmpty() ? null : po);
+        d.put("status", "IN_PROGRESS");
+        saveMo(c, d);
+        store.audit(c, "manufacturing", "order", id, "SENT_OUT", w.getString("vendor"));
+        return orderView(c, d);
+    }
+
+    /** Takes the work back from the supplier. Receiving fewer than were sent is allowed but recorded; the supplier's charge becomes the operation's subcontract cost. */
+    public Map<String, Object> receiveBack(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
+        c.requireManager();
+        Document d = mo(c, id); Document w = wo(d, seq);
+        if (!"AT_SUPPLIER".equals(w.getString("status"))) throw OpsException.conflict("NOT_AT_SUPPLIER", "That operation hasn't been sent out.");
+        BigDecimal got = num(b.get("quantity"), "Quantity received", 3, false, true), cost = num(b.get("cost"), "Supplier charge", 2, true, true);
+        if (got.compareTo(bd(w.get("sentQty"))) > 0) throw OpsException.invalid("MORE_THAN_SENT", "More came back than was sent.");
+        w.put("status", "DONE"); w.put("receivedQty", dec(got)); w.put("receivedAt", new Date()); w.put("subcontractCost", dec(cost)); w.put("finishedAt", new Date());
+        w.put("shortBy", dec(bd(w.get("sentQty")).subtract(got)));
+        saveMo(c, d);
+        store.audit(c, "manufacturing", "order", id, "RECEIVED_BACK", w.getString("vendor") + " " + got.toPlainString());
+        return orderView(c, d);
+    }
+
+    /** Operations that are with suppliers, soonest due first, and whether each is late. */
+    public List<Map<String, Object>> atSuppliers(OpsContext.Ctx c) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        String today = LocalDate.now().toString();
+        for (Document d : store.list(c, MOS, Criteria.where("status").in("RELEASED", "IN_PROGRESS"), Sort.by("createdAt"), 500))
+            for (Document w : docs(d.get("workOrders")))
+                if ("AT_SUPPLIER".equals(w.getString("status"))) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("orderId", d.getString("_id")); m.put("number", d.getString("number")); m.put("seq", w.getInteger("seq")); m.put("operation", w.getString("name")); m.put("vendor", w.getString("vendor")); m.put("poNumber", w.getString("poNumber"));
+                    m.put("sentQty", bd(w.get("sentQty"))); m.put("expectedBack", w.getString("expectedBack")); m.put("late", w.getString("expectedBack") != null && w.getString("expectedBack").compareTo(today) < 0);
+                    out.add(m);
+                }
+        out.sort(Comparator.comparing(m -> String.valueOf(m.get("expectedBack"))));
+        return out;
+    }
+
+    // ───────────── rate setup help ─────────────
+    /**
+     * Works out the three rates a work centre needs from the figures a finance person has to hand, and shows each step of the sum so it can be checked.
+     * Labour per hour = (yearly pay and on-costs) / (people x productive hours a year). Machine per hour = (yearly depreciation, upkeep, energy and space) / (machines x productive hours).
+     * Overhead % = yearly shared overhead / (yearly labour + machine cost). Nothing is saved here: the manager copies the result into the work centre.
+     */
+    public Map<String, Object> rateHelp(OpsContext.Ctx c, Map<String, Object> b) {
+        c.requireManager();
+        BigDecimal people = num(b.get("people"), "People", 2, false, true), machines = num(b.get("machines"), "Machines", 2, false, true);
+        BigDecimal hoursYear = num(b.get("hoursPerYear"), "Hours per person per year", 2, false, true), utilisation = num(b.get("utilisationPercent"), "Utilisation %", 2, false, true);
+        if (utilisation.compareTo(new BigDecimal("100")) > 0) throw OpsException.invalid("INVALID_PERCENT", "Utilisation can't be above 100%.");
+        BigDecimal pay = Optional.ofNullable(num(b.get("yearlyPayAndOnCosts"), "Yearly pay and on-costs", 2, true, false)).orElse(BigDecimal.ZERO);
+        BigDecimal machineCosts = Optional.ofNullable(num(b.get("yearlyMachineCosts"), "Yearly machine costs", 2, true, false)).orElse(BigDecimal.ZERO);
+        BigDecimal overheadYear = Optional.ofNullable(num(b.get("yearlyOverhead"), "Yearly overhead", 2, true, false)).orElse(BigDecimal.ZERO);
+        BigDecimal factor = utilisation.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
+        BigDecimal labourHours = people.multiply(hoursYear).multiply(factor), machineHours = machines.multiply(hoursYear).multiply(factor);
+        BigDecimal labour = pay.signum() == 0 ? BigDecimal.ZERO : pay.divide(labourHours, 2, RoundingMode.HALF_UP);
+        BigDecimal machine = machineCosts.signum() == 0 ? BigDecimal.ZERO : machineCosts.divide(machineHours, 2, RoundingMode.HALF_UP);
+        BigDecimal base = pay.add(machineCosts);
+        BigDecimal overhead = base.signum() == 0 ? BigDecimal.ZERO : overheadYear.multiply(new BigDecimal("100")).divide(base, 2, RoundingMode.HALF_UP);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("laborCostPerHour", labour); out.put("machineCostPerHour", machine); out.put("overheadPercent", overhead);
+        out.put("steps", List.of("Productive hours: " + people.stripTrailingZeros().toPlainString() + " person(s) x " + hoursYear.stripTrailingZeros().toPlainString() + " h x " + utilisation.stripTrailingZeros().toPlainString() + "% = " + labourHours.setScale(1, RoundingMode.HALF_UP) + " h of labour and " + machineHours.setScale(1, RoundingMode.HALF_UP) + " h of machine time a year",
+                "Labour rate: " + pay.toPlainString() + " / " + labourHours.setScale(1, RoundingMode.HALF_UP) + " h = " + labour,
+                "Machine rate: " + machineCosts.toPlainString() + " / " + machineHours.setScale(1, RoundingMode.HALF_UP) + " h = " + machine,
+                "Overhead: " + overheadYear.toPlainString() + " / (" + base.toPlainString() + ") = " + overhead + "%"));
+        out.put("note", "Use the same currency as your books. These are suggestions to copy into the work centre; nothing has been changed.");
+        return out;
     }
 
     public Map<String, Object> analytics(OpsContext.Ctx c) {

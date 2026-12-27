@@ -1,0 +1,38 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+
+const ops = vi.hoisted(() => ({ mfTerminalQueue: vi.fn(), mfTerminalOp: vi.fn(), mfAtSuppliers: vi.fn(), mfRateHelp: vi.fn() }));
+vi.mock("../../api/ops", () => ops);
+vi.mock("../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
+import { ShopFloor, AtSuppliers, RateHelp } from "../../pages/ManufacturingPage";
+
+beforeEach(() => { vi.clearAllMocks(); ops.mfTerminalOp.mockResolvedValue({}); });
+
+describe("Shop floor", () => {
+  it("lists what is waiting at a work centre and starts and finishes it", async () => {
+    ops.mfTerminalQueue.mockResolvedValueOnce([{ orderId: "o1", seq: 1, number: "MO-1", operation: "Press", quantity: "10", standardMinutes: "20", status: "PENDING" }])
+      .mockResolvedValue([{ orderId: "o1", seq: 1, number: "MO-1", operation: "Press", quantity: "10", standardMinutes: "20", status: "RUNNING", operator: "a@b.com" }]);
+    render(<ShopFloor wcs={[{ id: "w1", code: "PRESS", name: "Press line" }]} />);
+    expect(screen.getByText("Choose where you are working.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Work centre"), { target: { value: "w1" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(ops.mfTerminalOp).toHaveBeenCalledWith("o1", 1, "start"));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(ops.mfTerminalOp).toHaveBeenCalledWith("o1", 1, "finish", {}));
+  });
+  it("shows what is with suppliers and flags late work", async () => {
+    ops.mfAtSuppliers.mockResolvedValue([{ orderId: "o1", seq: 2, number: "MO-1", operation: "Plate", vendor: "Plating Co", poNumber: "PO-7", sentQty: "10", expectedBack: "2020-01-01", late: true }]);
+    render(<AtSuppliers />);
+    expect(await screen.findByText("Plating Co")).toBeTruthy();
+    expect(screen.getByText("Late")).toBeTruthy();
+  });
+  it("shows suggested rates with the working, or the refusal", async () => {
+    ops.mfRateHelp.mockResolvedValueOnce({ laborCostPerHour: "50.00", machineCostPerHour: "8.00", overheadPercent: "6.43", steps: ["a", "b", "c", "d"], note: "Copy these." }).mockRejectedValueOnce({ response: { data: { message: "Utilisation can't be above 100%." } } });
+    render(<RateHelp />);
+    const form = screen.getByRole("form", { name: "Rate help", hidden: true });
+    fireEvent.submit(form);
+    expect(await screen.findByText(/Labour 50.00 per hour, machine 8.00 per hour, overhead 6.43%/)).toBeTruthy();
+    fireEvent.submit(form);
+    expect(await screen.findByText("Utilisation can't be above 100%.")).toBeTruthy();
+  });
+});

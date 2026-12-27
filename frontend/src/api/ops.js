@@ -296,6 +296,10 @@ export const mfOrders = (status) => client.get("/manufacturing/orders", { params
 export const mfOrder = (id) => mf("get", `/orders/${id}`);
 export const mfCreate = (b) => mf("post", "/orders", b);
 export const mfOrderAct = (id, act, b) => mf("post", `/orders/${id}/${act}`, b || {});
+export const mfTerminalQueue = (workCenterId) => client.get("/manufacturing/terminal/queue", { params: { workCenterId } }).then(unwrap);
+export const mfTerminalOp = (id, seq, act, b) => mf("post", `/terminal/orders/${id}/operations/${seq}/${act}`, b || {});
+export const mfAtSuppliers = () => mf("get", "/at-suppliers");
+export const mfRateHelp = (b) => mf("post", "/rate-help", b);
 export const mfOp = (id, seq, act, b) => mf("post", `/orders/${id}/operations/${seq}/${act}`, b || {});
 export const mfCapacity = (from, to) => client.get("/manufacturing/capacity", { params: { from, to } }).then(unwrap);
 export const mfAnalytics = () => mf("get", "/analytics");

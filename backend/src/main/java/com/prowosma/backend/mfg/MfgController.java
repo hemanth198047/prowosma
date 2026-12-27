@@ -44,4 +44,13 @@ public class MfgController {
     @PostMapping("/orders/{id}/complete") public Map<String, Object> complete(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.complete(ctx(a), id, b == null ? Map.of() : b); }
     @GetMapping("/capacity") public List<Map<String, Object>> capacity(Authentication a, @RequestParam String from, @RequestParam String to) { return svc.capacity(ctx(a), from, to); }
     @GetMapping("/analytics") public Map<String, Object> analytics(Authentication a) { return svc.analytics(ctx(a)); }
+
+    // shop-floor terminal, subcontracting and rate help
+    @GetMapping("/terminal/queue") public List<Map<String, Object>> terminalQueue(Authentication a, @RequestParam String workCenterId) { return svc.terminalQueue(ctx(a), workCenterId); }
+    @PostMapping("/terminal/orders/{id}/operations/{seq}/start") public Map<String, Object> terminalStart(Authentication a, @PathVariable String id, @PathVariable int seq) { return svc.terminalStart(ctx(a), id, seq); }
+    @PostMapping("/terminal/orders/{id}/operations/{seq}/finish") public Map<String, Object> terminalFinish(Authentication a, @PathVariable String id, @PathVariable int seq, @RequestBody(required = false) Map<String, Object> b) { return svc.terminalFinish(ctx(a), id, seq, b); }
+    @PostMapping("/orders/{id}/operations/{seq}/send-out") public Map<String, Object> sendOut(Authentication a, @PathVariable String id, @PathVariable int seq, @RequestBody Map<String, Object> b) { return svc.sendOut(ctx(a), id, seq, b); }
+    @PostMapping("/orders/{id}/operations/{seq}/receive-back") public Map<String, Object> receiveBack(Authentication a, @PathVariable String id, @PathVariable int seq, @RequestBody Map<String, Object> b) { return svc.receiveBack(ctx(a), id, seq, b); }
+    @GetMapping("/at-suppliers") public List<Map<String, Object>> atSuppliers(Authentication a) { return svc.atSuppliers(ctx(a)); }
+    @PostMapping("/rate-help") public Map<String, Object> rateHelp(Authentication a, @RequestBody Map<String, Object> b) { return svc.rateHelp(ctx(a), b); }
 }

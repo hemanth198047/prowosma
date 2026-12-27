@@ -21,7 +21,7 @@ export default function ManufacturingPage() {
         <PageHeader title="Manufacturing" description="Make products from components held in Inventory. Rates for labour, machines and overhead are the ones you type on each work centre; nothing is assumed and nothing is posted to accounting." />
         {!me.manager && <p role="note">You can look but not change. Ask an admin to make you a manager of this module.</p>}
         {due.length > 0 && <p role="alert">Maintenance due: {due.map((d) => `${d.name} (${d.dueOn}${d.overdue ? ", overdue" : ""})`).join("; ")}</p>}
-        <Tabs tabs={[["orders", "Production orders"], ["boms", "Bills of materials"], ["mrp", "Material needs"], ["wcs", "Work centres"], ["capacity", "Capacity"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["orders", "Production orders"], ["boms", "Bills of materials"], ["mrp", "Material needs"], ["floor", "Shop floor"], ["wcs", "Work centres"], ["suppliers", "With suppliers"], ["capacity", "Capacity"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
         {tab === "orders" && <>
           {me.manager && <Form title="New production order" fields={[{ k: "bomId", label: "Active bill", type: "select", req: true, options: boms.filter((b) => b.status === "ACTIVE").map((b) => [b.id, `${b.productItemId} v${b.version}`]) }, { k: "quantity", label: "Quantity", type: "number", req: true }, { k: "warehouseId", label: "Warehouse id", req: true }, { k: "plannedStart", label: "Start", type: "date", req: true }, { k: "plannedEnd", label: "End", type: "date", req: true }, { k: "batchNo", label: "Batch number" }, { k: "trackSerials", label: "Track serial numbers", type: "checkbox" }]} submit="Create" busy={busy} onSubmit={(b) => run(() => api.mfCreate(b), "Order created as a draft.")} />}
           <Table rows={orders} cols={[["number", "Order"], ["productItemId", "Product"], ["quantity", "Qty"], ["status", "Status"], ["plannedStart", "Start"], ["plannedEnd", "End"], ["batchNo", "Batch"]]} actions={(o) => <button className="btn btn-secondary" type="button" onClick={() => setOpen(o.id)}>Open</button>} />
@@ -33,8 +33,11 @@ export default function ManufacturingPage() {
           <Table rows={boms} cols={[["productItemId", "Product"], ["version", "Version"], ["status", "Status"], ["lines", "Components", (b) => (b.lines || []).map((l) => `${l.itemId}×${l.quantity}`).join(", ")], ["operations", "Operations", (b) => (b.operations || []).map((o) => o.name).join(" → ")]]} actions={(b) => me.manager && b.status === "DRAFT" && <button className="btn" type="button" onClick={() => run(() => api.mfActivate(b.id), "Active. Older versions are archived.")}>Activate</button>} />
         </>}
         {tab === "mrp" && <Mrp />}
+        {tab === "floor" && <ShopFloor wcs={wcs} />}
+        {tab === "suppliers" && <AtSuppliers />}
         {tab === "wcs" && <>
           {me.manager && <Form title="New work centre" fields={[{ k: "code", label: "Code", req: true }, { k: "name", label: "Name", req: true }, { k: "machines", label: "Machines", type: "number" }, { k: "hoursPerDay", label: "Hours per day", type: "number" }, { k: "laborCostPerHour", label: "Labour cost per hour", type: "number" }, { k: "machineCostPerHour", label: "Machine cost per hour", type: "number" }, { k: "overheadPercent", label: "Overhead % of labour and machine cost", type: "number" }, { k: "pmEveryDays", label: "Maintenance every (days)", type: "number" }]} submit="Add" busy={busy} onSubmit={(b) => run(() => api.mfSaveWc(null, b), "Added.")} />}
+          {me.manager && <RateHelp />}
           <Table rows={wcs} cols={[["code", "Code"], ["name", "Name"], ["machines", "Machines"], ["hoursPerDay", "Hours/day"], ["laborCostPerHour", "Labour/h"], ["machineCostPerHour", "Machine/h"], ["overheadPercent", "Overhead %"], ["lastPmOn", "Last maintained"]]} actions={(w) => me.manager && <button className="btn btn-secondary" type="button" onClick={() => { const cost = window.prompt("Maintenance cost (0 if none)", "0"); if (cost !== null) run(() => api.mfPm(w.id, { cost, note: window.prompt("Note (optional)") || undefined }), "Maintenance recorded."); }}>Maintenance done</button>} />
         </>}
         {tab === "capacity" && <Capacity />}
@@ -65,7 +68,9 @@ export function OrderDetail({ id, manager, close }) {
       <Table title="Operations" rows={(o.workOrders || []).map((w) => ({ ...w, id: w.seq }))} cols={[["seq", "#"], ["name", "Operation"], ["workCenterId", "Work centre"], ["stdMinutes", "Planned min"], ["actualMinutes", "Actual min"], ["scheduledStart", "Scheduled"], ["status", "Status"]]}
         actions={(w) => manager && <>
           {w.status === "PENDING" && ["RELEASED", "IN_PROGRESS", "DRAFT"].includes(o.status) && <button className="btn btn-secondary" type="button" onClick={() => { const start = window.prompt("Start (YYYY-MM-DDTHH:MM)", `${today()}T09:00`), end = start && window.prompt("End (YYYY-MM-DDTHH:MM)", `${today()}T17:00`); if (end) run(() => api.mfOp(id, w.seq, "schedule", { start, end }), "Scheduled."); }}>Schedule</button>}
-          {w.status === "PENDING" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOp(id, w.seq, "start"), "Started.")}>Start</button>}
+          {w.status === "PENDING" && !w.subcontract && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.mfOp(id, w.seq, "start"), "Started.")}>Start</button>}
+          {w.status === "PENDING" && w.subcontract && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <button className="btn" type="button" disabled={busy} onClick={() => { const expectedBack = window.prompt(`Send to ${w.vendor}. Expected back (YYYY-MM-DD)`, today()); if (!expectedBack) return; const poNumber = window.prompt("Purchase order number (optional)") || undefined; run(() => api.mfOp(id, w.seq, "send-out", { expectedBack, poNumber }), "Sent out."); }}>Send out</button>}
+          {w.status === "AT_SUPPLIER" && <button className="btn" type="button" disabled={busy} onClick={() => { const quantity = window.prompt(`Quantity back from ${w.vendor} (sent ${w.sentQty})`, w.sentQty); if (!quantity) return; const cost = window.prompt("Supplier's charge"); if (cost) run(() => api.mfOp(id, w.seq, "receive-back", { quantity, cost }), "Received back."); }}>Receive back</button>}
           {w.status === "RUNNING" && <button className="btn" type="button" disabled={busy} onClick={() => { const actualMinutes = window.prompt("Minutes it took"); if (!actualMinutes) return; const body = { actualMinutes, laborMinutes: window.prompt("Labour minutes (blank = same)") || undefined, operator: window.prompt("Operator (optional)") || undefined }; if (w.subcontract) body.subcontractCost = window.prompt(`Cost charged by ${w.vendor}`) || "0"; run(() => api.mfOp(id, w.seq, "finish", body), "Finished."); }}>Finish</button>}
         </>} />
       {manager && ["RELEASED", "IN_PROGRESS"].includes(o.status) && <>
@@ -105,4 +110,62 @@ function MfReports() {
   const [s] = usePage(() => api.mfAnalytics());
   if (!s.data) return <p>Loading…</p>;
   return <div><Kv data={s.data} labels={{ completedOrders: "Orders completed", onTimePercent: "Finished on time %", scrapPercent: "Scrap %" }} /><Bars title="Good units by product" data={s.data.goodByProduct} /><Bars title="Cost by product" data={s.data.costByProduct} /></div>;
+}
+
+/** The operator's screen: pick the work centre, see what can be worked on now, start it and finish it. Big buttons, no typing needed. */
+export function ShopFloor({ wcs }) {
+  const [wc, setWc] = useState("");
+  const [state, reload] = usePage(() => (wc ? api.mfTerminalQueue(wc) : Promise.resolve([])), [wc]);
+  const [run, busy] = useRun(reload);
+  const [minutes, setMinutes] = useState({});
+  const key = (j) => `${j.orderId}:${j.seq}`;
+  return (
+    <div>
+      <label>Work centre<select value={wc} onChange={(e) => setWc(e.target.value)}><option value="">Choose…</option>{wcs.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}</select></label>
+      {!wc ? <p>Choose where you are working.</p> : !state.data || state.data.length === 0 ? <p>Nothing is waiting at this work centre.</p> : (
+        <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
+          {state.data.map((j) => (
+            <li key={key(j)} className="crm-panel" style={{ padding: 16 }}>
+              <h3 style={{ margin: 0 }}>{j.number}: {j.operation}</h3>
+              <p>Quantity {j.quantity}. Planned {j.standardMinutes} min.{j.scheduledStart ? ` Scheduled ${j.scheduledStart.replace("T", " ")}.` : ""}{j.status === "RUNNING" ? ` Running${j.operator ? ` (${j.operator})` : ""}.` : ""}</p>
+              {j.status === "PENDING"
+                ? <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => api.mfTerminalOp(j.orderId, j.seq, "start"), "Started.")}>Start</button>
+                : <>
+                  <label>Minutes (leave empty to use the time since start)<input type="number" min={1} value={minutes[key(j)] || ""} onChange={(e) => setMinutes({ ...minutes, [key(j)]: e.target.value })} /></label>{" "}
+                  <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => api.mfTerminalOp(j.orderId, j.seq, "finish", minutes[key(j)] ? { actualMinutes: minutes[key(j)] } : {}), "Finished.")}>Finish</button>
+                </>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Operations that are with a supplier, and whether they are late. */
+export function AtSuppliers() {
+  const [state] = usePage(() => api.mfAtSuppliers(), []);
+  return <Table title="With suppliers" rows={(state.data || []).map((r) => ({ ...r, id: `${r.orderId}:${r.seq}`, lateText: r.late ? "Late" : "" }))} empty="Nothing is out with a supplier." cols={[["number", "Order"], ["operation", "Operation"], ["vendor", "Supplier"], ["poNumber", "Purchase order"], ["sentQty", "Sent"], ["expectedBack", "Expected back"], ["lateText", ""]]} />;
+}
+
+/** Works out suggested labour, machine and overhead rates from yearly figures and shows each step. Nothing is saved. */
+export function RateHelp() {
+  const [f, setF] = useState({ people: "1", hoursPerYear: "1800", utilisationPercent: "80", yearlyPayAndOnCosts: "", machines: "1", yearlyMachineCosts: "", yearlyOverhead: "" });
+  const [res, setRes] = useState(null), [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  async function go(e) { e.preventDefault(); setErr(""); try { setRes(await api.mfRateHelp(f)); } catch (x) { setRes(null); setErr(x?.response?.data?.message || "Couldn't work out the rates."); } }
+  const field = (k, label) => <label>{label}<input type="number" min="0" step="any" value={f[k]} onChange={set(k)} required={["people", "hoursPerYear", "utilisationPercent", "machines"].includes(k)} /></label>;
+  return (
+    <details>
+      <summary>Help me set the rates</summary>
+      <form aria-label="Rate help" onSubmit={go}>
+        <p className="muted">Type yearly figures for one work centre. You get suggested rates and the working; copy them into the work centre.</p>
+        {field("people", "People working there")}{field("hoursPerYear", "Hours per person per year")}{field("utilisationPercent", "Share of that time that is productive (%)")}
+        {field("yearlyPayAndOnCosts", "Yearly pay and on-costs")}{field("machines", "Machines")}{field("yearlyMachineCosts", "Yearly machine cost (depreciation, upkeep, energy, space)")}{field("yearlyOverhead", "Yearly shared overhead")}
+        <button className="btn" type="submit">Work out the rates</button>
+      </form>
+      {err && <p role="alert" className="crm-error">{err}</p>}
+      {res && <div role="status"><p>Labour {res.laborCostPerHour} per hour, machine {res.machineCostPerHour} per hour, overhead {res.overheadPercent}%.</p><ul>{res.steps.map((x, i) => <li key={i}>{x}</li>)}</ul><p className="muted">{res.note}</p></div>}
+    </details>
+  );
 }
