@@ -59,6 +59,18 @@ class AssetDepreciationApiTest extends OpsApiTestBase {
         assertThat(owner(get(A + "/depreciation?month=2025-07"), null, 200)).hasSize(1);
     }
 
+    @Test void aDecliningBalanceAssetIsPostedMonthByMonthAndTheRegisterShowsTheSameBookValue() throws Exception {
+        accounts();
+        String id = owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Press\",\"tag\":\"D-1\",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":24,\"purchaseDate\":\"2025-01-10\",\"depreciationMethod\":\"DECLINING_BALANCE\",\"decliningRatePct\":\"60\"}", 201).get("id").asText();
+        assertThat(run("2025-02", 200).get("total").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(run("2025-03", 200).get("total").decimalValue()).isEqualByComparingTo("57.00");
+        assertThat(run("2025-04", 200).get("total").decimalValue()).isEqualByComparingTo("54.15");
+        assertThat(bal("5300")).isEqualByComparingTo("171.15");
+        owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Bad\",\"purchaseCost\":\"10.00\",\"depreciationMethod\":\"DECLINING_BALANCE\"}", 400);
+        owner(post(A + "/items"), "{\"type\":\"HARDWARE\",\"name\":\"Bad2\",\"depreciationMethod\":\"MAGIC\"}", 400);
+        assertThat(owner(get(A + "/items/" + id), null, 200).get("depreciationMethod").asText()).isEqualTo("DECLINING_BALANCE");
+    }
+
     @Test void refusesClearlyAndLeavesNothingHalfDone() throws Exception {
         asset("C-1", "1200.00", 12, "2025-01-15");
         assertThat(code(owner(post(A + "/depreciation/run"), "{\"month\":\"2025-02\"}", 409))).isEqualTo("ACCOUNTS_MISSING");

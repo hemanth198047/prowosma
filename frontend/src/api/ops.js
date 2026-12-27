@@ -345,6 +345,7 @@ export const plActual = (id, month, b) => pl("put", `/plans/${id}/actuals/${mont
 export const plResult = (id, sc, forecast) => client.get(`/planning/plans/${id}/scenarios/${enc(sc)}/result`, { params: { forecast } }).then(unwrap);
 export const plCompare = (id) => pl("get", `/plans/${id}/compare`);
 export const plSensitivity = (id, sc, driver, steps) => client.get(`/planning/plans/${id}/scenarios/${enc(sc)}/sensitivity`, { params: { driver, steps } }).then(unwrap);
+export const plLineActuals = (id, sc) => pl("post", `/plans/${id}/scenarios/${enc(sc)}/line-actuals`, {});
 export const plActualsFromAccounting = (id, b) => pl("post", `/plans/${id}/actuals/from-accounting`, b || {});
 export const plPublishBudget = (id, scenario) => pl("post", `/plans/${id}/budget/publish`, { scenario });
 export const plBudgetVariance = (id) => pl("get", `/plans/${id}/budget/variance`);

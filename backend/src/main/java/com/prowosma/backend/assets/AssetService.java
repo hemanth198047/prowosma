@@ -59,6 +59,13 @@ public class AssetService {
         if (b.containsKey("purchaseCost")) { BigDecimal v = num(b.get("purchaseCost"), "Purchase cost", 2, true, false); d.put("purchaseCost", v == null ? null : dec(v)); }
         if (b.containsKey("salvageValue")) { BigDecimal v = num(b.get("salvageValue"), "Salvage value", 2, true, false); d.put("salvageValue", v == null ? null : dec(v)); }
         if (b.containsKey("usefulLifeMonths")) { BigDecimal v = num(b.get("usefulLifeMonths"), "Useful life", 0, false, false); if (v != null && v.intValue() > 600) throw OpsException.invalid("INVALID_LIFE", "At most 600 months."); d.put("usefulLifeMonths", v == null ? null : v.intValue()); }
+        if (b.containsKey("depreciationMethod") || b.containsKey("decliningRatePct")) {
+            String m = b.get("depreciationMethod") == null || str(b.get("depreciationMethod")).isEmpty() ? "STRAIGHT_LINE" : str(b.get("depreciationMethod")).toUpperCase(Locale.ROOT);
+            if (!Set.of("STRAIGHT_LINE", "DECLINING_BALANCE").contains(m)) throw OpsException.invalid("INVALID_METHOD", "Depreciation is STRAIGHT_LINE or DECLINING_BALANCE.");
+            BigDecimal r = num(b.get("decliningRatePct"), "Yearly rate", 2, false, false);
+            if ("DECLINING_BALANCE".equals(m) && (r == null || r.signum() <= 0 || r.compareTo(BigDecimal.valueOf(100)) > 0)) throw OpsException.invalid("INVALID_RATE", "Declining balance needs a yearly rate above 0 and up to 100 percent.");
+            d.put("depreciationMethod", m); d.put("decliningRatePct", "DECLINING_BALANCE".equals(m) ? dec(r) : null);
+        }
         if (b.containsKey("openingAccumulated") || b.containsKey("openingThrough")) {
             BigDecimal oa = num(b.get("openingAccumulated"), "Opening depreciation", 2, true, false);
             String through = str(b.get("openingThrough"));
@@ -98,7 +105,7 @@ public class AssetService {
             int life = d.getInteger("usefulLifeMonths");
             long months = Math.max(0, Math.min(life, ChronoUnit.MONTHS.between(LocalDate.parse(d.getString("purchaseDate")), LocalDate.now())));
             BigDecimal base = cost.subtract(salvage).max(BigDecimal.ZERO);
-            BigDecimal acc = base.multiply(BigDecimal.valueOf(months)).divide(BigDecimal.valueOf(life), 2, RoundingMode.HALF_UP);
+            BigDecimal acc = cumulativeFor(d, cost, base, months, life);
             v.put("accumulatedDepreciation", acc); v.put("bookValue", cost.subtract(acc));
         }
         if ("LICENSE".equals(d.getString("type"))) { int used = docs0(d.get("seatUsers")).size(); v.put("seatsUsed", used); v.put("seatsFree", d.getInteger("totalSeats", 0) - used); }
@@ -333,7 +340,7 @@ public class AssetService {
                 if (life <= 0 || base.signum() == 0 || (disposed != null && YearMonth.from(disposed.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()).isBefore(month))) { skipped++; continue; }
                 long k = ChronoUnit.MONTHS.between(YearMonth.from(LocalDate.parse(a.getString("purchaseDate"))), month);
                 if (k < 1 || k > life) { skipped++; continue; }
-                BigDecimal amount = cumulative(base, k, life).subtract(cumulative(base, k - 1, life));
+                BigDecimal amount = cumulativeFor(a, bd(a.get("purchaseCost")), base, k, life).subtract(cumulativeFor(a, bd(a.get("purchaseCost")), base, k - 1, life));
                 if (amount.signum() <= 0) { skipped++; continue; }
                 String recordId = c.org() + ":" + a.getString("_id") + ":" + month;
                 if (store.mongo().exists(Query.query(Criteria.where("_id").is(recordId)), DEP)) { already++; continue; }
@@ -355,6 +362,25 @@ public class AssetService {
         }
         store.audit(c, "assets", "depreciation", month.toString(), "POSTED", posted + " posted");
         return Map.of("month", month.toString(), "posted", posted, "alreadyPosted", already, "skipped", skipped, "total", total);
+    }
+
+    /**
+     * Depreciation to date after k months. Straight line: base x k / life. Declining balance: each month takes the yearly rate / 12 of what is still on the books, but never less than what straight line over
+     * the months left would take (so it switches to straight line when that is larger and always ends at the salvage value, with no lump at the end). Each month is rounded to 2 decimals as it is charged,
+     * and the total is the sum of those charges, so the months add up exactly.
+     */
+    static BigDecimal cumulativeFor(Document a, BigDecimal cost, BigDecimal base, long months, int life) {
+        if (!"DECLINING_BALANCE".equals(a.getString("depreciationMethod")) || a.get("decliningRatePct") == null) return cumulative(base, months, life);
+        BigDecimal m = bd(a.get("decliningRatePct")).divide(BigDecimal.valueOf(1200), 12, RoundingMode.HALF_UP);
+        BigDecimal salvage = cost.subtract(base), nbv = cost, cum = BigDecimal.ZERO;
+        for (int i = 1; i <= Math.min(months, life); i++) {
+            BigDecimal room = nbv.subtract(salvage).max(BigDecimal.ZERO);
+            BigDecimal db = nbv.multiply(m).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal sl = room.divide(BigDecimal.valueOf(life - i + 1), 2, RoundingMode.HALF_UP);
+            BigDecimal charge = i == life ? room : db.max(sl).min(room);
+            cum = cum.add(charge); nbv = nbv.subtract(charge);
+        }
+        return cum.setScale(2, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal cumulative(BigDecimal base, long months, int life) {

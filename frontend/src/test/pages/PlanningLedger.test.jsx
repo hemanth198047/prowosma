@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ plMe: vi.fn(), plPlans: vi.fn(), plPlan: vi.fn(), plLines: vi.fn(), plActualsFromAccounting: vi.fn(), plPublishBudget: vi.fn(), plBudgetVariance: vi.fn(), plResult: vi.fn(), plTeam: vi.fn() }));
+const api = vi.hoisted(() => ({ plMe: vi.fn(), plPlans: vi.fn(), plPlan: vi.fn(), plLines: vi.fn(), plActualsFromAccounting: vi.fn(), plPublishBudget: vi.fn(), plBudgetVariance: vi.fn(), plResult: vi.fn(), plTeam: vi.fn(), plLineActuals: vi.fn() }));
 vi.mock("../../api/ops", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = vi.fn().mockResolvedValue([]))) }));
 vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{title}</h1> }));
 
@@ -90,5 +90,26 @@ describe("planning and the ledger", () => {
     await screen.findByText(/FY25 v1/);
     expect(screen.queryByRole("button", { name: "Read actuals from accounting" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Publish this scenario/ })).toBeNull();
+  });
+
+  it("saves the accounts of a line, keeps them when lines are saved again, and shows lines against the ledger", async () => {
+    const p = plan("DRAFT"); p.scenarios[0].lines = [{ type: "REVENUE", name: "Sales", formula: "price * month", startMonth: 1, accounts: ["4100"] }, { type: "EXPENSE", name: "Rent", monthly: Array(12).fill("5") }];
+    api.plPlan.mockResolvedValue(p); api.plLines.mockResolvedValue({});
+    api.plLineActuals.mockResolvedValue({ lines: [{ name: "Sales", accounts: ["4100"], planTotal: "18000.00", actualTotal: "3000.00", variance: "-15000.00", months: [{ month: 1, calendar: "2025-04", plan: "1500.00", actual: "1000.00", variance: "-500.00" }] }], notOnAnyLine: { revenue: "0.00", expense: "400.00" } });
+    await open();
+    const box = await screen.findByDisplayValue("Sales = 4100");
+    fireEvent.change(box, { target: { value: "Sales = 4100, 4110\nRent = 5300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save accounts" }));
+    await waitFor(() => expect(api.plLines).toHaveBeenCalled());
+    const sent = api.plLines.mock.calls[0][2].lines;
+    expect(sent.find((l) => l.name === "Sales").accounts).toEqual(["4100", "4110"]);
+    expect(sent.find((l) => l.name === "Rent").accounts).toEqual(["5300"]);
+    api.plLines.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Save lines" }));
+    await waitFor(() => expect(api.plLines).toHaveBeenCalled());
+    expect(api.plLines.mock.calls[0][2].lines.find((l) => l.name === "Sales").accounts).toEqual(["4100"]);
+    fireEvent.click(screen.getByRole("button", { name: "Lines against the ledger" }));
+    expect(await screen.findByText(/In the ledger but on no line/)).toBeTruthy();
+    expect(screen.getByText(/Sales \(accounts 4100\)/)).toBeTruthy();
   });
 });

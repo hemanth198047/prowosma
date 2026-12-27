@@ -120,6 +120,19 @@ public class PlanService {
                 List<org.bson.types.Decimal128> m = new ArrayList<>(); for (Object o : raw) m.add(dec(num(o, "Amount", 2, true, false)));
                 x.append("monthly", m);
             }
+            if (l.get("accounts") instanceof List<?> acs && !acs.isEmpty()) {      // the books' accounts this line is read against (codes), so its actuals can come from the ledger
+                if ("CAPEX".equals(x.getString("type"))) throw OpsException.invalid("CAPEX_NOT_IN_PL", "Line \"" + x.getString("name") + "\": capital spend is not in the profit and loss, so it can't be read from it.");
+                List<String> codes = new ArrayList<>();
+                for (Object o : acs) {
+                    String code = str(o).trim();
+                    if (code.isEmpty() || code.length() > 20 || codes.contains(code)) throw OpsException.invalid("INVALID_ACCOUNT", "Line \"" + x.getString("name") + "\": give each account code once.");
+                    if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("code").is(code)), "acc_accounts")) throw OpsException.invalid("UNKNOWN_ACCOUNT", "Line \"" + x.getString("name") + "\": no account " + code + " in the books.");
+                    for (Document earlier : out) if (earlier.get("accounts") instanceof List<?> el && el.contains(code)) throw OpsException.invalid("ACCOUNT_TWICE", "Account " + code + " is on two lines, so its actual would be counted twice.");
+                    codes.add(code);
+                }
+                if (codes.size() > 20) throw OpsException.invalid("TOO_MANY", "At most 20 accounts on a line.");
+                x.append("accounts", codes);
+            }
             if (x.getString("type").equals("HIRING")) x.append("headcount", Optional.ofNullable(num(l.get("headcount"), "Headcount", 0, true, false)).orElse(BigDecimal.ONE).intValue()).append("startMonth", Optional.ofNullable(num(l.get("startMonth"), "Start month", 0, true, false)).orElse(BigDecimal.ONE).intValue());
             out.add(x);
         }
@@ -207,6 +220,55 @@ public class PlanService {
         if (!filled.isEmpty() || !cleared.isEmpty()) { saveActuals(c, d, act); store.audit(c, "planning", "plan", id, "ACTUALS_FROM_ACCOUNTING", "months " + filled + (cleared.isEmpty() ? "" : ", cleared " + cleared)); }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("filled", filled); out.put("keptTyped", keptTyped); out.put("noActivity", noActivity); out.put("notOver", notOver); out.put("cleared", cleared);
+        return out;
+    }
+
+    /**
+     * Plan against the posted ledger, line by line, for the lines that name their accounts: for each month that has ended, the plan's figure for the line and the profit and loss total of its
+     * accounts (income for a revenue line, expenses for expense and hiring lines), with the difference. Revenue and expense in the ledger that no line names are shown apart, so nothing is hidden.
+     */
+    public Map<String, Object> lineActuals(OpsContext.Ctx c, String id, String scenario, Map<String, Object> b) {
+        c.requireManager();
+        Document d = store.get(c, PLANS, id, "plan"); Document sc = scenario(d, scenario);
+        int through = b == null || b.get("through") == null || str(b.get("through")).isEmpty() ? 12 : num(b.get("through"), "Through month", 0, false, true).intValue();
+        if (through < 1 || through > 12) throw OpsException.invalid("INVALID_MONTH", "Month is 1 to 12.");
+        List<Document> mapped = new ArrayList<>(); for (Document l : docs(sc.get("lines"))) if (l.get("accounts") instanceof List<?> a && !a.isEmpty()) mapped.add(l);
+        if (mapped.isEmpty()) throw OpsException.conflict("NO_MAPPED_LINES", "None of this scenario's lines name the accounts they are read against.");
+        List<Map<String, Object>> lines = new ArrayList<>(); Map<String, BigDecimal> unmapped = new LinkedHashMap<>(); unmapped.put("revenue", BigDecimal.ZERO); unmapped.put("expense", BigDecimal.ZERO);
+        Map<String, Map<String, BigDecimal>> tot = new LinkedHashMap<>();
+        List<String> months = new ArrayList<>(); List<Integer> used = new ArrayList<>();
+        try {
+            AccContext.Ctx ac = ledger(c);
+            for (Document l : mapped) {
+                BigDecimal[] planned = lineMonths(l, (Document) sc.get("drivers"), Map.of());
+                Map<String, Object> lm = new LinkedHashMap<>(); lm.put("name", l.getString("name")); lm.put("type", l.getString("type")); lm.put("accounts", l.get("accounts")); lm.put("months", new ArrayList<Map<String, Object>>());
+                lm.put("planTotal", BigDecimal.ZERO); lm.put("actualTotal", BigDecimal.ZERO); lines.add(lm);
+            }
+            for (int mo = 1; mo <= through; mo++) {
+                java.time.YearMonth ym = monthOf(d, mo);
+                if (!ym.atEndOfMonth().isBefore(java.time.LocalDate.now())) continue;       // only months that have ended
+                AccReports.ProfitAndLoss pl = reports.profitAndLoss(ac, ym.atDay(1).toString(), ym.atEndOfMonth().toString());
+                if (!pl.currency().equalsIgnoreCase(d.getString("currency"))) throw OpsException.conflict("CURRENCY_DIFFERS", "The plan is in " + d.getString("currency") + " but the books are in " + pl.currency() + ".");
+                Set<String> claimedRev = new HashSet<>(), claimedExp = new HashSet<>();
+                for (int ix = 0; ix < mapped.size(); ix++) {
+                    Document l = mapped.get(ix); boolean rev = "REVENUE".equals(l.getString("type"));
+                    BigDecimal actual = BigDecimal.ZERO;
+                    for (AccReports.StmtRow r : (rev ? pl.income() : pl.expense()).rows()) if (((List<?>) l.get("accounts")).contains(r.code())) { actual = actual.add(r.amount()); (rev ? claimedRev : claimedExp).add(r.code()); }
+                    BigDecimal plan = lineMonths(l, (Document) sc.get("drivers"), Map.of())[mo - 1];
+                    Map<String, Object> lm = lines.get(ix);
+                    @SuppressWarnings("unchecked") List<Map<String, Object>> ml = (List<Map<String, Object>>) lm.get("months");
+                    ml.add(new LinkedHashMap<>(Map.of("month", mo, "calendar", ym.toString(), "plan", m2(plan), "actual", m2(actual), "variance", m2(actual.subtract(plan)))));
+                    lm.put("planTotal", ((BigDecimal) lm.get("planTotal")).add(plan)); lm.put("actualTotal", ((BigDecimal) lm.get("actualTotal")).add(actual));
+                }
+                for (AccReports.StmtRow r : pl.income().rows()) if (!claimedRev.contains(r.code())) unmapped.merge("revenue", r.amount(), BigDecimal::add);
+                for (AccReports.StmtRow r : pl.expense().rows()) if (!claimedExp.contains(r.code())) unmapped.merge("expense", r.amount(), BigDecimal::add);
+                used.add(mo);
+            }
+        } catch (AccException ex) { throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage()); }
+        for (Map<String, Object> lm : lines) { BigDecimal p = (BigDecimal) lm.get("planTotal"), a = (BigDecimal) lm.get("actualTotal"); lm.put("planTotal", m2(p)); lm.put("actualTotal", m2(a)); lm.put("variance", m2(a.subtract(p))); }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("scenario", sc.getString("name")); out.put("monthsRead", used); out.put("lines", lines);
+        out.put("notOnAnyLine", Map.of("revenue", m2(unmapped.get("revenue")), "expense", m2(unmapped.get("expense"))));
         return out;
     }
 

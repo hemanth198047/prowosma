@@ -20,6 +20,18 @@ describe("Shop floor", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
     await waitFor(() => expect(ops.mfTerminalOp).toHaveBeenCalledWith("o1", 1, "finish", {}));
   });
+  it("narrows the list to a scanned order number and draws a barcode for each job", async () => {
+    ops.mfTerminalQueue.mockResolvedValue([{ orderId: "o1", seq: 1, number: "MO-1", operation: "Press", quantity: "10", standardMinutes: "20", status: "PENDING" }, { orderId: "o2", seq: 1, number: "MO-22", operation: "Cut", quantity: "5", standardMinutes: "10", status: "PENDING" }]);
+    render(<ShopFloor wcs={[{ id: "w1", code: "PRESS", name: "Press line" }]} />);
+    fireEvent.change(screen.getByLabelText("Work centre"), { target: { value: "w1" } });
+    expect(await screen.findByText("MO-22: Cut")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Barcode MO-22" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scan or type an order number"), { target: { value: "mo-22" } });
+    expect(screen.queryByText("MO-1: Press")).toBeNull();
+    expect(screen.getByText("MO-22: Cut")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scan or type an order number"), { target: { value: "MO-99" } });
+    expect(screen.getByText(/No job for order "MO-99" is waiting/)).toBeTruthy();
+  });
   it("shows what is with suppliers and flags late work", async () => {
     ops.mfAtSuppliers.mockResolvedValue([{ orderId: "o1", seq: 2, number: "MO-1", operation: "Plate", vendor: "Plating Co", poNumber: "PO-7", sentQty: "10", expectedBack: "2020-01-01", late: true }]);
     render(<AtSuppliers />);

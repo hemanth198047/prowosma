@@ -78,6 +78,35 @@ class PlanningLedgerApiTest extends OpsApiTestBase {
         assertThat(owner(get(P + "/" + id), null, 200).get("actuals").get("1").get("revenue").decimalValue()).isEqualByComparingTo("1500.00");
     }
 
+    @Test void aLineNamingItsAccountsIsComparedWithThoseAccountsAndTheRestIsShownApart() throws Exception {
+        ledger();
+        String lines = "[{\"type\":\"REVENUE\",\"name\":\"Sales\",\"accounts\":[\"4100\"],\"monthly\":[1500,1500,1500,1500,1500,1500,1500,1500,1500,1500,1500,1500]},{\"type\":\"EXPENSE\",\"name\":\"Rent\",\"monthly\":[500,500,500,500,500,500,500,500,500,500,500,500]}]";
+        String id = plan("2025", "INR", lines);
+        JsonNode r = owner(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 200);
+        assertThat(r.get("lines")).hasSize(1);
+        JsonNode sales = r.get("lines").get(0);
+        assertThat(sales.get("months").get(0).get("actual").decimalValue()).isEqualByComparingTo("1000.00");
+        assertThat(sales.get("months").get(0).get("variance").decimalValue()).isEqualByComparingTo("-500.00");
+        assertThat(sales.get("months").get(1).get("actual").decimalValue()).isEqualByComparingTo("2000.00");
+        assertThat(sales.get("actualTotal").decimalValue()).isEqualByComparingTo("3000.00");
+        assertThat(sales.get("planTotal").decimalValue()).as("12 months, all past").isEqualByComparingTo("18000.00");
+        assertThat(r.get("notOnAnyLine").get("expense").decimalValue()).as("the 400 of expense no line names").isEqualByComparingTo("400.00");
+        assertThat(r.get("notOnAnyLine").get("revenue").decimalValue()).isEqualByComparingTo("0.00");
+        assertThat(owner(get(P + "/" + id), null, 200).get("scenarios").get(0).get("lines").get(0).get("accounts").get(0).asText()).isEqualTo("4100");
+    }
+
+    @Test void accountNamesAreCheckedAndAnAccountCannotBeOnTwoLines() throws Exception {
+        String id = plan("2025", "INR", FLAT);
+        String one = "{\"type\":\"REVENUE\",\"name\":\"A\",\"accounts\":[\"%s\"],\"monthly\":[1,1,1,1,1,1,1,1,1,1,1,1]}";
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[" + one.formatted("9999") + "]}", 400))).isEqualTo("UNKNOWN_ACCOUNT");
+        String two = "{\"lines\":[" + one.formatted("4100") + "," + one.formatted("4100").replace("\"A\"", "\"B\"") + "]}";
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), two, 400))).isEqualTo("ACCOUNT_TWICE");
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":[{\"type\":\"CAPEX\",\"name\":\"Press\",\"accounts\":[\"1200\"],\"monthly\":[1,1,1,1,1,1,1,1,1,1,1,1]}]}", 400))).isEqualTo("CAPEX_NOT_IN_PL");
+        assertThat(code(owner(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 409))).as("no line names accounts").isEqualTo("NO_MAPPED_LINES");
+        member(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 403);
+        outsider(post(P + "/" + id + "/scenarios/Base/line-actuals"), "{}", 404);
+    }
+
     @Test void theFutureAndAnotherCurrencyAndNonManagersAreRefused() throws Exception {
         ledger();
         String usd = plan("2025", "USD", FLAT);
