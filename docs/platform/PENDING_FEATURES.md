@@ -55,7 +55,7 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | CRM-013 | Business-hours SLA, escalations, customer portal, e-mail-to- | 2 | 1 | RECONCILED 2026-12-23 (row was stale): ticket SLA targets, support hours (SupportHoursView; Not found: customer portal with sign-in |
 | CRM-026 | Any AI action that changes or sends something | 2 | 1 | RECONCILED 2026-12-23: AI drafts exist (CrmAssistant, drafts only, nothing applied or sent; AI actions that change data or send are deliberately not built |
 | CTR-010 | Contract documents: clause library, templates with variables | 2 | 1 | Signature level is BASIC_ELECTRONIC only (typed name, consent, time, address, fingerprint); Risk flags are fixed word checks, not legal review. |
-| PAY-003 | Payroll calendars | 3 | 1 | Weekly, fortnightly and per-group calendars built (see DECISIONS 2026-12-27); statutory deductions on non-monthly runs, arrears across calendars and attendance unpaid days for weekly people are refused, not built |
+| PAY-003 | Payroll calendars | 3 | 1 | Closed as IMPLEMENTED_UNVERIFIED (pay calendars with membership windows). Open edges: see inventory limitations (statutory deductions on non-monthly runs refused; weekly unpaid days from attendance refused) |
 | PAY-018 | Country-specific payroll rules framework | 3 | 1 | Rules must be data: kind, jurisdiction, effective-from, parameters, source URL, verified-o; ruleFor() refuses with RULE_MISSING |
 | UI-010 | Personal density (compact/comfortable), full-screen, favouri | 3 | 1 | Already existed before this batch: dark mode, command palette, breadcrumbs, shortcuts, not; No visual review by browser automation or unslop tooling was run |
 | PAY-008 | Arrears and payroll revisions of past months | 4 | 1 | Approved payslips are immutable; corrections need a supplementary run Pay revised back to approved months: per-month net di |
@@ -76,4 +76,4 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 
 
 ## Closed 2026-12-27 (status IMPLEMENTED_UNVERIFIED; see MASTER_FEATURE_INVENTORY.json for exact limits)
-CRM-015, CRM-017, AST-010, MFG-010, PLN-010. Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-020, ACC-011, ACC-012, PAY-003, PAY-008, REC-001, INV-001, PRC-001, DOC-010, AUT-010, BI-010, AI-010, PRF-010, LMS-010, EXP-010, FRM-010, BRD-010, LCD-010, CMD-010, FLW-010, UI-010, MOB-010, PERF-010.
+Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-020, ACC-011, ACC-012, PAY-008, REC-001, INV-001, PRC-001, DOC-010, AUT-010, BI-010, AI-010, PRF-010, LMS-010, EXP-010, FRM-010, BRD-010, LCD-010, CMD-010, FLW-010, UI-010, MOB-010, PERF-010. Closed this session: PAY-003. Extended but not closed (limitations in the inventory): CRM-015, CRM-017, AST-010, MFG-010, PLN-010.

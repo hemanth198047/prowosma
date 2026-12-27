@@ -232,4 +232,7 @@ CrmSuccessPlansTest 17 (3 new: tag/stage/ticket actions and validation, event-wa
 CrmApprovalsTest 11 (5 new: deadline reminder once and overdue flag, cover rules and decision record, cover cleared or past, e-mailed link once and per step, expired or replaced link); ApprovalLink.test.jsx 3; CrmInsights.test.jsx mock extended. Full suites to be re-run on final code. E-mail is mocked.
 
 ## 2026-12-27 (AST-010, MFG-010, PLN-010 extensions)
-AssetDecliningBalanceTest 3 (new), AssetDepreciationApiTest 3 (1 new), PlanningLedgerApiTest 12 (2 new), MfgFloor.test.jsx 5 (1 new), PlanningLedger.test.jsx 7 (1 new). Full suites on final code: see the entry below.
+AssetDecliningBalanceTest 3 (new), AssetDepreciationApiTest 3 (1 new), PlanningLedgerApiTest 12 (2 new), MfgFloor.test.jsx 5 (1 new), PlanningLedger.test.jsx 7 (1 new). Full suites on final code: see the entry below (2026-12-27 final).
+
+## 2026-12-27 final (commit 06a80ceb: PAY-003 fix, CRM-015, CRM-017, AST-010, MFG-010, PLN-010)
+Full backend: 241 classes / 2,060 tests / 0 failures / 2 skipped (pre-existing). Full frontend: 199 files / 1,880 tests / 0 failures. vite build OK. This is the first full run that includes CRM-017. Not run: browser, real MongoDB, live Stripe, load, security; no new screen viewed on a display.
