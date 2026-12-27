@@ -29,7 +29,8 @@ public class FlowService {
     private final OpsStore store;
     private final FieldService field;
     private final DevQaService devqa;
-    public FlowService(OpsStore store, FieldService field, DevQaService devqa) { this.store = store; this.field = field; this.devqa = devqa; }
+    private final FlowLinks links;
+    public FlowService(OpsStore store, FieldService field, DevQaService devqa, FlowLinks links) { this.store = store; this.field = field; this.devqa = devqa; this.links = links; }
 
     /** step name, then the page where it is done ("" means no page in this product yet). */
     private static final Map<String, String[][]> FLOWS = new LinkedHashMap<>();
@@ -47,7 +48,7 @@ public class FlowService {
     }
 
     public List<Map<String, Object>> definitions() {
-        List<Map<String, Object>> out = new ArrayList<>(); for (var e : FLOWS.entrySet()) { List<Map<String, Object>> steps = new ArrayList<>(); for (String[] st : e.getValue()) steps.add(Map.of("name", st[0], "page", st[1], "hasPage", !st[1].isEmpty())); out.add(Map.of("type", e.getKey(), "steps", steps, "note", "Steps without a page are done outside this product and ticked here by a person.")); } return out;
+        List<Map<String, Object>> out = new ArrayList<>(); for (var e : FLOWS.entrySet()) { List<Map<String, Object>> steps = new ArrayList<>(); for (String[] st : e.getValue()) steps.add(Map.of("name", st[0], "page", st[1], "hasPage", !st[1].isEmpty(), "checked", links.linked(e.getKey(), st[0]))); out.add(Map.of("type", e.getKey(), "steps", steps, "note", "Steps marked checked are proven by a record in another module. The others are ticked by a person.")); } return out;
     }
     private static String norm(String a) { return a.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "); }
 
@@ -65,13 +66,66 @@ public class FlowService {
     public Map<String, Object> get(OpsContext.Ctx c, String id) { return OpsStore.view(store.get(c, "fl_instances", id, "process")); }
 
     /** Ticks step `index` as done, or skips it with a reason. Steps go in order: the one before must be done or skipped. */
-    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link) {
+    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link) { return step(c, id, index, skip, note, link, false); }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> refsOf(Document d) { Map<String, String> m = new LinkedHashMap<>(); Object o = d.get("refs"); if (o instanceof Document r) for (var e : r.entrySet()) if (e.getValue() != null) m.put(e.getKey(), String.valueOf(e.getValue())); return m; }
+
+    /** Links a process to real records in other modules. A reference can't be changed once a step has been ticked on the strength of it. */
+    public Map<String, Object> setRefs(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        Document d = store.get(c, "fl_instances", id, "process");
+        if (!"ACTIVE".equals(d.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "This process is " + d.getString("status").toLowerCase(Locale.ROOT) + ".");
+        if (!c.manager() && !c.email().equalsIgnoreCase(d.getString("owner"))) throw OpsException.forbidden("Only the person who started this process, or a manager, can link records to it.");
+        Map<String, String> cur = refsOf(d); Map<String, Object> asked = new LinkedHashMap<>();
+        for (String k : FlowLinks.REF_KEYS) if (b != null && b.containsKey(k)) asked.put(k, b.get(k));
+        if (asked.isEmpty()) throw OpsException.invalid("NOTHING_TO_LINK", "Give at least one record to link.");
+        Map<String, Object> nextIn = new LinkedHashMap<>(cur); for (var e : asked.entrySet()) { if (e.getValue() == null || String.valueOf(e.getValue()).isBlank()) nextIn.remove(e.getKey()); else nextIn.put(e.getKey(), e.getValue()); }
+        for (var e : asked.entrySet()) {
+            String before = cur.get(e.getKey()), after = nextIn.get(e.getKey()) == null ? null : String.valueOf(nextIn.get(e.getKey())).trim();
+            if (java.util.Objects.equals(before, after)) continue;
+            for (Object o : (List<?>) d.get("stages")) { Document sg = (Document) o; if (e.getKey().equals(sg.getString("evidenceKey")) && "DONE".equals(sg.getString("state"))) throw OpsException.conflict("REF_IN_USE", "Step \"" + sg.getString("name") + "\" was ticked using that record, so it can't be changed.").with("step", sg.getString("name")); }
+        }
+        Map<String, String> clean = links.validate(c.org(), c.email(), nextIn);
+        store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("status").is("ACTIVE")), new Update().set("refs", new Document(new LinkedHashMap<String, Object>(clean))), "fl_instances");
+        store.audit(c, "flows", "instance", id, "LINKED", String.join(",", asked.keySet())); return get(c, id);
+    }
+
+    /** What the other modules say about each linked step right now. Reads only. */
+    public Map<String, Object> checks(OpsContext.Ctx c, String id) {
+        Document d = store.get(c, "fl_instances", id, "process"); Map<String, String> refs = refsOf(d); List<Map<String, Object>> out = new ArrayList<>(); int i = 0;
+        for (Object o : (List<?>) d.get("stages")) { Document sg = (Document) o; FlowLinks.Result r = links.check(c.org(), c.email(), d.getString("type"), sg.getString("name"), refs); if (r != null) { Map<String, Object> m = new LinkedHashMap<>(); m.put("index", i); m.put("name", sg.getString("name")); m.put("stepState", sg.getString("state")); m.put("result", r.state()); m.put("detail", r.detail()); m.put("reference", r.reference()); out.add(m); } i++; }
+        return Map.of("refs", refs, "checks", out);
+    }
+
+    /** Ticks, in order, every next step that is tied to a module and whose record exists. It stops at the first step that is done by hand or isn't proven yet. */
+    public Map<String, Object> sync(OpsContext.Ctx c, String id) {
+        Document d = store.get(c, "fl_instances", id, "process"); if (!"ACTIVE".equals(d.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "This process is " + d.getString("status").toLowerCase(Locale.ROOT) + ".");
+        List<String> ticked = new ArrayList<>(); String stopped = null, why = null; List<?> st = (List<?>) d.get("stages");
+        for (int i = 0; i < st.size(); i++) {
+            Document sg = (Document) st.get(i); if (!"PENDING".equals(sg.getString("state"))) continue;
+            FlowLinks.Result r = links.check(c.org(), c.email(), d.getString("type"), sg.getString("name"), refsOf(d));
+            if (r == null) { stopped = sg.getString("name"); why = "This step is done by a person."; break; }
+            if (!"FOUND".equals(r.state())) { stopped = sg.getString("name"); why = r.detail(); break; }
+            try { step(c, id, i, false, null, null, false); ticked.add(sg.getString("name")); } catch (OpsException e) { stopped = sg.getString("name"); why = e.getMessage(); break; }
+        }
+        Map<String, Object> res = new LinkedHashMap<>(); res.put("ticked", ticked); res.put("stoppedAt", stopped); res.put("reason", why); res.put("process", get(c, id)); return res;
+    }
+
+    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link, boolean override) {
         Document d = store.get(c, "fl_instances", id, "process"); List<?> st = (List<?>) d.get("stages"); if (index < 0 || index >= st.size()) throw OpsException.notFound("step");
         if (!"ACTIVE".equals(d.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "This process is " + d.getString("status").toLowerCase(Locale.ROOT) + ".");
         if (skip && (note == null || note.trim().length() < 5)) throw OpsException.invalid("REASON_REQUIRED", "Say why the step is skipped (5+ characters).");
         if (link != null && !link.isBlank() && !link.startsWith("https://") && !link.startsWith("/")) throw OpsException.invalid("INVALID_LINK", "A link must be https or a page of this product.");
+        FlowLinks.Result proof = skip ? null : links.check(c.org(), c.email(), d.getString("type"), ((Document) st.get(index)).getString("name"), refsOf(d)); boolean overridden = false;
+        if (proof != null && !"FOUND".equals(proof.state())) {
+            if (!override) throw OpsException.conflict("EVIDENCE_MISSING", "This step is checked against another module: " + proof.detail() + (c.manager() ? " A manager can tick it anyway with a reason." : "")).with("check", proof.state());
+            if (!c.manager()) throw OpsException.forbidden("Only a manager can tick a checked step without its record.");
+            if (note == null || note.trim().length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Say why the step is ticked without its record (5+ characters).");
+            overridden = true;
+        }
         Criteria cr = Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("stages." + index + ".state").is("PENDING"); if (index > 0) cr = cr.and("stages." + (index - 1) + ".state").in("DONE", "SKIPPED");
         Update u = new Update().set("stages." + index + ".state", skip ? "SKIPPED" : "DONE").set("stages." + index + ".by", c.email()).set("stages." + index + ".at", new Date()).set("stages." + index + ".note", note == null ? null : note.trim()).set("stages." + index + ".link", link == null || link.isBlank() ? null : link.trim());
+        if (proof != null) { u.set("stages." + index + ".evidence", overridden ? "Ticked without its record: " + proof.detail() : proof.detail()).set("stages." + index + ".evidenceRef", proof.reference()).set("stages." + index + ".overridden", overridden); if (!overridden) u.set("stages." + index + ".evidenceKey", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).key); }
         if (store.mongo().updateFirst(Query.query(cr), u, "fl_instances").getModifiedCount() != 1) throw OpsException.conflict("OUT_OF_ORDER", "That step is already done, or the step before it isn't done yet.");
         if (index == st.size() - 1) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "COMPLETE").set("completedAt", new Date()), "fl_instances");
         store.audit(c, "flows", "instance", id, skip ? "SKIPPED" : "DONE", ((Document) st.get(index)).getString("name")); return get(c, id);
@@ -110,7 +164,7 @@ public class FlowService {
     public List<Map<String, String>> limits() {
         return List.of(
                 Map.of("item", "Automatic hand-over between most steps", "note", "Only shop order to delivery and incident to bug move data between modules. Other steps are ticked by a person."),
-                Map.of("item", "Recruitment, payroll, performance, tickets, contracts, timesheets", "note", "Recruitment, payroll, performance, the CRM service desk and contract signing exist as modules, but no workflow step reads or writes them: those steps are ticked by a person. Timesheets were not checked."),
+                Map.of("item", "Steps checked against other modules", "note", "Hiring request to final settlement (recruitment, employee, payslip, review, promotion, settlement), the support steps from ticket to customer rating, and customer acceptance and contract in lead to cash are proven by a linked record, which is read, never created or changed. Linking and checking need access to that module (HR administrator, or a CRM role that can read all of that kind). A manager can tick a checked step without its record, with a reason that is kept. Everything else, including timesheets, resignation, clearance, training, and the steps of the other processes, is still ticked by a person."),
                 Map.of("item", "Accounting entries", "note", "No step posts to the ledger automatically."),
                 Map.of("item", "Duplicate guard", "note", "Covers starting the same process twice and the two links above. It does not detect duplicate records created by hand in other modules."));
     }
