@@ -33,8 +33,9 @@ public class BiJobs {
     private final OpsContext ops;
     private final WorkspaceContext workspaceContext;
     private final EmailService email;
+    private final com.prowosma.backend.service.VisibilityService visibility;
 
-    public BiJobs(MongoTemplate mongo, BusinessOverview overview, OpsContext ops, WorkspaceContext workspaceContext, EmailService email) { this.mongo = mongo; this.overview = overview; this.ops = ops; this.workspaceContext = workspaceContext; this.email = email; }
+    public BiJobs(MongoTemplate mongo, BusinessOverview overview, OpsContext ops, WorkspaceContext workspaceContext, EmailService email, com.prowosma.backend.service.VisibilityService visibility) { this.mongo = mongo; this.overview = overview; this.ops = ops; this.workspaceContext = workspaceContext; this.email = email; this.visibility = visibility; }
 
     // ── a person's own subscription ──────────────────────────────────────────
     public Map<String, Object> subscription(String who) {
@@ -71,6 +72,7 @@ public class BiJobs {
         Set<String> orgs = new LinkedHashSet<>();
         orgs.addAll(mongo.findDistinct(new Query(), "organizationId", BiThreshold.class, String.class));
         orgs.addAll(mongo.findDistinct(new Query(), "organizationId", BiSubscription.class, String.class));
+        orgs.addAll(mongo.findDistinct(new Query(), "organizationId", BiDashboard.class, String.class));
         int alerts = 0, reports = 0;
         for (String org : orgs) {
             if (org == null) continue;
@@ -93,6 +95,7 @@ public class BiJobs {
         String today = LocalDate.now().toString();
         for (Map.Entry<String, List<BiThreshold>> e : bySetter.entrySet()) {
             try {
+                if (restricted(org, e.getKey())) continue;
                 // worked out with the access of the person who set the limit, who is the only one told
                 Map<String, Map<String, Object>> rows = new HashMap<>();
                 for (Map<String, Object> r : overview.overview(e.getKey())) rows.put(String.valueOf(r.get("key")), r);
@@ -107,7 +110,9 @@ public class BiJobs {
                     } else if (!breached && t.getBreachedSince() != null) mongo.updateFirst(Query.query(Criteria.where("_id").is(t.getId())), new Update().unset("breachedSince"), BiThreshold.class);
                 }
                 if (!newlyBreached.isEmpty()) {
-                    boolean ok = email.sendHtmlEmailForWorkspace(org, e.getKey(), null, "Limit breached: " + newlyBreached.stream().map(r -> String.valueOf(r.get("label"))).limit(3).reduce((a, b) -> a + ", " + b).orElse(""), "<p>These numbers have gone past the limits you set:</p>" + BusinessOverview.html(newlyBreached));
+                    boolean ok;
+                    try { ok = email.sendHtmlEmailForWorkspace(org, e.getKey(), null, "Limit breached: " + newlyBreached.stream().map(r -> String.valueOf(r.get("label"))).limit(3).reduce((a, b) -> a + ", " + b).orElse(""), "<p>These numbers have gone past the limits you set:</p>" + BusinessOverview.html(newlyBreached)); }
+                    catch (RuntimeException failed) { ok = false; }
                     if (ok) sent++;
                     else for (Map<String, Object> r : newlyBreached) mongo.updateFirst(Query.query(Criteria.where("_id").is(org + ":" + r.get("key"))), new Update().unset("breachedSince"), BiThreshold.class);   // try again tomorrow
                 }
@@ -121,6 +126,7 @@ public class BiJobs {
         for (BiSubscription s : mongo.find(Query.query(Criteria.where("organizationId").is(org)).limit(500), BiSubscription.class)) {
             if (!due(s, now)) continue;
             try {
+                if (restricted(org, s.getEmail())) continue;
                 List<Map<String, Object>> rows = overview.overview(s.getEmail());
                 if (email.sendHtmlEmailForWorkspace(org, s.getEmail(), null, "Your business overview", "<p>Your " + s.getFrequency().toLowerCase(Locale.ROOT) + " business overview, as of " + LocalDate.now() + ".</p>" + BusinessOverview.html(rows))) {
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("lastSentAt", now), BiSubscription.class); sent++;
@@ -129,6 +135,9 @@ public class BiJobs {
         }
         return sent;
     }
+
+    /** A background job cannot apply an access profile, so anyone under one gets nothing from it rather than a figure their profile might hide. */
+    private boolean restricted(String org, String person) { return visibility.scopeFor(person, org).isRestricted(); }
 
     private static final class Plain implements RequestAttributes {
         private final Map<String, Object> map = new HashMap<>();

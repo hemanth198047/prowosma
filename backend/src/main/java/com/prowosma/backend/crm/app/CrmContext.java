@@ -57,6 +57,15 @@ public class CrmContext {
         }
     }
 
+    /** Whether this person is in the workspace right now: its owner, or someone with a member row. The same test forOrg uses to let someone in. */
+    public boolean isMember(String org, String email) {
+        if (org == null || email == null || email.isBlank()) return false;
+        String e = email.trim();
+        Optional<Workspace> ws = workspaces.findById(org);
+        if (ws.isPresent() && e.equalsIgnoreCase(ws.get().getOwnerEmail())) return true;
+        return !members.findAllByEmailAndOrganizationId(e, org).isEmpty() || !members.findAllByEmailAndOrganizationId(e.toLowerCase(Locale.ROOT), org).isEmpty();
+    }
+
     public Ctx of(String email) {
         return forOrg(workspace.getWorkspaceId(), email);
     }

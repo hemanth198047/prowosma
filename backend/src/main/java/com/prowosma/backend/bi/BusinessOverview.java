@@ -22,8 +22,10 @@ import java.util.function.Supplier;
 
 /**
  * One page of headline numbers from the modules the person is allowed to see, each with how it is worked out, thresholds that mark a number as breached,
- * and a per-day history recorded whenever the dashboard is opened. A module that is switched off, or that the person can't see, is left out rather than shown as zero.
- * Not built: drag-and-drop dashboard design, pivot tables, charts beyond numbers, scheduled or emailed reports, forecasting, anomaly detection, row or column rules beyond each module's own.
+ * and a per-day history recorded whenever the dashboard is opened and each morning by BiJobs (for workspaces with a limit, a subscription or a dashboard). A module that is
+ * switched off, or that the person can't see, is left out rather than shown as zero. Every metric is workspace-wide when it is shown at all (the modules gate whole metrics by role,
+ * they do not return a smaller figure to a smaller role), so one person's snapshot never differs from another's.
+ * Not built: drag-and-drop dashboard design, pivot tables, chart types beyond card, line and gauge, datasets, drill-down, forecasting beyond a straight line, row or column rules beyond each module's own.
  */
 @Service
 public class BusinessOverview {
@@ -126,10 +128,26 @@ public class BusinessOverview {
         OpsContext.Ctx c = ops.of(email, MODULE);
         // only metrics this person can currently see
         if (compute(email).stream().noneMatch(m -> m.key().equals(metric))) throw OpsException.notFound("metric");
+        return recorded(c.org(), metric);
+    }
+
+    /** The recorded days of a metric, oldest first, with no visibility check: the caller has already worked out that the person can see it. */
+    List<Map<String, Object>> recorded(String org, String metric) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (BiSnapshot s : mongo.find(Query.query(org(c).and("metric").is(metric)).with(Sort.by(Sort.Direction.DESC, "day")).limit(90), BiSnapshot.class)) out.add(Map.of("day", s.getDay(), "value", s.getValue()));
+        for (BiSnapshot s : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("metric").is(metric)).with(Sort.by(Sort.Direction.DESC, "day")).limit(90), BiSnapshot.class)) out.add(Map.of("day", s.getDay(), "value", s.getValue()));
         Collections.reverse(out);
         return out;
+    }
+
+    /** A value the way the screen shows it, as plain text (no exponent or trailing zeros), for e-mail and PDF. */
+    static String display(String unit, Object value) {
+        BigDecimal v = num(value);
+        return switch (String.valueOf(unit)) {
+            case "money" -> String.format("%,.2f", v.setScale(2, java.math.RoundingMode.HALF_UP));
+            case "percent" -> v.stripTrailingZeros().toPlainString() + "%";
+            case "bytes" -> v.compareTo(BigDecimal.valueOf(1048576)) >= 0 ? v.divide(BigDecimal.valueOf(1048576), 1, java.math.RoundingMode.HALF_UP).toPlainString() + " MB" : v.divide(BigDecimal.valueOf(1024), 0, java.math.RoundingMode.HALF_UP).toPlainString() + " KB";
+            default -> v.stripTrailingZeros().toPlainString();
+        };
     }
 
     /** Trend and unusual-value check over the recorded days of one metric (see BiTrend for exactly what is worked out). */
@@ -141,7 +159,7 @@ public class BusinessOverview {
 
     public byte[] pdf(String email) {
         List<List<String>> rows = new ArrayList<>();
-        for (Map<String, Object> r : overview(email)) rows.add(List.of(String.valueOf(r.get("label")), String.valueOf(r.get("module")), String.valueOf(r.get("value")), String.valueOf(r.get("unit")), r.containsKey("breached") ? (Boolean.TRUE.equals(r.get("breached")) ? "Yes" : "No") : "", String.valueOf(r.get("definition"))));
+        for (Map<String, Object> r : overview(email)) rows.add(List.of(String.valueOf(r.get("label")), String.valueOf(r.get("module")), display(String.valueOf(r.get("unit")), r.get("value")), String.valueOf(r.get("unit")), r.containsKey("breached") ? (Boolean.TRUE.equals(r.get("breached")) ? "Yes" : "No") : "", String.valueOf(r.get("definition"))));
         return com.prowosma.backend.util.TablePdf.build("Business overview", List.of("As of " + LocalDate.now() + ". Only the numbers you are allowed to see."), List.of("Metric", "Module", "Value", "Unit", "Over limit", "How it is worked out"), rows);
     }
 
@@ -151,8 +169,8 @@ public class BusinessOverview {
     public static String html(List<Map<String, Object>> rows) {
         StringBuilder b = new StringBuilder("<table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>Metric</th><th>Value</th><th>Limit</th></tr>");
         for (Map<String, Object> r : rows) {
-            String limit = r.containsKey("threshold") ? ("GT".equals(((Map<?, ?>) r.get("threshold")).get("op")) ? "above " : "below ") + ((Map<?, ?>) r.get("threshold")).get("value") + (Boolean.TRUE.equals(r.get("breached")) ? " (BREACHED)" : "") : "";
-            b.append("<tr><td>").append(esc(String.valueOf(r.get("label")))).append("</td><td>").append(esc(String.valueOf(r.get("value")))).append(' ').append(esc(String.valueOf(r.get("unit")))).append("</td><td>").append(esc(limit)).append("</td></tr>");
+            String limit = r.containsKey("threshold") ? ("GT".equals(((Map<?, ?>) r.get("threshold")).get("op")) ? "above " : "below ") + display(String.valueOf(r.get("unit")), ((Map<?, ?>) r.get("threshold")).get("value")) + (Boolean.TRUE.equals(r.get("breached")) ? " (BREACHED)" : "") : "";
+            b.append("<tr><td>").append(esc(String.valueOf(r.get("label")))).append("</td><td>").append(esc(display(String.valueOf(r.get("unit")), r.get("value")))).append("</td><td>").append(esc(limit)).append("</td></tr>");
         }
         return b.append("</table>").toString();
     }

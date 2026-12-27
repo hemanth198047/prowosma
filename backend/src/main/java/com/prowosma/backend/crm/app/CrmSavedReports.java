@@ -49,15 +49,15 @@ public class CrmSavedReports {
         for (String e : r.getRecipients() == null ? List.<String>of() : r.getRecipients()) { String n = CrmNormalize.email(e); if (n != null && !rec.contains(n) && !n.equalsIgnoreCase(r.getOwnerEmail() == null ? ctx.email() : r.getOwnerEmail())) rec.add(n); }
         if (rec.size() > 10) throw CrmException.invalid("A report can go to at most 10 other people.");
         if (!rec.isEmpty() && r.getSchedule() == null) throw CrmException.invalid("Choose a schedule to send the report to other people.");
-        for (String n : rec) if (members == null || members.findAllByEmailAndOrganizationId(n, ctx.org()).isEmpty()) throw CrmException.invalid(n + " isn't a member of this workspace.");
+        for (String n : rec) if (context == null || !context.isMember(ctx.org(), n)) throw CrmException.invalid(n + " isn't a member of this workspace.");
         r.setRecipients(rec);
     }
 
     // ── scheduled delivery ───────────────────────────────────────────────────
     private com.prowosma.backend.service.EmailService email;
     private CrmContext context;
-    private com.prowosma.backend.repository.TeamMemberRepository members;
-    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
+    private com.prowosma.backend.service.VisibilityService visibility;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setVisibility(com.prowosma.backend.service.VisibilityService v) { this.visibility = v; }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDelivery(com.prowosma.backend.service.EmailService email, CrmContext context) { this.email = email; this.context = context; }
@@ -74,25 +74,40 @@ public class CrmSavedReports {
             if (!due(r, now)) continue;
             try {
                 CrmObject src = CrmReportTables.SOURCE.get(r.getSection());
-                boolean ok = false;
+                String org = r.getOrganizationId();
+                // no valid owner, no report: if the owner has left, lost access or is under an access profile, nothing goes to anyone
+                if (!eligible(org, r.getOwnerEmail(), src)) continue;
                 List<String> people = new ArrayList<>(); people.add(r.getOwnerEmail()); if (r.getRecipients() != null) people.addAll(r.getRecipients());
+                List<String> done = new ArrayList<>(r.getDeliveredThisRound() == null ? List.<String>of() : r.getDeliveredThisRound());
+                boolean allDone = true;
                 for (String person : people) {
+                    if (done.contains(person)) continue;
                     try {
-                        // each person gets the report run with their own access; someone who lost access or left the workspace gets nothing
-                        if (members != null && !person.equalsIgnoreCase(r.getOwnerEmail()) && members.findAllByEmailAndOrganizationId(person, r.getOrganizationId()).isEmpty()) continue;
-                        CrmContext.Ctx who = context.forOrg(r.getOrganizationId(), person);
-                        if (src == null || !who.can(src, CrmAction.READ)) continue;
-                        CrmReportTables.Table t = tables.table(who, r.getSection(), r.getFilters());
-                        if (email.sendHtmlEmailForWorkspace(r.getOrganizationId(), person, null, "Report: " + r.getName(), html(r, t))) ok = true;
-                    } catch (RuntimeException one) { /* one person's failure must not stop the others */ }
+                        // each person gets the report run with their own access; someone who lost access, left the workspace or is under an access profile gets nothing
+                        if (!person.equalsIgnoreCase(r.getOwnerEmail()) && !eligible(org, person, src)) continue;
+                        CrmReportTables.Table t = tables.table(context.forOrg(org, person), r.getSection(), r.getFilters());
+                        if (email.sendHtmlEmailForWorkspace(org, person, null, "Report: " + r.getName(), html(r, t))) {
+                            done.add(person);
+                            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("deliveredThisRound", done), CrmSavedReport.class);
+                        } else allDone = false;
+                    } catch (RuntimeException one) { allDone = false; /* retried for this person next time */ }
                 }
-                if (ok) {
-                    store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("lastSentAt", now), CrmSavedReport.class);
+                if (allDone) {
+                    store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("lastSentAt", now).set("deliveredThisRound", new ArrayList<String>()), CrmSavedReport.class);
                     sent++;
                 }
             } catch (RuntimeException e) { /* one failing report must not stop the rest */ }
         }
         return sent;
+    }
+
+    /** In the workspace now, allowed to read the report's data, and not under an access profile (which a background job cannot apply, so it sends nothing rather than guess). */
+    private boolean eligible(String org, String person, CrmObject src) {
+        if (src == null || !context.isMember(org, person)) return false;
+        try {
+            if (visibility != null && visibility.scopeFor(person, org).isRestricted()) return false;
+            return context.forOrg(org, person).can(src, CrmAction.READ);
+        } catch (RuntimeException e) { return false; }
     }
 
     static boolean due(CrmSavedReport r, java.time.Instant now) {

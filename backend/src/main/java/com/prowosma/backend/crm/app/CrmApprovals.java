@@ -99,6 +99,9 @@ public class CrmApprovals {
     static final String COVER = "crm_approval_cover";
     private com.prowosma.backend.repository.TeamMemberRepository members;
     @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
+    private CrmContext membership;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembership(CrmContext c) { this.membership = c; }
+    private boolean inWorkspace(String org, String email) { return membership != null ? membership.isMember(org, email) : members != null && !members.findAllByEmailAndOrganizationId(email, org).isEmpty(); }
 
     /** Who decides for this approver today, or null. */
     public String activeCover(String org, String approverEmail) {
@@ -121,7 +124,7 @@ public class CrmApprovals {
         String cover = CrmNormalize.email(b.get("coverEmail") == null ? null : String.valueOf(b.get("coverEmail")));
         if (cover == null || !CrmNormalize.validEmail(cover)) throw CrmException.invalid("Give the e-mail address of the person who will decide for you.");
         if (cover.equalsIgnoreCase(ctx.email())) throw CrmException.invalid("Choose someone other than yourself.");
-        if (members == null || members.findAllByEmailAndOrganizationId(cover, ctx.org()).isEmpty()) throw CrmException.invalid(cover + " isn't a member of this workspace.");
+        if (!inWorkspace(ctx.org(), cover)) throw CrmException.invalid(cover + " isn't a member of this workspace.");
         java.time.LocalDate from, to;
         try { from = java.time.LocalDate.parse(String.valueOf(b.get("from"))); to = java.time.LocalDate.parse(String.valueOf(b.get("to"))); } catch (java.time.format.DateTimeParseException e) { throw CrmException.invalid("Give the first and last day as dates like 2027-01-15."); }
         if (to.isBefore(from)) throw CrmException.invalid("The last day can't be before the first.");
@@ -148,7 +151,7 @@ public class CrmApprovals {
         CrmApprovalRequest.Step cur = r.getCurrentStep() < r.getSteps().size() ? r.getSteps().get(r.getCurrentStep()) : null;
         if (cur == null || !hash.equals(cur.getTokenHash()) || cur.getTokenExpiresAt() == null || cur.getTokenExpiresAt().isBefore(Instant.now())) throw CrmException.notFound("approval link");
         // a link belongs to a person who is still in the workspace; once they have left it decides nothing
-        if (members != null && members.findAllByEmailAndOrganizationId(cur.getApproverEmail(), r.getOrganizationId()).isEmpty()) throw CrmException.notFound("approval link");
+        if (!inWorkspace(r.getOrganizationId(), cur.getApproverEmail())) throw CrmException.notFound("approval link");
         return r;
     }
 

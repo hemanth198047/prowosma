@@ -23,4 +23,6 @@ public class CrmSavedReport extends CrmBase {
     private java.time.Instant lastSentAt;
     /** Other workspace members who also get a scheduled report (at most 10). Each gets it run with their own access; someone without access, or who has left, gets nothing. */
     private java.util.List<String> recipients = new java.util.ArrayList<>();
+    /** People already sent this round's report; cleared when everyone has had it, so a failed send is retried for that person only. */
+    private java.util.List<String> deliveredThisRound = new java.util.ArrayList<>();
 }

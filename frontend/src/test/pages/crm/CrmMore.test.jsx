@@ -114,6 +114,19 @@ describe("saved reports and export", () => {
     expect(screen.getByText(/No numeric column to chart/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
+  it("says so when a dashboard report was incomplete, when more rows exist than are drawn, and refuses to chart mixed currencies", async () => {
+    api.getSavedReports.mockResolvedValue([{ id: "r1", name: "Pipeline", section: "pipeline", filters: {}, shared: true, ownerEmail: "a@a.com" }]);
+    api.getCrmDashboards.mockResolvedValue([{ id: "d1", name: "Monday", shared: true, ownerEmail: "a@a.com", widgets: [{ reportId: "r1", view: "BAR", title: "x" }] }]);
+    const many = Array.from({ length: 15 }, (_, i) => ["Row" + i, String(i + 1)]);
+    api.runCrmDashboard.mockResolvedValue({ id: "d1", name: "Monday", widgets: [
+      { title: "Many", view: "BAR", available: true, partial: true, columns: ["Name", "Deals"], rows: many, rowCount: 15 },
+      { title: "Money", view: "BAR", available: true, columns: ["Name", "Value", "Currency"], rows: [["A", "10", "USD"], ["B", "20", "INR"]], rowCount: 2 }] });
+    app("/crm/reports");
+    fireEvent.click(await screen.findByRole("button", { name: "Monday" }));
+    expect(await screen.findByText(/Only the first 12 of 15 rows are drawn/)).toBeInTheDocument();
+    expect(screen.getByText(/couldn't read every record/)).toBeInTheDocument();
+    expect(screen.getByText(/more than one currency/)).toBeInTheDocument();
+  });
   it("only the owner can delete a saved report, and opening one runs it", async () => {
     api.getSavedReports.mockResolvedValue([{ id: "r1", name: "Mine", section: "forecast", filters: { owner: "x@a.com" }, shared: false, ownerEmail: "a@a.com" }, { id: "r2", name: "Theirs", section: "pipeline", filters: {}, shared: true, ownerEmail: "o@a.com" }]);
     api.runSavedReport.mockResolvedValue({ section: "forecast", columns: ["Month"], rows: [["Jan"]], partial: false, notes: [] });

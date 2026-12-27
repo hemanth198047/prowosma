@@ -35,6 +35,11 @@ public class CrmAutomation {
 
     public CrmAutomation(CrmStore store, CrmAudit audit, TeamMemberRepository members) { this.store = store; this.audit = audit; this.members = members; }
 
+    private CrmContext membership;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembership(CrmContext c) { this.membership = c; }
+    /** A workspace member: a team-member row, or the workspace owner (who needs no row). */
+    private boolean isMember(String org, String email) { return membership != null ? membership.isMember(org, email) : !members.findAllByEmailAndOrganizationId(email, org).isEmpty(); }
+
     /** Optional: when present, every event that can trigger a rule is also offered to the workspace's webhooks. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setWebhooks(CrmWebhooks webhooks) { this.webhooks = webhooks; }
@@ -87,7 +92,7 @@ public class CrmAutomation {
         // an action must make sense for the thing the event is about
         if (r.getEvent() != null && r.getEvent().startsWith("TICKET") && r.getActions() != null) for (CrmAutomationRule.Act a : r.getActions()) if ("CREATE_FOLLOW_UP".equals(a.getType())) problems.add("A follow-up is attached to a company, lead or deal, so it can't be created from a ticket event.");
         if (r.getActions() != null) for (CrmAutomationRule.Act a : r.getActions()) if ("REQUEST_APPROVAL".equals(a.getType()) && a.getParams() != null)
-            for (String e : RuleEngine.approvers(a.getParams().get("approvers"))) if (members.findAllByEmailAndOrganizationId(e, ctx.org()).isEmpty()) problems.add(e + " isn't a member of this workspace.");
+            for (String e : RuleEngine.approvers(a.getParams().get("approvers"))) if (!isMember(ctx.org(), e)) problems.add(e + " isn't a member of this workspace.");
         if (!problems.isEmpty()) throw CrmException.invalid(String.join(" ", problems));
         r.setName(r.getName().trim());
     }
@@ -250,7 +255,7 @@ public class CrmAutomation {
                 Class<? extends CrmBase> cls = TARGET.get(recordType);
                 String owner = CrmNormalize.email(p.get("ownerEmail"));
                 if (cls == null) throw CrmException.invalid("Can't assign a " + recordType.toLowerCase(Locale.ROOT) + ".");
-                if (members.findAllByEmailAndOrganizationId(owner, ctx.org()).isEmpty()) throw CrmException.invalid(owner + " isn't a member of this workspace.");
+                if (!isMember(ctx.org(), owner)) throw CrmException.invalid(owner + " isn't a member of this workspace.");
                 if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(ctx.org())), new Update().set("ownerEmail", owner), cls).getMatchedCount() == 0) throw CrmException.notFound(recordType.toLowerCase(Locale.ROOT));
                 return "assigned to " + owner;
             }
@@ -274,7 +279,7 @@ public class CrmAutomation {
             case "SEND_EMAIL" -> {
                 // Only to people inside the workspace: a rule can't be used to mail customers or outsiders.
                 String to = "OWNER".equalsIgnoreCase(p.get("to").trim()) ? CrmNormalize.email(String.valueOf(facts.get("ownerEmail"))) : CrmNormalize.email(p.get("to"));
-                if (to == null || to.isBlank() || "null".equals(to) || members.findAllByEmailAndOrganizationId(to, ctx.org()).isEmpty()) throw CrmException.invalid("The e-mail recipient isn't a member of this workspace.");
+                if (to == null || to.isBlank() || "null".equals(to) || !isMember(ctx.org(), to)) throw CrmException.invalid("The e-mail recipient isn't a member of this workspace.");
                 if (mail == null) throw CrmException.invalid("E-mail isn't set up.");
                 String body = "<p>" + esc(p.getOrDefault("body", "")).replace("\n", "<br>") + "</p><p>Record: " + esc(recordType) + " " + esc(String.valueOf(facts.getOrDefault("name", facts.getOrDefault("subject", recordId)))) + "</p>";
                 if (!mail.sendHtmlEmailForWorkspace(ctx.org(), to, null, p.get("subject").trim(), body)) throw CrmException.invalid("The e-mail could not be sent.");

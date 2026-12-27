@@ -25,6 +25,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class BusinessOverviewPlusApiTest extends TwoWorkspaceTestBase {
     @Autowired ObjectMapper om;
     @Autowired BiJobs jobs;
+    @Autowired com.prowosma.backend.repository.WorkspaceConfigRepository configs;
+    @Autowired com.prowosma.backend.repository.AccessProfileRepository profiles;
     @MockitoBean EmailService email;
     static final String B = "/api/bi";
 
@@ -111,7 +113,10 @@ class BusinessOverviewPlusApiTest extends TwoWorkspaceTestBase {
         hire("Aa");
         MvcResult r = call(get(B + "/overview.pdf"), ownerToken(), workspaceId, null);
         assertThat(st(r)).isEqualTo(200); assertThat(r.getResponse().getContentType()).contains("application/pdf");
-        assertThat(new String(r.getResponse().getContentAsByteArray(), 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1)).isEqualTo("%PDF-");
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(r.getResponse().getContentAsByteArray())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertThat(text).contains("Business overview").contains("Headcount").contains("People employed at the end of the current month");
+        }
     }
 
     @Test void aBreachIsE_mailedOncePerStretchToTheOneWhoSetTheLimitAndHistoryIsRecordedWithoutAVisit() throws Exception {
@@ -121,10 +126,11 @@ class BusinessOverviewPlusApiTest extends TwoWorkspaceTestBase {
         verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(ownerEmail), isNull(), contains("Headcount"), contains("Headcount"));
         assertThat(mongoTemplate.count(new Query(), BiSnapshot.class)).as("history recorded by the job").isGreaterThan(0);
         assertThat(jobs.run(Instant.now())[0]).as("still breached: no second mail").isZero();
-        owner(put(B + "/thresholds"), "{\"metric\":\"hr.headcount\",\"op\":\"GT\",\"value\":5}", 200);
+        assertThat(mongoTemplate.findAll(BiThreshold.class).get(0).getBreachedSince()).as("marked").isNotNull();
+        mongoTemplate.remove(new Query().limit(1), "hr_employees");          // headcount falls to 2, so the limit is no longer passed; the limit itself is untouched
         jobs.run(Instant.now());
-        assertThat(mongoTemplate.findAll(BiThreshold.class).get(0).getBreachedSince()).as("cleared when it stops").isNull();
-        owner(put(B + "/thresholds"), "{\"metric\":\"hr.headcount\",\"op\":\"GT\",\"value\":1}", 200);
+        assertThat(mongoTemplate.findAll(BiThreshold.class).get(0).getBreachedSince()).as("cleared by the job when it stops").isNull();
+        hire("Dd");
         assertThat(jobs.run(Instant.now())[0]).as("a new stretch of breach").isEqualTo(1);
         verify(email, times(2)).sendHtmlEmailForWorkspace(anyString(), anyString(), any(), anyString(), anyString());
     }
@@ -136,6 +142,43 @@ class BusinessOverviewPlusApiTest extends TwoWorkspaceTestBase {
         assertThat(jobs.run(Instant.now())[0]).isZero();
         when(email.sendHtmlEmailForWorkspace(anyString(), anyString(), any(), anyString(), anyString())).thenReturn(true);
         assertThat(jobs.run(Instant.now())[0]).isEqualTo(1);
+    }
+
+    @Test void anAlertWhoseEmailThrowsIsNotLost() throws Exception {
+        hire("Aa"); hire("Bb");
+        owner(put(B + "/thresholds"), "{\"metric\":\"hr.headcount\",\"op\":\"GT\",\"value\":1}", 200);
+        when(email.sendHtmlEmailForWorkspace(anyString(), anyString(), any(), anyString(), anyString())).thenThrow(new RuntimeException("smtp down"));
+        assertThat(jobs.run(Instant.now())[0]).isZero();
+        assertThat(mongoTemplate.findAll(BiThreshold.class).get(0).getBreachedSince()).as("not marked as told").isNull();
+        org.mockito.Mockito.reset(email);
+        when(email.sendHtmlEmailForWorkspace(anyString(), anyString(), any(), anyString(), anyString())).thenReturn(true);
+        assertThat(jobs.run(Instant.now())[0]).isEqualTo(1);
+    }
+
+    @Test void theMailAndPdfShowValuesAsTheScreenDoes() {
+        assertThat(BusinessOverview.display("money", new BigDecimal("12500.0000"))).isEqualTo("12,500.00");
+        assertThat(BusinessOverview.display("count", new BigDecimal("3.0000"))).isEqualTo("3");
+        assertThat(BusinessOverview.display("percent", new BigDecimal("12.50"))).isEqualTo("12.5%");
+        assertThat(BusinessOverview.display("bytes", BigDecimal.valueOf(5L * 1048576))).isEqualTo("5.0 MB");
+        assertThat(BusinessOverview.display("count", new BigDecimal("1E+3"))).as("no exponent").isEqualTo("1000");
+    }
+
+    @Test void aPersonUnderARestrictingAccessProfileGetsNoE_mailFromTheJob() throws Exception {
+        hire("Aa"); hire("Bb");
+        owner(put(B + "/thresholds"), "{\"metric\":\"hr.headcount\",\"op\":\"GT\",\"value\":1}", 200);
+        owner(put(B + "/subscription"), "{\"frequency\":\"DAILY\"}", 200);
+        com.prowosma.backend.model.AccessProfile p = new com.prowosma.backend.model.AccessProfile(); p.setOrganizationId(workspaceId); p.setName("Narrow"); p.setScope("ASSIGNED"); p = profiles.save(p);
+        com.prowosma.backend.model.WorkspaceConfig cfg = configs.findByWorkspaceId(workspaceId).orElseGet(() -> { com.prowosma.backend.model.WorkspaceConfig c = new com.prowosma.backend.model.WorkspaceConfig(); c.setWorkspaceId(workspaceId); return c; });
+        cfg.setAccessControlEnabled(true); configs.save(cfg);
+        // the owner is never restricted, so make the limit and the subscription belong to a member under a profile
+        mongoTemplate.updateMulti(new Query(), new org.springframework.data.mongodb.core.query.Update().set("setBy", "member-under-profile@test.com"), BiThreshold.class);
+        mongoTemplate.updateMulti(new Query(), new org.springframework.data.mongodb.core.query.Update().set("email", "member-under-profile@test.com"), BiSubscription.class);
+        com.prowosma.backend.model.TeamMember t = new com.prowosma.backend.model.TeamMember(); t.setName("N"); t.setEmail("member-under-profile@test.com"); t.setRole("ADMIN"); t.setOrganizationId(workspaceId); t.setAccessProfileId(p.getId()); teamMemberRepository.save(t);
+        try {
+            int[] r = jobs.run(Instant.now());
+            assertThat(r[0]).isZero(); assertThat(r[1]).isZero();
+            verify(email, never()).sendHtmlEmailForWorkspace(anyString(), eq("member-under-profile@test.com"), any(), anyString(), anyString());
+        } finally { cfg.setAccessControlEnabled(false); configs.save(cfg); }
     }
 
     @Test void aSubscriberGetsTheirOwnOverviewOnScheduleAndNobodyElseDoes() throws Exception {

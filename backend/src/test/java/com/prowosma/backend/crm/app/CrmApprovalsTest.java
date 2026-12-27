@@ -246,4 +246,16 @@ class CrmApprovalsTest extends ProwosmaTestBase {
         assertThatThrownBy(() -> approvals.linkDecide(tok, "APPROVE", null)).isInstanceOf(CrmException.class);
         assertThat(only().getStatus()).isEqualTo("PENDING"); assertThat(only().getCurrentStep()).isZero();
     }
+
+    @Test void theWorkspaceOwnerNeedsNoMemberRowToHaveALinkOrBeChosenAsCover() {
+        teamMemberRepository.deleteAll(teamMemberRepository.findAllByEmailAndOrganizationId(ownerEmail, workspaceId));
+        rule(ownerEmail);
+        CrmLead l = lead(); automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        String tok = lastLinkTokenTo(ownerEmail);
+        assertThat(tok).isNotBlank();
+        assertThat(approvals.linkView(tok).get("approver")).isEqualTo(ownerEmail);
+        String today = java.time.LocalDate.now().toString(), later = java.time.LocalDate.now().plusDays(5).toString();
+        assertThat(approvals.setCover(a1, Map.of("coverEmail", ownerEmail, "from", today, "to", later)).get("coverEmail")).isEqualTo(ownerEmail);
+        assertThat(approvals.linkDecide(tok, "APPROVE", null).get("status")).isEqualTo("APPROVED");
+    }
 }

@@ -106,7 +106,7 @@ public class BiDashboards {
             else {
                 m.put("available", true); m.put("title", w.get("title") != null ? w.get("title") : r.get("label")); m.put("value", r.get("value")); m.put("unit", r.get("unit")); m.put("definition", r.get("definition"));
                 if (r.containsKey("threshold")) { m.put("threshold", r.get("threshold")); m.put("breached", r.get("breached")); }
-                if ("TREND".equals(w.get("view"))) m.put("history", overview.history(email, w.get("metric")));
+                if ("TREND".equals(w.get("view"))) m.put("history", overview.recorded(c.org(), w.get("metric")));   // visibility was already worked out above
             }
             out.add(m);
         }

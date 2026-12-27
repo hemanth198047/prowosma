@@ -21,6 +21,11 @@ public class CrmTerritories {
 
     public CrmTerritories(CrmStore store, CrmAudit audit, TeamMemberRepository members) { this.store = store; this.audit = audit; this.members = members; }
 
+    private CrmContext membership;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembership(CrmContext c) { this.membership = c; }
+    /** A workspace member: a team-member row, or the workspace owner (who needs no row). */
+    private boolean isMember(String org, String email) { return membership != null ? membership.isMember(org, email) : !members.findAllByEmailAndOrganizationId(email, org).isEmpty(); }
+
     public List<CrmTerritory> list(CrmContext.Ctx ctx) {
         ctx.require(CrmObject.SETTINGS, CrmAction.CONFIGURE);
         return store.mongo().find(new Query(Criteria.where("organizationId").is(ctx.org()).and("archived").is(false)).with(Sort.by("priority", "name")).limit(200), CrmTerritory.class);
@@ -31,7 +36,7 @@ public class CrmTerritories {
         List<String> p = TerritoryRules.problems(t.getName(), t.getPriority(), t.getOwners());
         if (!p.isEmpty()) throw CrmException.invalid(String.join(" ", p));
         t.setName(t.getName().trim());
-        for (String o : t.getOwners()) if (members.findAllByEmailAndOrganizationId(o, ctx.org()).isEmpty()) throw CrmException.invalid(o + " isn't a member of this workspace.");
+        for (String o : t.getOwners()) if (!isMember(ctx.org(), o)) throw CrmException.invalid(o + " isn't a member of this workspace.");
         t.setCountries(clean(t.getCountries())); t.setIndustries(clean(t.getIndustries()));
     }
     private static List<String> clean(List<String> l) { return l == null ? new ArrayList<>() : new ArrayList<>(new LinkedHashSet<>(l.stream().filter(s -> s != null && !s.isBlank()).map(String::trim).toList())); }

@@ -22,13 +22,18 @@ public class CrmQuotas {
 
     public CrmQuotas(CrmStore store, CrmAudit audit, TeamMemberRepository members) { this.store = store; this.audit = audit; this.members = members; }
 
+    private CrmContext membership;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembership(CrmContext c) { this.membership = c; }
+    /** A workspace member: a team-member row, or the workspace owner (who needs no row). */
+    private boolean isMember(String org, String email) { return membership != null ? membership.isMember(org, email) : !members.findAllByEmailAndOrganizationId(email, org).isEmpty(); }
+
     /** Creates or replaces the target for the same period, person and currency. */
     public CrmQuota set(CrmContext.Ctx ctx, Map<String, Object> body) {
         ctx.require(CrmObject.FORECAST, CrmAction.UPDATE);
         CrmQuota q = store.create(CrmQuota.class, body, FIELDS);
         if (QuotaMath.range(q.getPeriod()).isEmpty()) throw CrmException.invalid("The period is a month like 2027-03 or a quarter like 2027-Q1.");
         String subject = q.getSubject() == null ? "team" : q.getSubject().trim().toLowerCase(Locale.ROOT);
-        if (!"team".equals(subject) && members.findAllByEmailAndOrganizationId(subject, ctx.org()).isEmpty()) throw CrmException.invalid(subject + " isn't a member of this workspace.");
+        if (!"team".equals(subject) && !isMember(ctx.org(), subject)) throw CrmException.invalid(subject + " isn't a member of this workspace.");
         q.setSubject(subject);
         String cur = q.getCurrency() == null ? "INR" : q.getCurrency().trim().toUpperCase(Locale.ROOT);
         if (!CrmMoney.validCurrency(cur)) throw CrmException.invalid("\"" + cur + "\" isn't a currency code.");

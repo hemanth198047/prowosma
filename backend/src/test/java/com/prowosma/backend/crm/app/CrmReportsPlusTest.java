@@ -24,6 +24,8 @@ import static org.mockito.Mockito.*;
 class CrmReportsPlusTest extends ProwosmaTestBase {
     @Autowired CrmSavedReports reports;
     @Autowired CrmDashboards dashboards;
+    @Autowired com.prowosma.backend.repository.WorkspaceConfigRepository configs;
+    @Autowired com.prowosma.backend.repository.AccessProfileRepository profiles;
     @MockitoBean EmailService email;
     CrmContext.Ctx admin, other, reader;
 
@@ -89,8 +91,11 @@ class CrmReportsPlusTest extends ProwosmaTestBase {
         @SuppressWarnings("unchecked") List<Map<String, Object>> ws = (List<Map<String, Object>>) run.get("widgets");
         assertThat(ws).hasSize(2); assertThat(ws.get(0).get("title")).isEqualTo("Pipeline"); assertThat(ws.get(0).get("available")).isEqualTo(true); assertThat(ws.get(0).get("columns")).isNotNull();
         // a viewer who may not read a report's data sees it as unavailable, not as an empty table
-        @SuppressWarnings("unchecked") List<Map<String, Object>> rws = (List<Map<String, Object>>) dashboards.run(new CrmContext.Ctx(workspaceId, "ro@a.com", CrmRole.READ_ONLY), d.getId()).get("widgets");
-        assertThat(rws).allSatisfy(w -> assertThat(w.containsKey("available")).isTrue());
+        CrmDashboard d2 = dashboards.create(admin, Map.of("name", "Both", "shared", true, "widgets", List.of(Map.of("reportId", b.getId(), "view", "TABLE"), Map.of("reportId", a.getId(), "view", "TABLE"))));
+        @SuppressWarnings("unchecked") List<Map<String, Object>> rws = (List<Map<String, Object>>) dashboards.run(new CrmContext.Ctx(workspaceId, "rep@a.com", CrmRole.SALES_REP), d2.getId()).get("widgets");
+        assertThat(rws.get(0).get("available")).as("a rep can read the pipeline").isEqualTo(true);
+        assertThat(rws.get(1).get("available")).as("a rep cannot read tickets").isEqualTo(false);
+        assertThat(rws.get(1)).doesNotContainKeys("columns", "rows");
     }
 
     @Test void dashboardRulesAreEnforced() {
@@ -109,5 +114,47 @@ class CrmReportsPlusTest extends ProwosmaTestBase {
         dashboards.remove(admin, shared.getId());
         assertThat(dashboards.list(admin)).extracting(CrmDashboard::getName).containsExactly("Mine");
         assertThat(dashboards.run(admin, priv.getId()).get("widgets")).isNotNull();
+    }
+
+    private CrmSavedReport byOther(Map<String, Object> extra) { Map<String, Object> b = new java.util.LinkedHashMap<>(Map.of("name", "Pipeline", "section", "pipeline", "schedule", "DAILY")); b.putAll(extra); return reports.create(other, b); }
+
+    @Test void theWorkspaceOwnerCanBeARecipientWithoutAMemberRow() {
+        teamMemberRepository.deleteAll(teamMemberRepository.findAllByEmailAndOrganizationId(ownerEmail, workspaceId));
+        CrmSavedReport r = byOther(Map.of("recipients", List.of(ownerEmail)));
+        assertThat(r.getRecipients()).containsExactly(ownerEmail);
+        reports.deliverDue(Instant.now());
+        verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(ownerEmail), isNull(), anyString(), anyString());
+    }
+
+    @Test void ifTheOwnerHasLeftNothingGoesToAnyone() {
+        byOther(Map.of("recipients", List.of(ownerEmail)));
+        teamMemberRepository.deleteAll(teamMemberRepository.findAllByEmailAndOrganizationId("second@test.com", workspaceId));
+        assertThat(reports.deliverDue(Instant.now())).isZero();
+        verifyNoInteractions(email);
+    }
+
+    @Test void aFailedSendToOnePersonIsRetriedForThatPersonOnly() {
+        byOther(Map.of("recipients", List.of(ownerEmail)));
+        when(email.sendHtmlEmailForWorkspace(anyString(), eq("second@test.com"), any(), anyString(), anyString())).thenReturn(false);
+        assertThat(reports.deliverDue(Instant.now())).as("not finished").isZero();
+        verify(email, times(1)).sendHtmlEmailForWorkspace(anyString(), eq(ownerEmail), any(), anyString(), anyString());
+        when(email.sendHtmlEmailForWorkspace(anyString(), eq("second@test.com"), any(), anyString(), anyString())).thenReturn(true);
+        assertThat(reports.deliverDue(Instant.now())).isEqualTo(1);
+        verify(email, times(1)).sendHtmlEmailForWorkspace(anyString(), eq(ownerEmail), any(), anyString(), anyString());   // not sent a second time
+        verify(email, times(2)).sendHtmlEmailForWorkspace(anyString(), eq("second@test.com"), any(), anyString(), anyString());
+    }
+
+    @Test void aPersonUnderARestrictingAccessProfileGetsNothingFromTheJob() {
+        com.prowosma.backend.model.AccessProfile p = new com.prowosma.backend.model.AccessProfile(); p.setOrganizationId(workspaceId); p.setName("Narrow"); p.setScope("ASSIGNED"); p = profiles.save(p);
+        com.prowosma.backend.model.WorkspaceConfig cfg = configs.findByWorkspaceId(workspaceId).orElseGet(() -> { com.prowosma.backend.model.WorkspaceConfig c = new com.prowosma.backend.model.WorkspaceConfig(); c.setWorkspaceId(workspaceId); return c; });
+        cfg.setAccessControlEnabled(true); configs.save(cfg);
+        var m = teamMemberRepository.findAllByEmailAndOrganizationId("second@test.com", workspaceId).get(0); m.setAccessProfileId(p.getId()); teamMemberRepository.save(m);
+        try {
+            CrmSavedReport r = reports.create(admin, new java.util.LinkedHashMap<>(Map.of("name", "P", "section", "pipeline", "schedule", "DAILY", "recipients", List.of("second@test.com"))));
+            reports.deliverDue(Instant.now());
+            verify(email).sendHtmlEmailForWorkspace(eq(workspaceId), eq(ownerEmail), isNull(), anyString(), anyString());
+            verify(email, never()).sendHtmlEmailForWorkspace(anyString(), eq("second@test.com"), any(), anyString(), anyString());
+            assertThat(r.getId()).isNotNull();
+        } finally { cfg.setAccessControlEnabled(false); configs.save(cfg); }
     }
 }

@@ -4,7 +4,11 @@ import { BarChart } from "../../components/MiniCharts";
 import { apiErrorMessage } from "../../utils/apiError";
 
 /** The label column and the first column that is all numbers, for a bar view. Nothing is drawn when no column is numeric. */
+const MAX_BARS = 12;
 function barData(columns, rows) {
+  const cur = columns.findIndex((c) => /^currency$/i.test(c));
+  if (cur >= 0 && new Set(rows.map((r) => r[cur])).size > 1) return { mixed: true };
+  if (rows.length > MAX_BARS) return { tooMany: true, shown: Math.min(rows.length, MAX_BARS), ...barData(columns, rows.slice(0, MAX_BARS)) };
   const numeric = columns.findIndex((_, j) => j > 0 && rows.length > 0 && rows.every((r) => r[j] !== "" && Number.isFinite(Number(String(r[j]).replace(/,/g, "")))));
   if (numeric < 0) return null;
   return { labels: rows.map((r) => r[0]), values: rows.map((r) => Number(String(r[numeric]).replace(/,/g, ""))), name: columns[numeric] };
@@ -65,9 +69,10 @@ export default function CrmDashboards({ email }) {
             return (
               <section key={i} aria-label={w.title}>
                 <h4>{w.title}</h4>
-                {!w.available ? <p className="crm-muted">{w.reason}</p> : w.rows.length === 0 ? <p className="crm-muted">Nothing matches.</p> : w.view === "BAR" ? (bar ? <BarChart labels={bar.labels} values={bar.values} label={bar.name} /> : <p className="crm-muted">No numeric column to chart; showing the table instead.</p>) : null}
-                {w.available && w.rows.length > 0 && (w.view === "TABLE" || !bar) && (
+                {!w.available ? <p className="crm-muted">{w.reason}</p> : w.rows.length === 0 ? <p className="crm-muted">Nothing matches.</p> : w.view === "BAR" ? (bar && bar.mixed ? <p className="crm-muted">These rows are in more than one currency, so they aren't charted. The table is shown instead.</p> : bar && bar.labels ? <><BarChart labels={bar.labels} values={bar.values} label={bar.name} />{bar.tooMany && <p className="crm-muted">Only the first {bar.shown} of {w.rows.length} rows are drawn. The table below has the rest.</p>}</> : <p className="crm-muted">No numeric column to chart; showing the table instead.</p>) : null}
+                {w.available && w.rows.length > 0 && (w.view === "TABLE" || !bar || bar.mixed || !bar.labels || bar.tooMany) && (
                   <table className="crm-table"><thead><tr>{w.columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{w.rows.slice(0, 50).map((r, k) => <tr key={k}>{r.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody></table>)}
+                {w.available && w.partial && <p className="crm-muted" role="note">This report couldn't read every record, so the figures may be incomplete.</p>}
                 {w.available && w.rowCount > Math.min(w.rows.length, 50) && <p className="crm-muted">Showing the first {Math.min(w.rows.length, 50)} of {w.rowCount} rows.</p>}
               </section>);
           })}
