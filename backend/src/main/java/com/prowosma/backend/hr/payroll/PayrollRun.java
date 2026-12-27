@@ -11,13 +11,21 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One payroll run per workspace and month. Id: org:payroll:YYYY-MM. */
+/** One payroll run per calendar and pay period. Id: org:payroll:YYYY-MM on the default calendar, org:payroll:code:periodStart on any other. */
 @Data
 @Document("pay_runs")
 public class PayrollRun {
     @Id private String id;
     private String organizationId;
     private String month;
+    /** Null on the workspace default calendar (and on every run made before calendars existed). */
+    private String calendarId;
+    private String calendarName;
+    /** First and last day of the pay period; null on runs made before calendars existed (the whole of month). */
+    private String periodStart;
+    private String periodEnd;
+    /** False on a weekly or fortnightly run that is not the last of its month; null or true otherwise. Month-based inputs are taken only in a closing run. */
+    private Boolean closing;
     /** DRAFT, CALCULATING, CALCULATED, APPROVED or POSTED. */
     private String status = "DRAFT";
     private String currency;

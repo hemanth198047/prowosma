@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One employee's pay for one month. Written by a calculation, replaced by a recalculation, never edited after approval. Id: org:YYYY-MM:employee. */
+/** One employee's pay for one month. Written by a calculation, replaced by a recalculation, never edited after approval. Id: org:YYYY-MM:employee on the default calendar, org:code:periodStart:employee on any other. daysInMonth is the number of days in the pay period. */
 @Data
 @Document("pay_slips")
 public class Payslip {
@@ -19,6 +19,9 @@ public class Payslip {
     private String organizationId;
     private String runId;
     private String month;
+    private String calendarId;
+    private String periodStart;
+    private String periodEnd;
     private String employeeId;
     private String employeeNumber;
     private String employeeName;

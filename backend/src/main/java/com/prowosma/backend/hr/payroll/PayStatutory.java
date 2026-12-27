@@ -111,14 +111,15 @@ class PayStatutory {
                 YearMonth joined = YearMonth.parse(e.getJoinDate().substring(0, 7));
                 YearMonth first = joined.isAfter(fyStart) ? joined : fyStart;
                 Map<String, Payslip> priorByMonth = new HashMap<>();
-                for (Payslip q : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(first.toString()).lt(ym.toString())), Payslip.class)) priorByMonth.put(q.getMonth(), q);
+                Set<String> manySlips = new HashSet<>();      // a month paid in several weekly or fortnightly slips can't stand for one month of tax: treated as a gap
+                for (Payslip q : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(first.toString()).lt(ym.toString())), Payslip.class)) if (priorByMonth.put(q.getMonth(), q) != null) manySlips.add(q.getMonth());
                 Set<String> runIds = new HashSet<>(); for (Payslip q : priorByMonth.values()) runIds.add(q.getRunId());
                 Set<String> final_ = new HashSet<>(); if (!runIds.isEmpty()) for (PayrollRun r : mongo.find(Query.query(Criteria.where("_id").in(runIds).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) final_.add(r.getId());
                 BigDecimal priorGross = BigDecimal.ZERO, priorTds = BigDecimal.ZERO;
                 List<String> gaps = new ArrayList<>();
                 for (YearMonth m = first; m.isBefore(ym); m = m.plusMonths(1)) {
                     Payslip q = priorByMonth.get(m.toString());
-                    if (q == null || !final_.contains(q.getRunId()) || q.getTaxableGross() == null) { gaps.add(m.toString()); continue; }
+                    if (q == null || manySlips.contains(m.toString()) || !final_.contains(q.getRunId()) || q.getTaxableGross() == null) { gaps.add(m.toString()); continue; }
                     priorGross = priorGross.add(q.getTaxableGross()); priorTds = priorTds.add(q.getTdsAmount() == null ? BigDecimal.ZERO : q.getTdsAmount());
                 }
                 if (!gaps.isEmpty()) throw HrException.conflict("TDS_HISTORY_INCOMPLETE", "Income tax needs every earlier month of the tax year for " + who + " from an approved run with statutory figures, but these are missing: " + String.join(", ", gaps) + ". Approve those runs (recalculated with statutory payroll on), or switch income tax on from April.").with("months", gaps);

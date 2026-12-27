@@ -27,7 +27,9 @@ public class HrAttendanceLopService {
     private final HrAttendanceService att;
     private final HrLeave leave;
 
-    public HrAttendanceLopService(MongoTemplate mongo, HrAttendanceService att, HrLeave leave) { this.mongo = mongo; this.att = att; this.leave = leave; }
+    private final com.prowosma.backend.hr.payroll.PayCalendars calendars;
+
+    public HrAttendanceLopService(MongoTemplate mongo, HrAttendanceService att, HrLeave leave, com.prowosma.backend.hr.payroll.PayCalendars calendars) { this.mongo = mongo; this.att = att; this.leave = leave; this.calendars = calendars; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
@@ -122,7 +124,7 @@ public class HrAttendanceLopService {
         if (days.signum() < 0 || days.compareTo(BigDecimal.valueOf(m.lengthOfMonth())) > 0 || days.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() > 0) throw HrException.invalid("INVALID_DAYS", "Unpaid days are in steps of half a day, from 0 to the days in the month.");
         String reason = b.get("reason") == null ? "" : String.valueOf(b.get("reason")).trim();
         if (days.signum() > 0 && (reason.isEmpty() || reason.length() > 300)) throw HrException.invalid("INVALID_REASON", "Say why, in at most 300 characters.");
-        if (locked(c.org(), m)) throw HrException.conflict("PAYROLL_APPROVED", "Payroll for " + m + " or a later month is approved, so unpaid days can't change.");
+        if (calendars.monthOrLaterClosed(c.org(), e.getId(), m)) throw HrException.conflict("PAYROLL_APPROVED", "Payroll for " + m + " or a later month is approved, so unpaid days can't change.");
         String id = c.org() + ":" + e.getId() + ":" + m;
         // a zero is kept (not deleted) so payroll can tell that a calculated run predates the change
         HrAttendanceLop l = new HrAttendanceLop();

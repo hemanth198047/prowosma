@@ -356,6 +356,11 @@ public class HrController {
     @PostMapping("/payroll/pay-changes/batches/{batchId}/approve") public Map<String, Object> payChangeBatchApprove(Authentication a, @PathVariable String batchId) { return payChanges.approveBatch(ctx(a), batchId); }
     @PostMapping("/payroll/pay-changes/batches/{batchId}/reject") public Map<String, Object> payChangeBatchReject(Authentication a, @PathVariable String batchId, @RequestBody Map<String, Object> b) { return payChanges.rejectBatch(ctx(a), batchId, b.get("reason") == null ? null : String.valueOf(b.get("reason"))); }
     @PostMapping("/payroll/pay-changes/{id}/withdraw") public Map<String, Object> payChangeWithdraw(Authentication a, @PathVariable String id) { return payChanges.withdraw(ctx(a), id); }
+    @GetMapping("/payroll/calendars") public List<Map<String, Object>> payCalendars(Authentication a) { return pay.calendarList(ctx(a)); }
+    @PostMapping("/payroll/calendars") public ResponseEntity<Map<String, Object>> addPayCalendar(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.createCalendar(ctx(a), b)); }
+    @PutMapping("/payroll/calendars/{id}") public Map<String, Object> savePayCalendar(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.saveCalendar(ctx(a), id, b); }
+    @GetMapping("/payroll/calendar-members") public List<Map<String, Object>> payCalendarMembers(Authentication a) { return pay.calendarMembers(ctx(a)); }
+    @PutMapping("/payroll/employees/{id}/calendar") public Map<String, Object> assignPayCalendar(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.assignCalendar(ctx(a), id, b); }
     @GetMapping("/payroll/runs") public List<Map<String, Object>> payRuns(Authentication a) { return pay.runs(ctx(a)); }
     @GetMapping("/payroll/runs/{month}") public Map<String, Object> payRun(Authentication a, @PathVariable String month) { return pay.run(ctx(a), month); }
     @PostMapping("/payroll/runs/{month}/calculate") public Map<String, Object> calculatePay(Authentication a, @PathVariable String month) { return pay.calculate(ctx(a), month); }
