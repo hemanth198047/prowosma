@@ -356,3 +356,11 @@ AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now 
 - Outstanding defects: KI-108 (intermittent RecordMeetingPanel test), KI-109, KI-111, KI-113 to KI-121.
 - Decisions waiting for the user: (a) invoice workspace-check hotfix to main yes/no (NOT on main; main stays 2ed4904a); (b) accountant's view for KI-116/KI-117; (c) bank's official file spec for NEFT/ACH/SEPA; (d) official rules for gratuity, settlement tax, statutory arrears; also CRM-026 approval design and I18N-010 native review.
 - Immediate next task: pick the next row from the user's list that needs no outside input, read its requirement section first.
+
+## Checkpoint 2026-12-27 (BI-010, CRM-020, FLW-010, AUT-010)
+- Phase: extensions in the agreed order. Last feature IDs: BI-010, CRM-020 (closed IMPLEMENTED_UNVERIFIED), FLW-010, AUT-010 (both still PARTIAL). Next: PRC-001, then INV-001.
+- Files: util/TablePdf, crm/app/CrmDashboards + CrmSavedReports + CrmContext.isMember, bi/BiJobs + BiDashboards + BusinessOverview, flow/FlowLinks + FlowService, service/AutomationService + AutomationRetryJob + AutomationEvents, Goal/Sprint/ProjectService (events); frontend BiDashboards, CrmDashboards, MiniCharts, WorkflowsPage, Automations.
+- Database: new collection automation_retries; new fields on automations (retryMax, retryDelayMinutes, lastFailureMailAt); workflow instances gain refs and per-stage evidence; crm saved reports gain recipients; bi dashboards/subscriptions.
+- Tests: see TEST_STATUS 'final 2'. Backend 2,099 pass, frontend 1,897 pass.
+- Defects: KI-122, KI-123 fixed; earlier open list unchanged (KI-108, KI-109, KI-111, KI-113 to KI-121).
+- Decisions waiting on the user: invoice hotfix to main; accountant view of KI-116/KI-117; bank file specs; statutory rules for gratuity/settlement/arrears; AI-actions approval design; native-language review. No PR to main until all features are done.

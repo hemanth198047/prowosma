@@ -135,3 +135,9 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Declining balance: each month takes yearly rate/12 of what is still on the books, but never less than straight line over the months left, so the asset ends exactly at cost less salvage with no lump. Months are rounded to 2 decimals as charged; register and posting use the same running figure (AssetService.cumulativeFor).
 - Terminal order lookup is a text box (a keyboard-style scanner types into it); no camera scanning and no scanner hardware was tried.
 - Plan lines name ledger account codes (revenue lines read income accounts, expense and hiring lines read expense accounts, capex refused, an account on one line only). Per-line actuals are a comparison report (POST /plans/{id}/scenarios/{name}/line-actuals); they are not written into the rolling forecast.
+
+## 2026-12-27 (BI-010, CRM-020, FLW-010, AUT-010)
+- Workspace membership is the owner (Workspace.ownerEmail) or a team-member row; CrmContext.isMember is the one check, used by approvals, report recipients, automation rules, quotas and territories. Earlier code that only looked for a row rejected the owner.
+- Scheduled jobs cannot judge access profiles in a request, so people under a restricting profile are skipped (report recipients, overview subscribers, limit alerts).
+- Workflow step proofs are read-only reads of other modules, shown only to people who may read that module; a linked step is refused without its record unless a manager overrides with a reason. A process with nothing linked ticks by hand as before. Contract signing is not checked (the result says so).
+- Automation retries resume at the failed action, never repeat earlier ones, and drop if the rule is switched off. Failure e-mail goes to the rule's creator only, at most once an hour per rule.

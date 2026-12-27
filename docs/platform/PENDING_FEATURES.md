@@ -77,3 +77,10 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 
 ## Closed 2026-12-27 (status IMPLEMENTED_UNVERIFIED; see MASTER_FEATURE_INVENTORY.json for exact limits)
 Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-020, ACC-011, ACC-012, PAY-008, REC-001, INV-001, PRC-001, DOC-010, AUT-010, BI-010, AI-010, PRF-010, LMS-010, EXP-010, FRM-010, BRD-010, LCD-010, CMD-010, FLW-010, UI-010, MOB-010, PERF-010. Closed this session: PAY-003. Extended but not closed (limitations in the inventory): CRM-015, CRM-017, AST-010, MFG-010, PLN-010.
+
+## Still partial after 2026-12-27 final 2
+- CRM-020: closed as IMPLEMENTED_UNVERIFIED (not built: drag-and-drop layout, other chart types, attachments, outside recipients).
+- BI-010: pivots, other chart types, drill-down, drag-and-drop, sharing with named people, forecasting beyond a straight line.
+- FLW-010: only the steps listed in the inventory are proven by modules; resignation, clearance, training, attendance, assets, timesheets and the other six processes are still ticked by hand.
+- AUT-010: parallel branches, loops, delays, outbound HTTP, sub-workflows, canvas, more trigger events, failure e-mails to others.
+- Next in the agreed order: PRC-001 and INV-001 (accounting-facing).

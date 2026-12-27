@@ -184,3 +184,8 @@ Weekly and fortnightly runs are refused while statutory deductions are on; arrea
 
 ## KI-121 PAY-003 leaver bug fixed after it was pushed (2026-12-27)
 Branch commit 7ddd78b3 let someone who left before a month and still had a pending instalment or an open benefit enrolment into that month's run (negative slip blocking everyone, or an empty slip every month). Fixed: after leaving, only settlement items are still paid; instalments and benefits count only from the month they leave. Test added.
+
+## KI-122 CRM-017 approval link and cover rejected the workspace owner (fixed 2026-12-27)
+Pushed code treated only a team-member row as membership, so an owner without a row was refused as approver cover and the e-mailed link died. Same check in automation rules, quotas and territories. Fixed with CrmContext.isMember; tests added.
+## KI-123 Automation run logs were not saved (fixed 2026-12-27)
+AutomationService.trigger changed the log and fail count in memory without saving after the run. Now saved.

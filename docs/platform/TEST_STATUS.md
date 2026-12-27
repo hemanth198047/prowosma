@@ -236,3 +236,8 @@ AssetDecliningBalanceTest 3 (new), AssetDepreciationApiTest 3 (1 new), PlanningL
 
 ## 2026-12-27 final (commit 06a80ceb: PAY-003 fix, CRM-015, CRM-017, AST-010, MFG-010, PLN-010)
 Full backend: 241 classes / 2,060 tests / 0 failures / 2 skipped (pre-existing). Full frontend: 199 files / 1,880 tests / 0 failures. vite build OK. This is the first full run that includes CRM-017. Not run: browser, real MongoDB, live Stripe, load, security; no new screen viewed on a display.
+
+## 2026-12-27 final 2 (BI-010, CRM-020, FLW-010, AUT-010 extensions)
+Full backend on the final code: 246 classes / 2,099 tests / 0 failures / 2 skipped (pre-existing). Full frontend: 202 files / 1,897 tests / 0 failures. vite build OK.
+New tests: TablePdfTest 4, BusinessOverviewPlusApiTest 10, CrmReportsPlusTest 10, CrmApprovalsTest +1, FlowLinksApiTest 8 (records saved through the real HR/CRM entities), AutomationFailureAndTriggersTest 6; frontend Workflows.test 4, AutomationRetrySettings 1, CrmMore +1, BusinessOverviewPlus 4.
+Not run: browser, real MongoDB, live Stripe, load or security test. E-mail is mocked in every test. No new screen was viewed on a display.
