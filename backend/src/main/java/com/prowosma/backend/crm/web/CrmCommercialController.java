@@ -114,6 +114,8 @@ public class CrmCommercialController {
 
     // ── customer success plans and playbooks ──
     @GetMapping("/success/playbooks") public Map<String, List<Object[]>> playbooks(Authentication a) { return plans.playbooks(ctx(a)); }
+    @GetMapping("/success/survey-trigger") public Map<String, Object> surveyTrigger(Authentication a) { return plans.surveyTrigger(ctx(a)); }
+    @PutMapping("/success/survey-trigger") public Map<String, Object> saveSurveyTrigger(Authentication a, @RequestBody Map<String, Object> b) { return plans.saveSurveyTrigger(ctx(a), b); }
     @GetMapping("/success/custom-playbooks") public List<Map<String, Object>> customPlaybooks(Authentication a) { return plans.customPlaybooks(ctx(a)); }
     @PostMapping("/success/custom-playbooks") public ResponseEntity<Map<String, Object>> addPlaybook(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(plans.saveCustomPlaybook(ctx(a), null, b)); }
     @PutMapping("/success/custom-playbooks/{id}") public Map<String, Object> editPlaybook(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return plans.saveCustomPlaybook(ctx(a), id, b); }

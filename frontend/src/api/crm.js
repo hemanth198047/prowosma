@@ -204,5 +204,8 @@ export const mktRunJourney = (id) => client.post(`/crm/mkt/journeys/${id}/run`, 
 export const mktJourneyPeople = (id) => client.get(`/crm/mkt/journeys/${id}/people`).then(unwrap);
 export const getCustomPlaybooks = () => client.get("/crm/success/custom-playbooks").then(unwrap);
 export const saveCustomPlaybook = (id, body) => (id ? client.put(`/crm/success/custom-playbooks/${id}`, body) : client.post("/crm/success/custom-playbooks", body)).then(unwrap);
+export const getSuccessPlanReport = () => client.get("/crm/success/plan-report").then(unwrap);
+export const getSurveyTrigger = () => client.get("/crm/success/survey-trigger").then(unwrap);
+export const saveSurveyTrigger = (body) => client.put("/crm/success/survey-trigger", body).then(unwrap);
 export const deleteCustomPlaybook = (id) => client.delete(`/crm/success/custom-playbooks/${id}`);
 export const getPlanReport = () => client.get("/crm/success/plan-report").then(unwrap);

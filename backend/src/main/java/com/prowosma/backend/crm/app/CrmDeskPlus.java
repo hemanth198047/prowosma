@@ -29,6 +29,9 @@ public class CrmDeskPlus {
     private final CrmAudit audit;
     private final CrmServiceDesk desk;
 
+    private CrmSuccessPlans plans;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setPlans(@Lazy CrmSuccessPlans p) { this.plans = p; }
+
     public CrmDeskPlus(CrmStore store, CrmAudit audit, @Lazy CrmServiceDesk desk) { this.store = store; this.audit = audit; this.desk = desk; }
 
     private static String token() { byte[] b = new byte[32]; RANDOM.nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
@@ -265,6 +268,7 @@ public class CrmDeskPlus {
         if (nps >= 0) u.set("npsScore", nps);
         var r = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(t.getId()).and("csatScore").is(null)), u, CrmTicket.class);
         if (r.getModifiedCount() == 0) throw CrmException.conflict("ANSWERED", "Thank you, your answer was already recorded.");
+        if (plans != null) plans.onSurveyAnswer(t.getOrganizationId(), t.getCompanyId(), score, nps);
         return Map.of("thanks", true);
     }
 

@@ -6,7 +6,7 @@ import { apiErrorMessage } from "../../utils/apiError";
 
 const NAMES = { ONBOARDING: "Onboarding", RENEWAL: "Renewal", AT_RISK: "At risk" };
 
-/** Success plans of one company: start from a playbook or from nothing, tick steps off. A playbook is a starting checklist; nothing runs by itself. */
+/** Success plans of one company: start from a playbook or from nothing, tick steps off. A playbook is a starting checklist; a step can also run by itself (a planned follow-up or an e-mail to the owner) when it comes due. */
 export default function SuccessPlans({ company, can }) {
   const { show } = useToast();
   const [plans, setPlans] = useState(null);
@@ -48,7 +48,7 @@ export default function SuccessPlans({ company, can }) {
           <ul>
             {p.steps.map((s) => (
               <li key={s.id}>
-                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>
+                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>{s.auto && <small> · {s.autoRanAt ? "done by the system" : s.auto === "FOLLOW_UP" ? "the system will plan a follow-up" : "the system will e-mail the owner"}</small>}
                 {s.dueDate && <span className="crm-muted"> due {s.dueDate}</span>}{s.done && s.doneBy && <span className="crm-muted"> · {s.doneBy}</span>}
               </li>
             ))}
@@ -63,7 +63,7 @@ export default function SuccessPlans({ company, can }) {
           <button className="btn-primary" type="submit" disabled={!title && !playbook}>Create plan</button>
         </form>
       )}
-      {can("SETTINGS", "CONFIGURE") && <PlaybookEditor playbooks={custom} onChanged={load} />}
+      {can("SETTINGS", "CONFIGURE") && <PlaybookEditor playbooks={custom} onChanged={load} choices={books.map((b) => ({ key: b, name: NAMES[b] || custom.find((c) => `CUSTOM:${c.id}` === b)?.name || b }))} />}
     </section>
   );
 }

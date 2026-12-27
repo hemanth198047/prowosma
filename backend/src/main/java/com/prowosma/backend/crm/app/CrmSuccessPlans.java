@@ -1,7 +1,10 @@
 package com.prowosma.backend.crm.app;
 
 import com.prowosma.backend.crm.core.*;
+import com.prowosma.backend.crm.model.CrmActivity;
 import com.prowosma.backend.crm.model.CrmCompany;
+import java.time.Instant;
+import org.springframework.data.mongodb.core.query.Update;
 import com.prowosma.backend.crm.model.CrmSuccessPlan;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -25,12 +28,104 @@ public class CrmSuccessPlans {
         PLAYBOOKS.put("AT_RISK", List.of(new Object[]{"Call the main contact to hear the problem", 1}, new Object[]{"Agree a recovery plan with the customer", 7}, new Object[]{"Review progress with a manager", 21}));
     }
     private static final Set<String> FIELDS = Set.of("title", "goal", "targetDate", "status", "steps");
+    static final Set<String> AUTO = Set.of("FOLLOW_UP", "EMAIL_OWNER");
     private static final Set<String> STATUSES = Set.of("ACTIVE", "DONE", "CANCELLED");
 
     private final CrmStore store;
     private final CrmAudit audit;
 
     public CrmSuccessPlans(CrmStore store, CrmAudit audit) { this.store = store; this.audit = audit; }
+
+    private com.prowosma.backend.repository.TeamMemberRepository members;
+    private com.prowosma.backend.service.EmailService mail;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMail(com.prowosma.backend.service.EmailService m) { this.mail = m; }
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CrmSuccessPlans.class);
+
+    // ── steps that run by themselves ─────────────────────────────────────────
+    /** Every night: steps with an automatic action that have come due (and are not done) run once. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 20 4 * * *")
+    public void runDueNightly() {
+        try {
+            Set<String> orgs = new LinkedHashSet<>();
+            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
+            for (String org : orgs) { try { runDueSteps(org, LocalDate.now()); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
+        } catch (RuntimeException e) { log.warn("success plan steps could not run: {}", e.toString()); }
+    }
+
+    /** One workspace. Returns how many steps ran. A step claims itself first (conditional write), so it can never run twice. */
+    public int runDueSteps(String org, LocalDate today) {
+        int ran = 0;
+        List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null))).limit(500), CrmSuccessPlan.class);
+        for (CrmSuccessPlan p : plans) {
+            CrmCompany company = store.mongo().findOne(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), CrmCompany.class);
+            for (CrmSuccessPlan.Step st : p.getSteps()) {
+                if (st.getAuto() == null || st.isDone() || st.getAutoRanAt() != null || st.getDueDate() == null || st.getDueDate().isAfter(today)) continue;
+                                int ix = p.getSteps().indexOf(st);
+                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("steps." + ix + ".id").is(st.getId()).and("steps." + ix + ".autoRanAt").is(null)), new Update().set("steps." + ix + ".autoRanAt", Instant.now()), CrmSuccessPlan.class);
+                if (claim.getModifiedCount() == 0) continue;
+                String owner = company != null && company.getOwnerEmail() != null && !company.getOwnerEmail().isBlank() ? company.getOwnerEmail() : p.getCreatedBy();
+                try {
+                    if ("FOLLOW_UP".equals(st.getAuto())) {
+                        CrmActivity a = new CrmActivity();
+                        a.setOrganizationId(org); a.setType("FOLLOW_UP"); a.setSubject(st.getText()); a.setStatus("PLANNED"); a.setSource("AUTOMATION");
+                        a.setDueAt(Instant.now()); a.setLinks(new ArrayList<>(List.of("COMPANY:" + p.getCompanyId()))); a.setOwnerEmail(owner); a.setCreatedBy("automation"); a.setUpdatedBy("automation");
+                        a.setCreatedAt(Instant.now()); a.setUpdatedAt(a.getCreatedAt());
+                        store.mongo().insert(a);
+                    } else if (mail != null && members != null && owner != null && !members.findAllByEmailAndOrganizationId(owner.toLowerCase(Locale.ROOT), org).isEmpty()) {
+                        mail.sendHtmlEmailForWorkspace(org, owner, null, "Customer success step due: " + st.getText(), "<p>" + st.getText().replace("&", "&amp;").replace("<", "&lt;") + "</p><p>Plan: " + p.getTitle().replace("&", "&amp;").replace("<", "&lt;") + "</p>");
+                    }
+                    ran++;
+                } catch (RuntimeException e) { log.warn("plan step action failed: {}", e.toString()); }
+            }
+        }
+        return ran;
+    }
+
+    // ── a poor survey answer starts a playbook ───────────────────────────────
+    static final String SURVEY = "crm_success_settings";
+
+    public Map<String, Object> surveyTrigger(CrmContext.Ctx ctx) {
+        org.bson.Document d = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(ctx.org())), org.bson.Document.class, SURVEY);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("playbook", d == null ? null : d.getString("playbook")); m.put("csatAtMost", d == null || d.getInteger("csatAtMost") == null ? 2 : d.getInteger("csatAtMost")); m.put("npsAtMost", d == null || d.getInteger("npsAtMost") == null ? 6 : d.getInteger("npsAtMost"));
+        return m;
+    }
+
+    /** CRM admins choose which playbook a poor customer answer starts (or none) and what counts as poor. */
+    public Map<String, Object> saveSurveyTrigger(CrmContext.Ctx ctx, Map<String, Object> b) {
+        if (!ctx.admin()) throw CrmException.forbidden("Only a CRM admin can change this.");
+        String pb = b.get("playbook") == null ? "" : String.valueOf(b.get("playbook")).trim();
+        if (!pb.isEmpty() && !playbooks(ctx).containsKey(pb.startsWith("CUSTOM:") ? pb : pb.toUpperCase(Locale.ROOT))) throw CrmException.invalid("Choose one of the playbooks, or none.");
+        if (!pb.isEmpty() && !pb.startsWith("CUSTOM:")) pb = pb.toUpperCase(Locale.ROOT);
+        int csat, nps;
+        try { csat = b.get("csatAtMost") == null ? 2 : Integer.parseInt(String.valueOf(b.get("csatAtMost"))); nps = b.get("npsAtMost") == null ? 6 : Integer.parseInt(String.valueOf(b.get("npsAtMost"))); }
+        catch (NumberFormatException e) { throw CrmException.invalid("Scores must be whole numbers."); }
+        if (csat < 1 || csat > 4) throw CrmException.invalid("A poor satisfaction score is 1 to 4 or less.");
+        if (nps < 0 || nps > 8) throw CrmException.invalid("A poor recommendation score is 0 to 8 or less.");
+        org.bson.Document d = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(ctx.org())), org.bson.Document.class, SURVEY);
+        if (d == null) d = new org.bson.Document("_id", UUID.randomUUID().toString()).append("organizationId", ctx.org());
+        d.put("playbook", pb.isEmpty() ? null : pb); d.put("csatAtMost", csat); d.put("npsAtMost", nps);
+        store.mongo().save(d, SURVEY);
+        audit.record(ctx, "UPDATE", "SURVEY_TRIGGER", d.getString("_id"), Map.of("playbook", Arrays.asList(null, pb)), null);
+        return surveyTrigger(ctx);
+    }
+
+    /** Called after a customer's first answer was recorded. Never throws. Starts the chosen playbook for the company unless one from it is already active. */
+    public void onSurveyAnswer(String org, String companyId, int csat, int nps) {
+        try {
+            if (companyId == null || companyId.isBlank()) return;
+            CrmContext.Ctx sys = new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN);
+            Map<String, Object> cfg = surveyTrigger(sys);
+            String pb = (String) cfg.get("playbook");
+            if (pb == null || pb.isBlank()) return;
+            boolean poor = csat <= (Integer) cfg.get("csatAtMost") || (nps >= 0 && nps <= (Integer) cfg.get("npsAtMost"));
+            if (!poor) return;
+            boolean exists = store.mongo().exists(Query.query(Criteria.where("organizationId").is(org).and("companyId").is(companyId).and("playbook").is(pb).and("status").is("ACTIVE").and("archived").is(false)), CrmSuccessPlan.class);
+            if (exists) return;
+            create(sys, companyId, new LinkedHashMap<>(Map.of("playbook", pb, "goal", "Started automatically after a poor customer survey answer.")));
+        } catch (RuntimeException e) { log.warn("survey-triggered plan could not start: {}", e.toString()); }
+    }
 
     static final String CUSTOM = "crm_playbooks";
 
@@ -39,7 +134,7 @@ public class CrmSuccessPlans {
         Map<String, List<Object[]>> all = new LinkedHashMap<>(PLAYBOOKS);
         for (org.bson.Document d : customDocs(ctx.org())) {
             List<Object[]> steps = new ArrayList<>();
-            for (Object o : (List<?>) d.get("steps")) { org.bson.Document st = (org.bson.Document) o; steps.add(new Object[]{st.getString("text"), st.getInteger("days", 0)}); }
+            for (Object o : (List<?>) d.get("steps")) { org.bson.Document st = (org.bson.Document) o; steps.add(new Object[]{st.getString("text"), st.getInteger("days", 0), st.getString("auto")}); }
             all.put("CUSTOM:" + d.getString("_id"), steps);
         }
         return all;
@@ -69,7 +164,9 @@ public class CrmSuccessPlans {
             int days;
             try { days = m.get("days") == null ? 0 : Integer.parseInt(String.valueOf(m.get("days"))); } catch (NumberFormatException e) { throw CrmException.invalid("Days must be a whole number."); }
             if (days < 0 || days > 730) throw CrmException.invalid("Days must be between 0 and 730.");
-            steps.add(new org.bson.Document("text", text).append("days", days));
+            String auto = m.get("auto") == null ? "" : String.valueOf(m.get("auto")).trim().toUpperCase(Locale.ROOT);
+            if (!auto.isEmpty() && !AUTO.contains(auto)) throw CrmException.invalid("A step can run by itself as FOLLOW_UP or EMAIL_OWNER, or be left blank.");
+            steps.add(new org.bson.Document("text", text).append("days", days).append("auto", auto.isEmpty() ? null : auto));
         }
         for (org.bson.Document other : customDocs(ctx.org())) if (other.getString("name").equalsIgnoreCase(name) && !other.getString("_id").equals(id)) throw CrmException.invalid("A playbook with that name already exists.");
         org.bson.Document existing = id == null ? null : store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), org.bson.Document.class, CUSTOM);
@@ -125,7 +222,7 @@ public class CrmSuccessPlans {
             if (!all.containsKey(playbook)) throw CrmException.invalid("Choose one of the playbooks: " + String.join(", ", all.keySet()) + ".");
             p.setPlaybook(playbook);
             LocalDate start = LocalDate.now();
-            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); st.setDueDate(start.plusDays((Integer) s[1])); p.getSteps().add(st); }
+            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); st.setDueDate(start.plusDays((Integer) s[1])); if (s.length > 2 && s[2] != null) st.setAuto((String) s[2]); p.getSteps().add(st); }
             if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle(playbook.startsWith("CUSTOM:") ? customName(ctx, playbook) + " plan" : playbook.charAt(0) + playbook.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ') + " plan");
         }
         check(p);

@@ -16,11 +16,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Success plans and playbooks, against the in-memory database. */
 class CrmSuccessPlansTest extends ProwosmaTestBase {
     @Autowired CrmSuccessPlans plans;
+    @Autowired CrmDeskPlus deskPlus;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.prowosma.backend.service.EmailService email;
     CrmContext.Ctx admin, reader, outsider;
     String companyId;
 
     @BeforeEach void setUp() {
-        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit", "crm_playbooks"}) mongoTemplate.dropCollection(c);
+        for (String c : new String[]{"crm_companies", "crm_success_plans", "crm_audit", "crm_playbooks", "crm_activities", "crm_tickets", "crm_success_settings"}) mongoTemplate.dropCollection(c);
         admin = new CrmContext.Ctx(workspaceId, "boss@a.com", CrmRole.CRM_ADMIN);
         reader = new CrmContext.Ctx(workspaceId, "ro@a.com", CrmRole.READ_ONLY);
         outsider = new CrmContext.Ctx("another-workspace", "boss@b.com", CrmRole.CRM_ADMIN);
@@ -105,5 +107,56 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         assertThat((java.util.List<?>) r.get("overdueSteps")).hasSize(1);
         assertThatThrownBy(() -> plans.report(reader)).isInstanceOf(CrmException.class);
         assertThat(((Map<?, ?>) plans.report(outsider).get("plansByStatus")).get("ACTIVE")).isEqualTo(0);
+    }
+
+    private String customWithAuto() {
+        Map<String, Object> pb = plans.saveCustomPlaybook(admin, null, Map.of("name", "Quarterly care", "steps", java.util.List.of(
+                Map.of("text", "Call the sponsor", "days", 0, "auto", "FOLLOW_UP"), Map.of("text", "Send usage summary", "days", 5, "auto", "EMAIL_OWNER"), Map.of("text", "Hand-made step", "days", 0))));
+        return "CUSTOM:" + pb.get("id");
+    }
+
+    @Test void stepsWithAnAutomaticActionRunOnceWhenDueAndOnlyIfNotDone() {
+        CrmSuccessPlan p = plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        assertThat(p.getSteps()).extracting(CrmSuccessPlan.Step::getAuto).containsExactly("FOLLOW_UP", "EMAIL_OWNER", null);
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).isEqualTo(1);       // only the first is due today
+        java.util.List<CrmActivity> acts = mongoTemplate.findAll(CrmActivity.class);
+        assertThat(acts).hasSize(1);
+        assertThat(acts.get(0).getSubject()).isEqualTo("Call the sponsor"); assertThat(acts.get(0).getOwnerEmail()).isEqualTo("boss@a.com"); assertThat(acts.get(0).getLinks()).contains("COMPANY:" + companyId);
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).as("it ran once").isZero();
+        assertThat(mongoTemplate.findAll(CrmActivity.class)).hasSize(1);
+        // a step that was ticked before it came due is not run; one that is due later runs then
+        CrmSuccessPlan q = mongoTemplate.findById(p.getId(), CrmSuccessPlan.class);
+        plans.setStepDone(admin, q.getId(), q.getSteps().get(1).getId(), true);
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10))).isZero();
+        assertThat(mongoTemplate.findById(p.getId(), CrmSuccessPlan.class).getSteps().get(1).getAutoRanAt()).isNull();
+        assertThat(plans.runDueSteps("another-workspace", LocalDate.now().plusDays(10))).isZero();
+        assertThatThrownBy(() -> plans.saveCustomPlaybook(admin, null, Map.of("name", "Bad", "steps", java.util.List.of(Map.of("text", "x", "days", 0, "auto", "DELETE_EVERYTHING"))))).isInstanceOf(CrmException.class);
+    }
+
+    @Test void aPoorSurveyAnswerStartsTheChosenPlaybookOnceAndAGoodOneDoesNot() {
+        assertThat(plans.surveyTrigger(admin).get("playbook")).isNull();
+        assertThatThrownBy(() -> plans.saveSurveyTrigger(reader, Map.of("playbook", "AT_RISK"))).isInstanceOf(CrmException.class);
+        assertThatThrownBy(() -> plans.saveSurveyTrigger(admin, Map.of("playbook", "NOPE"))).isInstanceOf(CrmException.class);
+        plans.saveSurveyTrigger(admin, Map.of("playbook", "at_risk", "csatAtMost", 2, "npsAtMost", 6));
+        deskPlus.csatAnswer(ticketWithToken("tok-good-aaaaaaaaaaaaaaaaaaaa"), Map.of("score", 5, "nps", 10));
+        assertThat(plans.forCompany(admin, companyId)).isEmpty();
+        deskPlus.csatAnswer(ticketWithToken("tok-poor-bbbbbbbbbbbbbbbbbbbb"), Map.of("score", 1));
+        java.util.List<CrmSuccessPlan> started = plans.forCompany(admin, companyId);
+        assertThat(started).hasSize(1); assertThat(started.get(0).getPlaybook()).isEqualTo("AT_RISK"); assertThat(started.get(0).getSteps()).hasSize(3);
+        deskPlus.csatAnswer(ticketWithToken("tok-poor-cccccccccccccccccccc"), Map.of("score", 2));
+        assertThat(plans.forCompany(admin, companyId)).as("one active plan from that playbook is enough").hasSize(1);
+        deskPlus.csatAnswer(ticketWithToken("tok-nps-dddddddddddddddddddd"), Map.of("score", 4, "nps", 3));
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+        plans.saveSurveyTrigger(admin, Map.of("playbook", ""));
+        mongoTemplate.dropCollection("crm_success_plans");
+        deskPlus.csatAnswer(ticketWithToken("tok-poor-eeeeeeeeeeeeeeeeeeee"), Map.of("score", 1));
+        assertThat(plans.forCompany(admin, companyId)).as("switched off").isEmpty();
+    }
+
+    private String ticketWithToken(String tok) {
+        CrmTicket t = new CrmTicket(); t.setOrganizationId(workspaceId); t.setCompanyId(companyId); t.setSubject("Help"); t.setNumber("T-" + tok.substring(4, 8));
+        t.setCsatTokenHash(SignatureRules.sha256(tok)); t.setCsatExpiresAt(java.time.Instant.now().plusSeconds(3600));
+        mongoTemplate.save(t);
+        return tok;
     }
 }

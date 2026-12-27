@@ -246,13 +246,13 @@
       "master_part": 8,
       "category": "Success",
       "name": "Success plans, surveys, playbooks",
-      "status": "PARTIALLY_IMPLEMENTED",
-      "verification": "N/A",
-      "evidence": "backend CrmSuccessPlansTest (4) and frontend SuccessPlans.test (4) passed 2026-12-23 | CrmSuccessPlansTest (7) and SuccessPlans.test.jsx passed 2026-12-24",
+      "status": "IMPLEMENTED_UNVERIFIED",
+      "verification": "UNVERIFIED",
+      "evidence": "backend CrmSuccessPlansTest (9) and frontend SuccessPlans.test.jsx (8) passed 2026-12-27 (not a browser or real-MongoDB run)",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "CSAT/NPS surveys and account health existed. Success plans with three starting playbooks (onboarding, renewal, at-risk) added 2026-12-23: per company, dated checklist steps, who ticked each, status, same access as the company; playbooks are fixed checklists and run nothing by themselves. ADDED 2026-12-24: custom playbooks per workspace (CRM admins; name plus 1 to 30 steps with days-after-start; plans already started keep their steps) and a plan report endpoint (plans by status, open and done steps, overdue open steps; admins only). Not done: playbook automation (deliberate: nothing runs by itself), a screen for the plan report (API only)."
+      "limitations": "Success plans with three starting playbooks plus custom playbooks per workspace; plan report with a screen for CRM admins. ADDED 2026-12-27: a playbook step can carry an automatic action (a planned follow-up for the company owner, or an e-mail to the owner if they are a workspace member) that the nightly job runs once when the step is due and not yet ticked; a poor customer survey answer (satisfaction or recommendation at or below thresholds CRM admins set) starts a chosen playbook for the ticket's company, once while one from that playbook is active. Not built: other automatic actions (tickets, tags, field changes), playbook steps that wait for an event rather than a date, survey answers not tied to a ticket's company."
     },
     {
       "id": "CRM-016",

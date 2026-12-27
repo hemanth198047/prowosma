@@ -30,5 +30,9 @@ public class CrmSuccessPlan extends CrmBase {
         private LocalDate dueDate;
         private boolean done;
         private String doneBy;
+        /** Optional action the system takes by itself when the step comes due: FOLLOW_UP (a planned task for the company owner) or EMAIL_OWNER. */
+        private String auto;
+        /** When that action ran; it runs once. */
+        private java.time.Instant autoRanAt;
     }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getSuccessPlans: vi.fn(), getPlaybooks: vi.fn(), createSuccessPlan: vi.fn(), updateSuccessPlan: vi.fn(), tickSuccessStep: vi.fn(), getCustomPlaybooks: vi.fn(), saveCustomPlaybook: vi.fn(), deleteCustomPlaybook: vi.fn() }));
+const api = vi.hoisted(() => ({ getSuccessPlans: vi.fn(), getPlaybooks: vi.fn(), createSuccessPlan: vi.fn(), updateSuccessPlan: vi.fn(), tickSuccessStep: vi.fn(), getCustomPlaybooks: vi.fn(), getSurveyTrigger: vi.fn(), getSuccessPlanReport: vi.fn(), saveSurveyTrigger: vi.fn(), saveCustomPlaybook: vi.fn(), deleteCustomPlaybook: vi.fn() }));
 vi.mock("../../../api/crm", () => api);
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 
@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getSuccessPlans.mockResolvedValue([PLAN]);
   api.getPlaybooks.mockResolvedValue({ ONBOARDING: [], RENEWAL: [], "CUSTOM:x1": [] });
+  api.getSurveyTrigger.mockResolvedValue({ playbook: "", csatAtMost: 2, npsAtMost: 6 });
   api.getCustomPlaybooks.mockResolvedValue([{ id: "x1", name: "Upsell", steps: [{ text: "a", days: 0 }] }]);
 });
 
@@ -67,5 +68,28 @@ describe("SuccessPlans", () => {
     await waitFor(() => expect(api.saveCustomPlaybook).toHaveBeenCalledWith(null, { name: "Win-back", steps: [{ text: "Call them", days: "2" }, { text: "Send offer", days: 0 }] }));
     fireEvent.submit(form);
     expect(await screen.findByText("A playbook with that name already exists.")).toBeTruthy();
+  });
+
+  it("saves which playbook a poor survey answer starts, and steps can be marked to run by themselves", async () => {
+    api.saveSurveyTrigger.mockResolvedValue({}); api.saveCustomPlaybook.mockResolvedValue({});
+    render(<SuccessPlans company={{ id: "c1" }} can={() => true} />);
+    const form = await screen.findByRole("form", { name: "Poor survey answer" });
+    await waitFor(() => expect(form.querySelectorAll("option").length).toBeGreaterThan(1));
+    fireEvent.change(form.querySelector("select"), { target: { value: "RENEWAL" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.saveSurveyTrigger).toHaveBeenCalledWith({ playbook: "RENEWAL", csatAtMost: 2, npsAtMost: 6 }));
+    const pb = screen.getByRole("form", { name: "New playbook" });
+    fireEvent.change(pb.querySelector("input"), { target: { value: "Care" } });
+    fireEvent.change(pb.querySelector("textarea"), { target: { value: "Call them | 0 | follow_up\nPlain step | 3" } });
+    fireEvent.submit(pb);
+    await waitFor(() => expect(api.saveCustomPlaybook).toHaveBeenCalledWith(null, { name: "Care", steps: [{ text: "Call them", days: "0", auto: "FOLLOW_UP" }, { text: "Plain step", days: "3" }] }));
+  });
+
+  it("shows the plan report to CRM admins", async () => {
+    api.getSuccessPlanReport.mockResolvedValue({ plansByStatus: { ACTIVE: 3, DONE: 1, CANCELLED: 0 }, openSteps: 7, doneSteps: 4, overdueSteps: [{ plan: "Renewal plan", step: "Send quote", dueDate: "2026-12-01" }] });
+    render(<SuccessPlans company={{ id: "c1" }} can={() => true} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show plan report" }));
+    expect(await screen.findByText(/Active 3, done 1/)).toBeTruthy();
+    expect(screen.getByText(/Send quote/)).toBeTruthy();
   });
 });
