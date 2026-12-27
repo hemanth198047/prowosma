@@ -18,4 +18,6 @@ public class BiThreshold {
     private String op;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal value;
     private String setBy;
+    /** The day this limit started being breached (null while it is not): one e-mail per stretch of breach, sent to the person who set the limit. */
+    private String breachedSince;
 }

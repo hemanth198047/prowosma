@@ -4,6 +4,7 @@ import { getReportSummary } from "../../api/crm";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
 import SavedReports from "./SavedReports";
+import CrmDashboards from "./CrmDashboards";
 
 const moneyMap = (m) => Object.entries(m || {}).map(([cur, v]) => money(v, cur)).join(" · ") || "—";
 const NAMES = { pipeline: "Pipeline", forecast: "Forecast", winLoss: "Win and loss", leadSources: "Lead sources", tickets: "Tickets", renewals: "Renewals" };
@@ -95,6 +96,7 @@ export default function ReportsView() {
         </section>
       )}
       <SavedReports can={can} email={me?.email} />
+      <CrmDashboards email={me?.email} />
       <p className="crm-muted">Figures are worked out when you open this page from your records. Reports can't be scheduled to arrive by e-mail yet.</p>
     </div>
   );

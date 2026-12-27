@@ -318,11 +318,11 @@
       "name": "Scheduled delivery, PDF export, dashboard builder",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
-      "evidence": "backend CrmScheduledReportsTest (4) passed 2026-12-23 with e-mail mocked",
+      "evidence": "backend CrmScheduledReportsTest (4) passed 2026-12-23 with e-mail mocked | CrmReportsPlusTest (6) and CrmMore.test.jsx passed 2026-12-27 with e-mail mocked; never viewed in a browser",
       "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
       "authors_status": "Not implemented",
       "research_confidence": "from-repo-docs (not competitor-researched)",
-      "limitations": "Report tables, saved reports and CSV export existed. Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or monthly to its owner only, run with the owner's own access, as an HTML table of up to 100 rows (no attachment); an access profile that hides the CRM is not checked by the job. Not done: PDF export, sending to other people, dashboard builder."
+      "limitations": "Report tables, saved reports and CSV export existed. Scheduled delivery added 2026-12-23: a saved report can be e-mailed daily, weekly or monthly to its owner only, run with the owner's own access, as an HTML table of up to 100 rows (no attachment); an access profile that hides the CRM is not checked by the job. ADDED 2026-12-27: PDF export of any report table and of a saved report (same access, export right and audit as CSV; built-in fonts, so characters outside Latin-1 print as ?; first 2,000 rows; not signed); a scheduled report can also go to up to 10 other workspace members, each receiving it built with their own access (someone who can't read the data, or who has left the workspace, gets nothing); dashboards of saved reports (private or shared, 12 widgets, each a table or a bar chart, order set with Up/Down buttons), opened with the viewer's own access and showing a widget they can't read as unavailable. Not done: drag-and-drop layout, chart types beyond a bar chart (line, pie etc.), attachments to the e-mail (still an HTML table of up to 100 rows), sending to people outside the workspace, filters shared across a dashboard, dashboard sharing with named people only."
     },
     {
       "id": "CRM-021",
@@ -1818,11 +1818,11 @@
       "name": "Business overview: headline metrics across modules with definitions, alert limits, recorded history, CSV export",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "BusinessOverviewApiTest (2): definitions, thresholds, breach flags, daily history, CSV, isolation; pass; embedded in-memory database, no browser run",
+      "evidence": "BusinessOverviewApiTest (2): definitions, thresholds, breach flags, daily history, CSV, isolation; pass; embedded in-memory database, no browser run | BusinessOverviewPlusApiTest (7: dashboards and their visibility, trend and unusual value, exact statistics, PDF, breach e-mail once per stretch and retry, subscription), BusinessOverview.test and BusinessOverviewPlus.test.jsx (4) passed 2026-12-27; e-mail mocked; never viewed in a browser",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No dashboard designer, pivots, charts, scheduled or emailed reports, forecasting, anomaly detection, notifications on breach."
+      "limitations": "ADDED 2026-12-27: dashboards (private or shared) made of the headline numbers, each shown as a card, a trend line or a gauge, in an order set with Up/Down buttons (not drag-and-drop); a number the viewer can't see is shown as unavailable; PDF export of the overview; each person can subscribe to their own e-mailed copy (daily, weekly or monthly, built with their own access, sent only to them); history is now also recorded every morning by a job, not only when the page is opened; the person who set a limit gets one e-mail when it starts being passed and the mark clears when it stops; a trend (least-squares straight line over the recorded days, with a carried-forward value) and an unusual-value check (latest day against the mean and spread of the previous up to 30 days, flagged at 3 standard deviations), each saying how many days it needs (7 and 10) and giving no figure with fewer. The trend is arithmetic on past figures, not a forecast of the business. NOT built: drag-and-drop layout, pivot tables, other chart types (pie, stacked, heatmap, treemap etc.), datasets and semantic models, calculated measures, cross-filtering and drill-down, sharing with named people (only private or whole workspace), alerts to anyone but the person who set the limit, forecasting beyond a straight line, cohort/funnel/geographic analysis, natural-language questions, data lineage and quality checks, charts for money in more than one currency, and metrics beyond the seven modules listed."
     },
     {
       "id": "AI-010",

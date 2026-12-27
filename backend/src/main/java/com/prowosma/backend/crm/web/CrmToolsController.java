@@ -144,12 +144,23 @@ public class CrmToolsController {
         CrmContext.Ctx c = ctx(a);
         return csvResponse(reports.csv(c, reports.adHoc(c, section, filters(owner, from, to))), "report-" + section.replaceAll("[^A-Za-z]", ""));
     }
+    @GetMapping("/reports/table/{section}/pdf")
+    public ResponseEntity<byte[]> reportPdf(Authentication a, @PathVariable String section, @RequestParam(required = false) String owner, @RequestParam(required = false) String from, @RequestParam(required = false) String to) {
+        CrmContext.Ctx c = ctx(a);
+        return pdfResponse(reports.pdf(c, reports.adHoc(c, section, filters(owner, from, to)), "Report: " + section), "report-" + section.replaceAll("[^A-Za-z]", ""));
+    }
+    @GetMapping("/reports/saved/{id}/pdf") public ResponseEntity<byte[]> savedPdf(Authentication a, @PathVariable String id) { CrmContext.Ctx c = ctx(a); CrmReportTables.Table t = reports.run(c, id); return pdfResponse(reports.pdf(c, t, "Report: " + t.section()), "report-" + t.section().replaceAll("[^A-Za-z]", "")); }
     @GetMapping("/reports/saved") public List<CrmSavedReport> saved(Authentication a) { return reports.list(ctx(a)); }
     @PostMapping("/reports/saved") public ResponseEntity<CrmSavedReport> createSaved(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(reports.create(ctx(a), b)); }
     @PatchMapping("/reports/saved/{id}") public CrmSavedReport updateSaved(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return reports.update(ctx(a), id, b); }
     @DeleteMapping("/reports/saved/{id}") public ResponseEntity<Void> deleteSaved(Authentication a, @PathVariable String id) { reports.remove(ctx(a), id); return ResponseEntity.noContent().build(); }
     @GetMapping("/reports/saved/{id}/run") public CrmReportTables.Table runSaved(Authentication a, @PathVariable String id) { return reports.run(ctx(a), id); }
     @GetMapping("/reports/saved/{id}/csv") public ResponseEntity<byte[]> savedCsv(Authentication a, @PathVariable String id) { CrmContext.Ctx c = ctx(a); CrmReportTables.Table t = reports.run(c, id); return csvResponse(reports.csv(c, t), "report-" + t.section()); }
+
+    static ResponseEntity<byte[]> pdfResponse(byte[] pdf, String name) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + ".pdf\"")
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Disposition").header("X-Content-Type-Options", "nosniff").body(pdf);
+    }
 
     static ResponseEntity<byte[]> csvResponse(String csv, String name) {
         return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))

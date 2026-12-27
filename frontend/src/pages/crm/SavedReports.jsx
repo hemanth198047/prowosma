@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { createSavedReport, deleteSavedReport, getReportTable, getSavedReports, reportCsv, runSavedReport, savedReportCsv } from "../../api/crm";
+import { createSavedReport, deleteSavedReport, getReportTable, getSavedReports, reportCsv, reportPdf, runSavedReport, savedReportCsv, savedReportPdf } from "../../api/crm";
 import { apiErrorMessage } from "../../utils/apiError";
 import { saveBlob } from "./download";
 
@@ -14,6 +14,7 @@ export default function SavedReports({ can, email }) {
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const [schedule, setSchedule] = useState("");
+  const [recipients, setRecipients] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const clean = () => Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
@@ -25,9 +26,11 @@ export default function SavedReports({ can, email }) {
   const guard = async (fn, fallback) => { setError(""); setNote(""); try { await fn(); } catch (e) { setError(apiErrorMessage(e, fallback)); } };
   const run = () => guard(async () => setTable(await getReportTable(section, clean())), "Couldn't build that report.");
   const download = () => guard(async () => { const { blob } = await reportCsv(section, clean()); saveBlob(blob, `crm-${section}.csv`); setNote("Downloaded. The export is recorded in the audit trail."); }, "Couldn't export.");
-  const save = () => guard(async () => { await createSavedReport({ name: name.trim(), section, filters: clean(), shared, schedule: schedule || null }); setName(""); setShared(false); setSchedule(""); setNote("Saved."); await loadSaved(); }, "Couldn't save the report.");
+  const downloadPdf = () => guard(async () => { const { blob } = await reportPdf(section, clean()); saveBlob(blob, `crm-${section}.pdf`); setNote("Downloaded. The export is recorded in the audit trail."); }, "Couldn't export.");
+  const save = () => guard(async () => { await createSavedReport({ name: name.trim(), section, filters: clean(), shared, schedule: schedule || null, recipients: recipients.split(/[,\s;]+/).filter(Boolean) }); setName(""); setShared(false); setSchedule(""); setRecipients(""); setNote("Saved."); await loadSaved(); }, "Couldn't save the report.");
   const open = (r) => guard(async () => { setSection(r.section); setFilters({ owner: "", from: "", to: "", ...r.filters }); setTable(await runSavedReport(r.id)); }, "Couldn't open that report.");
   const remove = (r) => guard(async () => { await deleteSavedReport(r.id); await loadSaved(); }, "Couldn't delete the report.");
+  const downloadSavedPdf = (r) => guard(async () => { const { blob } = await savedReportPdf(r.id); saveBlob(blob, `crm-${r.section}.pdf`); }, "Couldn't export.");
   const downloadSaved = (r) => guard(async () => { const { blob } = await savedReportCsv(r.id); saveBlob(blob, `crm-${r.section}.csv`); }, "Couldn't export.");
 
   return (
@@ -43,6 +46,7 @@ export default function SavedReports({ can, email }) {
       <div className="crm-actions">
         <button type="button" className="btn-primary" onClick={run}>Show table</button>
         {canExport && <button type="button" className="btn-secondary" onClick={download}>Download CSV</button>}
+        {canExport && <button type="button" className="btn-secondary" onClick={downloadPdf}>Download PDF</button>}
       </div>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {note && <p role="status">{note}</p>}
@@ -58,6 +62,8 @@ export default function SavedReports({ can, email }) {
             <label className="crm-field"><span>Name this report</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label><input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Share with everyone who can see this data</label>
             <label>E-mail me this report<select value={schedule} onChange={(e) => setSchedule(e.target.value)}><option value="">Not scheduled</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option><option value="MONTHLY">Every month</option></select></label>
+            {schedule && <label className="crm-field"><span>Also send to (workspace members, separated by commas)</span><input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="nobody else" /></label>}
+            {schedule && <p className="crm-muted">Each person gets the report built with their own access. Someone who can't read this data, or who has left the workspace, gets nothing.</p>}
             <button type="button" className="btn-secondary" disabled={!name.trim()} onClick={save}>Save report</button>
           </div>
         </div>
@@ -65,9 +71,10 @@ export default function SavedReports({ can, email }) {
       <h3>Saved reports</h3>
       {saved.length === 0 ? <p className="crm-muted">None yet.</p> : (
         <ul aria-label="Saved reports">{saved.map((r) => (
-          <li key={r.id}>{r.name} <span className="crm-muted">· {SECTIONS[r.section] || r.section}{r.shared ? " · shared" : ""}{r.schedule ? ` · e-mailed ${r.schedule.toLowerCase()}` : ""}</span>{" "}
+          <li key={r.id}>{r.name} <span className="crm-muted">· {SECTIONS[r.section] || r.section}{r.shared ? " · shared" : ""}{r.schedule ? ` · e-mailed ${r.schedule.toLowerCase()}${r.recipients?.length ? ` to you and ${r.recipients.length} other${r.recipients.length > 1 ? "s" : ""}` : ""}` : ""}</span>{" "}
             <button type="button" className="btn-secondary" onClick={() => open(r)}>Open</button>{" "}
             {canExport && <button type="button" className="btn-secondary" onClick={() => downloadSaved(r)}>CSV</button>}{" "}
+            {canExport && <button type="button" className="btn-secondary" onClick={() => downloadSavedPdf(r)}>PDF</button>}{" "}
             {r.ownerEmail === email && <button type="button" className="btn-secondary" onClick={() => remove(r)}>Delete</button>}</li>))}</ul>
       )}
     </section>

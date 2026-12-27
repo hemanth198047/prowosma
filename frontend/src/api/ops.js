@@ -125,6 +125,16 @@ export const getOverview = () => client.get("/bi/overview").then(unwrap);
 export const getMetricHistory = (metric) => client.get("/bi/history", { params: { metric } }).then(unwrap);
 export const setThreshold = (metric, op, value) => client.put("/bi/thresholds", { metric, op, value }).then(unwrap);
 export const clearThreshold = (metric) => client.delete("/bi/thresholds", { params: { metric } });
+export const getMetricAnalysis = (metric) => client.get("/bi/analysis", { params: { metric } }).then(unwrap);
+export const downloadOverviewPdf = () => client.get("/bi/overview.pdf", { responseType: "blob" }).then(unwrap);
+export const getOverviewSubscription = () => client.get("/bi/subscription").then(unwrap);
+export const setOverviewSubscription = (frequency) => client.put("/bi/subscription", { frequency }).then(unwrap);
+export const clearOverviewSubscription = () => client.delete("/bi/subscription");
+export const getBiDashboards = () => client.get("/bi/dashboards").then(unwrap);
+export const createBiDashboard = (b) => client.post("/bi/dashboards", b).then(unwrap);
+export const updateBiDashboard = (id, b) => client.put(`/bi/dashboards/${id}`, b).then(unwrap);
+export const deleteBiDashboard = (id) => client.delete(`/bi/dashboards/${id}`);
+export const runBiDashboard = (id) => client.get(`/bi/dashboards/${id}/run`).then(unwrap);
 export const downloadOverviewCsv = () => client.get("/bi/overview.csv", { responseType: "blob" }).then(unwrap);
 
 // AI governance

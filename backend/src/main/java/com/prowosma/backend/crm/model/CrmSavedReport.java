@@ -21,4 +21,6 @@ public class CrmSavedReport extends CrmBase {
     /** null (not scheduled), DAILY, WEEKLY or MONTHLY. When set, the report is e-mailed to its owner, run with the owner's own access. */
     private String schedule;
     private java.time.Instant lastSentAt;
+    /** Other workspace members who also get a scheduled report (at most 10). Each gets it run with their own access; someone without access, or who has left, gets nothing. */
+    private java.util.List<String> recipients = new java.util.ArrayList<>();
 }

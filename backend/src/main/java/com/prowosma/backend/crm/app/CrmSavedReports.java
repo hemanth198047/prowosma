@@ -12,7 +12,7 @@ import java.util.*;
 /** Saved report definitions and CSV export of any report. A report is private to its creator unless shared; running it always applies the runner's own access. */
 @Service
 public class CrmSavedReports {
-    static final Set<String> FIELDS = Set.of("name", "section", "filters", "shared", "schedule");
+    static final Set<String> FIELDS = Set.of("name", "section", "filters", "shared", "schedule", "recipients");
     static final int MAX_PER_PERSON = 50;
     private final CrmStore store;
     private final CrmAudit audit;
@@ -45,11 +45,19 @@ public class CrmSavedReports {
         r.getFilters().values().removeIf(v -> v == null || v.isBlank());
         if (r.getSchedule() != null && r.getSchedule().isBlank()) r.setSchedule(null);
         if (r.getSchedule() != null && !Set.of("DAILY", "WEEKLY", "MONTHLY").contains(r.getSchedule())) throw CrmException.invalid("Schedule is DAILY, WEEKLY or MONTHLY, or leave it empty.");
+        List<String> rec = new ArrayList<>();
+        for (String e : r.getRecipients() == null ? List.<String>of() : r.getRecipients()) { String n = CrmNormalize.email(e); if (n != null && !rec.contains(n) && !n.equalsIgnoreCase(r.getOwnerEmail() == null ? ctx.email() : r.getOwnerEmail())) rec.add(n); }
+        if (rec.size() > 10) throw CrmException.invalid("A report can go to at most 10 other people.");
+        if (!rec.isEmpty() && r.getSchedule() == null) throw CrmException.invalid("Choose a schedule to send the report to other people.");
+        for (String n : rec) if (members == null || members.findAllByEmailAndOrganizationId(n, ctx.org()).isEmpty()) throw CrmException.invalid(n + " isn't a member of this workspace.");
+        r.setRecipients(rec);
     }
 
     // ── scheduled delivery ───────────────────────────────────────────────────
     private com.prowosma.backend.service.EmailService email;
     private CrmContext context;
+    private com.prowosma.backend.repository.TeamMemberRepository members;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDelivery(com.prowosma.backend.service.EmailService email, CrmContext context) { this.email = email; this.context = context; }
@@ -65,11 +73,19 @@ public class CrmSavedReports {
         for (CrmSavedReport r : store.mongo().find(Query.query(Criteria.where("schedule").ne(null).and("archived").is(false)).limit(500), CrmSavedReport.class)) {
             if (!due(r, now)) continue;
             try {
-                CrmContext.Ctx owner = context.forOrg(r.getOrganizationId(), r.getOwnerEmail());
                 CrmObject src = CrmReportTables.SOURCE.get(r.getSection());
-                if (src == null || !owner.can(src, CrmAction.READ)) continue;           // the owner lost access since scheduling: send nothing
-                CrmReportTables.Table t = tables.table(owner, r.getSection(), r.getFilters());
-                boolean ok = email.sendHtmlEmailForWorkspace(r.getOrganizationId(), r.getOwnerEmail(), null, "Report: " + r.getName(), html(r, t));
+                boolean ok = false;
+                List<String> people = new ArrayList<>(); people.add(r.getOwnerEmail()); if (r.getRecipients() != null) people.addAll(r.getRecipients());
+                for (String person : people) {
+                    try {
+                        // each person gets the report run with their own access; someone who lost access or left the workspace gets nothing
+                        if (members != null && !person.equalsIgnoreCase(r.getOwnerEmail()) && members.findAllByEmailAndOrganizationId(person, r.getOrganizationId()).isEmpty()) continue;
+                        CrmContext.Ctx who = context.forOrg(r.getOrganizationId(), person);
+                        if (src == null || !who.can(src, CrmAction.READ)) continue;
+                        CrmReportTables.Table t = tables.table(who, r.getSection(), r.getFilters());
+                        if (email.sendHtmlEmailForWorkspace(r.getOrganizationId(), person, null, "Report: " + r.getName(), html(r, t))) ok = true;
+                    } catch (RuntimeException one) { /* one person's failure must not stop the others */ }
+                }
                 if (ok) {
                     store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("lastSentAt", now), CrmSavedReport.class);
                     sent++;
@@ -132,6 +148,16 @@ public class CrmSavedReports {
         r.setArchived(true); r.setArchivedAt(java.time.Instant.now());
         store.save(r, ctx, null);
         audit.record(ctx, "ARCHIVE", "REPORT", id, Map.of("archived", Arrays.asList(false, true)), null);
+    }
+
+    /** The report as a PDF: the same table and the same access and export check as the CSV, audited. */
+    public byte[] pdf(CrmContext.Ctx ctx, CrmReportTables.Table t, String title) {
+        ctx.require(CrmReportTables.SOURCE.get(t.section()), CrmAction.EXPORT);
+        audit.record(ctx, "EXPORT", "REPORT", t.section(), Map.of("rows", Arrays.asList(null, t.rows().size()), "format", Arrays.asList(null, "pdf")), null);
+        List<String> notes = new ArrayList<>(t.notes() == null ? List.<String>of() : t.notes());
+        if (t.partial()) notes.add("This report is partial: some records were not included.");
+        if (t.rows().size() > 2000) notes.add("Showing the first 2000 of " + t.rows().size() + " rows.");
+        return com.prowosma.backend.util.TablePdf.build(title, notes, t.columns(), t.rows().stream().limit(2000).toList());
     }
 
     public CrmReportTables.Table run(CrmContext.Ctx ctx, String id) { CrmSavedReport r = mine(ctx, id); return tables.table(ctx, r.getSection(), r.getFilters()); }

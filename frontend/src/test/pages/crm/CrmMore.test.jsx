@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 const api = vi.hoisted(() => ({
   listCanned: vi.fn(), renderCanned: vi.fn(), mergeTicket: vi.fn(), splitTicket: vi.fn(), ticketChildren: vi.fn(), ticketCsatLink: vi.fn(),
   crmStatus: vi.fn(), crmMe: vi.fn(), listRecords: vi.fn(), getRecord: vi.fn(), updateRecord: vi.fn(), createRecord: vi.fn(), getTimeline: vi.fn(), getAudit: vi.fn(), getDealHistory: vi.fn(),
-  getCustomFields: vi.fn(), getReportSummary: vi.fn(), getReportTable: vi.fn(), getSavedReports: vi.fn(), createSavedReport: vi.fn(), deleteSavedReport: vi.fn(), runSavedReport: vi.fn(), reportCsv: vi.fn(), savedReportCsv: vi.fn(),
+  getCrmDashboards: vi.fn(), createCrmDashboard: vi.fn(), updateCrmDashboard: vi.fn(), deleteCrmDashboard: vi.fn(), runCrmDashboard: vi.fn(), reportPdf: vi.fn(), savedReportPdf: vi.fn(), getCustomFields: vi.fn(), getReportSummary: vi.fn(), getReportTable: vi.fn(), getSavedReports: vi.fn(), createSavedReport: vi.fn(), deleteSavedReport: vi.fn(), runSavedReport: vi.fn(), reportCsv: vi.fn(), savedReportCsv: vi.fn(),
   getQuoteSettings: vi.fn(() => Promise.resolve({ firstApprovalDiscountPct: 15, secondApprovalDiscountPct: null })), setQuoteSettings: vi.fn(),
   getPriceBooks: vi.fn(), createPriceBook: vi.fn(), updatePriceBook: vi.fn(), getTerritories: vi.fn(), createTerritory: vi.fn(), updateTerritory: vi.fn(), deleteTerritory: vi.fn(), previewTerritory: vi.fn(),
   partnerPerformance: vi.fn(), mergeRecords: vi.fn(), getDuplicates: vi.fn(), calendarFile: vi.fn(), accountingFile: vi.fn(), exportCsv: vi.fn(),
@@ -54,6 +54,7 @@ beforeEach(() => {
   api.getCustomFields.mockResolvedValue({});
   api.listRecords.mockResolvedValue(page([]));
   api.getSavedReports.mockResolvedValue([]);
+    api.getCrmDashboards.mockResolvedValue([]);
   api.getPriceBooks.mockResolvedValue([]);
   api.getAcceptanceLinks.mockResolvedValue([]);
   api.googleCalendarStatus.mockResolvedValue({ ready: false, message: "Not connected." });
@@ -82,7 +83,36 @@ describe("saved reports and export", () => {
     fireEvent.change(await screen.findByLabelText("Name this report"), { target: { value: "Q1 pipeline" } });
     fireEvent.click(screen.getByLabelText(/Share with everyone/));
     fireEvent.click(screen.getByRole("button", { name: "Save report" }));
-    await waitFor(() => expect(api.createSavedReport).toHaveBeenCalledWith({ name: "Q1 pipeline", section: "pipeline", filters: {}, shared: true, schedule: null }));
+    await waitFor(() => expect(api.createSavedReport).toHaveBeenCalledWith({ name: "Q1 pipeline", section: "pipeline", filters: {}, shared: true, schedule: null, recipients: [] }));
+  });
+  it("downloads a PDF, and sends a scheduled report to other members", async () => {
+    api.getReportTable.mockResolvedValue({ section: "pipeline", columns: ["Stage"], rows: [], partial: false, notes: [] });
+    api.reportPdf.mockResolvedValue({ blob: new Blob(["x"]) });
+    api.createSavedReport.mockResolvedValue({ id: "r1" });
+    app("/crm/reports");
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.anything(), "crm-pipeline.pdf"));
+    fireEvent.click(screen.getByRole("button", { name: "Show table" }));
+    fireEvent.change(await screen.findByLabelText("Name this report"), { target: { value: "Weekly" } });
+    expect(screen.queryByLabelText(/Also send to/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/E-mail me this report/), { target: { value: "WEEKLY" } });
+    fireEvent.change(screen.getByLabelText(/Also send to/), { target: { value: "b@a.com, c@a.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save report" }));
+    await waitFor(() => expect(api.createSavedReport).toHaveBeenCalledWith(expect.objectContaining({ schedule: "WEEKLY", recipients: ["b@a.com", "c@a.com"] })));
+  });
+  it("opens a dashboard of saved reports: a bar chart, a table, and a widget the viewer can't read", async () => {
+    api.getSavedReports.mockResolvedValue([{ id: "r1", name: "Pipeline", section: "pipeline", filters: {}, shared: true, ownerEmail: "a@a.com" }]);
+    api.getCrmDashboards.mockResolvedValue([{ id: "d1", name: "Monday", shared: true, ownerEmail: "a@a.com", widgets: [{ reportId: "r1", view: "BAR", title: "By stage" }] }]);
+    api.runCrmDashboard.mockResolvedValue({ id: "d1", name: "Monday", widgets: [
+      { title: "By stage", view: "BAR", available: true, columns: ["Stage", "Deals"], rows: [["New", "2"], ["Won", "5"]], rowCount: 2 },
+      { title: "Tickets", view: "TABLE", available: false, reason: "You don't have access to this report." },
+      { title: "Names", view: "BAR", available: true, columns: ["Name", "Owner"], rows: [["A", "x"]], rowCount: 1 }] });
+    app("/crm/reports");
+    fireEvent.click(await screen.findByRole("button", { name: "Monday" }));
+    expect(await screen.findByRole("img", { name: /Deals: New 2, Won 5/ })).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to this report.")).toBeInTheDocument();
+    expect(screen.getByText(/No numeric column to chart/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
   it("only the owner can delete a saved report, and opening one runs it", async () => {
     api.getSavedReports.mockResolvedValue([{ id: "r1", name: "Mine", section: "forecast", filters: { owner: "x@a.com" }, shared: false, ownerEmail: "a@a.com" }, { id: "r2", name: "Theirs", section: "pipeline", filters: {}, shared: true, ownerEmail: "o@a.com" }]);

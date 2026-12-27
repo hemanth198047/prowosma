@@ -94,6 +94,13 @@ export const deleteSavedReport = (id) => client.delete(`/crm/reports/saved/${id}
 export const runSavedReport = (id) => client.get(`/crm/reports/saved/${id}/run`).then(unwrap);
 const blobOf = (r) => ({ blob: r.data });
 export const reportCsv = (section, filters) => client.get(`/crm/reports/table/${section}/csv`, { params: filters, responseType: "blob" }).then(blobOf);
+export const reportPdf = (section, filters) => client.get(`/crm/reports/table/${section}/pdf`, { params: filters, responseType: "blob" }).then(blobOf);
+export const savedReportPdf = (id) => client.get(`/crm/reports/saved/${id}/pdf`, { responseType: "blob" }).then(blobOf);
+export const getCrmDashboards = () => client.get("/crm/dashboards").then(unwrap);
+export const createCrmDashboard = (body) => client.post("/crm/dashboards", body).then(unwrap);
+export const updateCrmDashboard = (id, body) => client.patch(`/crm/dashboards/${id}`, body).then(unwrap);
+export const deleteCrmDashboard = (id) => client.delete(`/crm/dashboards/${id}`);
+export const runCrmDashboard = (id) => client.get(`/crm/dashboards/${id}/run`).then(unwrap);
 export const savedReportCsv = (id) => client.get(`/crm/reports/saved/${id}/csv`, { responseType: "blob" }).then(blobOf);
 
 // Price books, territories

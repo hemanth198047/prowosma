@@ -132,6 +132,31 @@ public class BusinessOverview {
         return out;
     }
 
+    /** Trend and unusual-value check over the recorded days of one metric (see BiTrend for exactly what is worked out). */
+    public Map<String, Object> analysis(String email, String metric) {
+        List<BigDecimal> values = new ArrayList<>(); for (Map<String, Object> h : history(email, metric)) values.add(num(h.get("value")));
+        Map<String, Object> out = new LinkedHashMap<>(); out.put("metric", metric); out.putAll(BiTrend.analyse(values, 30));
+        return out;
+    }
+
+    public byte[] pdf(String email) {
+        List<List<String>> rows = new ArrayList<>();
+        for (Map<String, Object> r : overview(email)) rows.add(List.of(String.valueOf(r.get("label")), String.valueOf(r.get("module")), String.valueOf(r.get("value")), String.valueOf(r.get("unit")), r.containsKey("breached") ? (Boolean.TRUE.equals(r.get("breached")) ? "Yes" : "No") : "", String.valueOf(r.get("definition"))));
+        return com.prowosma.backend.util.TablePdf.build("Business overview", List.of("As of " + LocalDate.now() + ". Only the numbers you are allowed to see."), List.of("Metric", "Module", "Value", "Unit", "Over limit", "How it is worked out"), rows);
+    }
+
+    private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;"); }
+
+    /** The overview as an HTML table for e-mail. */
+    public static String html(List<Map<String, Object>> rows) {
+        StringBuilder b = new StringBuilder("<table border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><tr><th>Metric</th><th>Value</th><th>Limit</th></tr>");
+        for (Map<String, Object> r : rows) {
+            String limit = r.containsKey("threshold") ? ("GT".equals(((Map<?, ?>) r.get("threshold")).get("op")) ? "above " : "below ") + ((Map<?, ?>) r.get("threshold")).get("value") + (Boolean.TRUE.equals(r.get("breached")) ? " (BREACHED)" : "") : "";
+            b.append("<tr><td>").append(esc(String.valueOf(r.get("label")))).append("</td><td>").append(esc(String.valueOf(r.get("value")))).append(' ').append(esc(String.valueOf(r.get("unit")))).append("</td><td>").append(esc(limit)).append("</td></tr>");
+        }
+        return b.append("</table>").toString();
+    }
+
     public Map<String, Object> setThreshold(String email, String metric, String op, Object value) {
         OpsContext.Ctx c = ops.of(email, MODULE); c.requireManager();
         if (compute(email).stream().noneMatch(m -> m.key().equals(metric))) throw OpsException.notFound("metric");
