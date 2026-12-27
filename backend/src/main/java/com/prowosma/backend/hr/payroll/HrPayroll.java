@@ -589,12 +589,12 @@ public class HrPayroll {
         Map<String, List<PayCalendarMember>> ms = calendars.memberships(org);
         Map<String, PayCalendar> byId = calendars.calendarsById(org);
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(last.toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class)) {
-            List<PayCalendars.Win> ws = PayCalendars.windows(ms, e.getId());
+            List<PayCalendars.Win> ws = PayCalendars.windows(ms, e.getId(), LocalDate.parse(e.getJoinDate()));
             if (!PayCalendars.overlaps(ws, per.calendarId(), per)) continue;      // not paid on this calendar in this period
             PayCalendars.Period ip = calendars.inputPeriod(ws, byId, per.month());
             boolean inputs = ip != null && Objects.equals(ip.calendarId(), per.calendarId()) && ip.start().equals(per.start());
             if ("TERMINATED".equals(e.getStatus()) && e.getExitDate() != null && e.getExitDate().compareTo(first.toString()) < 0
-                    && !(inputs && mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(per.month().toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")), PayAdjustment.class))) continue;   // a leaver is paid after leaving only for settlement items
+                    && !(inputs && hasMonthInputs(org, e, per.month()))) continue;   // a leaver is paid after leaving only for settlement items
             String name = (e.getFirstName() + " " + e.getLastName()).trim();
             LocalDate at = LocalDate.parse(e.getJoinDate()).isAfter(first) ? LocalDate.parse(e.getJoinDate()) : first;      // the pay in force on their first day of this period, not before they joined
             PayAssignment a = mongo.findOne(Query.query(org(org).and("employeeId").is(e.getId()).and("effectiveFrom").lte(at.toString())).with(Sort.by(Sort.Direction.DESC, "effectiveFrom")).limit(1), PayAssignment.class);
@@ -627,19 +627,20 @@ public class HrPayroll {
         int dim = per.days();
         String name = (e.getFirstName() + " " + e.getLastName()).trim();
         LocalDate join = LocalDate.parse(e.getJoinDate()), exit = e.getExitDate() == null ? null : LocalDate.parse(e.getExitDate());
-        int employed = 0; LocalDate start = null, end = null;
-        for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) {       // the days of this period that the person is employed and paid on this calendar
-            if (d.isBefore(join) || (exit != null && d.isAfter(exit))) continue;
-            if (ws != null && !PayCalendars.onCalendar(ws, per.calendarId(), d)) continue;
-            employed++; if (start == null) start = d; end = d;
+        int employed = 0; LocalDate start = null, end = null, runStart = null, prev = null;
+        BigDecimal leaveLop = BigDecimal.ZERO;
+        for (LocalDate d = first; !d.isAfter(last.plusDays(1)); d = d.plusDays(1)) {       // the days of this period that the person is employed and paid on this calendar, in unbroken stretches
+            boolean in = !d.isAfter(last) && !d.isBefore(join) && (exit == null || !d.isAfter(exit)) && (ws == null || PayCalendars.onCalendar(ws, per.calendarId(), d));
+            if (in) { employed++; if (start == null) start = d; end = d; if (runStart == null) runStart = d; prev = d; }
+            else if (runStart != null) { leaveLop = leaveLop.add(leave.unpaidLeaveDays(org, e.getId(), runStart, prev)); runStart = null; }     // leave is counted per stretch so a gap on another calendar is not deducted here too
         }
         boolean employedInMonth = !join.isAfter(ym.atEndOfMonth()) && (exit == null || !exit.isBefore(ym.atDay(1)));
         if (employed <= 0 && !(extras && inputs)) return null;
-        BigDecimal lop = employed > 0 ? leave.unpaidLeaveDays(org, e.getId(), start, end) : BigDecimal.ZERO;
+        BigDecimal lop = leaveLop;
         if (inputs && extras && employedInMonth) {   // unpaid days HR confirmed from attendance for this month
             com.prowosma.backend.hr.model.HrAttendanceLop al = mongo.findOne(Query.query(Criteria.where("_id").is(org + ":" + e.getId() + ":" + ym)), com.prowosma.backend.hr.model.HrAttendanceLop.class);
-            if (al != null && al.getDays().signum() > 0 && !per.monthly())
-                throw HrException.conflict("UNPAID_DAYS_PERIOD", name + " is paid " + per.cal().getFrequency().toLowerCase(Locale.ROOT) + ", and unpaid days confirmed from attendance are a count for the whole month that can't be taken off one " + dim + "-day period. Remove the confirmation and record the absence as unpaid leave (which is by date), or pay them monthly.");
+            if (al != null && al.getDays().signum() > 0 && PayCalendars.touchesNonMonthly(ws == null ? List.of() : ws, calendars.calendarsById(org), ym.atDay(1), ym.atEndOfMonth()))
+                throw HrException.conflict("UNPAID_DAYS_PERIOD", name + " is paid weekly or fortnightly for part of " + ym + ", and unpaid days confirmed from attendance are a count for the whole month that can't be taken off one period. Remove the confirmation and record the absence as unpaid leave (which is by date), or pay them monthly.");
             if (al != null && employed > 0) lop = lop.add(al.getDays());
         }
         BigDecimal payable = BigDecimal.valueOf(employed).subtract(lop).max(BigDecimal.ZERO);
@@ -773,6 +774,13 @@ public class HrPayroll {
         if (done == null) throw HrException.conflict("RUN_CHANGED", "This run was recalculated or approved by someone else. Reload and check it again.");
         settleInstalments(done); settleClaims(done);
         return runView(done);
+    }
+
+    /** A leaver is still paid for the month's inputs after leaving: settlement items, a loan instalment, or a benefit enrolment covering the month. */
+    private boolean hasMonthInputs(String org, HrEmployee e, YearMonth ym) {
+        if (mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")), PayAdjustment.class)) return true;
+        if (mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")), PayLoanInstalment.class)) return true;
+        return settings(org).isBenefitsInPayroll() && mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("startDate").lte(ym.atEndOfMonth().toString()).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(ym.atDay(1).toString()))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
     }
 
     /** Ids of the people whose month-based inputs (one-offs, instalments, claims) this run takes. */

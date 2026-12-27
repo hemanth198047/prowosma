@@ -114,6 +114,22 @@ public class PayCalendars {
         return out;
     }
 
+    /** The same windows from the day the person joined: nothing is paid, and no input is taken, before it. Exit is not clipped, because settlement items are paid after it. */
+    public static List<Win> windows(Map<String, List<PayCalendarMember>> ms, String employeeId, LocalDate join) {
+        List<Win> out = new ArrayList<>();
+        for (Win w : windows(ms, employeeId)) {
+            if (join != null && w.to().isBefore(join)) continue;
+            out.add(join != null && w.from().isBefore(join) ? new Win(w.calendarId(), join, w.to()) : w);
+        }
+        return out;
+    }
+
+    /** Whether any window that touches from..to is on a weekly or fortnightly calendar. */
+    public static boolean touchesNonMonthly(List<Win> ws, Map<String, PayCalendar> byId, LocalDate from, LocalDate to) {
+        for (Win w : ws) { PayCalendar c = w.calendarId() == null ? null : byId.get(w.calendarId()); if (c != null && !"MONTHLY".equals(c.getFrequency()) && !w.from().isAfter(to) && !w.to().isBefore(from)) return true; }
+        return false;
+    }
+
     /** Whether the person is paid on this calendar (null = default) on that day. */
     public static boolean onCalendar(List<Win> ws, String calendarId, LocalDate d) {
         for (Win w : ws) if (w.covers(d) && Objects.equals(w.calendarId(), calendarId)) return true;
@@ -154,7 +170,8 @@ public class PayCalendars {
     private List<Win> windowsOf(String org, String employeeId) {
         Map<String, List<PayCalendarMember>> ms = new HashMap<>();
         ms.put(employeeId, mongo.find(Query.query(org(org).and("employeeId").is(employeeId)).with(Sort.by("effectiveFrom")), PayCalendarMember.class));
-        return windows(ms, employeeId);
+        HrEmployee e = mongo.findOne(Query.query(Criteria.where("_id").is(employeeId).and("organizationId").is(org)), HrEmployee.class);
+        return windows(ms, employeeId, e == null || e.getJoinDate() == null ? null : LocalDate.parse(e.getJoinDate()));
     }
 
     public Period inputPeriodOf(String org, String employeeId, YearMonth ym) { return inputPeriod(windowsOf(org, employeeId), calendarsById(org), ym); }
@@ -189,9 +206,29 @@ public class PayCalendars {
         PayCalendar old = calendarOf(org, e.getId(), from.minusDays(1));
         String oldId = old == null ? null : old.getId();
         if (Objects.equals(oldId, to == null ? null : to.getId())) throw HrException.conflict("NO_CHANGE", "This person is already paid on that calendar.");
+        boolean oldMonthly = old == null || "MONTHLY".equals(old.getFrequency()), newMonthly = to == null || "MONTHLY".equals(to.getFrequency());
+        if (oldMonthly && newMonthly && from.getDayOfMonth() != 1 && from.isAfter(LocalDate.parse(e.getJoinDate())))
+            throw HrException.conflict("MONTHLY_MOVE_FIRST", "Between two monthly calendars a person moves on the 1st of a month: a month split between two monthly slips would charge provident fund, ESI, professional tax and income tax on each part.");
         // from this day the old calendar stops paying them and the new one starts: the days before are paid by the old calendar's runs (cut short on this day), the days from it by the new one's
         if (finalRunFrom(org, oldId, from) || finalRunFrom(org, to == null ? null : to.getId(), from))
             throw HrException.conflict("PAYROLL_LOCKED", "A payroll run that covers " + from + " or later is already approved on one of the two calendars. Choose a later date.");
+        {   // the month's inputs must stay in a run that is still open: if the move changes which period takes them, neither the old nor the new one may be approved already
+            Map<String, List<PayCalendarMember>> before = new HashMap<>(), after = new HashMap<>();
+            List<PayCalendarMember> rows = mongo.find(Query.query(org(org).and("employeeId").is(e.getId())).with(Sort.by("effectiveFrom")), PayCalendarMember.class);
+            before.put(e.getId(), rows);
+            PayCalendarMember nm = new PayCalendarMember(); nm.setCalendarId(to == null ? null : to.getId()); nm.setEffectiveFrom(from.toString());
+            List<PayCalendarMember> plus = new ArrayList<>(rows); plus.add(nm); after.put(e.getId(), plus);
+            LocalDate join = LocalDate.parse(e.getJoinDate());
+            List<Win> wb = windows(before, e.getId(), join), wa = windows(after, e.getId(), join);
+            Map<String, PayCalendar> cals = calendarsById(org);
+            for (YearMonth ym = YearMonth.from(from); !ym.isAfter(YearMonth.from(from).plusMonths(2)); ym = ym.plusMonths(1)) {
+                Period ob = inputPeriod(wb, cals, ym), oa = inputPeriod(wa, cals, ym);
+                boolean same = ob == null ? oa == null : oa != null && runIdOf(org, ob).equals(runIdOf(org, oa));
+                if (same) continue;
+                for (Period q : new Period[]{ob, oa}) if (q != null && mongo.exists(Query.query(org(org).and("_id").is(runIdOf(org, q)).and("status").in("APPROVED", "POSTED")), PayrollRun.class))
+                    throw HrException.conflict("PAYROLL_LOCKED", "Moving this person on " + from + " would change which run pays their " + ym + " one-offs, loan instalments and benefits, and that run is already approved. Choose a later date.");
+            }
+        }
         PayCalendarMember m = new PayCalendarMember(); m.setId(org + ":" + e.getId() + ":" + from); m.setOrganizationId(org); m.setEmployeeId(e.getId()); m.setCalendarId(to == null ? null : to.getId()); m.setEffectiveFrom(from.toString()); m.setCreatedBy(email); m.setCreatedAt(Instant.now());
         try { mongo.insert(m); } catch (DuplicateKeyException dup) { throw HrException.conflict("LATER_ASSIGNMENT", "This person already has a calendar from that date."); }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -336,7 +373,7 @@ public class PayCalendars {
     public List<HrEmployee> membersOf(String org, Period p, Map<String, List<PayCalendarMember>> ms) {
         List<HrEmployee> out = new ArrayList<>();
         for (HrEmployee e : mongo.find(Query.query(org(org).and("joinDate").lte(p.end().toString())).with(Sort.by("employeeNumber")).limit(20000), HrEmployee.class))
-            if (overlaps(windows(ms, e.getId()), p.calendarId(), p)) out.add(e);
+            if (overlaps(windows(ms, e.getId(), LocalDate.parse(e.getJoinDate())), p.calendarId(), p)) out.add(e);
         return out;
     }
 
@@ -344,7 +381,7 @@ public class PayCalendars {
     public Set<String> inputMembersOf(String org, Period p, Map<String, List<PayCalendarMember>> ms) {
         Map<String, PayCalendar> byId = calendarsById(org);
         Set<String> out = new HashSet<>();
-        for (HrEmployee e : membersOf(org, p, ms)) { Period ip = inputPeriod(windows(ms, e.getId()), byId, p.month()); if (ip != null && Objects.equals(ip.calendarId(), p.calendarId()) && ip.start().equals(p.start())) out.add(e.getId()); }
+        for (HrEmployee e : membersOf(org, p, ms)) { Period ip = inputPeriod(windows(ms, e.getId(), LocalDate.parse(e.getJoinDate())), byId, p.month()); if (ip != null && Objects.equals(ip.calendarId(), p.calendarId()) && ip.start().equals(p.start())) out.add(e.getId()); }
         return out;
     }
 }
