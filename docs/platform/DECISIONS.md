@@ -141,3 +141,8 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Scheduled jobs cannot judge access profiles in a request, so people under a restricting profile are skipped (report recipients, overview subscribers, limit alerts).
 - Workflow step proofs are read-only reads of other modules, shown only to people who may read that module; a linked step is refused without its record unless a manager overrides with a reason. A process with nothing linked ticks by hand as before. Contract signing is not checked (the result says so).
 - Automation retries resume at the failed action, never repeat earlier ones, and drop if the rule is switched off. Failure e-mail goes to the rule's creator only, at most once an hour per rule.
+
+## 2026-12-27 (PRC-001, INV-001)
+- PRC-001: payment from the order records the payment in the books through Accounting only (no money sent, no bank file). Needs a matched order or a kept override reason; idempotent by client key. Matching tolerance is one workspace setting (0-20%), not per supplier.
+- INV-001: stock account per category / per warehouse (warehouse wins). Transfers between warehouses with different accounts post value between them; refused if the two legs were costed differently. A posted month is reversed from Inventory (not from the Accounting journal list), kept as REVERSED, and may be posted again as a new entry.
+- Not built (PRC-001): requisitions with budget check, bidding/RFQ, supplier portal, stock journal on goods receipt. Not built (INV-001): batches, serials, expiry, FIFO, landed costs, picking/packing/dispatch, per-movement posting.

@@ -558,6 +558,9 @@ export const pfLimits = () => pf("get", "/limits");
 export const invPostingAccounts = () => client.get("/inventory/posting/accounts").then(unwrap);
 export const invSavePostingAccounts = (body) => client.put("/inventory/posting/accounts", body).then(unwrap);
 export const invPostingHistory = () => client.get("/inventory/posting").then(unwrap);
+export const invStockAccounts = () => client.get("/inventory/posting/stock-accounts").then(unwrap);
+export const invSaveStockAccounts = (body) => client.put("/inventory/posting/stock-accounts", body).then(unwrap);
+export const invReverseMonth = (body) => client.post("/inventory/posting/reverse", body).then(unwrap);
 export const invPostMonth = (month) => client.post("/inventory/posting/run", { month }).then(unwrap);
 
 // Time policy, rates, costing, capacity planning and focus sessions

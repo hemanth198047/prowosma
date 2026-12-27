@@ -43,6 +43,9 @@ public class InventoryController {
 
     @GetMapping("/posting/accounts") public Map<String, Object> postingAccounts(Authentication a) { return posting.accounts(ctx(a)); }
     @PutMapping("/posting/accounts") public Map<String, Object> savePostingAccounts(Authentication a, @RequestBody Map<String, Object> b) { return posting.saveAccounts(ctx(a), b); }
+    @GetMapping("/posting/stock-accounts") public Map<String, Object> stockAccounts(Authentication a) { return posting.stockAccounts(ctx(a)); }
+    @PutMapping("/posting/stock-accounts") public Map<String, Object> saveStockAccounts(Authentication a, @RequestBody Map<String, Object> b) { return posting.saveStockAccounts(ctx(a), b); }
+    @PostMapping("/posting/reverse") public Map<String, Object> reversePosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.reverse(ctx(a), s(b, "month"), s(b, "date"), s(b, "reason")); }
     @GetMapping("/posting") public List<Map<String, Object>> postingHistory(Authentication a) { return posting.history(ctx(a)); }
     @PostMapping("/posting/run") public Map<String, Object> runPosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.post(ctx(a), s(b, "month")); }
 }

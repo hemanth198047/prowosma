@@ -84,3 +84,7 @@ Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-0
 - FLW-010: only the steps listed in the inventory are proven by modules; resignation, clearance, training, attendance, assets, timesheets and the other six processes are still ticked by hand.
 - AUT-010: parallel branches, loops, delays, outbound HTTP, sub-workflows, canvas, more trigger events, failure e-mails to others.
 - Next in the agreed order: PRC-001 and INV-001 (accounting-facing).
+
+## 2026-12-27 (PRC-001, INV-001 still PARTIAL)
+- PRC-001: requisitions with budgets (Planning), bidding/RFQ and quote comparison, supplier portal, tolerance per supplier/item, stock journal on goods receipt.
+- INV-001: batches, serials, expiry, FIFO / specific identification, landed costs, picking/packing/dispatch, per-movement posting, reversal from the Accounting journal list.

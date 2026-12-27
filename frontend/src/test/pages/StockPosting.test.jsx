@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const ops = vi.hoisted(() => ({ invPostMonth: vi.fn(), invPostingAccounts: vi.fn(), invPostingHistory: vi.fn(), invSavePostingAccounts: vi.fn() }));
+const ops = vi.hoisted(() => ({ invPostMonth: vi.fn(), invPostingAccounts: vi.fn(), invPostingHistory: vi.fn(), invSavePostingAccounts: vi.fn(), invStockAccounts: vi.fn(), invSaveStockAccounts: vi.fn(), invReverseMonth: vi.fn(), getInvWarehouses: vi.fn() }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
 vi.mock("../../api/ops", () => ops);
 vi.mock("../../api/accounting", () => acc);
@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   ops.invPostingAccounts.mockResolvedValue({ stockAccountId: "a1" });
   ops.invPostingHistory.mockResolvedValue([]);
+  ops.invStockAccounts.mockResolvedValue({ byCategory: {}, byWarehouse: {} }); ops.getInvWarehouses.mockResolvedValue([{ id: "w1", name: "Bonded" }]);
   acc.getAccounts.mockResolvedValue([{ id: "a1", code: "1400", name: "Stock", rootType: "ASSET" }, { id: "e1", code: "5100", name: "COGS", rootType: "EXPENSE" }, { id: "l1", code: "2300", name: "Accrued", rootType: "LIABILITY" }]);
 });
 
@@ -38,5 +39,21 @@ describe("Stock posting", () => {
     acc.getAccounts.mockRejectedValue({ response: { status: 403 } });
     render(<StockPosting />);
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+  it("adds an own stock account for a category and reverses a posted month with a reason", async () => {
+    ops.invSaveStockAccounts.mockResolvedValue({ byCategory: { "Raw materials": "a1" }, byWarehouse: {} });
+    ops.invPostingHistory.mockResolvedValue([{ id: "h1", month: "2025-03", received: "10", issued: "0", entryLabel: "JE-1" }]);
+    ops.invReverseMonth.mockResolvedValue({ reversed: true });
+    render(<StockPosting />);
+    const own = await screen.findByRole("form", { hidden: true, name: "Own stock accounts" });
+    fireEvent.change(screen.getByLabelText("Category name", { hidden: true }), { target: { value: "Raw materials" } });
+    const sel = own.querySelectorAll("select"); fireEvent.change(sel[sel.length - 1], { target: { value: "a1" } });
+    fireEvent.click(screen.getByRole("button", { hidden: true, name: "Add stock account" }));
+    await waitFor(() => expect(ops.invSaveStockAccounts).toHaveBeenCalledWith({ byCategory: { "Raw materials": "a1" }, byWarehouse: {} }));
+    fireEvent.click(await screen.findByRole("button", { hidden: true, name: "Reverse 2025-03" }));
+    fireEvent.change(screen.getByLabelText("Why", { hidden: true }), { target: { value: "Wrong costs" } });
+    fireEvent.click(screen.getAllByRole("button", { hidden: true, name: "Reverse 2025-03" }).pop());
+    await waitFor(() => expect(ops.invReverseMonth).toHaveBeenCalledWith({ month: "2025-03", reason: "Wrong costs", date: undefined }));
+    expect(await screen.findByText(/2025-03 reversed/, { selector: "p" }, { hidden: true }).catch(() => screen.findByText(/2025-03 reversed/))).toBeTruthy();
   });
 });

@@ -364,3 +364,11 @@ AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now 
 - Tests: see TEST_STATUS 'final 2'. Backend 2,099 pass, frontend 1,897 pass.
 - Defects: KI-122, KI-123 fixed; earlier open list unchanged (KI-108, KI-109, KI-111, KI-113 to KI-121).
 - Decisions waiting on the user: invoice hotfix to main; accountant view of KI-116/KI-117; bank file specs; statutory rules for gratuity/settlement/arrears; AI-actions approval design; native-language review. No PR to main until all features are done.
+
+## Checkpoint 2026-12-27 (PRC-001, INV-001)
+- Phase: extensions in the agreed order. Last feature IDs: PRC-001, INV-001 (both still PARTIAL; rows closed in this stretch: none). Next: pick the next row that needs no outside input.
+- Files: procurement/PrcBilling, PrcReceipt, ProcurementController; inventory/InvPosting, InventoryController; frontend OrderBilling, StockPosting, ProcurementPage, api/ops.
+- Database: new prc_settings, prc_payments; prc receipts gain invoiceFile; inv_settings gains byCategory/byWarehouse; inv_postings gain reversed/reversalEntryId/reversalReason (reversed months archived under a new _id).
+- Tests: PrcPaymentsAndToleranceApiTest 4, InvStockAccountsAndReversalApiTest 3, OrderBilling.test 3, StockPosting.test 4; full suites see TEST_STATUS 'final 3'.
+- Decisions waiting on the user: invoice hotfix to main (NOT approved, main stays 2ed4904a); accountant view of KI-116/KI-117; bank file specs; statutory rules; AI-actions approval design; native-language review.
+- Immediate next task: next row from the user's list.

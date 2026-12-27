@@ -241,3 +241,8 @@ Full backend: 241 classes / 2,060 tests / 0 failures / 2 skipped (pre-existing).
 Full backend on the final code: 246 classes / 2,099 tests / 0 failures / 2 skipped (pre-existing). Full frontend: 202 files / 1,897 tests / 0 failures. vite build OK.
 New tests: TablePdfTest 4, BusinessOverviewPlusApiTest 10, CrmReportsPlusTest 10, CrmApprovalsTest +1, FlowLinksApiTest 8 (records saved through the real HR/CRM entities), AutomationFailureAndTriggersTest 6; frontend Workflows.test 4, AutomationRetrySettings 1, CrmMore +1, BusinessOverviewPlus 4.
 Not run: browser, real MongoDB, live Stripe, load or security test. E-mail is mocked in every test. No new screen was viewed on a display.
+
+## 2026-12-27 final 3 (PRC-001, INV-001 extensions)
+Full backend on the final code: 248 classes / 2,106 tests / 0 failures / 2 skipped (pre-existing). Full frontend: 202 files / 1,899 tests / 0 failures. vite build OK.
+New tests: PrcPaymentsAndToleranceApiTest 4, InvStockAccountsAndReversalApiTest 3, OrderBilling.test +1, StockPosting.test +2 (frontend count 1,897 to 1,899).
+Not run: browser, real MongoDB, live Stripe, load or security test. E-mail is mocked in every test. No new screen was viewed on a display.
