@@ -34,5 +34,7 @@ public class CrmSuccessPlan extends CrmBase {
         private String auto;
         /** When that action ran; it runs once. */
         private java.time.Instant autoRanAt;
+        /** What came of it: DONE, or SKIPPED/FAILED with the reason. */
+        private String autoResult;
     }
 }

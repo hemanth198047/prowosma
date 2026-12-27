@@ -43,43 +43,61 @@ public class CrmSuccessPlans {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CrmSuccessPlans.class);
 
     // ── steps that run by themselves ─────────────────────────────────────────
+    private static Criteria dueAuto(LocalDate today) {
+        return Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null).and("dueDate").lte(today);
+    }
+
     /** Every night: steps with an automatic action that have come due (and are not done) run once. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 20 4 * * *")
     public void runDueNightly() {
         try {
+            LocalDate today = LocalDate.now();
             Set<String> orgs = new LinkedHashSet<>();
-            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
-            for (String org : orgs) { try { runDueSteps(org, LocalDate.now()); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
+            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(dueAuto(today))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
+            for (String org : orgs) { try { runDueSteps(org, today); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
         } catch (RuntimeException e) { log.warn("success plan steps could not run: {}", e.toString()); }
     }
 
-    /** One workspace. Returns how many steps ran. A step claims itself first (conditional write), so it can never run twice. */
+    private static String esc(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;"); }
+
+    /** One workspace. Returns how many steps were carried out (a skipped or failed step is recorded on the step but not counted). A step claims itself first (conditional write), so it can never run twice. */
     public int runDueSteps(String org, LocalDate today) {
         int ran = 0;
-        List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("auto").ne(null).and("done").is(false).and("autoRanAt").is(null))).limit(500), CrmSuccessPlan.class);
+        List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(dueAuto(today))).limit(500), CrmSuccessPlan.class);
         for (CrmSuccessPlan p : plans) {
-            CrmCompany company = store.mongo().findOne(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), CrmCompany.class);
-            for (CrmSuccessPlan.Step st : p.getSteps()) {
+            CrmCompany company = store.mongo().findOne(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org).and("archived").is(false)), CrmCompany.class);
+            if (company == null) continue;
+            for (int ix = 0; ix < p.getSteps().size(); ix++) {
+                CrmSuccessPlan.Step st = p.getSteps().get(ix);
                 if (st.getAuto() == null || st.isDone() || st.getAutoRanAt() != null || st.getDueDate() == null || st.getDueDate().isAfter(today)) continue;
-                                int ix = p.getSteps().indexOf(st);
-                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("steps." + ix + ".id").is(st.getId()).and("steps." + ix + ".autoRanAt").is(null)), new Update().set("steps." + ix + ".autoRanAt", Instant.now()), CrmSuccessPlan.class);
+                String pre = "steps." + ix;
+                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".autoRanAt").is(null)), new Update().set(pre + ".autoRanAt", Instant.now()), CrmSuccessPlan.class);
                 if (claim.getModifiedCount() == 0) continue;
-                String owner = company != null && company.getOwnerEmail() != null && !company.getOwnerEmail().isBlank() ? company.getOwnerEmail() : p.getCreatedBy();
-                try {
-                    if ("FOLLOW_UP".equals(st.getAuto())) {
-                        CrmActivity a = new CrmActivity();
-                        a.setOrganizationId(org); a.setType("FOLLOW_UP"); a.setSubject(st.getText()); a.setStatus("PLANNED"); a.setSource("AUTOMATION");
-                        a.setDueAt(Instant.now()); a.setLinks(new ArrayList<>(List.of("COMPANY:" + p.getCompanyId()))); a.setOwnerEmail(owner); a.setCreatedBy("automation"); a.setUpdatedBy("automation");
-                        a.setCreatedAt(Instant.now()); a.setUpdatedAt(a.getCreatedAt());
-                        store.mongo().insert(a);
-                    } else if (mail != null && members != null && owner != null && !members.findAllByEmailAndOrganizationId(owner.toLowerCase(Locale.ROOT), org).isEmpty()) {
-                        mail.sendHtmlEmailForWorkspace(org, owner, null, "Customer success step due: " + st.getText(), "<p>" + st.getText().replace("&", "&amp;").replace("<", "&lt;") + "</p><p>Plan: " + p.getTitle().replace("&", "&amp;").replace("<", "&lt;") + "</p>");
-                    }
-                    ran++;
-                } catch (RuntimeException e) { log.warn("plan step action failed: {}", e.toString()); }
+                String result;
+                try { result = carryOut(org, p, company, st); }
+                catch (RuntimeException e) { log.warn("plan step action failed: {}", e.toString()); result = "FAILED: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); }
+                store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org)), new Update().set(pre + ".autoResult", result.length() > 200 ? result.substring(0, 200) : result), CrmSuccessPlan.class);
+                if ("DONE".equals(result)) ran++;
             }
         }
         return ran;
+    }
+
+    private String carryOut(String org, CrmSuccessPlan p, CrmCompany company, CrmSuccessPlan.Step st) {
+        String owner = company.getOwnerEmail() == null ? "" : company.getOwnerEmail().trim();
+        if (owner.isEmpty()) return "SKIPPED: the company has no owner";
+        if ("FOLLOW_UP".equals(st.getAuto())) {
+            CrmActivity a = new CrmActivity();
+            a.setOrganizationId(org); a.setType("FOLLOW_UP"); a.setSubject(st.getText()); a.setStatus("PLANNED"); a.setSource("AUTOMATION");
+            a.setDueAt(Instant.now()); a.setLinks(new ArrayList<>(List.of("COMPANY:" + p.getCompanyId()))); a.setOwnerEmail(owner); a.setCreatedBy("automation"); a.setUpdatedBy("automation");
+            a.setCreatedAt(Instant.now()); a.setUpdatedAt(a.getCreatedAt());
+            store.mongo().insert(a);
+            return "DONE";
+        }
+        if (mail == null || members == null) return "SKIPPED: e-mail is not available";
+        if (members.findAllByEmailAndOrganizationId(owner.toLowerCase(Locale.ROOT), org).isEmpty()) return "SKIPPED: the owner is not a member of this workspace";
+        mail.sendHtmlEmailForWorkspace(org, owner, null, "Customer success step due: " + st.getText(), "<p>" + esc(st.getText()) + "</p><p>Plan: " + esc(p.getTitle()) + "</p>");
+        return "DONE";
     }
 
     // ── a poor survey answer starts a playbook ───────────────────────────────
@@ -181,6 +199,7 @@ public class CrmSuccessPlans {
     public void removeCustomPlaybook(CrmContext.Ctx ctx, String id) {
         if (!ctx.admin()) throw CrmException.forbidden("Only a CRM admin can change playbooks.");
         if (store.mongo().remove(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), CUSTOM).getDeletedCount() == 0) throw CrmException.notFound("playbook");
+        store.mongo().updateFirst(Query.query(Criteria.where("organizationId").is(ctx.org()).and("playbook").is("CUSTOM:" + id)), new Update().set("playbook", null), SURVEY);   // the survey setting must not point at a playbook that is gone
         audit.record(ctx, "DELETE", "PLAYBOOK", id, Map.of(), null);   // plans already started from it keep their steps
     }
 

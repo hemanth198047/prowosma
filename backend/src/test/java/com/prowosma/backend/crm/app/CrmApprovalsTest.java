@@ -100,4 +100,40 @@ class CrmApprovalsTest extends ProwosmaTestBase {
         assertThat(approvals.list(a1, false)).as("a person who is not an approver and not an admin sees nothing").isEmpty();
         assertThat(approvals.list(admin, false)).hasSize(1);
     }
+
+    @Test void aRuleFiringAgainOnTheSameRecordDoesNotAskTwiceWhileOneIsWaiting() {
+        rule("second@test.com");
+        CrmLead l = lead();
+        automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        assertThat(mongoTemplate.findAll(CrmApprovalRequest.class)).hasSize(1);
+        approvals.decide(a1, only().getId(), "APPROVE", null);
+        automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        assertThat(mongoTemplate.findAll(CrmApprovalRequest.class)).as("once decided, a new event may ask again").hasSize(2);
+    }
+
+    @Test void ifTheRecordIsGoneByTheFinalYesTheOutcomeSaysSoAndIsNotLeftRunning() {
+        rule("second@test.com");
+        CrmLead l = lead();
+        automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        mongoTemplate.remove(l);
+        CrmApprovalRequest done = approvals.decide(a1, only().getId(), "APPROVE", null);
+        assertThat(done.getStatus()).isEqualTo("APPROVED");
+        assertThat(done.getOutcome()).contains("failed").doesNotContain("RUNNING");
+        assertThat(mongoTemplate.findAll(CrmApprovalRequest.class).get(0).getOutcome()).contains("failed");
+    }
+
+    @Test void aPersonWhoOnlyApprovesReachesTheirApprovalOverHttpAndStrangersSeeNothing() throws Exception {
+        rule(memberEmail);
+        CrmLead l = lead();
+        automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        String id = only().getId();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/crm/approvals?mine=true").header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].id").value(id));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/crm/approvals/" + id + "/decision").header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId).contentType("application/json").content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("APPROVED"));
+        assertThat(approvals.list(outsider, false)).isEmpty();
+    }
 }

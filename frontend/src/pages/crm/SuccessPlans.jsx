@@ -48,7 +48,7 @@ export default function SuccessPlans({ company, can }) {
           <ul>
             {p.steps.map((s) => (
               <li key={s.id}>
-                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>{s.auto && <small> · {s.autoRanAt ? "done by the system" : s.auto === "FOLLOW_UP" ? "the system will plan a follow-up" : "the system will e-mail the owner"}</small>}
+                <label><input type="checkbox" checked={s.done} disabled={!canEdit || p.status !== "ACTIVE"} onChange={() => tick(p, s)} /> {s.text}</label>{s.auto && <small> · {s.autoRanAt ? (s.autoResult === "DONE" ? "done by the system" : s.autoResult ? `not carried out (${s.autoResult.toLowerCase()})` : "running") : s.auto === "FOLLOW_UP" ? "the system will plan a follow-up" : "the system will e-mail the owner"}</small>}
                 {s.dueDate && <span className="crm-muted"> due {s.dueDate}</span>}{s.done && s.doneBy && <span className="crm-muted"> · {s.doneBy}</span>}
               </li>
             ))}

@@ -7,8 +7,9 @@ export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
   const [trigger, setTrigger] = useState({ playbook: "", csatAtMost: 2, npsAtMost: 6 });
   const [triggerMsg, setTriggerMsg] = useState("");
   const [report, setReport] = useState(null);
+  const [triggerLoaded, setTriggerLoaded] = useState(false);
   async function showReport() { setError(""); try { setReport(await getSuccessPlanReport()); } catch (err) { setError(apiErrorMessage(err, "The report couldn't be loaded.")); } }
-  useEffect(() => { let on = true; getSurveyTrigger?.().then((t) => { if (on && t) setTrigger({ playbook: t.playbook || "", csatAtMost: t.csatAtMost, npsAtMost: t.npsAtMost }); }).catch(() => {}); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; getSurveyTrigger?.().then((t) => { if (on && t) setTrigger({ playbook: t.playbook || "", csatAtMost: t.csatAtMost, npsAtMost: t.npsAtMost }); setTriggerLoaded(true); }).catch(() => {}); return () => { on = false; }; }, []);
   async function saveTrigger(e) {
     e.preventDefault(); setTriggerMsg(""); setError("");
     try { await saveSurveyTrigger(trigger); setTriggerMsg("Saved."); } catch (err) { setError(apiErrorMessage(err, "The setting wasn't saved.")); }
@@ -31,7 +32,7 @@ export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
   return (
     <details>
       <summary>Our playbooks (CRM admins)</summary>
-      <ul>{playbooks.map((p) => <li key={p.id}>{p.name}: {p.steps.length} step(s) <button type="button" className="btn" aria-label={`Remove playbook ${p.name}`} onClick={() => remove(p)}>Remove</button></li>)}</ul>
+      <ul>{playbooks.map((p) => <li key={p.id}>{p.name}: {p.steps.length} step(s){p.steps.some((x) => x.auto) ? `, ${p.steps.filter((x) => x.auto).length} done by the system` : ""} <button type="button" className="btn" aria-label={`Remove playbook ${p.name}`} onClick={() => remove(p)}>Remove</button></li>)}</ul>
       <p><button type="button" className="btn" onClick={showReport}>Show plan report</button></p>
       {report && (
         <section aria-label="Plan report">
@@ -44,11 +45,11 @@ export default function PlaybookEditor({ playbooks, onChanged, choices = [] }) {
         <label>Playbook to start<select value={trigger.playbook} onChange={(e) => setTrigger({ ...trigger, playbook: e.target.value })}><option value="">None</option>{choices.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select></label>
         <label>Satisfaction (1–5) at or below<input type="number" min={1} max={4} value={trigger.csatAtMost} onChange={(e) => setTrigger({ ...trigger, csatAtMost: Number(e.target.value) })} /></label>
         <label>Recommendation (0–10) at or below<input type="number" min={0} max={8} value={trigger.npsAtMost} onChange={(e) => setTrigger({ ...trigger, npsAtMost: Number(e.target.value) })} /></label>
-        <button className="btn" type="submit">Save setting</button>{triggerMsg && <span role="status"> {triggerMsg}</span>}
+        <button className="btn" type="submit" disabled={!triggerLoaded}>Save setting</button>{triggerMsg && <span role="status"> {triggerMsg}</span>}
       </form>
       <form aria-label="New playbook" onSubmit={submit}>
         <label>Playbook name<input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Steps, one per line as: text | days<textarea required rows={5} value={lines} onChange={(e) => setLines(e.target.value)} /></label>
+        <label>Steps, one per line as: text | days | optional FOLLOW_UP (the system plans a follow-up for the owner) or EMAIL_OWNER (the system e-mails the owner), done once when the step is due<textarea required rows={5} value={lines} onChange={(e) => setLines(e.target.value)} /></label>
         {error && <p role="alert" className="crm-error">{error}</p>}
         <button className="btn" type="submit">Save playbook</button>
       </form>

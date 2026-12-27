@@ -15,7 +15,9 @@ export default function AutomationView() {
   const [adding, setAdding] = useState(false);
   const [waiting, setWaiting] = useState([]);
   const [allApprovals, setAllApprovals] = useState([]);
-  const load = useCallback(() => Promise.all([getRules(), getRuns(), getApprovals(true).catch(() => []), getApprovals(false).catch(() => [])]).then(([r, u, w, a]) => { setRules(r); setRuns(u); setWaiting(w); setAllApprovals(a); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
+  const [manage, setManage] = useState(true);
+  // People who only approve (no CRM settings access) still reach their approvals: rules and run log are for CRM admins, so a refusal there is not an error.
+  const load = useCallback(() => Promise.all([getApprovals(true).catch(() => []), getApprovals(false).catch(() => []), getRules().then((r) => r, (e) => (e?.response?.status === 403 ? null : Promise.reject(e))), getRuns().then((r) => r, (e) => (e?.response?.status === 403 ? [] : Promise.reject(e)))]).then(([w, a, r, u]) => { setWaiting(w); setAllApprovals(a); setManage(r !== null); setRules(r || []); setRuns(u || []); setError(""); }).catch((e) => setError(apiErrorMessage(e, "Couldn't load automations."))), []);
   useEffect(() => { load(); }, [load]);
   if (error) return <p role="alert" className="crm-error">{error}</p>;
   if (!rules) return <p role="status">Loading…</p>;
@@ -38,10 +40,11 @@ export default function AutomationView() {
           ))}</ul>
         </div>
       )}
-      <div className="crm-toolbar"><button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add rule</button></div>
-      <p className="crm-muted">A rule runs after someone's change is saved. It can add a follow-up, a tag or an owner. A rule that fails never blocks the change; the problem shows in the run log below.</p>
+      {manage && <div className="crm-toolbar"><button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add rule</button></div>}
+      {manage && <p className="crm-muted">A rule runs after someone's change is saved. It can add a follow-up, a tag or an owner. A rule that fails never blocks the change; the problem shows in the run log below.</p>}
       {adding && <RuleForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); show("Rule added", "success"); load(); }} />}
-      {rules.length === 0 && !adding && <div className="empty-state"><h2>No automations yet</h2><p>For example: when a deal moves to Proposal, create a follow-up in 3 days.</p></div>}
+      {!manage && waiting.length === 0 && allApprovals.length === 0 && <p className="crm-muted">Nothing is waiting for you. Rules are managed by CRM admins.</p>}
+      {manage && rules.length === 0 && !adding && <div className="empty-state"><h2>No automations yet</h2><p>For example: when a deal moves to Proposal, create a follow-up in 3 days.</p></div>}
       <ul className="crm-timeline">
         {rules.map((r) => (
           <li key={r.id}>
@@ -61,13 +64,13 @@ export default function AutomationView() {
           </table>
         </>
       )}
-      <h3>Recent runs</h3>
-      {runs.length === 0 ? <p className="crm-muted">Nothing has run yet.</p> : (
+      {manage && <h3>Recent runs</h3>}
+      {manage && (runs.length === 0 ? <p className="crm-muted">Nothing has run yet.</p> : (
         <table className="crm-table">
           <thead><tr><th scope="col">When</th><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">What happened</th></tr></thead>
           <tbody>{runs.map((u) => <tr key={u.id}><td>{new Date(u.at).toLocaleString()}</td><td>{u.ruleName}</td><td>{u.status}</td><td>{u.message}</td></tr>)}</tbody>
         </table>
-      )}
+      ))}
     </section>
   );
 }

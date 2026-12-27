@@ -177,6 +177,9 @@ public class CrmAutomation {
     private String requestApproval(CrmContext.Ctx ctx, CrmAutomationRule rule, CrmAutomationRule.Act a, List<CrmAutomationRule.Act> after, String recordType, String recordId, Map<String, Object> facts) {
         Map<String, String> p = a.getParams() == null ? Map.of() : a.getParams();
         List<String> who = RuleEngine.approvers(p.get("approvers"));
+        // one waiting request per rule and record: a rule that fires again on the same record while it is still waiting asks nobody twice
+        if (store.mongo().exists(Query.query(Criteria.where("organizationId").is(ctx.org()).and("ruleId").is(rule.getId()).and("recordId").is(recordId).and("status").is("PENDING")), CrmApprovalRequest.class))
+            return "an approval for this record is already waiting";
         CrmApprovalRequest r = new CrmApprovalRequest();
         r.setOrganizationId(ctx.org()); r.setRuleId(rule.getId()); r.setRuleName(rule.getName());
         r.setTitle(p.getOrDefault("title", "").isBlank() ? rule.getName() : p.get("title").trim());
@@ -216,7 +219,7 @@ public class CrmAutomation {
             case "ADD_TAG" -> {
                 Class<? extends CrmBase> cls = TARGET.get(recordType);
                 if (cls == null) throw CrmException.invalid("Can't tag a " + recordType.toLowerCase(Locale.ROOT) + ".");
-                store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(ctx.org())), new Update().addToSet("tags", p.get("tag").trim()), cls);
+                if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(ctx.org())), new Update().addToSet("tags", p.get("tag").trim()), cls).getMatchedCount() == 0) throw CrmException.notFound(recordType.toLowerCase(Locale.ROOT));
                 return "added tag \"" + p.get("tag").trim() + "\"";
             }
             case "ASSIGN_OWNER" -> {
@@ -224,7 +227,7 @@ public class CrmAutomation {
                 String owner = CrmNormalize.email(p.get("ownerEmail"));
                 if (cls == null) throw CrmException.invalid("Can't assign a " + recordType.toLowerCase(Locale.ROOT) + ".");
                 if (members.findAllByEmailAndOrganizationId(owner, ctx.org()).isEmpty()) throw CrmException.invalid(owner + " isn't a member of this workspace.");
-                store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(ctx.org())), new Update().set("ownerEmail", owner), cls);
+                if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(ctx.org())), new Update().set("ownerEmail", owner), cls).getMatchedCount() == 0) throw CrmException.notFound(recordType.toLowerCase(Locale.ROOT));
                 return "assigned to " + owner;
             }
             case "CREATE_FOLLOW_UP" -> {

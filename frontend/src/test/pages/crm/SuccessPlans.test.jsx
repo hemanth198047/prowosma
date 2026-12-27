@@ -92,4 +92,13 @@ describe("SuccessPlans", () => {
     expect(await screen.findByText(/Active 3, done 1/)).toBeTruthy();
     expect(screen.getByText(/Send quote/)).toBeTruthy();
   });
+
+  it("says when an automatic step was not carried out, and blocks saving the setting if it could not be loaded", async () => {
+    api.getSuccessPlans.mockResolvedValue([{ ...PLAN, steps: [{ id: "s1", text: "Mail them", done: false, auto: "EMAIL_OWNER", autoRanAt: "2027-01-01T00:00:00Z", autoResult: "SKIPPED: the owner is not a member of this workspace" }] }]);
+    api.getSurveyTrigger.mockRejectedValue(new Error("down"));
+    render(<SuccessPlans company={{ id: "c1" }} can={() => true} />);
+    expect(await screen.findByText(/not carried out \(skipped: the owner is not a member/)).toBeTruthy();
+    const form = await screen.findByRole("form", { name: "Poor survey answer" });
+    expect(form.querySelector("button[type=submit]").disabled).toBe(true);
+  });
 });

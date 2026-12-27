@@ -166,6 +166,16 @@ describe("Automations", () => {
     await waitFor(() => expect(api.createRule).toHaveBeenCalled());
     expect(api.createRule.mock.calls[0][0]).toMatchObject({ event: "LEAD_CREATED", conditions: [], actions: [{ type: "ADD_TAG", params: { tag: "new" } }] });
   });
+  it("lets someone who only approves (refused the rule list) still see and decide their approvals", async () => {
+    const refused = Object.assign(new Error("no"), { response: { status: 403 } });
+    api.getRules.mockRejectedValue(refused); api.getRuns.mockRejectedValue(refused);
+    const wait = { id: "p9", title: "Check this deal", recordType: "DEAL", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }], status: "PENDING" };
+    api.getApprovals.mockImplementation((mine) => Promise.resolve(mine ? [wait] : []));
+    app("/crm/automations");
+    const box = await screen.findByRole("region", { name: "Waiting for your approval" });
+    expect(box.textContent).toMatch(/Check this deal/);
+    expect(screen.queryByRole("button", { name: "Add rule" })).toBeNull();
+  });
   it("lets an approver decide when it is their turn, and saves a rule that asks for approval first", async () => {
     api.getRules.mockResolvedValue([]); api.getRuns.mockResolvedValue([]); api.createRule.mockResolvedValue({});
     const wait = { id: "p1", title: "Check this lead", recordType: "LEAD", currentStep: 0, steps: [{ approverEmail: "me@x.test", status: "WAITING" }, { approverEmail: "b@x.test", status: "WAITING" }], status: "PENDING" };

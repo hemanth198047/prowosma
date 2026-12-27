@@ -110,7 +110,7 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
     }
 
     private String customWithAuto() {
-        Map<String, Object> pb = plans.saveCustomPlaybook(admin, null, Map.of("name", "Quarterly care", "steps", java.util.List.of(
+        Map<String, Object> pb = plans.saveCustomPlaybook(admin, null, Map.of("name", "Quarterly care " + System.nanoTime(), "steps", java.util.List.of(
                 Map.of("text", "Call the sponsor", "days", 0, "auto", "FOLLOW_UP"), Map.of("text", "Send usage summary", "days", 5, "auto", "EMAIL_OWNER"), Map.of("text", "Hand-made step", "days", 0))));
         return "CUSTOM:" + pb.get("id");
     }
@@ -158,5 +158,50 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         t.setCsatTokenHash(SignatureRules.sha256(tok)); t.setCsatExpiresAt(java.time.Instant.now().plusSeconds(3600));
         mongoTemplate.save(t);
         return tok;
+    }
+
+    @Test void anEmailStepGoesToAMemberOwnerOnceAndIsSkippedForAnyoneElse() {
+        plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        // company owned by someone who is not a workspace member: the e-mail step is skipped and says so
+        plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10));
+        org.mockito.Mockito.verify(email, org.mockito.Mockito.never()).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        CrmSuccessPlan after = plans.forCompany(admin, companyId).get(0);
+        assertThat(after.getSteps().get(1).getAutoResult()).startsWith("SKIPPED");
+        assertThat(after.getSteps().get(0).getAutoResult()).isEqualTo("DONE");
+        // a member owner gets exactly one e-mail
+        mongoTemplate.dropCollection("crm_success_plans");
+        CrmCompany c = mongoTemplate.findById(companyId, CrmCompany.class); c.setOwnerEmail(memberEmail); mongoTemplate.save(c);
+        plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10))).isEqualTo(2);
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10))).isZero();
+        org.mockito.Mockito.verify(email, org.mockito.Mockito.times(1)).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.eq(workspaceId), org.mockito.ArgumentMatchers.eq(memberEmail), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.contains("Send usage summary"), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test void aFailedEmailIsRecordedAsFailedNotDone() {
+        CrmCompany c = mongoTemplate.findById(companyId, CrmCompany.class); c.setOwnerEmail(memberEmail); mongoTemplate.save(c);
+        org.mockito.Mockito.doThrow(new RuntimeException("smtp down")).when(email).sendHtmlEmailForWorkspace(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(10))).isEqualTo(1);   // only the follow-up counts
+        assertThat(plans.forCompany(admin, companyId).get(0).getSteps().get(1).getAutoResult()).startsWith("FAILED");
+    }
+
+    @Test void aCompanyWithoutAnOwnerGetsNoFollowUpAddressedToNobody() {
+        CrmCompany c = mongoTemplate.findById(companyId, CrmCompany.class); c.setOwnerEmail(null); mongoTemplate.save(c);
+        plans.create(admin, companyId, Map.of("playbook", customWithAuto()));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).isZero();
+        assertThat(mongoTemplate.findAll(CrmActivity.class)).isEmpty();
+        assertThat(plans.forCompany(admin, companyId).get(0).getSteps().get(0).getAutoResult()).startsWith("SKIPPED");
+    }
+
+    @Test void theRecommendationScoreAloneStartsACustomPlaybookOnceAndDeletingItSwitchesTheSettingOff() {
+        String key = customWithAuto();
+        plans.saveSurveyTrigger(admin, Map.of("playbook", key, "csatAtMost", 2, "npsAtMost", 6));
+        deskPlus.csatAnswer(ticketWithToken("tok-nps-ffffffffffffffffffff"), Map.of("score", 5, "nps", 2));   // satisfied, but unlikely to recommend
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+        assertThat(plans.forCompany(admin, companyId).get(0).getPlaybook()).isEqualTo(key);
+        deskPlus.csatAnswer(ticketWithToken("tok-nps-gggggggggggggggggggg"), Map.of("score", 1, "nps", 0));
+        assertThat(plans.forCompany(admin, companyId)).as("a second poor answer does not start a second plan").hasSize(1);
+        plans.removeCustomPlaybook(admin, key.substring("CUSTOM:".length()));
+        assertThat(plans.surveyTrigger(admin).get("playbook")).isNull();
     }
 }

@@ -70,10 +70,12 @@ public class CrmApprovals {
         if (claim.getModifiedCount() == 0) return r;
         CrmContext.Ctx sys = new CrmContext.Ctx(ctx.org(), "system", CrmRole.CRM_ADMIN);
         List<String> done = new ArrayList<>(), failed = new ArrayList<>();
+        try {
         for (CrmAutomationRule.Act a : r.getAfterApproval()) {
             try { done.add(automation.perform(sys, a, r.getRecordType(), r.getRecordId(), r.getFacts() == null ? Map.of() : r.getFacts())); }
             catch (RuntimeException e) { failed.add(a.getType() + ": " + (e instanceof CrmException ? e.getMessage() : "could not be done")); }
         }
+        } catch (RuntimeException e) { failed.add("the waiting actions could not be run"); }
         String outcome = done.isEmpty() && failed.isEmpty() ? "NOTHING_WAITING" : String.join("; ", done) + (failed.isEmpty() ? "" : (done.isEmpty() ? "" : " | ") + "failed: " + String.join("; ", failed));
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId())), new org.springframework.data.mongodb.core.query.Update().set("outcome", outcome), CrmApprovalRequest.class);
         r.setOutcome(outcome);
