@@ -162,4 +162,41 @@ class PlanningLedgerApiTest extends OpsApiTestBase {
         assertThat(code(owner(get(ACC + "/reports/budget-vs-actual?year=2030"), null, 404))).isEqualTo("NOT_FOUND");
         outsider(get(ACC + "/reports/budget-vs-actual?year=2025"), null, 404);
     }
+
+    @Test void aNewVersionKeepsTheAprilYearAndItsActualsWhenTheYearIsTheSame() throws Exception {
+        journal("2025-04-10", "a1", "1120", "4100", "700");
+        String id = owner(post(P), "{\"name\":\"FY25-26\",\"year\":2025,\"startMonth\":4,\"currency\":\"INR\",\"openingCash\":\"0\"}", 201).get("id").asText();
+        owner(put(P + "/" + id + "/scenarios/Base/lines"), "{\"lines\":" + FLAT + "}", 200);
+        owner(post(P + "/" + id + "/actuals/from-accounting"), "{}", 200);
+        String v2 = owner(post(P), "{\"name\":\"FY25-26 v2\",\"year\":2025,\"currency\":\"INR\",\"copyOf\":\"" + id + "\"}", 201).get("id").asText();
+        JsonNode r = owner(get(P + "/" + v2 + "/scenarios/Base/result"), null, 200);
+        assertThat(r.get("months").get(0).get("calendar").asText()).as("still April").isEqualTo("2025-04");
+        assertThat(owner(get(P + "/" + v2), null, 200).get("actuals").has("1")).isTrue();
+        String jan = owner(post(P), "{\"name\":\"X\",\"year\":2025,\"startMonth\":1,\"currency\":\"INR\",\"copyOf\":\"" + id + "\"}", 201).get("id").asText();
+        assertThat(owner(get(P + "/" + jan + "/scenarios/Base/result"), null, 200).get("months").get(0).get("calendar").asText()).as("told otherwise").isEqualTo("2025-01");
+        assertThat(owner(get(P + "/" + jan), null, 200).get("actuals").size()).as("the months no longer line up, so actuals are not carried").isZero();
+    }
+
+    @Test void departmentTotalsAndTheHeadcountPlanFollowTheLines() throws Exception {
+        String id = plan("2025", "INR", "[{\"type\":\"REVENUE\",\"name\":\"Sales\",\"department\":\"Sales\",\"monthly\":[100,100,100,100,100,100,100,100,100,100,100,100]},"
+            + "{\"type\":\"HIRING\",\"name\":\"Reps\",\"department\":\"Sales\",\"monthly\":[10,10,10,10,10,10,10,10,10,10,10,10],\"headcount\":3,\"startMonth\":7},"
+            + "{\"type\":\"EXPENSE\",\"name\":\"Tools\",\"department\":\"Engineering\",\"monthly\":[5,5,5,5,5,5,5,5,5,5,5,5]},"
+            + "{\"type\":\"CAPEX\",\"name\":\"Laptops\",\"monthly\":[0,0,0,0,0,0,0,0,0,0,0,50]}]");
+        owner(put(P + "/" + id + "/scenarios/Base/team"), "{\"Sales\":4,\"Engineering\":10}", 200);
+        JsonNode r = owner(get(P + "/" + id + "/scenarios/Base/result"), null, 200);
+        JsonNode sales = null, eng = null, un = null;
+        for (JsonNode d : r.get("departments")) { if (d.get("department").asText().equals("Sales")) sales = d; if (d.get("department").asText().equals("Engineering")) eng = d; if (d.get("department").asText().equals("Unassigned")) un = d; }
+        assertThat(sales.get("revenue").decimalValue()).isEqualByComparingTo("1200.00");
+        assertThat(sales.get("expense").decimalValue()).as("3 reps x 10 for 6 months").isEqualByComparingTo("180.00");
+        assertThat(eng.get("expense").decimalValue()).isEqualByComparingTo("60.00");
+        assertThat(un.get("capex").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(r.get("expense").decimalValue()).as("departments add up to the plan").isEqualByComparingTo("290.00");
+        JsonNode sh = null; for (JsonNode h : r.get("headcount")) if (h.get("department").asText().equals("Sales")) sh = h;
+        assertThat(sh.get("months").get(5).asInt()).isEqualTo(4); assertThat(sh.get("months").get(6).asInt()).as("4 now plus 3 hired in July").isEqualTo(7); assertThat(sh.get("atYearEnd").asInt()).isEqualTo(7);
+        member(put(P + "/" + id + "/scenarios/Base/team"), "{\"Sales\":1}", 403);
+        assertThat(code(owner(put(P + "/" + id + "/scenarios/Base/team"), "{\"Sales\":-1}", 400))).isEqualTo("INVALID_NUMBER");
+        owner(post(P + "/" + id + "/scenarios"), "{\"name\":\"Slow\",\"copyFrom\":\"Base\"}", 200);
+        JsonNode slow = owner(get(P + "/" + id + "/scenarios/Slow/result"), null, 200);
+        assertThat(slow.get("headcount")).as("the copy has the same team").hasSize(2);
+    }
 }

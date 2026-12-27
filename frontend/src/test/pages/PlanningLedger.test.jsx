@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ plMe: vi.fn(), plPlans: vi.fn(), plPlan: vi.fn(), plLines: vi.fn(), plActualsFromAccounting: vi.fn(), plPublishBudget: vi.fn(), plBudgetVariance: vi.fn() }));
+const api = vi.hoisted(() => ({ plMe: vi.fn(), plPlans: vi.fn(), plPlan: vi.fn(), plLines: vi.fn(), plActualsFromAccounting: vi.fn(), plPublishBudget: vi.fn(), plBudgetVariance: vi.fn(), plResult: vi.fn(), plTeam: vi.fn() }));
 vi.mock("../../api/ops", () => new Proxy(api, { has: () => true, get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : (t[k] = vi.fn().mockResolvedValue([]))) }));
 vi.mock("../../components/PageHeader", () => ({ default: ({ title }) => <h1>{title}</h1> }));
 
@@ -69,6 +69,19 @@ describe("planning and the ledger", () => {
     expect(await screen.findByText("Budget against the ledger")).toBeTruthy();
     expect(screen.getByText(/FY25 v1, scenario Base/)).toBeTruthy();
     expect(screen.getByText("-500")).toBeTruthy();
+  });
+
+  it("shows department totals and the people plan, and saves the team", async () => {
+    api.plPlan.mockResolvedValue({ ...plan("DRAFT"), scenarios: [{ ...plan("DRAFT").scenarios[0], team: { Sales: 4 } }] });
+    api.plResult.mockResolvedValue({ months: [], revenue: "0", expense: "0", net: "0", endingCash: "0", departments: [{ department: "Sales", revenue: "1200.00", expense: "180.00", capex: "0.00", net: "1020.00" }], headcount: [{ department: "Sales", months: [4, 4, 4, 4, 4, 4, 7, 7, 7, 7, 7, 7], atYearEnd: 7 }] });
+    api.plTeam.mockResolvedValue({});
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Show the plan result" }));
+    expect(await screen.findByText("By department")).toBeTruthy();
+    expect(screen.getByText("People by department (resource plan)")).toBeTruthy();
+    expect(screen.getByText("1,200")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save team" }));
+    await waitFor(() => expect(api.plTeam).toHaveBeenCalledWith("p1", "Base", { Sales: "4" }));
   });
 
   it("offers no ledger buttons to someone who is not a manager", async () => {

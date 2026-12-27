@@ -43,13 +43,15 @@ public class PlanService {
     public Map<String, Object> createPlan(OpsContext.Ctx c, Map<String, Object> b) {
         c.requireManager();
         int year = num(b.get("year"), "Year", 0, false, true).intValue(); if (year < 2000 || year > 2100) throw OpsException.invalid("INVALID_YEAR", "Choose a year between 2000 and 2100.");
-        Document d = new Document("name", text(b, "name", 100, true)).append("year", year).append("currency", text(b, "currency", 3, true).toUpperCase(Locale.ROOT)).append("openingCash", dec(Optional.ofNullable(num(b.get("openingCash"), "Opening cash", 2, true, false)).orElse(BigDecimal.ZERO))).append("startMonth", Optional.ofNullable(num(b.get("startMonth"), "First month of the year", 0, false, false)).orElse(BigDecimal.ONE).intValue()).append("status", "DRAFT").append("version", 1)
+        Document d = new Document("name", text(b, "name", 100, true)).append("year", year).append("currency", text(b, "currency", 3, true).toUpperCase(Locale.ROOT)).append("openingCash", dec(Optional.ofNullable(num(b.get("openingCash"), "Opening cash", 2, true, false)).orElse(BigDecimal.ZERO))).append("startMonth", Optional.ofNullable(num(b.get("startMonth"), "First month of the year", 0, false, false)).map(BigDecimal::intValue).orElse(0)).append("status", "DRAFT").append("version", 1)
                 .append("scenarios", new ArrayList<>(List.of(blankScenario("Base")))).append("actuals", new Document()).append("rev", 0);
         if (b.get("copyOf") != null) {
             Document src = store.get(c, PLANS, str(b.get("copyOf")), "plan");
             d.put("scenarios", src.get("scenarios")); d.put("openingCash", src.get("openingCash")); d.put("version", src.getInteger("version", 1) + 1); d.put("previousId", src.getString("_id"));
+            if (d.getInteger("startMonth") == 0) d.put("startMonth", src.getInteger("startMonth", 1));   // a new version keeps the year's first month unless told otherwise
             if (src.getInteger("year", 0) == year && src.getInteger("startMonth", 1) == d.getInteger("startMonth")) d.put("actuals", src.get("actuals"));   // actuals belong to their own year
         }
+        if (d.getInteger("startMonth") == 0) d.put("startMonth", 1);
         if (d.getInteger("startMonth") < 1 || d.getInteger("startMonth") > 12) throw OpsException.invalid("INVALID_MONTH", "The first month of the year is 1 to 12.");
         store.insert(c, PLANS, d);
         return OpsStore.view(d);
@@ -80,7 +82,7 @@ public class PlanService {
         List<Document> sc = new ArrayList<>(docs(d.get("scenarios"))); if (sc.size() >= 10) throw OpsException.invalid("TOO_MANY", "At most 10 scenarios.");
         if (sc.stream().anyMatch(s -> s.getString("name").equalsIgnoreCase(name))) throw OpsException.conflict("NAME_EXISTS", "That scenario name is taken.");
         Document n = blankScenario(name);
-        if (b.get("copyFrom") != null) { Document src = scenario(d, str(b.get("copyFrom"))); n.put("drivers", src.get("drivers")); n.put("lines", src.get("lines")); n.put("breakEven", src.get("breakEven")); }
+        if (b.get("copyFrom") != null) { Document src = scenario(d, str(b.get("copyFrom"))); n.put("drivers", src.get("drivers")); n.put("lines", src.get("lines")); n.put("breakEven", src.get("breakEven")); if (src.get("team") != null) n.put("team", src.get("team")); }
         sc.add(n); d.put("scenarios", sc); savePlan(c, d); return OpsStore.view(d);
     }
 
@@ -123,6 +125,18 @@ public class PlanService {
         }
         if (out.size() > 200) throw OpsException.invalid("TOO_MANY", "At most 200 lines.");
         s.put("lines", out); savePlan(c, d); return OpsStore.view(d);
+    }
+
+    /** People already in each department at the start of the year (hiring lines add to them); with the hiring lines this is the resource plan. */
+    public Map<String, Object> setTeam(OpsContext.Ctx c, String id, String scenario, Map<String, Object> b) {
+        Document d = editable(c, id); Document s = scenario(d, scenario); Document team = new Document();
+        for (Map.Entry<String, Object> e : b.entrySet()) {
+            String k = e.getKey().trim(); if (k.isEmpty() || k.length() > 60) throw OpsException.invalid("INVALID_DEPARTMENT", "A department name is 1 to 60 characters.");
+            int n = num(e.getValue(), "People in " + k, 0, true, true).intValue(); if (n > 100000) throw OpsException.invalid("INVALID_NUMBER", "Too many people.");
+            team.put(k, n);
+        }
+        if (team.size() > 100) throw OpsException.invalid("TOO_MANY", "At most 100 departments.");
+        s.put("team", team); savePlan(c, d); return OpsStore.view(d);
     }
 
     public Map<String, Object> setBreakEven(OpsContext.Ctx c, String id, String scenario, Map<String, Object> b) {
@@ -252,7 +266,18 @@ public class PlanService {
 
     Map<String, Object> compute(Document plan, Document sc, Map<String, BigDecimal> override, boolean useActuals) {
         BigDecimal[] rev = zeros(), exp = zeros(), hire = zeros(), capex = zeros();
-        for (Document l : docs(sc.get("lines"))) { BigDecimal[] m = lineMonths(l, (Document) sc.get("drivers"), override); BigDecimal[] t = switch (l.getString("type")) { case "REVENUE" -> rev; case "EXPENSE" -> exp; case "HIRING" -> hire; default -> capex; }; for (int i = 0; i < 12; i++) t[i] = t[i].add(m[i]); }
+        Map<String, BigDecimal[][]> byDept = new TreeMap<>(); Map<String, int[]> heads = new TreeMap<>();
+        Document team = sc.get("team") instanceof Document t0 ? t0 : new Document();
+        for (String dp : team.keySet()) { int[] h = new int[12]; Arrays.fill(h, team.getInteger(dp, 0)); heads.put(dp, h); }
+        for (Document l : docs(sc.get("lines"))) {
+            BigDecimal[] m = lineMonths(l, (Document) sc.get("drivers"), override); BigDecimal[] t = switch (l.getString("type")) { case "REVENUE" -> rev; case "EXPENSE" -> exp; case "HIRING" -> hire; default -> capex; };
+            for (int i = 0; i < 12; i++) t[i] = t[i].add(m[i]);
+            String dept = l.getString("department") == null || l.getString("department").isBlank() ? "Unassigned" : l.getString("department");
+            BigDecimal[][] dd = byDept.computeIfAbsent(dept, k -> new BigDecimal[][]{zeros(), zeros(), zeros()});
+            int slot = switch (l.getString("type")) { case "REVENUE" -> 0; case "CAPEX" -> 2; default -> 1; };
+            for (int i = 0; i < 12; i++) dd[slot][i] = dd[slot][i].add(m[i]);
+            if ("HIRING".equals(l.getString("type"))) { int[] h = heads.computeIfAbsent(dept, k -> new int[12]); for (int i = 0; i < 12; i++) if (i + 1 >= l.getInteger("startMonth", 1)) h[i] += l.getInteger("headcount", 1); }
+        }
         Document act = plan.get("actuals") instanceof Document a ? a : new Document();
         List<Map<String, Object>> months = new ArrayList<>(); BigDecimal cash = bd(plan.get("openingCash")), tr = BigDecimal.ZERO, te = BigDecimal.ZERO, tn = BigDecimal.ZERO, burn = BigDecimal.ZERO; int burnMonths = 0, runway = -1;
         for (int i = 0; i < 12; i++) {
@@ -263,7 +288,15 @@ public class PlanService {
             if (cash.signum() < 0 && runway < 0) runway = i;
             Map<String, Object> mm = new LinkedHashMap<>(); mm.put("month", i + 1); mm.put("calendar", monthOf(plan, i + 1).toString()); mm.put("revenue", m2(r)); mm.put("expense", m2(e)); mm.put("capex", m2(capex[i])); mm.put("net", m2(net)); mm.put("cash", m2(cash)); mm.put("actual", actual); months.add(mm);
         }
-        Map<String, Object> out = new LinkedHashMap<>(); out.put("months", months); out.put("revenue", m2(tr)); out.put("expense", m2(te)); out.put("net", m2(tn)); out.put("endingCash", m2(cash));
+        List<Map<String, Object>> departments = new ArrayList<>();
+        for (Map.Entry<String, BigDecimal[][]> e : byDept.entrySet()) {
+            BigDecimal r = BigDecimal.ZERO, x = BigDecimal.ZERO, k = BigDecimal.ZERO; List<Map<String, Object>> dm = new ArrayList<>();
+            for (int i = 0; i < 12; i++) { r = r.add(e.getValue()[0][i]); x = x.add(e.getValue()[1][i]); k = k.add(e.getValue()[2][i]); dm.add(Map.of("month", i + 1, "revenue", m2(e.getValue()[0][i]), "expense", m2(e.getValue()[1][i]), "capex", m2(e.getValue()[2][i]))); }
+            Map<String, Object> dr = new LinkedHashMap<>(); dr.put("department", e.getKey()); dr.put("revenue", m2(r)); dr.put("expense", m2(x)); dr.put("capex", m2(k)); dr.put("net", m2(r.subtract(x).subtract(k))); dr.put("months", dm); departments.add(dr);
+        }
+        List<Map<String, Object>> headcount = new ArrayList<>();
+        for (Map.Entry<String, int[]> e : heads.entrySet()) { List<Integer> hm = new ArrayList<>(); for (int v : e.getValue()) hm.add(v); headcount.add(Map.of("department", e.getKey(), "months", hm, "atYearEnd", e.getValue()[11])); }
+        Map<String, Object> out = new LinkedHashMap<>(); out.put("departments", departments); out.put("headcount", headcount); out.put("months", months); out.put("revenue", m2(tr)); out.put("expense", m2(te)); out.put("net", m2(tn)); out.put("endingCash", m2(cash));
         out.put("cashRunsOutInMonth", runway < 0 ? null : runway + 1);
         out.put("averageMonthlyBurn", burnMonths == 0 ? null : m2(burn.divide(BigDecimal.valueOf(burnMonths), 2, RoundingMode.HALF_UP)));
         out.put("runwayMonthsAtAverageBurn", burnMonths == 0 || burn.signum() == 0 || bd(plan.get("openingCash")).signum() <= 0 ? null : bd(plan.get("openingCash")).divide(burn.divide(BigDecimal.valueOf(burnMonths), 6, RoundingMode.HALF_UP), 1, RoundingMode.HALF_UP));

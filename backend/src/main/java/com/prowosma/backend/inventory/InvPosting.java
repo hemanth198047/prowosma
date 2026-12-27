@@ -104,7 +104,7 @@ public class InvPosting {
             }
             boolean registered = m.getReference() != null && poNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Registered as ") && "ISSUE".equals(m.getType());
             boolean putBack = m.getReference() != null && poNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Put back: asset registration failed") && "RECEIPT".equals(m.getType());
-            if (registered || putBack) { toAssets = toAssets.add(v.negate()); count++; continue; }   // goods that became fixed assets are capitalised, not sold
+            if (registered || putBack) { toAssets = toAssets.add(v.negate().setScale(2, RoundingMode.HALF_UP)); count++; continue; }   // goods that became fixed assets are capitalised, not sold
             switch (m.getType()) {
                 case "RECEIPT" -> { received = received.add(v); count++; }
                 case "ISSUE" -> { issued = issued.add(v.negate()); count++; }

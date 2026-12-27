@@ -350,7 +350,7 @@ public class AssetLinks {
         boolean stockBacked = l.getString("itemId") != null && o.getString("warehouseId") != null;
         BigDecimal unitCost = bd(l.get("unitPrice"));
         if (stockBacked && !poCurrency.isEmpty() && !poCurrency.equalsIgnoreCase(base))
-            throw OpsException.conflict("CURRENCY_DIFFERS", "This order is in " + poCurrency + " but the books are in " + base + ", and Procurement put the received units into stock at the order's own amounts without converting them. Correct the stock cost first.");
+            throw OpsException.conflict("CURRENCY_DIFFERS", "This order is in " + poCurrency + " but the books are in " + base + ". Procurement put the units from this order into stock at the order's own amounts without converting them, so they cannot be registered as assets from this order until that is corrected (known issue KI-118).");
         if (stockBacked) {
             // the units sit in stock at the books' own average cost; the asset takes exactly that cost, so what leaves stock is what is capitalised
             if (b.get("costPerUnit") != null && !str(b.get("costPerUnit")).isEmpty()) throw OpsException.conflict("COST_FROM_STOCK", "These units come out of stock, so the asset takes the stock cost. Correct the stock cost first if it is wrong.");

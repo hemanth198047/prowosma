@@ -339,6 +339,7 @@ export const plCreate = (b) => pl("post", "/plans", b);
 export const plAddScenario = (id, b) => pl("post", `/plans/${id}/scenarios`, b);
 export const plDrivers = (id, sc, b) => pl("put", `/plans/${id}/scenarios/${enc(sc)}/drivers`, b);
 export const plLines = (id, sc, b) => pl("put", `/plans/${id}/scenarios/${enc(sc)}/lines`, b);
+export const plTeam = (id, sc, b) => pl("put", `/plans/${id}/scenarios/${enc(sc)}/team`, b);
 export const plBreakEven = (id, sc, b) => pl("put", `/plans/${id}/scenarios/${enc(sc)}/break-even`, b);
 export const plActual = (id, month, b) => pl("put", `/plans/${id}/actuals/${month}`, b);
 export const plResult = (id, sc, forecast) => client.get(`/planning/plans/${id}/scenarios/${enc(sc)}/result`, { params: { forecast } }).then(unwrap);

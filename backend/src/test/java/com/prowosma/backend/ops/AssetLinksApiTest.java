@@ -264,6 +264,20 @@ class AssetLinksApiTest extends OpsApiTestBase {
         assertThat(onHand()).isEqualByComparingTo("2");
     }
 
+    @Test void registeringOneUnitAtATimeAtAnAwkwardCostStaysInStepWithTheStockPosting() throws Exception {
+        order("RECEIVED", "3", "INR");
+        mongoTemplate.getCollection("inv_stock").updateMany(new Document(), new Document("$set", new Document("avgCost", new org.bson.types.Decimal128(new BigDecimal("333.3333")))));
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document(), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-05 10:00:00"))));
+        owner(put("/api/inventory/posting/accounts"), "{\"stockAccountId\":\"" + ids.get("1300") + "\",\"clearingAccountId\":\"" + ids.get("2300") + "\",\"cogsAccountId\":\"" + ids.get("5100") + "\",\"adjustmentAccountId\":\"" + ids.get("5900") + "\"}", 200);
+        disposalAccounts(true);
+        for (int i = 0; i < 3; i++) owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 201);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (JsonNode a : owner(get(A + "/items?q=Laptop"), null, 200)) sum = sum.add(a.get("purchaseCost").decimalValue());
+        mongoTemplate.getCollection("inv_movements").updateMany(new Document("type", "ISSUE"), new Document("$set", new Document("at", java.sql.Timestamp.valueOf("2025-03-06 10:00:00"))));
+        owner(post("/api/inventory/posting/run"), "{\"month\":\"2025-03\"}", 200);
+        assertThat(bal("1500")).as("each registration is rounded the same way in the assets and in the posting").isEqualByComparingTo(sum);
+    }
+
     @Test void anAverageCostWithManyDecimalsStillRegistersAndTheBatchAddsUpToWhatLeftStock() throws Exception {
         order("RECEIVED", "3", "INR");
         mongoTemplate.getCollection("inv_stock").updateMany(new Document(), new Document("$set", new Document("avgCost", new org.bson.types.Decimal128(new BigDecimal("333.3333")))));
