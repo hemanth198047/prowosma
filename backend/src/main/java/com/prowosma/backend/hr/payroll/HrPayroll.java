@@ -776,11 +776,12 @@ public class HrPayroll {
         return runView(done);
     }
 
-    /** A leaver is still paid for the month's inputs after leaving: settlement items, a loan instalment, or a benefit enrolment covering the month. */
+    /** A leaver is still paid after leaving for settlement items; for a loan instalment or a benefit they are paid only in the month they leave (or later in it). */
     private boolean hasMonthInputs(String org, HrEmployee e, YearMonth ym) {
         if (mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")), PayAdjustment.class)) return true;
+        if (e.getExitDate() != null && e.getExitDate().compareTo(ym.atDay(1).toString()) < 0) return false;      // left before the month: only settlement items are still paid
         if (mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("status").is("PENDING")), PayLoanInstalment.class)) return true;
-        return settings(org).isBenefitsInPayroll() && mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("startDate").lte(ym.atEndOfMonth().toString()).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(ym.atDay(1).toString()))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
+        return settings(org).isBenefitsInPayroll() && mongo.exists(Query.query(org(org).and("employeeId").is(e.getId()).and("status").ne("CANCELLED").and("startDate").lte(ym.atEndOfMonth().toString()).orOperator(Criteria.where("endDate").is(null), Criteria.where("endDate").gte(ym.atDay(1).toString()))), com.prowosma.backend.hr.model.HrBenefitEnrolment.class);
     }
 
     /** Ids of the people whose month-based inputs (one-offs, instalments, claims) this run takes. */

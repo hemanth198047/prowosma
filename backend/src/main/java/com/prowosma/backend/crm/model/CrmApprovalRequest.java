@@ -28,6 +28,13 @@ public class CrmApprovalRequest {
     /** What the record is called, worked out when the list is read; the stored values stay on the server. */
     @org.springframework.data.annotation.Transient private String recordName;
     private List<Step> steps = new ArrayList<>();
+    /** Hours each approver has to decide before a reminder goes out (0 or null: no deadline). */
+    private Integer deadlineHours;
+    /** When the person whose turn it is should have decided (worked out when the list is read). */
+    @org.springframework.data.annotation.Transient private Instant dueAt;
+    @org.springframework.data.annotation.Transient private boolean overdue;
+    /** Who the person whose turn it is has handed their decisions to for now (worked out when the list is read). */
+    @org.springframework.data.annotation.Transient private String coveredBy;
     private int currentStep;
     /** PENDING | APPROVED | REJECTED | CANCELLED */
     private String status;
@@ -44,5 +51,16 @@ public class CrmApprovalRequest {
         private String status;
         private String comment;
         private Instant decidedAt;
+        /** Who actually decided: the approver, the person covering for them, or the approver through the e-mailed link. */
+        private String decidedBy;
+        /** How: SCREEN, COVER or LINK. */
+        private String decidedVia;
+        /** When this step began to wait for its approver. */
+        private Instant askedAt;
+        /** When the reminder went out (once). */
+        private Instant remindedAt;
+        /** Only a fingerprint of the one-time e-mail link is kept. */
+        @com.fasterxml.jackson.annotation.JsonIgnore private String tokenHash;
+        @com.fasterxml.jackson.annotation.JsonIgnore private Instant tokenExpiresAt;
     }
 }

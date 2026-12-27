@@ -268,7 +268,7 @@ public class CrmDeskPlus {
         if (nps >= 0) u.set("npsScore", nps);
         var r = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(t.getId()).and("csatScore").is(null)), u, CrmTicket.class);
         if (r.getModifiedCount() == 0) throw CrmException.conflict("ANSWERED", "Thank you, your answer was already recorded.");
-        if (plans != null) plans.onSurveyAnswer(t.getOrganizationId(), plans.companyOfTicket(t), score, nps);
+        if (plans != null) plans.onSurveyAnswer(t, score, nps);
         return Map.of("thanks", true);
     }
 

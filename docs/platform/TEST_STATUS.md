@@ -227,3 +227,6 @@ Final PAY-003 code (after the second advisor review): HrPayCalendarApiTest 27; f
 
 ## 2026-12-27 (CRM-015 plan automation)
 CrmSuccessPlansTest 17 (3 new: tag/stage/ticket actions and validation, event-waiting steps, company found through a contact or deal); SuccessPlans.test.jsx 10 (1 new). Full suites to be re-run on final code.
+
+## 2026-12-27 (CRM-017 approvals)
+CrmApprovalsTest 11 (5 new: deadline reminder once and overdue flag, cover rules and decision record, cover cleared or past, e-mailed link once and per step, expired or replaced link); ApprovalLink.test.jsx 3; CrmInsights.test.jsx mock extended. Full suites to be re-run on final code. E-mail is mocked.

@@ -124,3 +124,9 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Actions on a step: FOLLOW_UP, EMAIL_OWNER, ADD_TAG (tag), SET_LIFECYCLE_STAGE (stage, upper-cased with underscores), CREATE_TICKET (priority). The argument is checked when the playbook or plan is saved.
 - A step with `waitFor` (TICKET_RESOLVED, DEAL_WON, SURVEY_ANSWERED) is never run on its due date; the nightly job ticks it when the event has happened for the company since the plan was created (ticket resolvedAt, deal WON and updated, ticket csatAt), then runs its action once. The claim is one conditional write, so it can't run twice.
 - A survey answer is tied to ticket.companyId, else the deal's company, else the contact's primary company (or only company); otherwise nothing starts.
+
+## 2026-12-27 approvals: deadlines, cover, e-mail link (CRM-017)
+- Deadline is a rule parameter (deadlineHours 1-720). Each step records when it began waiting (askedAt). One reminder per step (conditional write on remindedAt); a failed e-mail is not retried hourly.
+- Cover is self-service and per approver (crm_approval_cover, one row per person): the cover decides as themselves; decidedBy/decidedVia (SCREEN, COVER, LINK) and an audit `onBehalfOf` say what happened. Cover must be a workspace member; up to 90 days.
+- The e-mailed link carries a random 32-byte token; only its SHA-256 is stored on the step. It decides as the step's approver. GET shows, POST decides (so a mail scanner can't approve). The cover gets the notification without the link.
+- Link base is app.frontend.url (FRONTEND_URL).

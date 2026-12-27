@@ -79,6 +79,7 @@ public final class RuleEngine {
                     else if (who.stream().anyMatch(x -> !CrmNormalize.validEmail(x))) p.add("Every approver must be a valid e-mail address.");
                     else if (who.stream().distinct().count() != who.size()) p.add("Each approver can appear once.");
                     if (m.getOrDefault("title", "").length() > 120) p.add("An approval title can be up to 120 characters.");
+                    if (!m.getOrDefault("deadlineHours", "").isBlank()) { int h = days(m.get("deadlineHours")); if (h < 1 || h > 720) p.add("The approval deadline is 1 to 720 hours, or left blank for none."); }
                 }
                 default -> { }
             }

@@ -29,8 +29,17 @@ public class CrmApprovals {
         boolean admin = ctx.can(CrmObject.SETTINGS, CrmAction.CONFIGURE);
         List<CrmApprovalRequest> out = new ArrayList<>();
         for (CrmApprovalRequest r : all) {
-            boolean involved = r.getSteps().stream().anyMatch(s -> me != null && me.equalsIgnoreCase(s.getApproverEmail()));
-            boolean myTurn = "PENDING".equals(r.getStatus()) && r.getCurrentStep() < r.getSteps().size() && me != null && me.equalsIgnoreCase(r.getSteps().get(r.getCurrentStep()).getApproverEmail());
+            boolean waiting = "PENDING".equals(r.getStatus()) && r.getCurrentStep() < r.getSteps().size();
+            String turn = waiting ? r.getSteps().get(r.getCurrentStep()).getApproverEmail() : null;
+            String cover = turn == null ? null : activeCover(ctx.org(), turn);
+            boolean covering = me != null && cover != null && me.equalsIgnoreCase(cover);
+            boolean involved = covering || r.getSteps().stream().anyMatch(s -> me != null && me.equalsIgnoreCase(s.getApproverEmail()));
+            boolean myTurn = waiting && me != null && (me.equalsIgnoreCase(turn) || covering);
+            if (waiting) {
+                CrmApprovalRequest.Step cur = r.getSteps().get(r.getCurrentStep());
+                r.setCoveredBy(cover);
+                if (r.getDeadlineHours() != null && r.getDeadlineHours() > 0 && cur.getAskedAt() != null) { r.setDueAt(cur.getAskedAt().plus(r.getDeadlineHours(), java.time.temporal.ChronoUnit.HOURS)); r.setOverdue(Instant.now().isAfter(r.getDueAt())); }
+            }
             if (mine ? myTurn : (admin || involved)) { r.setRecordName(nameOf(r.getFacts())); out.add(r); }
         }
         return out;
@@ -45,31 +54,136 @@ public class CrmApprovals {
     }
 
     public CrmApprovalRequest decide(CrmContext.Ctx ctx, String id, String decision, String comment) {
-        if (!"APPROVE".equals(decision) && !"REJECT".equals(decision)) throw CrmException.invalid("Choose approve or reject.");
-        if (comment != null && comment.length() > 500) throw CrmException.invalid("A comment can be up to 500 characters.");
         CrmApprovalRequest r = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), CrmApprovalRequest.class);
         if (r == null) throw CrmException.notFound("approval");
         if (!"PENDING".equals(r.getStatus())) throw CrmException.conflict("ALREADY_DECIDED", "This approval is already " + r.getStatus().toLowerCase(Locale.ROOT) + ".");
         CrmApprovalRequest.Step step = r.getSteps().get(r.getCurrentStep());
         String me = CrmNormalize.email(ctx.email());
-        if (me == null || !me.equalsIgnoreCase(step.getApproverEmail())) throw CrmException.forbidden("It isn't your turn to decide this approval.");
+        boolean self = me != null && me.equalsIgnoreCase(step.getApproverEmail());
+        boolean covering = !self && me != null && me.equalsIgnoreCase(activeCover(ctx.org(), step.getApproverEmail()));
+        if (!self && !covering) throw CrmException.forbidden("It isn't your turn to decide this approval.");
+        return apply(ctx, r, decision, comment, me, covering ? "COVER" : "SCREEN");
+    }
+
+    /** One decision, whoever made it and however. A conditional write means only one decision can ever win a step. */
+    private CrmApprovalRequest apply(CrmContext.Ctx ctx, CrmApprovalRequest r, String decision, String comment, String actor, String via) {
+        if (!"APPROVE".equals(decision) && !"REJECT".equals(decision)) throw CrmException.invalid("Choose approve or reject.");
+        if (comment != null && comment.length() > 500) throw CrmException.invalid("A comment can be up to 500 characters.");
+        String id = r.getId();
+        CrmApprovalRequest.Step step = r.getSteps().get(r.getCurrentStep());
         boolean approve = "APPROVE".equals(decision);
         boolean last = approve && r.getCurrentStep() == r.getSteps().size() - 1;
+        String pre = "steps." + r.getCurrentStep();
         org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update()
-                .set("steps." + r.getCurrentStep() + ".status", approve ? "APPROVED" : "REJECTED")
-                .set("steps." + r.getCurrentStep() + ".decidedAt", Instant.now());
-        if (comment != null && !comment.isBlank()) u.set("steps." + r.getCurrentStep() + ".comment", comment.trim());
+                .set(pre + ".status", approve ? "APPROVED" : "REJECTED")
+                .set(pre + ".decidedAt", Instant.now()).set(pre + ".decidedBy", actor).set(pre + ".decidedVia", via)
+                .unset(pre + ".tokenHash").unset(pre + ".tokenExpiresAt");      // the e-mailed link is used up by any decision
+        if (comment != null && !comment.isBlank()) u.set(pre + ".comment", comment.trim());
         if (!approve) u.set("status", "REJECTED").set("decidedAt", Instant.now());
         else if (last) u.set("status", "APPROVED").set("decidedAt", Instant.now());
-        else u.inc("currentStep", 1);
-        // only the person whose turn it is, on a request still waiting at this step, can win this write
-        var res = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org()).and("status").is("PENDING").and("currentStep").is(r.getCurrentStep())), u, CrmApprovalRequest.class);
+        else u.inc("currentStep", 1).set("steps." + (r.getCurrentStep() + 1) + ".askedAt", Instant.now());
+        // only on a request still waiting at this step can this write win
+        var res = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(r.getOrganizationId()).and("status").is("PENDING").and("currentStep").is(r.getCurrentStep())), u, CrmApprovalRequest.class);
         if (res.getModifiedCount() == 0) throw CrmException.conflict("ALREADY_DECIDED", "Someone has just decided this approval.");
-        audit.record(ctx, approve ? "APPROVE" : "REJECT", "APPROVAL", id, Map.of("step", Arrays.asList(null, String.valueOf(r.getCurrentStep() + 1))), null);
+        Map<String, Object> ch = new LinkedHashMap<>(); ch.put("step", Arrays.asList(null, String.valueOf(r.getCurrentStep() + 1)));
+        if (!actor.equalsIgnoreCase(step.getApproverEmail())) ch.put("onBehalfOf", Arrays.asList(null, step.getApproverEmail()));
+        if ("LINK".equals(via)) ch.put("via", Arrays.asList(null, "e-mailed link"));
+        audit.record(ctx, approve ? "APPROVE" : "REJECT", "APPROVAL", id, ch, null);
         CrmApprovalRequest now = store.mongo().findOne(Query.query(Criteria.where("_id").is(id)), CrmApprovalRequest.class);
         if (last) now = runWaitingActions(ctx, now);
-        else if (approve) automation.notifyApprover(ctx.org(), now);
+        else if (approve) automation.notifyApprover(r.getOrganizationId(), now);
         return now;
+    }
+
+    // ── cover while away ─────────────────────────────────────────────────────
+    static final String COVER = "crm_approval_cover";
+    private com.prowosma.backend.repository.TeamMemberRepository members;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setMembers(com.prowosma.backend.repository.TeamMemberRepository m) { this.members = m; }
+
+    /** Who decides for this approver today, or null. */
+    public String activeCover(String org, String approverEmail) {
+        if (approverEmail == null) return null;
+        org.bson.Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(org + ":" + approverEmail.toLowerCase(Locale.ROOT))), org.bson.Document.class, COVER);
+        if (d == null) return null;
+        String today = java.time.LocalDate.now().toString();
+        return today.compareTo(d.getString("from")) >= 0 && today.compareTo(d.getString("to")) <= 0 ? d.getString("coverEmail") : null;
+    }
+
+    public Map<String, Object> myCover(CrmContext.Ctx ctx) {
+        org.bson.Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(ctx.org() + ":" + ctx.email().toLowerCase(Locale.ROOT))), org.bson.Document.class, COVER);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("coverEmail", d == null ? null : d.getString("coverEmail")); m.put("from", d == null ? null : d.getString("from")); m.put("to", d == null ? null : d.getString("to"));
+        return m;
+    }
+
+    /** Anyone can hand their own approvals to another workspace member for up to 90 days. Nothing else is handed over: the cover decides as themselves and is recorded as covering. */
+    public Map<String, Object> setCover(CrmContext.Ctx ctx, Map<String, Object> b) {
+        String cover = CrmNormalize.email(b.get("coverEmail") == null ? null : String.valueOf(b.get("coverEmail")));
+        if (cover == null || !CrmNormalize.validEmail(cover)) throw CrmException.invalid("Give the e-mail address of the person who will decide for you.");
+        if (cover.equalsIgnoreCase(ctx.email())) throw CrmException.invalid("Choose someone other than yourself.");
+        if (members == null || members.findAllByEmailAndOrganizationId(cover, ctx.org()).isEmpty()) throw CrmException.invalid(cover + " isn't a member of this workspace.");
+        java.time.LocalDate from, to;
+        try { from = java.time.LocalDate.parse(String.valueOf(b.get("from"))); to = java.time.LocalDate.parse(String.valueOf(b.get("to"))); } catch (java.time.format.DateTimeParseException e) { throw CrmException.invalid("Give the first and last day as dates like 2027-01-15."); }
+        if (to.isBefore(from)) throw CrmException.invalid("The last day can't be before the first.");
+        if (to.isBefore(java.time.LocalDate.now())) throw CrmException.invalid("The last day is already past.");
+        if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > 90) throw CrmException.invalid("Cover can last up to 90 days. Set it again after that.");
+        org.bson.Document d = new org.bson.Document("_id", ctx.org() + ":" + ctx.email().toLowerCase(Locale.ROOT)).append("organizationId", ctx.org()).append("email", ctx.email().toLowerCase(Locale.ROOT)).append("coverEmail", cover).append("from", from.toString()).append("to", to.toString());
+        store.mongo().save(d, COVER);
+        audit.record(ctx, "UPDATE", "APPROVAL_COVER", String.valueOf(d.get("_id")), Map.of("coverEmail", Arrays.asList(null, cover), "to", Arrays.asList(null, to.toString())), null);
+        return myCover(ctx);
+    }
+
+    public void clearCover(CrmContext.Ctx ctx) {
+        store.mongo().remove(Query.query(Criteria.where("_id").is(ctx.org() + ":" + ctx.email().toLowerCase(Locale.ROOT))), COVER);
+        audit.record(ctx, "DELETE", "APPROVAL_COVER", ctx.email(), Map.of(), null);
+    }
+
+    // ── deciding from the e-mailed link ──────────────────────────────────────
+    private CrmApprovalRequest byToken(String tok) {
+        if (tok == null || tok.length() < 20 || tok.length() > 80) throw CrmException.notFound("approval link");
+        String hash = SignatureRules.sha256(tok);
+        CrmApprovalRequest r = store.mongo().findOne(Query.query(Criteria.where("status").is("PENDING").and("steps").elemMatch(Criteria.where("tokenHash").is(hash).and("status").is("WAITING"))), CrmApprovalRequest.class);
+        if (r == null) throw CrmException.notFound("approval link");
+        com.prowosma.backend.config.TenantGate.require(r.getOrganizationId());
+        CrmApprovalRequest.Step cur = r.getCurrentStep() < r.getSteps().size() ? r.getSteps().get(r.getCurrentStep()) : null;
+        if (cur == null || !hash.equals(cur.getTokenHash()) || cur.getTokenExpiresAt() == null || cur.getTokenExpiresAt().isBefore(Instant.now())) throw CrmException.notFound("approval link");
+        return r;
+    }
+
+    /** What the person sees before deciding. Nothing from the record beyond its name and the approval's own title. */
+    public Map<String, Object> linkView(String tok) {
+        CrmApprovalRequest r = byToken(tok);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("title", r.getTitle()); m.put("rule", r.getRuleName()); m.put("record", nameOf(r.getFacts())); m.put("recordType", r.getRecordType());
+        m.put("step", r.getCurrentStep() + 1); m.put("of", r.getSteps().size()); m.put("approver", r.getSteps().get(r.getCurrentStep()).getApproverEmail());
+        return m;
+    }
+
+    public Map<String, Object> linkDecide(String tok, String decision, String comment) {
+        CrmApprovalRequest r = byToken(tok);
+        String approver = r.getSteps().get(r.getCurrentStep()).getApproverEmail();
+        CrmApprovalRequest done = apply(new CrmContext.Ctx(r.getOrganizationId(), approver, CrmRole.READ_ONLY), r, decision, comment, approver, "LINK");
+        return Map.of("status", done.getStatus());
+    }
+
+    // ── reminders ────────────────────────────────────────────────────────────
+    /** Every hour: an approver whose turn has run past the deadline is reminded once (with a fresh link; any earlier one stops working). */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 10 * * * *")
+    public void remindOverdueHourly() { try { remindOverdue(Instant.now()); } catch (RuntimeException e) { org.slf4j.LoggerFactory.getLogger(CrmApprovals.class).warn("approval reminders failed: {}", e.toString()); } }
+
+    public int remindOverdue(Instant now) {
+        int sent = 0;
+        Query q = Query.query(Criteria.where("status").is("PENDING").and("deadlineHours").gt(0)).with(Sort.by("_id")).limit(5000);
+        for (CrmApprovalRequest r : store.mongo().find(q, CrmApprovalRequest.class)) {
+            if (r.getCurrentStep() >= r.getSteps().size()) continue;
+            CrmApprovalRequest.Step st = r.getSteps().get(r.getCurrentStep());
+            if (st.getAskedAt() == null || st.getRemindedAt() != null || now.isBefore(st.getAskedAt().plus(r.getDeadlineHours(), java.time.temporal.ChronoUnit.HOURS))) continue;
+            String pre = "steps." + r.getCurrentStep();
+            var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId()).and("status").is("PENDING").and("currentStep").is(r.getCurrentStep()).and(pre + ".remindedAt").is(null)), new org.springframework.data.mongodb.core.query.Update().set(pre + ".remindedAt", now), CrmApprovalRequest.class);
+            if (claim.getModifiedCount() == 0) continue;
+            try { automation.notifyApprover(r.getOrganizationId(), r, true); sent++; } catch (RuntimeException e) { /* recorded as reminded: a failed e-mail is not retried every hour */ }
+        }
+        return sent;
     }
 
     /** Runs what waited, as the system, once. The conditional write below makes sure it is only ever run once. */

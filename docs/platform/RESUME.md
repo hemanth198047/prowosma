@@ -341,7 +341,7 @@ AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now 
 - ACC-012 stays partial: stored period balances not built (needs an invalidation design for back-dated postings in open periods; KI-012).
 
 ## Checkpoint 2026-12-27 (PAY-003 pay calendars)
-- Phase: closing partial rows one at a time. Module: Payroll. Last completed: PAY-003 (status pending the advisor's sign-off on the reworked code). Next: CRM-015, CRM-017, AST-010, MFG-010, PLN-010 (read each row's full limitations against its requirement and build what is buildable).
+- Phase: closing partial rows one at a time. Module: Payroll. Last completed: PAY-003 (IMPLEMENTED_UNVERIFIED after two advisor reviews; a pushed leaver bug was then fixed). Next: CRM-015, CRM-017, AST-010, MFG-010, PLN-010 (read each row's full limitations against its requirement and build what is buildable).
 - Files: hr/payroll PayCalendar, PayCalendarMember, PayCalendars, HrPayroll, PayrollRun, Payslip, PayStatutory, HrIndexes, PayslipPdf; hr/app HrAttendanceLopService; HrController; frontend PayCalendarsSection, PayrollView, api/hr.js. No new collections beyond pay_calendars and pay_calendar_members.
 - Tests: HrPayCalendarApiTest 27 pass; HrPayrollApiTest 55, Posting 30, Statutory 17, Encashment 13, Promotion 16, attendance 11 pass unmodified; frontend PayCalendars 6, Payroll pass. Full suites: see TEST_STATUS. No browser, real MongoDB or live run.
 - Decisions: any-date calendar moves with membership windows, one input period per month, weekly unpaid days from attendance refused. Defects: KI-120. No PR to main; invoice-workspace hotfix to main NOT approved.

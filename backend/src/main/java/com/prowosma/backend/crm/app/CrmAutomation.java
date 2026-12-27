@@ -190,17 +190,41 @@ public class CrmAutomation {
         for (String e : who) { CrmApprovalRequest.Step st = new CrmApprovalRequest.Step(); st.setApproverEmail(e); st.setStatus("WAITING"); r.getSteps().add(st); }
         r.setAfterApproval(new ArrayList<>(after));
         r.setStatus("PENDING"); r.setCurrentStep(0); r.setCreatedAt(Instant.now());
+        int hours = RuleEngine.days(p.get("deadlineHours")); if (hours > 0) r.setDeadlineHours(hours);
+        r.getSteps().get(0).setAskedAt(r.getCreatedAt());
         store.mongo().insert(r);
         notifyApprover(ctx.org(), r);
         return "asked " + String.join(", then ", who) + " to approve" + (after.isEmpty() ? "" : "; " + after.size() + " action(s) wait for it");
     }
 
-    /** Best effort: a failed e-mail never blocks the approval, the person also sees it in their list. */
-    void notifyApprover(String org, CrmApprovalRequest r) {
+    @org.springframework.beans.factory.annotation.Value("${app.frontend.url:http://localhost:5173}") private String frontendUrl;
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
+    /** Cover for approvers who are away (see CrmApprovals); set by Spring. */
+    private CrmApprovals approvalsService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) public void setApprovalsService(@org.springframework.context.annotation.Lazy CrmApprovals a) { this.approvalsService = a; }
+
+    void notifyApprover(String org, CrmApprovalRequest r) { notifyApprover(org, r, false); }
+
+    /**
+     * Best effort: a failed e-mail never blocks the approval, the person also sees it in their list. Mints a one-time link for the step (only its fingerprint is kept, valid 14 days; a reminder replaces it),
+     * e-mailed to the approver. Anyone covering for the approver is told too, without the link: they decide on screen, as themselves.
+     */
+    void notifyApprover(String org, CrmApprovalRequest r, boolean reminder) {
         if (mail == null || r.getCurrentStep() >= r.getSteps().size()) return;
         try {
-            String to = r.getSteps().get(r.getCurrentStep()).getApproverEmail();
-            mail.sendHtmlEmailForWorkspace(org, to, null, "Approval needed: " + r.getTitle(), "<p>" + esc(r.getTitle()) + "</p><p>Open Prowosma CRM, Automation, Approvals to approve or reject.</p>");
+            int ix = r.getCurrentStep();
+            String to = r.getSteps().get(ix).getApproverEmail();
+            byte[] raw = new byte[32]; random.nextBytes(raw);
+            String tok = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            Instant expires = Instant.now().plus(14, java.time.temporal.ChronoUnit.DAYS);
+            var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId()).and("status").is("PENDING").and("currentStep").is(ix)),
+                    new Update().set("steps." + ix + ".tokenHash", SignatureRules.sha256(tok)).set("steps." + ix + ".tokenExpiresAt", expires), CrmApprovalRequest.class);
+            String link = claim.getModifiedCount() == 0 ? "" : "<p><a href=\"" + esc(frontendUrl.replaceAll("/+$", "")) + "/approve/" + tok + "\">Review and decide without signing in</a> (one use, valid 14 days)</p>";
+            String head = (reminder ? "Reminder, approval needed: " : "Approval needed: ");
+            String due = r.getDeadlineHours() == null ? "" : "<p>Please decide within " + r.getDeadlineHours() + " hours.</p>";
+            mail.sendHtmlEmailForWorkspace(org, to, null, head + r.getTitle(), "<p>" + esc(r.getTitle()) + "</p>" + due + link + "<p>Or open Prowosma CRM, Automation, Approvals to approve or reject.</p>");
+            String cover = approvalsService == null ? null : approvalsService.activeCover(org, to);
+            if (cover != null) mail.sendHtmlEmailForWorkspace(org, cover, null, head + r.getTitle() + " (covering for " + to + ")", "<p>" + esc(r.getTitle()) + "</p><p>" + esc(to) + " has asked you to decide approvals for them while they are away. Open Prowosma CRM, Automation, Approvals.</p>");
         } catch (RuntimeException e) { log.warn("approval e-mail failed: {}", e.toString()); }
     }
 

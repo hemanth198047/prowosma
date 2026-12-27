@@ -79,6 +79,7 @@ public class SecurityConfig {
         // A customer opening a quote link from an e-mail. The unguessable token in the path is the only credential (see CrmSignatures).
         "/api/public/crm/sign/**",
         "/api/public/crm/desk/**",
+        "/api/public/crm/approval/**",
         "/api/public/crm/mkt/**",
         "/api/public/crm/contract-sign/**",
         // A person opening a shared file link. The unguessable token (and the optional password) is the only credential: see FilesService.

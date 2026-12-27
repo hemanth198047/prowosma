@@ -141,6 +141,9 @@ public class CrmCommercialController {
     // ── approvals asked for by rules ──
     @GetMapping("/approvals") public List<CrmApprovalRequest> approvals(Authentication a, @RequestParam(defaultValue = "false") boolean mine) { return approvals.list(ctx(a), mine); }
     @PostMapping("/approvals/{id}/decision") public CrmApprovalRequest decide(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) { return approvals.decide(ctx(a), id, b.get("decision"), b.get("comment")); }
+    @GetMapping("/approvals/cover") public Map<String, Object> myCover(Authentication a) { return approvals.myCover(ctx(a)); }
+    @PutMapping("/approvals/cover") public Map<String, Object> setCover(Authentication a, @RequestBody Map<String, Object> b) { return approvals.setCover(ctx(a), b); }
+    @DeleteMapping("/approvals/cover") public ResponseEntity<Void> clearCover(Authentication a) { approvals.clearCover(ctx(a)); return ResponseEntity.noContent().build(); }
     @PostMapping("/approvals/{id}/cancel") public CrmApprovalRequest cancelApproval(Authentication a, @PathVariable String id) { return approvals.cancel(ctx(a), id); }
 
     // ── reports ──

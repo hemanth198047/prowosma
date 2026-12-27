@@ -181,3 +181,6 @@ Expense read from the posted ledger includes depreciation and other non-cash cha
 
 ## KI-120 Pay calendars: limits (2026-12-27)
 Weekly and fortnightly runs are refused while statutory deductions are on; arrears are refused for people on another calendar; a whole monthly loan instalment is taken from the one weekly or fortnightly run that takes the month's inputs; unpaid days confirmed from attendance are refused for weekly/fortnightly people; the unpaid-days screen shows a month-wide locked flag; the analytics biggest-changes list uses the default calendar only. Nothing was viewed in a browser. Not fixed.
+
+## KI-121 PAY-003 leaver bug fixed after it was pushed (2026-12-27)
+Branch commit 7ddd78b3 let someone who left before a month and still had a pending instalment or an open benefit enrolment into that month's run (negative slip blocking everyone, or an empty slip every month). Fixed: after leaving, only settlement items are still paid; instalments and benefits count only from the month they leave. Test added.

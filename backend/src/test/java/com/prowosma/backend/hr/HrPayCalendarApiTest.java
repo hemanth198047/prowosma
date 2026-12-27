@@ -324,6 +324,15 @@ class HrPayCalendarApiTest extends TwoWorkspaceTestBase {
         assertThat(code(post(BASE + "/payroll/runs/" + key("2025-03-22") + "/calculate"), null, 409)).contains("NEGATIVE_NET").contains("Wk");
     }
 
+    @Test void someoneWhoLeftBeforeTheMonthGetsNoSlipJustBecauseAnInstalmentOrEnrolmentIsStillOpen() throws Exception {
+        String x = hire("Gone", "gone@corp.test", "2020-01-05"); pay(x, "30000.00");
+        owner(post(BASE + "/payroll/employees/" + x + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"2000.00\",\"instalments\":2,\"firstMonth\":\"2025-03\"}", 201);
+        owner(post(BASE + "/employees/" + x + "/terminate"), "{\"exitDate\":\"2025-02-20\"}", 200);
+        JsonNode run = calc(M);                                                      // no NEGATIVE_NET for the leaver: the month's run still calculates for everyone else
+        assertThat(slipOf(M, x)).isNull();
+        assertThat(run.get("employeeCount").asInt()).isEqualTo(1);      // only the monthly person
+    }
+
     @Test void leaveInAGapOnAnotherCalendarIsNotDeductedTwice() throws Exception {
         String x = hire("Gap", "gap@corp.test", "2020-01-05"); pay(x, "31000.00");
         move(x, weekly, "2025-03-08"); move(x, null, "2025-03-15");                      // weekly for 8-14 March only

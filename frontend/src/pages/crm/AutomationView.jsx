@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
+import ApprovalCover from "./ApprovalCover";
 import { cancelApproval, createRule, decideApproval, deleteRule, getApprovals, getRules, getRuns, updateRule } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
@@ -33,11 +34,12 @@ export default function AutomationView() {
 
   return (
     <section aria-label="Automations">
+      <ApprovalCover />
       {waiting.length > 0 && (
         <div role="region" aria-label="Waiting for your approval">
           <h3>Waiting for your approval</h3>
           <ul className="crm-timeline">{waiting.map((a) => (
-            <li key={a.id}><strong>{a.title}</strong> {a.recordName && <> — {KINDS[a.recordType] && a.recordId ? <Link to={`/crm/${KINDS[a.recordType]}/${a.recordId}`}>{a.recordName}</Link> : a.recordName}</>} <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{" "}
+            <li key={a.id}><strong>{a.title}</strong> {a.recordName && <> — {KINDS[a.recordType] && a.recordId ? <Link to={`/crm/${KINDS[a.recordType]}/${a.recordId}`}>{a.recordName}</Link> : a.recordName}</>} <span className="crm-muted">{a.recordType.toLowerCase()} · step {a.currentStep + 1} of {a.steps.length}</span>{a.dueAt && <span className={a.overdue ? "crm-error" : "crm-muted"}> · {a.overdue ? "overdue, was due" : "due"} {new Date(a.dueAt).toLocaleString()}</span>}{" "}
               <button type="button" className="btn-primary" onClick={() => decide(a, "APPROVE")}>Approve</button>{" "}
               <button type="button" className="btn-secondary" onClick={() => decide(a, "REJECT")}>Reject</button></li>
           ))}</ul>
@@ -63,7 +65,7 @@ export default function AutomationView() {
           <h3>Approvals</h3>
           <table className="crm-table">
             <thead><tr><th scope="col">Approval</th><th scope="col">Status</th><th scope="col">Approvers</th><th scope="col"></th></tr></thead>
-            <tbody>{allApprovals.map((a) => <tr key={a.id}><td>{a.title}</td><td>{a.status}{a.outcome ? ` · ${a.outcome}` : ""}</td><td>{a.steps.map((s) => `${s.approverEmail} (${s.status.toLowerCase()})`).join(", ")}</td><td>{a.status === "PENDING" && <button type="button" className="btn-secondary" onClick={() => cancel(a)}>Cancel</button>}</td></tr>)}</tbody>
+            <tbody>{allApprovals.map((a) => <tr key={a.id}><td>{a.title}</td><td>{a.status}{a.outcome ? ` · ${a.outcome}` : ""}</td><td>{a.steps.map((s) => `${s.approverEmail} (${s.status.toLowerCase()}${s.decidedBy && s.decidedBy !== s.approverEmail ? `, by ${s.decidedBy} covering` : s.decidedVia === "LINK" ? ", by e-mailed link" : ""})`).join(", ")}{a.status === "PENDING" && a.coveredBy ? ` · ${a.coveredBy} is covering now` : ""}</td><td>{a.status === "PENDING" && <button type="button" className="btn-secondary" onClick={() => cancel(a)}>Cancel</button>}</td></tr>)}</tbody>
           </table>
         </>
       )}
@@ -86,13 +88,14 @@ function RuleForm({ onClose, onSaved }) {
   const [p, setP] = useState({ subject: "", dueInDays: "3", tag: "", ownerEmail: "" });
   const [ask, setAsk] = useState(false);
   const [approvers, setApprovers] = useState("");
+  const [hours, setHours] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault(); setSaving(true); setError("");
     const params = action === "CREATE_FOLLOW_UP" ? { subject: p.subject.trim(), dueInDays: p.dueInDays } : action === "ADD_TAG" ? { tag: p.tag.trim() } : { ownerEmail: p.ownerEmail.trim() };
-    try { await createRule({ name: name.trim(), event, conditions: cond.field.trim() ? [{ field: cond.field.trim(), op: cond.op, value: cond.value.trim() }] : [], actions: [...(ask ? [{ type: "REQUEST_APPROVAL", params: { approvers: approvers.trim(), title: name.trim() } }] : []), { type: action, params }] }); onSaved(); }
+    try { await createRule({ name: name.trim(), event, conditions: cond.field.trim() ? [{ field: cond.field.trim(), op: cond.op, value: cond.value.trim() }] : [], actions: [...(ask ? [{ type: "REQUEST_APPROVAL", params: { approvers: approvers.trim(), title: name.trim(), ...(hours.trim() ? { deadlineHours: hours.trim() } : {}) } }] : []), { type: action, params }] }); onSaved(); }
     catch (err) { setError(apiErrorMessage(err, "Couldn't save the rule.")); } finally { setSaving(false); }
   };
   return (
@@ -117,6 +120,7 @@ function RuleForm({ onClose, onSaved }) {
       {action === "ASSIGN_OWNER" && <input aria-label="Owner e-mail" type="email" placeholder="owner@company.com" value={p.ownerEmail} onChange={(e) => setP({ ...p, ownerEmail: e.target.value })} required />}
       <label className="crm-field"><span><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} /> Ask for approval first</span></label>
       {ask && <input aria-label="Approvers" placeholder="Approvers' e-mails in order, separated by commas (up to 5)" value={approvers} onChange={(e) => setApprovers(e.target.value)} required />}
+      {ask && <input aria-label="Hours to decide" type="number" min="1" max="720" placeholder="Hours each approver has before a reminder (optional)" value={hours} onChange={(e) => setHours(e.target.value)} />}
       {error && <p role="alert" className="crm-error">{error}</p>}
       <div className="crm-actions"><button type="submit" className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save rule"}</button><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>
     </form>

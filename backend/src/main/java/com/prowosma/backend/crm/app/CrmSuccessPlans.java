@@ -71,9 +71,12 @@ public class CrmSuccessPlans {
         try {
             LocalDate today = LocalDate.now();
             Set<String> orgs = new LinkedHashSet<>();
-            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(dueAuto(today))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
-            for (CrmSuccessPlan p : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))).limit(2000), CrmSuccessPlan.class)) orgs.add(p.getOrganizationId());
-            for (String org : orgs) { try { runDueSteps(org, today); runEventSteps(org); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); } }
+            orgs.addAll(store.mongo().findDistinct(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(dueAuto(today))), "organizationId", CrmSuccessPlan.class, String.class));
+            orgs.addAll(store.mongo().findDistinct(Query.query(Criteria.where("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))), "organizationId", CrmSuccessPlan.class, String.class));
+            for (String org : orgs) {
+                try { runDueSteps(org, today); } catch (RuntimeException e) { log.warn("success plan steps failed for a workspace: {}", e.toString()); }
+                try { runEventSteps(org); } catch (RuntimeException e) { log.warn("success plan event steps failed for a workspace: {}", e.toString()); }
+            }
         } catch (RuntimeException e) { log.warn("success plan steps could not run: {}", e.toString()); }
     }
 
@@ -88,9 +91,9 @@ public class CrmSuccessPlans {
             if (company == null) continue;
             for (int ix = 0; ix < p.getSteps().size(); ix++) {
                 CrmSuccessPlan.Step st = p.getSteps().get(ix);
-                if (st.getAuto() == null || st.isDone() || st.getAutoRanAt() != null || st.getDueDate() == null || st.getDueDate().isAfter(today)) continue;
+                if (st.getAuto() == null || st.getWaitFor() != null || st.isDone() || st.getAutoRanAt() != null || st.getDueDate() == null || st.getDueDate().isAfter(today)) continue;
                 String pre = "steps." + ix;
-                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".autoRanAt").is(null)), new Update().set(pre + ".autoRanAt", Instant.now()), CrmSuccessPlan.class);
+                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".autoRanAt").is(null).and(pre + ".waitFor").is(null)), new Update().set(pre + ".autoRanAt", Instant.now()).inc("version", 1), CrmSuccessPlan.class);
                 if (claim.getModifiedCount() == 0) continue;
                 String result;
                 try { result = carryOut(org, p, company, st); }
@@ -105,7 +108,19 @@ public class CrmSuccessPlans {
     /** Steps that wait for something that happens: when it has happened for the plan's company since the plan started, the step ticks itself (once) and runs its action. */
     public int runEventSteps(String org) {
         int ticked = 0;
-        List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))).limit(500), CrmSuccessPlan.class);
+        Query waiting = Query.query(Criteria.where("organizationId").is(org).and("status").is("ACTIVE").and("archived").is(false).and("steps").elemMatch(Criteria.where("waitFor").ne(null).and("done").is(false).and("eventAt").is(null))).with(Sort.by("_id")).limit(20000);
+        waiting.fields().include("_id");
+        List<String> ids = new ArrayList<>();
+        for (CrmSuccessPlan p : store.mongo().find(waiting, CrmSuccessPlan.class)) ids.add(p.getId());      // every waiting plan, read in batches by id, so plans that keep waiting can't crowd the others out
+        for (int from = 0; from < ids.size(); from += 200) {
+            List<CrmSuccessPlan> plans = store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("_id").in(ids.subList(from, Math.min(ids.size(), from + 200)))), CrmSuccessPlan.class);
+            ticked += eventBatch(org, plans);
+        }
+        return ticked;
+    }
+
+    private int eventBatch(String org, List<CrmSuccessPlan> plans) {
+        int ticked = 0;
         for (CrmSuccessPlan p : plans) {
             CrmCompany company = store.mongo().findOne(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org).and("archived").is(false)), CrmCompany.class);
             if (company == null || p.getCreatedAt() == null) continue;
@@ -115,7 +130,7 @@ public class CrmSuccessPlans {
                 String pre = "steps." + ix;
                 Update u = new Update().set(pre + ".done", true).set(pre + ".doneBy", "automation").set(pre + ".eventAt", Instant.now());
                 if (st.getAuto() != null && st.getAutoRanAt() == null) u.set(pre + ".autoRanAt", Instant.now());
-                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".eventAt").is(null)), u, CrmSuccessPlan.class);
+                var claim = store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getId()).and("organizationId").is(org).and("status").is("ACTIVE").and(pre + ".id").is(st.getId()).and(pre + ".done").is(false).and(pre + ".eventAt").is(null)), u.inc("version", 1), CrmSuccessPlan.class);
                 if (claim.getModifiedCount() == 0) continue;
                 ticked++;
                 if (st.getAuto() == null || st.getAutoRanAt() != null) continue;
@@ -133,9 +148,15 @@ public class CrmSuccessPlans {
         Criteria base = Criteria.where("organizationId").is(org).and("archived").is(false);
         return switch (event) {
             case "TICKET_RESOLVED" -> store.mongo().exists(Query.query(base.and("companyId").is(p.getCompanyId()).and("resolvedAt").gte(since)), com.prowosma.backend.crm.model.CrmTicket.class);
-            case "DEAL_WON" -> store.mongo().exists(Query.query(base.and("companyId").is(p.getCompanyId()).and("status").is("WON").and("updatedAt").gte(since)), com.prowosma.backend.crm.model.CrmDeal.class);
+            case "DEAL_WON" -> store.mongo().exists(Query.query(base.and("companyId").is(p.getCompanyId()).and("status").is("WON").and("stageEnteredAt").gte(since)), com.prowosma.backend.crm.model.CrmDeal.class);
             case "SURVEY_ANSWERED" -> {
-                for (com.prowosma.backend.crm.model.CrmTicket t : store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("archived").is(false).and("csatAt").gte(since)).limit(500), com.prowosma.backend.crm.model.CrmTicket.class))
+                List<String> dealIds = new ArrayList<>(), contactIds = new ArrayList<>();
+                for (com.prowosma.backend.crm.model.CrmDeal d : store.mongo().find(Query.query(base.and("companyId").is(p.getCompanyId())).limit(2000), com.prowosma.backend.crm.model.CrmDeal.class)) dealIds.add(d.getId());
+                for (com.prowosma.backend.crm.model.CrmContact c : store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("archived").is(false).orOperator(Criteria.where("primaryCompanyId").is(p.getCompanyId()), Criteria.where("companyIds").is(p.getCompanyId()))).limit(2000), com.prowosma.backend.crm.model.CrmContact.class)) contactIds.add(c.getId());
+                List<Criteria> any = new ArrayList<>(List.of(Criteria.where("companyId").is(p.getCompanyId())));
+                if (!dealIds.isEmpty()) any.add(Criteria.where("dealId").in(dealIds));
+                if (!contactIds.isEmpty()) any.add(Criteria.where("contactId").in(contactIds));
+                for (com.prowosma.backend.crm.model.CrmTicket t : store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("archived").is(false).and("csatAt").gte(since).orOperator(any.toArray(Criteria[]::new))).limit(200), com.prowosma.backend.crm.model.CrmTicket.class))
                     if (p.getCompanyId().equals(companyOfTicket(t))) yield true;
                 yield false;
             }
@@ -174,10 +195,12 @@ public class CrmSuccessPlans {
         }
         if ("ADD_TAG".equals(st.getAuto())) {
             store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), new Update().addToSet("tags", st.getAutoArg()), CrmCompany.class);
+            audit.record(new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN), "UPDATE", "COMPANY", p.getCompanyId(), Map.of("tags", Arrays.asList(null, st.getAutoArg())), "customer success plan step: " + st.getText());
             return "DONE";
         }
         if ("SET_LIFECYCLE_STAGE".equals(st.getAuto())) {
             store.mongo().updateFirst(Query.query(Criteria.where("_id").is(p.getCompanyId()).and("organizationId").is(org)), new Update().set("lifecycleStage", st.getAutoArg()), CrmCompany.class);
+            audit.record(new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN), "UPDATE", "COMPANY", p.getCompanyId(), Map.of("lifecycleStage", Arrays.asList(company.getLifecycleStage(), st.getAutoArg())), "customer success plan step: " + st.getText());
             return "DONE";
         }
         if ("CREATE_TICKET".equals(st.getAuto())) {
@@ -224,8 +247,10 @@ public class CrmSuccessPlans {
     }
 
     /** Called after a customer's first answer was recorded. Never throws. Starts the chosen playbook for the company unless one from it is already active. */
-    public void onSurveyAnswer(String org, String companyId, int csat, int nps) {
+    public void onSurveyAnswer(com.prowosma.backend.crm.model.CrmTicket ticket, int csat, int nps) {
+        String org = ticket.getOrganizationId();
         try {
+            String companyId = companyOfTicket(ticket);
             if (companyId == null || companyId.isBlank()) return;
             CrmContext.Ctx sys = new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN);
             Map<String, Object> cfg = surveyTrigger(sys);
@@ -336,7 +361,7 @@ public class CrmSuccessPlans {
             if (!all.containsKey(playbook)) throw CrmException.invalid("Choose one of the playbooks: " + String.join(", ", all.keySet()) + ".");
             p.setPlaybook(playbook);
             LocalDate start = LocalDate.now();
-            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); st.setDueDate(start.plusDays((Integer) s[1])); if (s.length > 2 && s[2] != null) st.setAuto((String) s[2]); if (s.length > 3) st.setAutoArg((String) s[3]); if (s.length > 4) st.setWaitFor((String) s[4]); p.getSteps().add(st); }
+            for (Object[] s : all.get(playbook)) { CrmSuccessPlan.Step st = step((String) s[0]); if (!(s.length > 4 && s[4] != null)) st.setDueDate(start.plusDays((Integer) s[1])); if (s.length > 2 && s[2] != null) st.setAuto((String) s[2]); if (s.length > 3) st.setAutoArg((String) s[3]); if (s.length > 4) st.setWaitFor((String) s[4]); p.getSteps().add(st); }
             if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle(playbook.startsWith("CUSTOM:") ? customName(ctx, playbook) + " plan" : playbook.charAt(0) + playbook.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ') + " plan");
         }
         check(p);
@@ -347,9 +372,16 @@ public class CrmSuccessPlans {
 
     public CrmSuccessPlan update(CrmContext.Ctx ctx, String id, Map<String, Object> body) {
         CrmSuccessPlan p = load(ctx, id, CrmAction.UPDATE);
+        Map<String, CrmSuccessPlan.Step> stored = new HashMap<>();
+        for (CrmSuccessPlan.Step s : p.getSteps()) { CrmSuccessPlan.Step c = new CrmSuccessPlan.Step(); c.setAuto(s.getAuto()); c.setAutoArg(s.getAutoArg()); c.setAutoRanAt(s.getAutoRanAt()); c.setAutoResult(s.getAutoResult()); c.setEventAt(s.getEventAt()); stored.put(s.getId(), c); }
         Map<String, Object> changes = store.patch(p, body, FIELDS);
         for (CrmSuccessPlan.Step s : p.getSteps()) { if (s.getId() == null || s.getId().isBlank()) s.setId(UUID.randomUUID().toString().substring(0, 8)); }
         check(p);
+        for (CrmSuccessPlan.Step s : p.getSteps()) {      // what the system did is the system's to say: a client can't clear it (which would run the action again) or set it
+            CrmSuccessPlan.Step was = stored.get(s.getId());
+            s.setAutoRanAt(was == null ? null : was.getAutoRanAt()); s.setAutoResult(was == null ? null : was.getAutoResult()); s.setEventAt(was == null ? null : was.getEventAt());
+            if ("CREATE_TICKET".equals(s.getAuto()) && (was == null || !"CREATE_TICKET".equals(was.getAuto()) || !Objects.equals(was.getAutoArg(), s.getAutoArg()))) ctx.require(CrmObject.TICKET, CrmAction.CREATE);   // the job opens it as an administrator, so the person adding it must be allowed to
+        }
         CrmSuccessPlan saved = store.save(p, ctx, body != null && body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "SUCCESS_PLAN", id, changes, null);
         return saved;
