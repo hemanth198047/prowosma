@@ -34,7 +34,7 @@ export default function ShopPage() {
           <input aria-label="Search products" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 16, marginTop: 16 }}>
             {products.map((p) => <article key={p.id} style={{ border: "1px solid #cbd5e1", borderRadius: 8, padding: 12 }}><h2 style={{ fontSize: 18 }}>{p.title}</h2><p>{(p.description || "").slice(0, 120)}</p>
-              {p.variants.map((v) => <div key={v.id}>{v.name || v.sku}: <strong>{v.price}</strong> {store.currency} {v.inStock ? <button style={btn} type="button" onClick={() => addToCart(p, v)}>Add</button> : <em>Sold out</em>}</div>)}</article>)}
+              {(p.variants || []).map((v) => <div key={v.id}>{v.name || v.sku}: <strong>{v.price}</strong> {store.currency} {v.inStock ? <button style={btn} type="button" onClick={() => addToCart(p, v)}>Add</button> : <em>Sold out</em>}</div>)}</article>)}
           </div>
           {products.length === 0 && <p>No products found.</p>}
         </>}
@@ -69,13 +69,13 @@ function Cart({ slug, store, cart, setCart, btn, onDone }) {
       <h2>Your basket</h2>
       {cart.map((l) => <p key={l.variantId}>{l.title} × <input type="number" min="1" max="100" aria-label={`Quantity of ${l.title}`} style={{ width: 60 }} value={l.quantity} onChange={(e) => setCart(cart.map((x) => (x.variantId === l.variantId ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))} /> <button type="button" onClick={() => setCart(cart.filter((x) => x.variantId !== l.variantId))}>Remove</button></p>)}
       <label>Coupon code <input value={form.coupon} onChange={set("coupon")} /></label>
-      <label>Delivery <select value={form.shipping} onChange={set("shipping")}>{store.shipping.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.price})</option>)}</select></label>
+      <label>Delivery <select value={form.shipping} onChange={set("shipping")}>{(store.shipping || []).map((s) => <option key={s.code} value={s.code}>{s.name} ({s.price})</option>)}</select></label>
       {quote && <p><strong>Items {quote.subtotal}, discount {quote.discount}, delivery {quote.shipping}, tax {quote.tax}. Total {quote.total} {store.currency}</strong> {quote.applied.length > 0 && `(${quote.applied.join(", ")})`}</p>}
       <label>Name <input required value={form.name} onChange={set("name")} /></label>
       <label>Email <input required type="email" value={form.email} onChange={set("email")} /></label>
       <label>Phone <input value={form.phone} onChange={set("phone")} /></label>
       <label>Delivery address <textarea required rows={3} value={form.address} onChange={set("address")} /></label>
-      <label>Pay by <select required value={form.paymentMethod} onChange={set("paymentMethod")}>{store.paymentMethods.map((m) => <option key={m} value={m}>{m.replace(/_/g, " ").toLowerCase()}</option>)}</select></label>
+      <label>Pay by <select required value={form.paymentMethod} onChange={set("paymentMethod")}>{(store.paymentMethods || []).map((m) => <option key={m} value={m}>{String(m).replace(/_/g, " ").toLowerCase()}</option>)}</select></label>
       <label><input type="checkbox" checked={form.marketingConsent} onChange={set("marketingConsent")} /> You may contact me about offers (optional)</label>
       <input aria-hidden="true" tabIndex={-1} autoComplete="off" name="website" value={hp} onChange={(e) => setHp(e.target.value)} style={{ position: "absolute", left: "-9999px" }} />
       {error && <p role="alert">{error}</p>}

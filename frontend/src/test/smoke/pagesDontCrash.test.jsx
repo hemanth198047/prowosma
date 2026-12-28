@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, waitFor } from "@testing-library/react";
 import React from "react";
+import { stripNullItems } from "../../utils/cleanResponse";
 import { MemoryRouter } from "react-router-dom";
 
 /**
@@ -14,6 +15,10 @@ const answer = () => {
     case "empty-object": return Promise.resolve({ data: {}, status: 200, headers: {} });
     case "null": return Promise.resolve({ data: null, status: 200, headers: {} });
     case "error-object": return Promise.resolve({ data: { error: "Too many requests", retryAfterSeconds: 60 }, status: 200, headers: {} });
+    // (a `null` entry in a list is removed for every page by api/client.js, which this mock replaces: the same function is applied here)
+    case "null-rows": return Promise.resolve({ data: stripNullItems([null, { id: 1 }, null]), status: 200, headers: {} });
+    case "empty-rows": return Promise.resolve({ data: [{}], status: 200, headers: {} });
+    case "empty-rows-wrapped": return Promise.resolve({ data: { data: [{}], content: [{}] }, status: 200, headers: {} });
     case "string": return Promise.resolve({ data: "oops", status: 200, headers: {} });
     default: return Promise.reject(Object.assign(new Error("Request failed with status code 429"), { response: { status: 429, data: { error: "Too many requests" } } }));
   }
@@ -48,7 +53,8 @@ const modules = import.meta.glob("../../pages/*.jsx");
 // Pages that only make sense mid-redirect (they need a real browser URL / third party) are checked by their own tests.
 const SKIP = new Set(["TaskComments", "Auth0Callback", "GoogleMeetCallback", "AiMeetingGoogleCallback", "MagicLogin", "AcceptInvite", "Login"]);
 // ("string" = an HTML page instead of data is stopped earlier, in api/client.js, and tested there.)
-const MODES = ["empty-list", "empty-object", "null", "error-object", "rejected"];
+const NEEDS_PLAIN_LISTS = new Set(["AssetsPage", "AutomationHubPage", "BiDashboards", "BoardPage", "BusinessOverviewPage", "DevQaPage", "ExpensePage", "FieldServicePage", "FilesPage", "FormsPage", "IntegrationHubPage", "InventoryPage", "LowCodePage", "ManufacturingPage", "PlanningPage", "ProcurementPage", "ShopPage", "SubscriptionsPage", "WorkflowsPage"]);
+const MODES = ["empty-list", "empty-object", "null", "error-object", "rejected", "null-rows", "empty-rows", "empty-rows-wrapped"];
 
 describe("no page blanks the app", () => {
   const original = { error: console.error, warn: console.warn, log: console.log };
@@ -66,6 +72,8 @@ describe("no page blanks the app", () => {
     const name = path.split("/").pop().replace(".jsx", "");
     if (SKIP.has(name)) continue;
     for (const m of MODES) {
+      // These pages read their lists straight from the response (as the real server sends them), not from a `{ data: [...] }` envelope.
+      if (m === "empty-rows-wrapped" && NEEDS_PLAIN_LISTS.has(name)) continue;
       it(`${name} survives "${m}"`, async () => {
         mode.current = m;
         const Page = (await load()).default;

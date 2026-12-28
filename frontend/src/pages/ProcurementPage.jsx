@@ -69,8 +69,8 @@ export default function ProcurementPage() {
         <h3>Purchase orders</h3>
         {orders.length === 0 ? <p className="muted">No purchase orders yet.</p> : orders.map((o) => (
           <div key={o.id} className="crm-panel">
-            <strong>{o.number}</strong> · {sname(o.supplierId)} · {o.status.replace("_", " ")} · {o.total} {o.currency}{o.expectedDate ? ` · expected ${o.expectedDate}` : ""}
-            <ul>{o.lines.map((l) => <li key={l.itemId}>{iname(l.itemId)}: ordered {l.quantity}, received {l.received}, price {l.unitPrice}</li>)}</ul>
+            <strong>{o.number}</strong> · {sname(o.supplierId)} · {String(o.status ?? "").replace("_", " ")} · {o.total} {o.currency}{o.expectedDate ? ` · expected ${o.expectedDate}` : ""}
+            <ul>{(o.lines || []).map((l) => <li key={l.itemId}>{iname(l.itemId)}: ordered {l.quantity}, received {l.received}, price {l.unitPrice}</li>)}</ul>
             {o.decisionNote && <p className="muted">Note: {o.decisionNote}</p>}
             {me.manager && ["PARTIALLY_RECEIVED", "RECEIVED"].includes(o.status) && <OrderBilling order={o} />}
             {me.manager && <div>

@@ -24,7 +24,7 @@ export default function ChatToolsPage() {
   const load = useCallback(async (t) => {
     try {
       const chs = unwrapList(await client.get("/channels")); setChannels(chs);
-      if (t === "unread") { const u = await getUnread(); setData((d) => ({ ...d, unread: u })); }
+      if (t === "unread") { const u = await getUnread(); setData((d) => ({ ...d, unread: u && typeof u === "object" && !Array.isArray(u) ? Object.fromEntries(Object.entries(u).map(([k, v]) => [k, Number(v) || 0])) : {} })); }
       if (t === "saved") { const s = await getSavedMessages(); setData((d) => ({ ...d, saved: s })); }
       if (t === "scheduled") { const s = await getScheduledMessages(); setData((d) => ({ ...d, scheduled: s })); }
       if (t === "status") { const s = await getChatStatuses(); setData((d) => ({ ...d, statuses: s })); }

@@ -372,3 +372,9 @@ AUT-010 (stays PARTIAL): TASK_ASSIGNED and TASK_OVERDUE automation triggers now 
 - Tests: PrcPaymentsAndToleranceApiTest 4, InvStockAccountsAndReversalApiTest 3, OrderBilling.test 3, StockPosting.test 4; full suites see TEST_STATUS 'final 3'.
 - Decisions waiting on the user: invoice hotfix to main (NOT approved, main stays 2ed4904a); accountant view of KI-116/KI-117; bank file specs; statutory rules; AI-actions approval design; native-language review.
 - Immediate next task: next row from the user's list.
+
+## Checkpoint 2026-12-28 (client resilience)
+Phase: client bug fix, outside the feature rows. Module: frontend shell, Meetings, service worker. Rows closed: none. Last feature ID: CRM-020 (unchanged). Next: PRC-001/INV-001 gaps or the group-1 batches.
+Files: App.jsx, main.jsx, index.html, public/sw.js, vercel.json, api/client.js, utils/{safeStorage,compat,lazyWithRetry,cleanResponse,staleApp}.js, components/{PageErrorBoundary,ui/SafeSection}.jsx, pages/{AiMeetingAssistant,Dashboard,Docs,FilesPage,ProcurementPage,WorkflowsPage,ShopPage,ChatToolsPage}.jsx, plus tests. Database changes: none.
+Tests: 207 files / 2,187 passed; build OK. Defects open: KI-125; cause on the client's machine unconfirmed until the `[client-error]` log line is seen.
+Decisions: nothing pushed to main; user to answer yes/no. Immediate next task: await the log lines and the main yes/no, then continue the partial rows.

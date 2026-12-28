@@ -99,9 +99,17 @@ describe("Hosting configuration", () => {
     const idx = (src) => vercel.rewrites.findIndex((r) => r.source === src);
     expect(vercel.rewrites[idx("/privacy")].destination).toBe("/privacy.html");
     expect(vercel.rewrites[idx("/terms")].destination).toBe("/terms.html");
-    expect(idx("/privacy")).toBeLessThan(idx("/(.*)"));
-    expect(idx("/terms")).toBeLessThan(idx("/(.*)"));
-    expect(vercel.rewrites[vercel.rewrites.length - 1].source).toBe("/(.*)");              // the SPA fallback still exists, last
+    const last = vercel.rewrites.length - 1;
+    expect(idx("/privacy")).toBeLessThan(last);
+    expect(idx("/terms")).toBeLessThan(last);
+    expect(vercel.rewrites[last].destination).toBe("/index.html");                          // the SPA fallback still exists, last
+    // ...but it must not swallow a file that is missing: a gone /assets/ script has to be a 404, never the app's HTML page.
+    const spa = new RegExp(`^${vercel.rewrites[last].source}$`);
+    for (const p of ["/meetings", "/meetings/abc123", "/projects", "/sign/abc.def.ghijklmnop", "/invite/accept"]) expect(spa.test(p)).toBe(true);
+    for (const p of ["/assets/Meetings-abc.js", "/assets/old.css", "/assets/x/y.woff2"]) expect(spa.test(p)).toBe(false);   // (real files such as /sw.js and /icons/ are served before any rewrite)
+    const asset = vercel.headers.find((h) => h.source === "/assets/(.*)");
+    expect(asset.headers[0].value).toMatch(/immutable/);
+    expect(vercel.headers.find((h) => h.source === "/index.html").headers[0].value).toMatch(/no-store/);
   });
 });
 

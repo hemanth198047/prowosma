@@ -14,14 +14,23 @@ if (IS_DEV) {
 } else {
   // ── Production only ─────────────────────────────────────────
   // v2: the v1 cache could hold an HTML page saved under the name of a script of an older build; a new name drops all of it.
-  const STATIC = 'prowosma-static-v2';
-  const API    = 'prowosma-api-v1';
+  const STATIC = 'prowosma-static-v3';
+  const API    = 'prowosma-api-v2';
+  const NAV_TIMEOUT_MS = 12000;   // a server that accepts the connection and then says nothing must not leave a blank tab
+
+  // Shown only when the network is down AND no copy of the app is saved. It retries by itself, so the person never has to know what to do.
+  const OFFLINE_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prowosma</title>' +
+    '<style>body{font-family:system-ui,sans-serif;background:#0b1030;color:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;text-align:center}main{max-width:420px;padding:24px}button{margin-top:16px;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer}</style></head><body><main>' +
+    '<h1>Can\u2019t reach Prowosma right now</h1><p>Your connection may be down, or the server is restarting. This page tries again by itself every few seconds.</p>' +
+    '<button onclick="location.reload()">Try now</button></main><script>setInterval(function(){fetch("/version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(r.ok)location.reload()}).catch(function(){})},5000)</script></body></html>';
 
   self.addEventListener('install', (e) => {
     e.waitUntil(
       caches.open(STATIC)
         .then(c => c.addAll(['/manifest.json']))
         .catch(() => {})
+        // The app page itself is saved at install too, so the very first dropped connection after an update still has something to show.
+        .then(() => caches.open(STATIC).then(c => c.add(new Request('/index.html', { cache: 'reload' }))).catch(() => {}))
         .then(() => self.skipWaiting())
     );
   });
@@ -57,9 +66,9 @@ if (IS_DEV) {
           // Cloning here, in the same tick the response arrives, avoids
           // that race entirely — the clone is made before anyone (the
           // page, or this same caching code) has touched the body.
-          if (res.ok) {
+          if (res.ok && !url.pathname.startsWith('/api/auth/')) {
             const resClone = res.clone();
-            caches.open(API).then(c => c.put(request, resClone));
+            caches.open(API).then(c => c.put(request, resClone)).catch(() => {});   // a full disk must not break the page
           }
           return res;
         }).catch(async () => {
@@ -73,21 +82,30 @@ if (IS_DEV) {
       return;
     }
 
-    // Navigation — network first, /index.html fallback (kept fresh: the copy saved here is always the newest page that loaded)
+    // Navigation — network first (with a time limit), the last saved copy of the app if the network fails, and only then the retrying offline page.
     if (request.mode === 'navigate') {
-      e.respondWith(
-        fetch(request).then(res => {
+      e.respondWith((async () => {
+        try {
+          let timer;
+          const res = await Promise.race([
+            fetch(request),
+            new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), NAV_TIMEOUT_MS); }),
+          ]).finally(() => clearTimeout(timer));
           if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
             const copy = res.clone();
-            caches.open(STATIC).then(c => c.put('/index.html', copy));
+            caches.open(STATIC).then(c => c.put('/index.html', copy)).catch(() => {});
+          }
+          // A server that is mid-restart answers 502/503/504: a saved copy of the app is better than showing that error page.
+          if (res.status >= 502 && res.status <= 504) {
+            const cached = await caches.match('/index.html');
+            if (cached) return cached;
           }
           return res;
-        }).catch(async () => {
+        } catch {
           const cached = await caches.match('/index.html');
-          return cached || new Response('<h1>Offline</h1>',
-            { status: 200, headers: { 'Content-Type': 'text/html' } });
-        })
-      );
+          return cached || new Response(OFFLINE_PAGE, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+        }
+      })());
       return;
     }
 
@@ -104,7 +122,7 @@ if (IS_DEV) {
               caches.open(STATIC).then(c => c.put(request, resClone));
             }
             return res;
-          })
+          }).catch(() => Response.error())
         )
       );
       return;

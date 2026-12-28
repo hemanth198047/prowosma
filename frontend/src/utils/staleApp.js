@@ -29,8 +29,13 @@ export function reloadOnce(now = Date.now()) {
 
 /** Throws away the offline caches of the old build, so the reload really fetches the new one. */
 export async function freshReload() {
-  try { if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k))); } catch { /* best effort */ }
-  try { const reg = await navigator.serviceWorker?.getRegistration?.(); await reg?.update?.(); } catch { /* best effort */ }
+  // Only throw the saved copies away when the server can be reached: otherwise the reload would have nothing to show but the "can't reach" page.
+  const reachable = (await fetchLiveVersion()) !== null;
+  if (reachable) {
+    try { if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k))); } catch { /* best effort */ }
+    // update(), not unregister(): unregistering would also drop the browser's notification subscription.
+    try { const reg = await navigator.serviceWorker?.getRegistration?.(); await reg?.update?.(); } catch { /* best effort */ }
+  }
   window.location.reload();
 }
 
@@ -46,6 +51,8 @@ export async function fetchLiveVersion() {
 
 /** Reload by itself when a lazily loaded file of the old build is gone. Call once at start-up. */
 export function installStaleAppGuards() {
-  window.addEventListener("vite:preloadError", (e) => { e.preventDefault?.(); reloadOnce(); });
+  // vite:preloadError is deliberately NOT cancelled with preventDefault(): cancelling makes the failed import() resolve to `undefined`, and React then
+  // crashes with "Cannot read properties of undefined (reading 'default')", an error that looks like a bug instead of "the file is gone". Left
+  // alone, the original "Failed to fetch dynamically imported module" error reaches lazyWithRetry and the page boundary, which know what to do.
   window.addEventListener("unhandledrejection", (e) => { if (isChunkLoadError(e.reason)) { e.preventDefault?.(); reloadOnce(); } });
 }

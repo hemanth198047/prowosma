@@ -64,7 +64,7 @@ export default function FilesPage() {
   const row = (f) => (
     <tr key={f.id}>
       <td><button type="button" className="btn-link" onClick={() => openFile(f.id)}>{f.name}</button>{f.lockedBy && <span title={`Checked out by ${f.lockedBy}`}> 🔒</span>}{f.legalHold && " ⚖"}</td>
-      <td>{size(f.size)}</td><td>v{f.version}</td><td>{f.tags.join(", ")}</td>
+      <td>{size(f.size)}</td><td>v{f.version}</td><td>{(f.tags || []).join(", ")}</td>
       <td>{f.updatedAt ? new Date(f.updatedAt).toLocaleDateString() : ""}</td>
       <td><button type="button" className="btn" onClick={() => download(f.id, null, f.name)}>Download</button></td>
     </tr>
@@ -130,7 +130,7 @@ export default function FilesPage() {
             <form aria-label="Details" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.target); try { await editFile(open.id, { description: f.get("description"), category: f.get("category"), tags: String(f.get("tags")).split(",").map((t) => t.trim()).filter(Boolean), expiresOn: f.get("expiresOn") }); show("Saved.", "success"); openFile(open.id); load(); } catch (x) { fail(x); } }}>
               <label>Description<input name="description" defaultValue={open.description || ""} maxLength={1000} /></label>
               <label>Category<input name="category" defaultValue={open.category || ""} maxLength={60} /></label>
-              <label>Tags (comma separated)<input name="tags" defaultValue={open.tags.join(", ")} /></label>
+              <label>Tags (comma separated)<input name="tags" defaultValue={(open.tags || []).join(", ")} /></label>
               <label>Expires on<input type="date" name="expiresOn" defaultValue={open.expiresOn || ""} /></label>
               <button className="btn" type="submit">Save details</button>
             </form>

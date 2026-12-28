@@ -4,7 +4,7 @@ import PageHeader from "../components/PageHeader";
 import { Form, Gate, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
 
-const label = (t) => t.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const label = (t) => String(t ?? "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 /** Business processes as ordered step lists, one per anchor. Most steps are ticked by people; two real links between modules exist (shop order to delivery, incident to bug). */
 export default function WorkflowsPage() {
