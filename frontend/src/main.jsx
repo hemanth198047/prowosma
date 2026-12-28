@@ -1,3 +1,5 @@
+import './utils/safeStorage'   // first: makes blocked or full browser storage harmless before anything reads it
+import { installCompat } from './utils/compat'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
@@ -12,6 +14,8 @@ import { applyDesign, currentDesign } from './utils/design'
 import { installStaleAppGuards } from './utils/staleApp'
 import { installErrorReporting } from './utils/reportError'
 import UpdateBanner from './components/UpdateBanner.jsx'
+
+installCompat()
 
 // Classic or New design (?design=classic|new, or the person's saved choice). New needs no extra download.
 applyDesign(currentDesign())

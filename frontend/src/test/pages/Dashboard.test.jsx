@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, within, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const summary = vi.fn();
@@ -114,5 +114,28 @@ describe("Dashboard", () => {
     await vi.waitFor(() => expect(attendance.clockIn).toHaveBeenCalled());
     expect(await within(card).findByText(/Clocked in/)).toBeInTheDocument();
     expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  describe("when the server can't be reached", () => {
+    it("says so in plain words and a Try again button loads the dashboard (no server-setup text for customers)", async () => {
+      summary.mockRejectedValueOnce(new Error("Network Error"));
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+      expect(await screen.findByText("We couldn't load your dashboard")).toBeInTheDocument();
+      expect(screen.queryByText(/Spring Boot|port 9090/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
+    });
+    it("after ten seconds of loading, says it is slow and offers Try again", async () => {
+      vi.useFakeTimers();
+      try {
+        summary.mockReturnValueOnce(new Promise(() => {}));
+        render(<MemoryRouter><Dashboard /></MemoryRouter>);
+        expect(screen.getByText("Loading your command center…")).toBeInTheDocument();
+        expect(screen.queryByText(/taking longer than usual/)).not.toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(10500); });
+        expect(screen.getByText(/taking longer than usual/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      } finally { vi.useRealTimers(); }
+    });
   });
 });

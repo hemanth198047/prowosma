@@ -225,9 +225,29 @@ client.interceptors.response.use(
       return client(config);
     }
 
+    // A read that failed because the connection dropped, or because the server was restarting (502/503/504), is tried again twice with a
+    // short wait, so a deploy or a Wi-Fi hiccup is invisible instead of an error page. Only reads: a write is never repeated by itself.
+    if (config && shouldRetryRead(error) && (config._readTries || 0) < READ_RETRIES) {
+      config._readTries = (config._readTries || 0) + 1;
+      config.headers = { ...config.headers };
+      return new Promise((resolve) => setTimeout(resolve, READ_RETRY_DELAY_MS * config._readTries)).then(() => client(config));
+    }
+
     return Promise.reject(error);
   }
 );
+
+const READ_RETRIES = 2;
+export const READ_RETRY_DELAY_MS = typeof import.meta !== "undefined" && import.meta.env?.MODE === "test" ? 1 : 700;
+/** True for a GET that failed in a way that is usually gone a moment later (no answer at all, or the server restarting). */
+export function shouldRetryRead(error) {
+  const cfg = error?.config;
+  if (!cfg || String(cfg.method || "get").toLowerCase() !== "get" || cfg._noRetry) return false;
+  if (cfg.responseType === "stream") return false;
+  const status = error?.response?.status;
+  if (status == null) return error?.code === "ERR_NETWORK" || error?.message === "Network Error";
+  return status === 502 || status === 503 || status === 504;
+}
 
 /**
  * Whether a failed request means "your sign-in is no longer valid" (so: sign out and go to the login page). Almost every 401 does, but a

@@ -30,7 +30,8 @@ export function reloadOnce(now = Date.now()) {
 /** Throws away the offline caches of the old build, so the reload really fetches the new one. */
 export async function freshReload() {
   try { if (typeof caches !== "undefined") await Promise.all((await caches.keys()).map((k) => caches.delete(k))); } catch { /* best effort */ }
-  try { const reg = await navigator.serviceWorker?.getRegistration?.(); await reg?.update?.(); } catch { /* best effort */ }
+  // Remove the saved-copy worker too: it is installed again, fresh, on the next load. A worker that went wrong is the one thing a plain reload can't cure.
+  try { const regs = (await navigator.serviceWorker?.getRegistrations?.()) || []; await Promise.all(regs.map((r) => r.unregister())); } catch { /* best effort */ }
   window.location.reload();
 }
 

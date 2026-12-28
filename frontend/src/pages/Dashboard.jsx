@@ -545,6 +545,14 @@ export default function Dashboard() {
   const [showOverdue, setShowOverdue] = useState(false);
   const [detail,      setDetail]      = useState(null);   // "projects" | "goals" | "tasks"
   const [taskTab,     setTaskTab]     = useState("active");
+  const [attempt,     setAttempt]     = useState(0);       // "Try again" bumps this to load everything once more
+  const [slow,        setSlow]        = useState(false);   // loading for a long time: say so, and offer a way out
+
+  useEffect(() => {
+    if (!loading) return undefined;
+    const t = setTimeout(() => setSlow(true), 10000);
+    return () => { clearTimeout(t); setSlow(false); };
+  }, [loading]);
 
   useEffect(() => {
     if (!activeWorkspace?.id) return;                       // wait until the workspace is chosen
@@ -564,7 +572,7 @@ export default function Dashboard() {
         today:   all.filter(t => { if (!t.dueDate) return false; const d = new Date(t.dueDate); return d >= now && d <= eod && !isFinishedStatus(t.status); }),
       });
     }).catch(() => {});
-  }, [activeWorkspace?.id]);
+  }, [activeWorkspace?.id, attempt]);
 
   const handleSendReminder = async () => {
     try   { await client.post("/reminders/send-now"); showToast("Reminder sent", "success"); }
@@ -575,13 +583,20 @@ export default function Dashboard() {
     <div className="cc3-loading">
       <div className="cc3-loading-spinner" />
       <span>Loading your command center…</span>
+      {slow && (
+        <span role="status" style={{ display: "block", marginTop: 10, fontSize: 13 }}>
+          This is taking longer than usual. Your connection may be slow or the server may be restarting.{" "}
+          <button type="button" className="btn-secondary" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </span>
+      )}
     </div>
   );
   if (!summary) return (
-    <div className="cc3-error-card">
+    <div className="cc3-error-card" role="alert">
       <div className="cc3-error-icon"><AlertTriangle size={28} /></div>
-      <div className="cc3-error-title">Cannot connect to backend</div>
-      <div className="cc3-error-sub">Make sure Spring Boot is running on port 9090.</div>
+      <div className="cc3-error-title">We couldn't load your dashboard</div>
+      <div className="cc3-error-sub">Your connection may have dropped, or the server may be restarting. Nothing is lost. </div>
+      <button type="button" className="btn-primary" style={{ marginTop: 12 }} onClick={() => setAttempt((n) => n + 1)}>Try again</button>
     </div>
   );
 

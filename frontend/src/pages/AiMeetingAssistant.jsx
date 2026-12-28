@@ -25,6 +25,7 @@ import {
   getUmaMicrosoft, getUmaAutomationSettings, saveUmaWorkspaceAutomation, saveUmaMyPreferences, decideUmaProject,
   deleteUmaMeetings, previewUmaCleanup, clearUmaOldMeetings, resendUmaInvites,
 } from "../api/aiMeetingAssistant";
+import SafeSection from "../components/ui/SafeSection";
 import ProjectLinker from "../components/meetings/ProjectLinker";
 import NextMeetingBrief from "../components/meetings/NextMeetingBrief";
 import OverdueImpactCard from "../components/OverdueImpactCard";
@@ -39,7 +40,38 @@ import DateInput from "../components/DateInput";
 /* ── small helpers ─────────────────────────────────────────────────────── */
 
 // Lists come back as an array, a page ({ content }) or wrapped ({ data }) depending on the endpoint.
-const list = (r) => (Array.isArray(r?.data) ? r.data : r?.data?.data || r?.data?.content || r?.data?.items || []);
+const list = (r) => { const d = r?.data; const x = Array.isArray(d) ? d : d?.data ?? d?.content ?? d?.items; return Array.isArray(x) ? x : []; };
+
+const TEXT_FIELDS = ["id", "title", "status", "statusLabel", "statusDetail", "source", "provider", "meetingUrl", "calendarLink", "meetingType", "recoveryHint", "visibility",
+  "liveState", "meetingId", "meetingTitle", "ownerSpoken", "dueDate", "priority", "projectName", "text", "question", "answer", "speaker", "ownerState", "dueSpoken", "confidence", "ownerMemberId"];
+/**
+ * One meeting (or action) row as the screen needs it: whatever an older record or an odd answer contains, the texts are texts and a row that
+ * isn't an object is dropped. A single bad row must never blank the page.
+ */
+export function cleanRow(m) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const out = { ...m };
+  for (const k of TEXT_FIELDS) if (k in out && out[k] != null && typeof out[k] !== "string") out[k] = typeof out[k] === "number" || typeof out[k] === "boolean" ? String(out[k]) : "";
+  for (const k of ["transcript", "recording"]) if (k in out && out[k] != null && (typeof out[k] !== "object" || Array.isArray(out[k]))) out[k] = null;
+  if (out.attendees != null && !Array.isArray(out.attendees)) out.attendees = [];
+  if (out.evidence != null && !Array.isArray(out.evidence)) out.evidence = [];
+  return out;
+}
+/** The open-meeting answer with its lists as lists, its rows as objects and its texts as texts. Returns null when there is no meeting in it at all. */
+export function cleanDetail(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const meeting = cleanRow(raw.meeting);
+  if (!meeting) return null;
+  const rows = (v) => (Array.isArray(v) ? v.map(cleanRow).filter(Boolean) : []);
+  const str = (v) => (v == null || typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const ins = raw.insights && typeof raw.insights === "object" && !Array.isArray(raw.insights) ? raw.insights : null;
+  const insights = ins && {
+    ...ins, summary: str(ins.summary), model: str(ins.model),
+    warnings: Array.isArray(ins.warnings) ? ins.warnings.map((w) => str(w) ?? "") : [],
+    notes: rows(ins.notes), risks: rows(ins.risks), questions: rows(ins.questions), followUps: rows(ins.followUps), decisions: rows(ins.decisions), actions: rows(ins.actions),
+  };
+  return { ...raw, meeting, statusLabel: str(raw.statusLabel), segments: rows(raw.segments), questions: rows(raw.questions), insights };
+}
 const OPEN_PROJECT = (p) => !p.archived && !["DONE", "COMPLETED", "CANCELLED", "CLOSED", "ARCHIVED"].includes(String(p.status || "").toUpperCase());
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
 const day = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : "");
@@ -907,9 +939,10 @@ function Dashboard({ openDialog, projects = [] }) {
   // The list fields are always arrays, whatever the server sent (an older server, an error body): a missing one must never blank the page.
   const load = useCallback(() => getUmaDashboard().then((r) => {
     const d = r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data : {};
-    const list = (k) => (Array.isArray(d[k]) ? d[k] : []);
-    setData({ ...d, upcoming: list("upcoming"), inProgress: list("inProgress"), recent: list("recent"), awaitingReview: list("awaitingReview"),
-      pendingActions: list("pendingActions"), failed: list("failed") });
+    const rows = (k) => (Array.isArray(d[k]) ? d[k].map(cleanRow).filter(Boolean) : []);
+    setData({ ...d, readiness: d.readiness && typeof d.readiness === "object" && !Array.isArray(d.readiness) ? d.readiness : {},
+      upcoming: rows("upcoming"), inProgress: rows("inProgress"), recent: rows("recent"), awaitingReview: rows("awaitingReview"),
+      pendingActions: rows("pendingActions"), failed: rows("failed") });
     setError("");
   })
     .catch((e) => setError(apiErrorMessage(e, "The meeting list couldn't be loaded."))), []);
@@ -974,15 +1007,15 @@ function Dashboard({ openDialog, projects = [] }) {
             {clearing && <ClearOldDialog defaultDays={data.retentionDays || 15} onClose={() => setClearing(false)} onDone={() => { setClearing(false); load(); }} />}
           </div>
           <aside className="uma-side" aria-label="Open action items">
-            <OpenActionsList />
+            <SafeSection name="open-actions" quiet><OpenActionsList /></SafeSection>
           </aside>
         </div>
       )}
       <div className="uma-lower">
-        <OverdueImpactCard where="meetings" />
-        <MeetingTrends />
+        <SafeSection name="overdue" quiet><OverdueImpactCard where="meetings" /></SafeSection>
+        <SafeSection name="trends" quiet><MeetingTrends /></SafeSection>
       </div>
-      <NextMeetingBrief projects={projects} />
+      <SafeSection name="brief" quiet><NextMeetingBrief projects={projects} /></SafeSection>
     </>
   );
 }
@@ -1093,7 +1126,7 @@ function Overview({ d, openLine, setTab, projects = [], onChanged = () => {} }) 
         </>
       )}
       <MeetingProjects d={d} projects={projects} onChanged={onChanged} openLine={openLine} />
-      <MeetingContinuity meetingId={m.id} />
+      <SafeSection name="continuity" quiet><MeetingContinuity meetingId={m.id} /></SafeSection>
       {ins?.warnings?.length > 0 && <p className="uma-fine">{ins.warnings.join(" ")}</p>}
       {ins?.droppedForMissingEvidence > 0 && (
         <p className="uma-fine">{ins.droppedForMissingEvidence} statement(s) from the AI were left out because they weren't backed by the transcript.</p>
@@ -1400,7 +1433,7 @@ function Detail({ id, team, projects }) {
   useEffect(() => {
     let live = true;
     getUmaMeeting(id)
-      .then((r) => { if (live) { setD(r.data); setError(""); } })
+      .then((r) => { if (!live) return; const c = cleanDetail(r.data); if (c) { setD(c); setError(""); } else setError("This meeting couldn't be loaded."); })
       .catch((e) => { if (live) setError(apiErrorMessage(e, "This meeting couldn't be loaded.")); });
     return () => { live = false; };
   }, [id, tick]);
@@ -1737,7 +1770,7 @@ export default function AiMeetingAssistant() {
   useEffect(() => {
     getTeamMembers().then((r) => setTeam(list(r).filter((t) => t.role !== "VIEWER"))).catch(() => {});
     getProjects().then((r) => setProjects(list(r))).catch(() => {});
-    getUmaDashboard().then((r) => { setReadiness(r.data.readiness); setCanCreate(!!r.data.canCreate); setIsAdmin(!!r.data.isAdmin); }).catch(() => {});
+    getUmaDashboard().then((r) => { const d = r?.data || {}; setReadiness(d.readiness && typeof d.readiness === "object" ? d.readiness : null); setCanCreate(!!d.canCreate); setIsAdmin(!!d.isAdmin); }).catch(() => {});
   }, []);
 
   const done = useMemo(() => (m) => { setDialog(null); window.dispatchEvent(new Event("uma:changed")); if (m?.id) navigate(`/meetings/${m.id}`); }, [navigate]);
@@ -1778,9 +1811,9 @@ export default function AiMeetingAssistant() {
         description: search.get("about") ? `To talk about: ${search.get("about")} (overdue)` : "" }} onClose={() => setDialog(null)} onDone={done}
         openConnections={() => setDialog("connections")} />}
       {dialog === "fireflies" && <FirefliesImportDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog === "connections" && <AiMeetingConnections isAdmin={isAdmin} onClose={() => setDialog(null)} onChanged={() => window.dispatchEvent(new Event("uma:changed"))} />}
+      {dialog === "connections" && <SafeSection name="connections" label="Connections couldn't be shown."><AiMeetingConnections isAdmin={isAdmin} onClose={() => setDialog(null)} onChanged={() => window.dispatchEvent(new Event("uma:changed"))} /></SafeSection>}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog(null)} />}
-      {dialog === "record" && <AiMeetingRecorder onClose={() => setDialog(null)} onFinished={(mid) => done({ id: mid })} />}
+      {dialog === "record" && <SafeSection name="recorder" label="The recorder couldn't start in this browser."><AiMeetingRecorder onClose={() => setDialog(null)} onFinished={(mid) => done({ id: mid })} /></SafeSection>}
       {dialog === "link" && <LinkDialog projects={projects} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "notes" && <NotesDialog Dialog={Dialog} projects={projects.filter(OPEN_PROJECT)} initialProjectId={startProject}
         onClose={() => setDialog(null)} onDone={done} />}

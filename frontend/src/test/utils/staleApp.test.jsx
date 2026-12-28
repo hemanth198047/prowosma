@@ -93,13 +93,15 @@ describe("service worker", () => {
     const sandbox = {
       self: { location: { hostname: "app.example.com" }, addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting: () => {}, clients: { claim: () => {} }, registration: {} },
       caches: { open: async () => cache, match: async (r) => store.get(typeof r === "string" ? r : r.url), keys: async () => [], delete: async () => true },
-      URL, Response, console, clients: {},
+      URL, Response, console, clients: {}, setTimeout, clearTimeout,
     };
     vm.runInNewContext(fs.readFileSync("public/sw.js", "utf8"), sandbox);
     const run = async (request, networkResponse) => {
-      sandbox.fetch = async () => networkResponse;
+      sandbox.last = null;
+      sandbox.fetch = async () => { if (networkResponse instanceof Error) throw networkResponse; return networkResponse; };
       let answer; handlers.fetch({ request, respondWith: (p) => { answer = p; } });
-      await answer; await new Promise((r) => setTimeout(r, 0));
+      sandbox.last = await answer; await new Promise((r) => setTimeout(r, 0));
+      return sandbox.last;
     };
     return { run, store };
   }
@@ -121,5 +123,37 @@ describe("service worker", () => {
     const { run, store } = load();
     await run(req("/meetings", { mode: "navigate" }), new Response("<!doctype html>", { status: 200, headers: { "content-type": "text/html" } }));
     expect(store.has("/index.html")).toBe(true);
+  });
+
+  it("with no network and no saved copy, shows a page that says what is happening and retries by itself (not a bare 'Offline')", async () => {
+    const { run } = load();
+    const answer = await run(req("/meetings", { mode: "navigate" }), new TypeError("Failed to fetch"));
+    const html = await answer.text();
+    expect(answer.status).toBe(503);
+    expect(html).toMatch(/Can.t reach Prowosma/);
+    expect(html).toMatch(/setInterval/);
+    expect(html).not.toBe("<h1>Offline</h1>");
+  });
+
+  it("with no network, shows the saved copy of the app", async () => {
+    const { run } = load();
+    await run(req("/meetings", { mode: "navigate" }), new Response("<!doctype html>saved", { status: 200, headers: { "content-type": "text/html" } }));
+    const answer = await run(req("/meetings", { mode: "navigate" }), new TypeError("Failed to fetch"));
+    expect(await answer.text()).toBe("<!doctype html>saved");
+  });
+
+  it("while the server is restarting (502/503/504), shows the saved copy instead of the server's error page", async () => {
+    const { run } = load();
+    await run(req("/meetings", { mode: "navigate" }), new Response("<!doctype html>saved", { status: 200, headers: { "content-type": "text/html" } }));
+    for (const status of [502, 503, 504]) {
+      const answer = await run(req("/meetings", { mode: "navigate" }), new Response("Bad gateway", { status, headers: { "content-type": "text/html" } }));
+      expect(answer.status).toBe(200);                       // the saved page, not the server's 5xx
+    }
+  });
+
+  it("never keeps sign-in answers from the API", async () => {
+    const { run, store } = load();
+    await run(req("/api/auth/me"), new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    expect([...store.keys()].some((k) => k.includes("/api/auth/"))).toBe(false);
   });
 });
