@@ -57,4 +57,10 @@ describe("what pages receive", () => {
     const res = await client.get(`/null-list-${Date.now()}`);
     expect(res.data.data).toEqual([{ id: 1 }]);
   });
+  it("a table row with an empty cell keeps its columns", async () => {
+    client.defaults.adapter = async (config) => ({ data: { rows: [["Jan", null, 300]], series: [5, null, 7] }, status: 200, statusText: "OK", headers: { "content-type": "application/json" }, config });
+    const res = await client.get(`/rows-${Date.now()}`);
+    expect(res.data.rows).toEqual([["Jan", null, 300]]);
+    expect(res.data.series).toEqual([5, null, 7]);
+  });
 });
