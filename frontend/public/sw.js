@@ -29,6 +29,8 @@ if (IS_DEV) {
       caches.open(STATIC)
         .then(c => c.addAll(['/manifest.json']))
         .catch(() => {})
+        // The app page itself is saved at install too, so the very first dropped connection after an update still has something to show.
+        .then(() => caches.open(STATIC).then(c => c.add(new Request('/index.html', { cache: 'reload' }))).catch(() => {}))
         .then(() => self.skipWaiting())
     );
   });

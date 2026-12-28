@@ -1,4 +1,5 @@
 import axios from "axios";
+import { stripNullItems } from "../utils/cleanResponse";
 
 /* ── Global "background work in progress" tracker ────────────────
  * Every real network call (not served from the GET cache) increments
@@ -172,6 +173,10 @@ client.interceptors.response.use(
       err.config = response.config; err.response = { ...response, status: 502 }; err.code = "ERR_BAD_RESPONSE";
       return Promise.reject(err);
     }
+
+    // A `null` entry inside a list would blank any page that maps over it: drop those once, for every page.
+    const asked = response?.config?.responseType;
+    if (asked !== "blob" && asked !== "arraybuffer" && asked !== "stream") stripNullItems(response.data);
 
     // Cache successful GET responses
     if (response.config.method === "get" && !response.config._noCache) {

@@ -11,7 +11,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-import { isChunkLoadError, reloadOnce, fetchLiveVersion, currentVersion, installStaleAppGuards } from "../../utils/staleApp";
+import { isChunkLoadError, reloadOnce, fetchLiveVersion, currentVersion, installStaleAppGuards, freshReload } from "../../utils/staleApp";
 import { ErrorFallback } from "../../components/ErrorFallback";
 import UpdateBanner from "../../components/UpdateBanner";
 
@@ -33,14 +33,31 @@ describe("stale app guards", () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it("reloads on a failed preload and on a failed dynamic import, but not on other errors", () => {
+  it("does NOT cancel a failed preload (cancelling turns the import into `undefined` and crashes the page with a confusing error)", () => {
     installStaleAppGuards();
-    window.dispatchEvent(new Event("vite:preloadError"));
-    expect(reload).toHaveBeenCalledTimes(1);
-    sessionStorage.clear();
+    const pre = new Event("vite:preloadError", { cancelable: true });
+    window.dispatchEvent(pre);
+    expect(pre.defaultPrevented).toBe(false);
+  });
+
+  it("reloads on an unhandled failed dynamic import, but not on other errors", () => {
+    installStaleAppGuards();
     const ev = new Event("unhandledrejection"); ev.reason = new Error("Something else"); window.dispatchEvent(ev);
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(0);
     const ev2 = new Event("unhandledrejection"); ev2.reason = new TypeError("Failed to fetch dynamically imported module"); window.dispatchEvent(ev2);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reload from the button keeps the saved copies when the server can't be reached, and clears them when it can", async () => {
+    const del = vi.fn(async () => true);
+    vi.stubGlobal("caches", { keys: async () => ["a", "b"], delete: del });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await freshReload();
+    expect(del).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ version: "x" }) }));
+    await freshReload();
+    expect(del).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(2);
   });
 

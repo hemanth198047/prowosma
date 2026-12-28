@@ -12,7 +12,12 @@ export function loadWithRetry(factory, { tries = 3, delayMs = 600, onGiveUp = re
   return (async () => {
     let last;
     for (let i = 0; i < tries; i += 1) {
-      try { return await factory(); } catch (e) {
+      try {
+        const mod = await factory();
+        // A page file that "loaded" without a page in it (a cancelled preload, an HTML page served in its place) is a failed load, not a success.
+        if (!mod || typeof mod !== "object" || !("default" in mod)) throw new TypeError("Failed to fetch dynamically imported module: no page in the file");
+        return mod;
+      } catch (e) {
         last = e;
         if (!isChunkLoadError(e)) throw e;
         if (i < tries - 1) await wait(delayMs * (i + 1));

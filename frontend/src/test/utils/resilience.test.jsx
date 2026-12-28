@@ -21,6 +21,11 @@ describe("loading a page file", () => {
     expect(factory).toHaveBeenCalledTimes(3);
     expect(giveUp).toHaveBeenCalledTimes(1);
   });
+  it("treats a file that loaded without a page in it (a cancelled preload) as a failed load, not a success", async () => {
+    const factory = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce({}).mockResolvedValue({ default: "page" });
+    await expect(loadWithRetry(factory, { delayMs: 1, onGiveUp: vi.fn() })).resolves.toEqual({ default: "page" });
+    expect(factory).toHaveBeenCalledTimes(3);
+  });
   it("does not retry a real error in the page's own code", async () => {
     const factory = vi.fn().mockRejectedValue(new ReferenceError("x is not defined"));
     await expect(loadWithRetry(factory, { delayMs: 1 })).rejects.toThrow("x is not defined");

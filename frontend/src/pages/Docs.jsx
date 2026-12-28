@@ -1634,9 +1634,13 @@ function FormatBar({ showLegend, onToggleLegend }) {
 function DocBreadcrumb({ doc, allDocs, onNavigate }) {
   const path = [];
   let cur = doc;
-  while (cur) {
+  // A page whose parent chain loops back on itself (or whose id is missing, so it "finds" itself) must not freeze the browser tab.
+  const seen = new Set();
+  while (cur && !seen.has(cur) && path.length < 50) {
+    seen.add(cur);
     path.unshift(cur);
-    cur = allDocs.find(d => d.id === cur.parentId);
+    const parentId = cur.parentId;
+    cur = parentId ? allDocs.find(d => d !== cur && d.id === parentId) : null;
   }
   return (
     <nav className="doc-breadcrumb">
