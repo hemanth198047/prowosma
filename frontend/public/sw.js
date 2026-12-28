@@ -98,7 +98,7 @@ if (IS_DEV) {
           // A server that is mid-restart answers 502/503/504: a saved copy of the app is better than showing that error page.
           if (res.status >= 502 && res.status <= 504) {
             const cached = await caches.match('/index.html');
-            if (cached) return cached;
+            return cached || new Response(OFFLINE_PAGE, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
           }
           return res;
         } catch {
