@@ -259,3 +259,6 @@ ExpensePostingApiTest 6, InvLotsApiTest 3, PrcSourcingApiTest 3, AccountingScale
 
 ## 2026-12-29 Batch 3
 RecCareersApiTest 3, HrPerformanceApiTest 4, CrmSlaTiersTest 3, FilesApiTest 5 pass; backend hr.* + crm.* + files.* BUILD SUCCESSFUL; frontend suite passes, vite build OK. In-memory Mongo only: no real MongoDB, load, browser or security run. The public careers page and the apply form have not been opened in a browser.
+
+## Batch 5 (partial) — 2026-12-29
+AiGovernanceApiTest 5/5, FlowsCommandApiTest 6/6, frontend 213 files / 2,221 tests passed, vite build OK. All against in-memory Mongo only.

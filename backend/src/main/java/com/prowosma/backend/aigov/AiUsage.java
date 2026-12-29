@@ -14,6 +14,8 @@ public class AiUsage {
     private String organizationId;
     private Instant at;
     private String feature;
+    /** The signed-in person the call was made for (lower-case email); null for background work. */
+    private String userEmail;
     private String provider;
     private String model;
     private int inputTokens;

@@ -40,7 +40,7 @@ public class AiGovController {
     public Map<String, Object> limits(Authentication a) {
         OpsContext.Ctx c = ctx(a); AiLimits l = gov.limits(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("monthlyTokenCap", l.getMonthlyTokenCap()); m.put("redact", l.isRedact()); m.put("retentionDays", l.getRetentionDays()); m.put("priceInPerMillion", l.getPriceInPerMillion()); m.put("priceOutPerMillion", l.getPriceOutPerMillion()); m.put("currency", l.getCurrency());
+        m.put("monthlyTokenCap", l.getMonthlyTokenCap()); m.put("perUserMonthlyTokenCap", l.getPerUserMonthlyTokenCap()); m.put("redact", l.isRedact()); m.put("retentionDays", l.getRetentionDays()); m.put("priceInPerMillion", l.getPriceInPerMillion()); m.put("priceOutPerMillion", l.getPriceOutPerMillion()); m.put("currency", l.getCurrency());
         m.put("usedThisMonth", gov.usedThisMonth(c.org())); m.put("manager", c.manager());
         return m;
     }
@@ -50,6 +50,7 @@ public class AiGovController {
         OpsContext.Ctx c = ctx(a); c.requireManager();
         AiLimits l = gov.limits(c.org());
         if (b.containsKey("monthlyTokenCap")) { long v; try { v = Long.parseLong(str(b.get("monthlyTokenCap"))); } catch (NumberFormatException e) { throw OpsException.invalid("INVALID_CAP", "The cap is a whole number of tokens (0 for none)."); } if (v < 0 || v > 100_000_000_000L) throw OpsException.invalid("INVALID_CAP", "The cap is 0 to 100 billion tokens."); l.setMonthlyTokenCap(v); }
+        if (b.containsKey("perUserMonthlyTokenCap")) { long v; try { v = Long.parseLong(str(b.get("perUserMonthlyTokenCap"))); } catch (NumberFormatException e) { throw OpsException.invalid("INVALID_CAP", "The limit is a whole number of tokens (0 for none)."); } if (v < 0 || v > 100_000_000_000L) throw OpsException.invalid("INVALID_CAP", "The limit is 0 to 100 billion tokens."); l.setPerUserMonthlyTokenCap(v); }
         if (b.get("redact") instanceof Boolean r) l.setRedact(r);
         if (b.containsKey("retentionDays")) { int d; try { d = Integer.parseInt(str(b.get("retentionDays"))); } catch (NumberFormatException e) { throw OpsException.invalid("INVALID_RETENTION", "Keep usage for 30 to 1095 days."); } if (d < 30 || d > 1095) throw OpsException.invalid("INVALID_RETENTION", "Keep usage for 30 to 1095 days."); l.setRetentionDays(d); }
         if (b.containsKey("priceInPerMillion")) l.setPriceInPerMillion(price(b.get("priceInPerMillion"), "The input price"));

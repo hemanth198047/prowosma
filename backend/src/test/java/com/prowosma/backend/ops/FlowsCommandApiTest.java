@@ -93,6 +93,17 @@ class FlowsCommandApiTest extends OpsApiTestBase {
         assertThat(owner(get(C + "/briefing"), null, 200).get("note").asText()).contains("Nothing is emailed");
     }
 
+    @Test void theAttentionFeedAlsoCountsPurchaseApprovalsLeaveRequestsAndDetailChanges() throws Exception {
+        mongoTemplate.getCollection("prc_orders").insertOne(new Document("_id", "po1").append("organizationId", workspaceId).append("status", "PENDING_APPROVAL"));
+        mongoTemplate.getCollection("hr_leave_requests").insertOne(new Document("_id", "lv1").append("organizationId", workspaceId).append("status", "PENDING"));
+        mongoTemplate.getCollection("hr_leave_requests").insertOne(new Document("_id", "lv2").append("organizationId", workspaceId).append("status", "APPROVED"));
+        mongoTemplate.getCollection("hr_change_requests").insertOne(new Document("_id", "ch1").append("organizationId", otherWorkspaceId).append("status", "PENDING"));
+        JsonNode a = owner(get(C + "/attention"), null, 200);
+        assertThat(a.get("total").asInt()).as("one order and one pending leave; another workspace's change and the approved leave are not counted").isEqualTo(2);
+        assertThat(a.toString()).contains("Purchase orders waiting for approval", "Leave requests waiting for a decision");
+        assertThat(member(get(C + "/attention"), null, 200).get("total").asInt()).isZero();
+    }
+
     @Test void decisionsSupersedeEachOtherFeedbackIsTriagedByManagersAndExplanationsAreFixed() throws Exception {
         String d1 = owner(post(C + "/decisions"), "{\"title\":\"Use vendor A\",\"decision\":\"Vendor A for hosting\"}", 201).get("id").asText();
         owner(post(C + "/decisions"), "{\"title\":\"Use vendor B\",\"decision\":\"Move to vendor B\",\"supersedes\":\"" + d1 + "\"}", 201);

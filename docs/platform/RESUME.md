@@ -413,3 +413,13 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Coded: FRM-010 custom pattern validation (FormLogic.customPattern/fullMatch, FormService, FormsPage.jsx fields). Not built: BRD-010, DEV-010, LCD-010 (large or external; see inventory notes). Auto-conversion of public form submissions deliberately not built: needs a decision.
 - Tests: FormsApiTest 5, forms.* + LowCodeApiTest pass; frontend 2,220/2,221 in the full run, the one failure (RecordMeetingPanel, KI-099 flaky) passes alone; vite build OK.
 - Next: Batch 5 (AI-010, FLW-010, CMD-010, PERF-010).
+
+## Checkpoint — Batch 5 (partial), 2026-12-29
+- Phase: coding batches. Module: AI governance, command centre.
+- AI-010: per-person monthly token limit (AiLimits.perUserMonthlyTokenCap, AiUsage.userEmail, refusal when one person is over, 30 s cache); settings field in AiGovernancePage. Limitation: calls from background jobs with no signed-in user are not counted per person.
+- CMD-010: attention list now also counts purchase orders awaiting approval, pending leave requests, pending HR detail changes (managers only, tenant-scoped).
+- FLW-010 and PERF-010: nothing new built; still open.
+- Files: aigov/*, aigov/AiGovernanceApiTest, command/CommandService, ops/FlowsCommandApiTest, pages/AiGovernancePage.jsx.
+- Database changes: none (new optional fields only).
+- Tests (in-memory Mongo): AiGovernanceApiTest 5/5, FlowsCommandApiTest 6/6; frontend full 213 files / 2,221 tests passed; vite build OK.
+- Next: FLW-010 / PERF-010 pieces, then testing phase.

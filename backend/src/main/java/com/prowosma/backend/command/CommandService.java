@@ -110,6 +110,9 @@ public class CommandService {
                 new Rule("secgov", "Sensitive-operation approvals waiting", "sg_approvals", Criteria.where("status").is("PENDING"), "/secgov", true),
                 new Rule("secgov", "Privacy requests past their due date", "sg_privacy", Criteria.where("status").nin("COMPLETED", "REJECTED").and("dueOn").lt(today), "/secgov", true),
                 new Rule("secgov", "Security incidents not closed", "sg_incidents", Criteria.where("status").ne("CLOSED"), "/secgov", true),
+                new Rule("procurement", "Purchase orders waiting for approval", "prc_orders", Criteria.where("status").is("PENDING_APPROVAL"), "/procurement", true),
+                new Rule("hr", "Leave requests waiting for a decision", "hr_leave_requests", Criteria.where("status").is("PENDING"), "/hr", true),
+                new Rule("hr", "Employee detail changes waiting for review", "hr_change_requests", Criteria.where("status").is("PENDING"), "/hr", true),
                 new Rule("subscriptions", "Subscriptions renewing within a week are billed by the run", "sb_subs", Criteria.where("status").is("ACTIVE").and("currentPeriodEnd").lte(LocalDate.now().plusDays(7).toString()), "/subscriptions", true));
     }
     public Map<String, Object> attention(OpsContext.Ctx c) {

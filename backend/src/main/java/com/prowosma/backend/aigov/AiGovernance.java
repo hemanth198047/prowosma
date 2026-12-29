@@ -33,6 +33,26 @@ public class AiGovernance {
 
     public AiGovernance(MongoTemplate mongo) { this.mongo = mongo; }
 
+    /** The signed-in person on this thread, lower-case, or null (background work, or no sign-in). */
+    private static String currentUser() {
+        try {
+            var a = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            return a == null || !a.isAuthenticated() || "anonymousUser".equals(a.getPrincipal()) || a.getName() == null ? null : a.getName().toLowerCase(java.util.Locale.ROOT);
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private final Map<String, long[]> usedByUser = new ConcurrentHashMap<>();
+    public long usedThisMonthByUser(String org, String email) {
+        String k = org + "|" + email; long now = System.currentTimeMillis(); long[] c = usedByUser.get(k);
+        if (c != null && c[0] > now) return c[1];
+        var agg = Aggregation.newAggregation(Aggregation.match(Criteria.where("organizationId").is(org).and("userEmail").is(email).and("at").gte(monthStart())),
+                Aggregation.group().sum("inputTokens").as("i").sum("outputTokens").as("o"));
+        org.bson.Document d = mongo.aggregate(agg, "ai_usage", org.bson.Document.class).getUniqueMappedResult();
+        long total = d == null ? 0 : ((Number) d.get("i")).longValue() + ((Number) d.get("o")).longValue();
+        usedByUser.put(k, new long[]{now + 30_000, total});
+        return total;
+    }
+
     public AiLimits limits(String org) {
         AiLimits l = org == null ? null : mongo.findById(org, AiLimits.class);
         if (l == null) { l = new AiLimits(); l.setId(org); l.setOrganizationId(org); }
@@ -78,14 +98,18 @@ public class AiGovernance {
         AiLimits l = limits(org);
         if (l.getMonthlyTokenCap() > 0 && usedThisMonth(org) >= l.getMonthlyTokenCap())
             throw new LlmException(LlmException.Kind.RATE_LIMITED, "This workspace has used its monthly AI allowance (" + l.getMonthlyTokenCap() + " tokens). An admin can raise it under AI governance, or it resets next month.");
+        String who = currentUser();
+        if (who != null && l.getPerUserMonthlyTokenCap() > 0 && usedThisMonthByUser(org, who) >= l.getPerUserMonthlyTokenCap())
+            throw new LlmException(LlmException.Kind.RATE_LIMITED, "You have used your own monthly AI allowance (" + l.getPerUserMonthlyTokenCap() + " tokens). An admin can raise it under AI governance, or it resets next month.");
         return l.isRedact() ? redact(userText) : userText;
     }
 
     public void record(String org, String feature, LlmClient.Result r) {
         try {
-            AiUsage u = new AiUsage(); u.setOrganizationId(org); u.setAt(Instant.now()); u.setFeature(feature); u.setProvider(r.provider()); u.setModel(r.model()); u.setInputTokens(r.inputTokens()); u.setOutputTokens(r.outputTokens()); u.setOk(true);
+            AiUsage u = new AiUsage(); u.setOrganizationId(org); u.setAt(Instant.now()); u.setFeature(feature); u.setUserEmail(currentUser()); u.setProvider(r.provider()); u.setModel(r.model()); u.setInputTokens(r.inputTokens()); u.setOutputTokens(r.outputTokens()); u.setOk(true);
             mongo.insert(u);
             long[] c = used.get(org); if (c != null) c[1] += r.inputTokens() + r.outputTokens();
+            String who = currentUser(); if (who != null) { long[] uc = usedByUser.get(org + "|" + who); if (uc != null) uc[1] += r.inputTokens() + r.outputTokens(); }
         } catch (RuntimeException ignored) { /* never break AI over bookkeeping */ }
     }
 

@@ -35,7 +35,7 @@ export default function AiGovernancePage() {
     try {
       const l = await getAiLimits();
       setLimits(l);
-      setForm({ monthlyTokenCap: l.monthlyTokenCap, redact: l.redact, retentionDays: l.retentionDays, priceInPerMillion: l.priceInPerMillion ?? "", priceOutPerMillion: l.priceOutPerMillion ?? "", currency: l.currency ?? "" });
+      setForm({ monthlyTokenCap: l.monthlyTokenCap, perUserMonthlyTokenCap: l.perUserMonthlyTokenCap ?? 0, redact: l.redact, retentionDays: l.retentionDays, priceInPerMillion: l.priceInPerMillion ?? "", priceOutPerMillion: l.priceOutPerMillion ?? "", currency: l.currency ?? "" });
       if (l.manager) {
         const params = {}; if (range.from) params.from = range.from; if (range.to) params.to = range.to;
         setUsage(await getAiUsage(params));
@@ -62,6 +62,7 @@ export default function AiGovernancePage() {
       {limits.manager ? (
         <form onSubmit={save} style={{ display: "grid", gap: 10, maxWidth: 460 }}>
           <label>Monthly token cap (0 = no cap)<input type="number" min="0" value={form.monthlyTokenCap} onChange={set("monthlyTokenCap")} /></label>
+          <label>Monthly token limit for each person (0 = none)<input type="number" min="0" value={form.perUserMonthlyTokenCap ?? 0} onChange={set("perUserMonthlyTokenCap")} /></label>
           <label><input type="checkbox" checked={!!form.redact} onChange={set("redact")} /> Mask emails, phone, card, Aadhaar and PAN numbers before sending text to the AI</label>
           <label>Keep usage records (days, 30 to 1095)<input type="number" min="30" max="1095" value={form.retentionDays} onChange={set("retentionDays")} /></label>
           <label>Input price per million tokens<input type="number" step="0.0001" min="0" value={form.priceInPerMillion} onChange={set("priceInPerMillion")} placeholder="from your provider's price list" /></label>

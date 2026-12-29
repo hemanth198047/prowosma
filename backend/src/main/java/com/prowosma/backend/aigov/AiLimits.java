@@ -16,6 +16,8 @@ public class AiLimits {
     private String organizationId;
     /** Input plus output tokens allowed per calendar month (UTC). 0 means no cap. */
     private long monthlyTokenCap = 0;
+    /** Input plus output tokens one person may use per calendar month (UTC), so one person cannot use up the whole workspace allowance. 0 means no limit. Counted for calls made while a person is signed in; background jobs are not counted against anyone. */
+    private long perUserMonthlyTokenCap = 0;
     /** Mask emails, phone numbers, card numbers, Aadhaar-style and PAN-style numbers in what is sent to the model. */
     private boolean redact = false;
     private int retentionDays = 365;

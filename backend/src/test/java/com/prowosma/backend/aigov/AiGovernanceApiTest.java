@@ -95,4 +95,36 @@ class AiGovernanceApiTest extends TwoWorkspaceTestBase {
         assertThat(s.get("recentComplaints").get(0).get("comment").asText()).isEqualTo("Wrong figures");
         assertThat(json(call(get(G + "/feedback"), otherOwnerToken(), otherWorkspaceId, null)).get("byFeature")).isEmpty();
     }
+
+    void signedInAs(String email) {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(email, "n/a", java.util.List.of()));
+    }
+    @org.junit.jupiter.api.AfterEach void signOut() { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+
+    @Test void aPerPersonLimitStopsOnePersonWithoutStoppingTheRestOfTheWorkspace() throws Exception {
+        String ws = workspaceId;
+        assertThat(owner(put(G + "/limits"), "{\"perUserMonthlyTokenCap\":500}", 200).get("perUserMonthlyTokenCap").asLong()).isEqualTo(500);
+        signedInAs("Ann@Corp.test");
+        assertThat(gov.prepare(ws, "first")).isEqualTo("first");
+        gov.record(ws, "summary", result(200, 100));
+        assertThat(gov.prepare(ws, "second")).as("300 of 500 used").isEqualTo("second");
+        gov.record(ws, "summary", result(200, 100));
+        assertThatThrownBy(() -> gov.prepare(ws, "third")).isInstanceOf(LlmException.class).hasMessageContaining("your own monthly AI allowance");
+        // someone else in the same workspace is unaffected, and so is background work with nobody signed in
+        signedInAs("bob@corp.test");
+        assertThat(gov.prepare(ws, "bob is fine")).isEqualTo("bob is fine");
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        assertThat(gov.prepare(ws, "background")).isEqualTo("background");
+        // the usage rows carry who made the call, and it is lower-case
+        assertThat(mongoTemplate.find(new Query(org.springframework.data.mongodb.core.query.Criteria.where("userEmail").is("ann@corp.test")), org.bson.Document.class, "ai_usage")).hasSize(2);
+        // another workspace is never counted against this person
+        signedInAs("ann@corp.test");
+        assertThat(gov.prepare(otherWorkspaceId, "other workspace")).isEqualTo("other workspace");
+        // bad values are refused; zero switches the limit off again
+        assertThat(st(call(put(G + "/limits"), ownerToken(), workspaceId, "{\"perUserMonthlyTokenCap\":-1}"))).isEqualTo(400);
+        assertThat(st(call(put(G + "/limits"), ownerToken(), workspaceId, "{\"perUserMonthlyTokenCap\":\"lots\"}"))).isEqualTo(400);
+        assertThat(st(call(put(G + "/limits"), memberToken(), workspaceId, "{\"perUserMonthlyTokenCap\":1}"))).as("managers only").isIn(403, 404);
+        owner(put(G + "/limits"), "{\"perUserMonthlyTokenCap\":0}", 200);
+        assertThat(gov.prepare(ws, "off again")).isEqualTo("off again");
+    }
 }
