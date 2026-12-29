@@ -134,4 +134,22 @@ class AuditCoverageTest extends ProwosmaTestBase {
         // CSV must have headers
         assertThat(csv).contains("Date,Time,Performed By,Action");
     }
+
+    @Test
+    @DisplayName("PERF-010: the audit export pages through more than one page of rows without dropping or repeating any")
+    void auditLog_csvExport_streamsAcrossPages() throws Exception {
+        java.time.LocalDateTime base = java.time.LocalDateTime.now().minusDays(1);
+        for (int i = 0; i < 1230; i++) {
+            com.prowosma.backend.model.ActivityLog l = new com.prowosma.backend.model.ActivityLog();
+            l.setOrganizationId(workspaceId); l.setAction("PAGETEST"); l.setEntityType("X"); l.setEntityTitle("row-" + i);
+            l.setCreatedAt(base.plusSeconds(i));
+            activityLogRepository.save(l);
+        }
+        String from = base.minusMinutes(1).withNano(0).toString(), to = base.plusHours(1).withNano(0).toString();
+        String csv = mvc.perform(get("/api/activity-logs/export/csv?from=" + from + "&to=" + to)
+                .header("Authorization", authHeader(ownerToken())).header("X-Workspace-Id", workspaceId))
+           .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines().filter(x -> x.contains("PAGETEST")).count()).isEqualTo(1230);
+        assertThat(csv.lines().filter(x -> x.contains("PAGETEST")).distinct().count()).isEqualTo(1230);
+    }
 }

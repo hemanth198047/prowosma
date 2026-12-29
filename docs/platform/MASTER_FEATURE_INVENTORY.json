@@ -2186,7 +2186,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No load or scale test was run, so no capacity claim is made. Not built: caching layer, background job review, streaming exports, search indexing review, partitioning, tracing review."
+      "limitations": "No load or scale test was run, so no capacity claim is made. Built 2026-12-29: the audit-log CSV export now streams 500 rows at a time (AuditCoverageTest, 1,230 rows across 3 pages, none dropped or repeated; in-memory Mongo); the other CSV exports (payroll, attendance, BI, forms, assets, expenses, work sessions) still build the whole file in memory. Not built: caching layer, background job review, search indexing review, partitioning, tracing review."
     }
   ]
 }

@@ -166,35 +166,44 @@ public class ActivityLogController {
                 .toList();
     }
 
+    /** Streams the log page by page (500 rows at a time) so a large log is never held in memory whole. */
     @GetMapping("/export/csv")
-    public ResponseEntity<String> exportCsv(
+    public void exportCsv(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
         String orgId = workspaceContext.getWorkspaceId();
-        List<ActivityLog> logs = (from != null && to != null)
-                ? activityLogRepository.findByOrganizationIdAndCreatedAtBetweenOrderByCreatedAtDesc(orgId, from, to)
-                : activityLogRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId, PageRequest.of(0, 10000));
-
-        StringBuilder csv = new StringBuilder("Date,Time,Performed By,Action,Entity Type,Entity,Details\n");
+        response.setContentType("text/csv");
+        response.setCharacterEncoding("UTF-8");
+        response.setHeader("Content-Disposition", "attachment; filename=\"audit-log.csv\"");
         java.time.format.DateTimeFormatter dateFmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd");
         java.time.format.DateTimeFormatter timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
-        for (ActivityLog log : logs) {
-            LocalDateTime ts = log.getCreatedAt();
-            String performedBy = log.getPerformedBy() != null ? log.getPerformedBy() : log.getActor();
-            csv.append(String.format("%s,%s,%s,%s,%s,%s,%s\n",
-                    safe(ts != null ? ts.format(dateFmt) : ""),
-                    safe(ts != null ? ts.format(timeFmt) : ""),
-                    safe(performedBy),
-                    safe(log.getAction()),
-                    safe(log.getEntityType()),
-                    safe(log.getEntityTitle()),    // field: entityTitle
-                    safe(log.getDetails())         // field: details
-            ));
+        boolean ranged = from != null && to != null;
+        final int pageSize = 500;
+        int maxRows = ranged ? Integer.MAX_VALUE : 10000; // an un-dated export stays capped at the newest 10,000 as before
+        java.io.Writer w = response.getWriter();
+        w.write("Date,Time,Performed By,Action,Entity Type,Entity,Details\n");
+        int written = 0;
+        for (int page = 0; written < maxRows; page++) {
+            int size = Math.min(pageSize, maxRows - written);
+            List<ActivityLog> logs = ranged
+                    ? activityLogRepository.findByOrganizationIdAndCreatedAtBetweenOrderByCreatedAtDesc(orgId, from, to, PageRequest.of(page, pageSize))
+                    : activityLogRepository.findByOrganizationIdOrderByCreatedAtDesc(orgId, PageRequest.of(page, pageSize));
+            if (logs.isEmpty()) break;
+            for (ActivityLog log : logs) {
+                if (written >= maxRows) break;
+                LocalDateTime ts = log.getCreatedAt();
+                String performedBy = log.getPerformedBy() != null ? log.getPerformedBy() : log.getActor();
+                w.write(String.format("%s,%s,%s,%s,%s,%s,%s\n",
+                        safe(ts != null ? ts.format(dateFmt) : ""), safe(ts != null ? ts.format(timeFmt) : ""),
+                        safe(performedBy), safe(log.getAction()), safe(log.getEntityType()),
+                        safe(log.getEntityTitle()), safe(log.getDetails())));
+                written++;
+            }
+            w.flush();
+            if (logs.size() < pageSize) break;
         }
-        return ResponseEntity.ok()
-                .header("Content-Type", "text/csv")
-                .header("Content-Disposition", "attachment; filename=\"audit-log.csv\"")
-                .body(csv.toString());
+        w.flush();
     }
 
     /**

@@ -30,6 +30,10 @@ public interface ActivityLogRepository extends ImmutableMongoRepository<Activity
     List<ActivityLog> findByOrganizationIdAndCreatedAtBetweenOrderByCreatedAtDesc(
             String orgId, LocalDateTime from, LocalDateTime to);
 
+    /** One page of a date range, newest first, so exports can stream instead of loading everything. */
+    List<ActivityLog> findByOrganizationIdAndCreatedAtBetweenOrderByCreatedAtDesc(
+            String orgId, LocalDateTime from, LocalDateTime to, PageRequest pr);
+
     List<ActivityLog> findByOrganizationIdAndPerformedByOrderByCreatedAtDesc(
             String orgId, String performedBy);
 

@@ -423,3 +423,9 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Database changes: none (new optional fields only).
 - Tests (in-memory Mongo): AiGovernanceApiTest 5/5, FlowsCommandApiTest 6/6; frontend full 213 files / 2,221 tests passed; vite build OK.
 - Next: FLW-010 / PERF-010 pieces, then testing phase.
+
+## Checkpoint — Batch 5 close-out, 2026-12-29
+- PERF-010: audit-log CSV export streams in pages (ActivityLogController, ActivityLogRepository paged query). Un-dated export still capped at newest 10,000. Other CSV exports still in-memory (KI note: candidates payroll, attendance, BI, forms).
+- FLW-010: nothing new built this batch (remaining: further cross-module proofs).
+- Tests: AuditCoverageTest 7/7, AuditChainIntegrityTest 5/5, AccessScopeTest 37/37 (in-memory Mongo).
+- Next: FLW-010 further proofs, other streaming exports, then testing phase.
