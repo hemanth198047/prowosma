@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { listEmployees } from "../../api/hr";
 import { pfAcknowledge, pfAdvance, pfAnalytics, pfCalibrate, pfCreatePlan, pfCycles, pfFeedback, pfGaps, pfGive, pfManager, pfMeetings, pfPeerFeedback, pfPeerSummary, pfPeers, pfPlans, pfReviews, pfSaveCycle, pfSchedule, pfSelf, pfShare, pfUpdateMeeting, pfUpdatePlan } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import ReviewGoalLinks from "./ReviewGoalLinks";
 import { apiErrorMessage } from "../../utils/apiError";
 
 const TABS = [["reviews", "Reviews"], ["feedback", "Feedback"], ["meetings", "One-on-ones"], ["plans", "Plans and gaps"]];
@@ -91,6 +92,7 @@ function ReviewPanel({ id, admin, people, onChange }) {
       {r.self && <p>Self-appraisal in: weighted {r.self.weighted}{r.self.summary ? ` · "${r.self.summary}"` : ""}</p>}
       {r.manager?.hidden ? <p className="crm-muted">Your manager's appraisal will be shown once the review is shared with you.</p> : r.manager && <p>Manager appraisal in: weighted {r.manager.weighted}{r.manager.summary ? ` · "${r.manager.summary}"` : ""}</p>}
       {r.calibrationNote && <p>Calibration note: {r.calibrationNote}</p>}
+      <ReviewGoalLinks review={r} onSaved={(x) => { if (x?.criteria) setR(x); }} />
       {r.isSelf && open && r.status === "PENDING" && <><h4>Your self-appraisal</h4><RatingForm criteria={r.criteria} label="Submit self-appraisal" onSubmit={(b) => act(() => pfSelf(id, b), "Submitted")} /></>}
       {r.canManage && !r.isSelf && open && ["PENDING", "SELF_DONE"].includes(r.status) && <><h4>Manager appraisal</h4><RatingForm criteria={r.criteria} label="Submit manager appraisal" onSubmit={(b) => act(() => pfManager(id, b), "Submitted")} /></>}
       {r.isPeer && open && <><h4>360 feedback for {r.employeeName}</h4><RatingForm criteria={r.criteria} label="Send feedback" onSubmit={async (b) => { try { await pfPeerFeedback(id, b); show("Sent. Thank you.", "success"); onChange(); } catch (e) { show(apiErrorMessage(e, "Couldn't send."), "error"); } }} /></>}

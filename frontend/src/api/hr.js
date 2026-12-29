@@ -366,3 +366,4 @@ export const getFilings = (status) => client.get("/hr/payroll/filings", { params
 export const addFiling = (body) => client.post("/hr/payroll/filings", body).then(unwrap);
 export const markFilingFiled = (id, body) => client.post(`/hr/payroll/filings/${encodeURIComponent(id)}/filed`, body).then(unwrap);
 export const getDeclarationReminders = () => client.get("/hr/payroll/declaration-reminders").then(unwrap);
+export const pfLinkGoals = (id, goalIds) => client.put(`/hr/perf/reviews/${encodeURIComponent(id)}/goals`, { goalIds }).then(unwrap);

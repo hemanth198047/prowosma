@@ -30,6 +30,8 @@ public final class PerfModels {
         private String status = "PENDING";
         private Appraisal self; private Appraisal manager;
         private List<String> peerIds = new ArrayList<>();
+        /** Goals (from the Goals module) the manager or HR linked to this review, at most 10. Linking records evidence; it never changes a rating. */
+        private List<String> goalIds = new ArrayList<>();
         /** The rating a person decided on after calibration, 1 to 5. Never set by the system. */
         private Double finalRating; private String calibrationNote; private String calibratedBy; private Instant calibratedAt;
         private String employeeComment; private Instant acknowledgedAt;

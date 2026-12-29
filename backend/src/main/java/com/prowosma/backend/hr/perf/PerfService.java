@@ -102,6 +102,7 @@ public class PerfService {
         m.put("calibrationNote", !self && !peer ? r.getCalibrationNote() : null);
         m.put("employeeComment", r.getEmployeeComment()); m.put("peerCount", r.getPeerIds().size());
         if (!self && !peer) m.put("peerIds", r.getPeerIds());
+        m.put("goals", peer ? List.of() : linkedGoals(c.org(), r.getGoalIds()));
         m.put("canManage", c.admin() || isManagerOf(c, needEmp(c.org(), r.getEmployeeId()))); m.put("isSelf", self); m.put("isPeer", peer);
         return m;
     }
@@ -187,6 +188,35 @@ public class PerfService {
     }
 
     /** HR records the rating a person decided on after discussing it. If it is far from the manager's own weighted score, a written reason is required. */
+    /** What a linked goal shows: its title, progress and status, as the Goals module has them now. Goals that were deleted, or belong to another company, are left out. */
+    private List<Map<String, Object>> linkedGoals(String org, List<String> ids) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (ids == null || ids.isEmpty()) return out;
+        Map<String, com.prowosma.backend.model.Goal> byId = new HashMap<>();
+        for (com.prowosma.backend.model.Goal g : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("_id").in(ids)), com.prowosma.backend.model.Goal.class)) byId.put(g.getId(), g);
+        for (String id : ids) {
+            com.prowosma.backend.model.Goal g = byId.get(id); if (g == null) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", g.getId()); m.put("title", g.getTitle()); m.put("progress", g.getProgress()); m.put("status", g.getStatus()); m.put("quarter", g.getQuarter()); m.put("level", g.getLevel());
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** The manager or HR links the goals this review looked at, up to 10, until the review is shared. It replaces the earlier list. */
+    public Map<String, Object> linkGoals(HrContext.Ctx c, String id, Map<String, Object> b) {
+        Review r = review(c, id); Cycle cy = cycle(c.org(), r.getCycleId());
+        if (!(c.admin() || isManagerOf(c, needEmp(c.org(), r.getEmployeeId())))) throw HrException.forbidden("Only the person's manager or HR can link goals to a review.");
+        if (Set.of("SHARED", "ACKNOWLEDGED").contains(r.getStatus())) throw HrException.conflict("SHARED", "This review was already shared.");
+        if (!(b.get("goalIds") instanceof List<?> raw)) throw HrException.invalid("INVALID_GOALS", "Send the goals as a list.");
+        LinkedHashSet<String> ids = new LinkedHashSet<>(); for (Object o : raw) { String g = s(o); if (!g.isEmpty()) ids.add(g); }
+        if (ids.size() > 10) throw HrException.invalid("TOO_MANY_GOALS", "Link at most 10 goals.");
+        long found = ids.isEmpty() ? 0 : mongo.count(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").in(ids)), com.prowosma.backend.model.Goal.class);
+        if (found != ids.size()) throw HrException.invalid("INVALID_GOAL", "One of those goals doesn't exist in your company.");
+        r.setGoalIds(new ArrayList<>(ids)); r.setUpdatedAt(Instant.now());
+        mongo.save(r); return view(c, r, cy);
+    }
+
     public Map<String, Object> calibrate(HrContext.Ctx c, String id, Map<String, Object> b) {
         c.requireAdmin(); Review r = review(c, id); Cycle cy = cycle(c.org(), r.getCycleId());
         if (!"CALIBRATION".equals(cy.getStatus())) throw HrException.conflict("NOT_CALIBRATION", "Calibration happens while the cycle is in the calibration stage.");
