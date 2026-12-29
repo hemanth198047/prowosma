@@ -447,3 +447,9 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - FLW-010: ORDER_TO_DELIVERY proofs from a linked shop order (Customer order, Shipment, Delivery confirmation, Payment); Kind SALES_ORDER; picker on Workflows page. FlowLinksApiTest 10/10.
 - Tests (in-memory Mongo): crm.* + attendance.* BUILD SUCCESSFUL; frontend 213 files / 2,222 tests; vite build OK.
 - Still open: attendance in-memory build, further proofs (manufacturing, goal-to-result, meeting-to-execution, remaining hand steps), caching/job review/indexing/partitioning/tracing.
+
+## Checkpoint — Batch 9, 2026-12-29
+- FLW-010: MANUFACTURING (production order), MEETING_TO_EXECUTION (meeting), GOAL_TO_RESULT (goal) proofs in FlowLinks; pickers on WorkflowsPage; meetings use workspaceId (FlowLinks.orgField). FlowLinksApiTest 13/13.
+- PERF-010: background-job review by reading (KI-128) and infrastructure-dependent items recorded (KI-129). No code change for them.
+- Tests (in-memory Mongo): FlowLinksApiTest 13/13; frontend 213 files / 2,222 tests; vite build OK.
+- Still open: remaining hand-ticked steps; PERF-010 caching/indexing/partitioning/tracing/load test (need infrastructure or real data); attendance export in memory.

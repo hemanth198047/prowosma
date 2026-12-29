@@ -199,3 +199,9 @@ A one-off earning (bonus run, settlement gratuity) is treated as an excluded pay
 
 ## KI-127 Bonus above-ceiling treatment (open, needs the official text)
 Bonus run defaults to aboveCeiling=EXCLUDE (existing behaviour). CAP counts wages as if the monthly wage were the ceiling. Which one the law requires has not been confirmed from the official text.
+
+## KI-128 Background jobs: review by reading, no multi-instance protection (open, 2026-12-29)
+Counted by search, not by running: 23 @Scheduled methods in 21 files (attendance sweep, BI, CRM contract docs/journeys/desk, learning, AI governance, accounting reversals, automation retry/scheduler, retention, digests, files, chat, GDPR deletion, desktop alerts, meeting jobs, overdue tasks, UMA pipeline/retention, work-session sweep). One shared scheduler with 4 threads (SchedulerConfig), so a few slow jobs at the same time can delay the others. There is no distributed lock (no ShedLock or similar): if the app is ever run on 2 or more instances, every job runs on every instance. Whether each job is safe to run twice was NOT audited one by one. Today a single instance is assumed. Before scaling out: add a lock and check each job for repeat-safety.
+
+## KI-129 PERF-010 items that need real infrastructure or real data (open, 2026-12-29)
+Not built, because each needs a decision, a cost or a real load that I can't supply or test here: a shared cache (needs a cache service and a choice of what may be cached and for how long, with per-workspace separation), search indexing review (needs real query patterns and data volumes, then indexes tried against them), partitioning (needs real data sizes), request tracing (needs a tracing collector), and any load or capacity figure (needs a load test against a real database). Nothing in the inventory claims these.

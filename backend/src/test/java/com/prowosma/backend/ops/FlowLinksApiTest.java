@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** FLW-010: steps of a business process proven by records in the recruitment, payroll, performance, service desk and quote/contract modules. */
 class FlowLinksApiTest extends OpsApiTestBase {
     static final String F = "/api/flows";
-    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims", "prc_receipts", "prc_payments", "cm_orders", "fs_deliveries"};
+    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims", "prc_receipts", "prc_payments", "cm_orders", "fs_deliveries", "mf_orders", "mf_inspections", "meetings", "tasks", "goals", "hr_reviews"};
 
     @BeforeEach void clean() {
         for (var n : mongoTemplate.getDb().listCollectionNames()) if (n.startsWith("fl_")) mongoTemplate.remove(new Query(), n);
@@ -187,6 +187,92 @@ class FlowLinksApiTest extends OpsApiTestBase {
         assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("unpaid");
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(o.get("_id"))), new org.springframework.data.mongodb.core.query.Update().set("paymentStatus", "PAID"), "cm_orders");
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Payment|");
+    }
+
+    private org.bson.Document insert(String coll, org.bson.Document d) { mongoTemplate.getCollection(coll).insertOne(d); return d; }
+    private void set(String coll, Object id, String k, Object v) { mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().set(k, v), coll); }
+    private void hand(String id, int... steps) throws Exception { for (int i : steps) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200); }
+    private JsonNode sync(String id) throws Exception { return owner(post(F + "/instances/" + id + "/sync"), null, 200); }
+
+    @Test void aManufacturingProcessFollowsTheProductionOrderFromSchedulingToCostAccounting() throws Exception {
+        org.bson.Document mo = insert("mf_orders", new org.bson.Document("organizationId", workspaceId).append("number", "MO-00001").append("status", "RELEASED")
+                .append("workOrders", List.of(new org.bson.Document("seq", 1).append("scheduledStart", null))).append("components", List.of(new org.bson.Document("consumed", new org.bson.types.Decimal128(java.math.BigDecimal.ZERO)))));
+        org.bson.Document foreign = insert("mf_orders", new org.bson.Document("organizationId", otherWorkspaceId).append("number", "MO-9").append("status", "DONE"));
+        String id = start("MANUFACTURING", "Batch 1").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("productionOrderId", foreign.get("_id").toString()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        member(put(F + "/instances/" + id + "/refs"), refsJson("productionOrderId", mo.get("_id").toString()), 403);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("productionOrderId", mo.get("_id").toString()), 200);
+        hand(id, 0, 1, 2);
+        assertThat(sync(id).get("reason").asText()).contains("is scheduled");
+        set("mf_orders", mo.get("_id"), "workOrders", List.of(new org.bson.Document("seq", 1).append("scheduledStart", "2026-12-30T09:00")));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Production scheduling|");
+        assertThat(sync(id).get("reason").asText()).contains("No material");
+        set("mf_orders", mo.get("_id"), "components", List.of(new org.bson.Document("consumed", new org.bson.types.Decimal128(new java.math.BigDecimal("4.5")))));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Material consumption|");
+        set("mf_orders", mo.get("_id"), "status", "DONE");
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Manufacturing|");
+        assertThat(sync(id).get("reason").asText()).contains("No quality check");
+        insert("mf_inspections", new org.bson.Document("organizationId", workspaceId).append("orderId", mo.get("_id").toString()).append("result", "PASS"));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Quality inspection|");
+        hand(id, 7, 8);
+        assertThat(sync(id).get("reason").asText()).contains("not been posted");
+        set("mf_orders", mo.get("_id"), "postedEntryId", "je1"); set("mf_orders", mo.get("_id"), "postedEntryLabel", "JE-1");
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Cost accounting|");
+    }
+
+    @Test void aMeetingProcessFollowsTheMeetingItsActionItemsItsTasksAndTheirCompletion() throws Exception {
+        org.bson.Document task = insert("tasks", new org.bson.Document("organizationId", workspaceId).append("title", "Send deck").append("status", "TODO"));
+        org.bson.Document m = insert("meetings", new org.bson.Document("workspaceId", workspaceId).append("title", "Kickoff").append("status", "COMPLETED").append("summary", "")
+                .append("actionItems", List.of(new org.bson.Document("title", "Send deck").append("assignee", null).append("dueDate", null).append("done", false).append("taskId", null))));
+        org.bson.Document foreign = insert("meetings", new org.bson.Document("workspaceId", otherWorkspaceId).append("title", "Theirs").append("status", "COMPLETED"));
+        String id = start("MEETING_TO_EXECUTION", "Kickoff").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("meetingId", foreign.get("_id").toString()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        member(put(F + "/instances/" + id + "/refs"), refsJson("meetingId", m.get("_id").toString()), 403);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("meetingId", m.get("_id").toString()), 200);
+        assertThat(names(sync(id).get("ticked"))).as("recording and transcript are never checked here").isEqualTo("Meeting|");
+        hand(id, 1, 2);
+        assertThat(sync(id).get("reason").asText()).contains("no summary");
+        set("meetings", m.get("_id"), "summary", "We agreed the plan.");
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Summary|");
+        hand(id, 4);
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Action items|");
+        assertThat(sync(id).get("reason").asText()).contains("no assignee");
+        String tid = task.get("_id").toString();
+        set("meetings", m.get("_id"), "actionItems", List.of(new org.bson.Document("title", "Send deck").append("assignee", "a@x.test").append("dueDate", null).append("done", false).append("taskId", tid)));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Assignment confirmation|Tasks|");
+        assertThat(sync(id).get("reason").asText()).contains("no due date");
+        set("meetings", m.get("_id"), "actionItems", List.of(new org.bson.Document("title", "Send deck").append("assignee", "a@x.test").append("dueDate", "2027-01-05").append("done", false).append("taskId", tid)));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Deadlines|");
+        hand(id, 9);
+        assertThat(sync(id).get("reason").asText()).contains("not finished");
+        set("tasks", task.get("_id"), "status", "DONE");
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Completion|");
+    }
+
+    @Test void aGoalProcessFollowsTheGoalItsTeamGoalsProgressKeyResultsAndTheReviewsThatCiteIt() throws Exception {
+        org.bson.Document g = insert("goals", new org.bson.Document("organizationId", workspaceId).append("title", "Grow").append("level", "TEAM").append("status", "ACTIVE").append("progress", 0));
+        String gid = g.get("_id").toString();
+        org.bson.Document foreign = insert("goals", new org.bson.Document("organizationId", otherWorkspaceId).append("title", "Theirs").append("level", "COMPANY"));
+        String id = start("GOAL_TO_RESULT", "FY27").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("goalId", foreign.get("_id").toString()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("goalId", gid), 200);
+        assertThat(sync(id).get("reason").asText()).contains("not a company goal");
+        set("goals", g.get("_id"), "level", "COMPANY");
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Company objective|");
+        hand(id, 1);
+        assertThat(sync(id).get("reason").asText()).contains("No team goal");
+        insert("goals", new org.bson.Document("organizationId", workspaceId).append("title", "Sales team").append("level", "TEAM").append("parentGoalId", gid));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Team goal|");
+        hand(id, 3, 4);
+        assertThat(sync(id).get("reason").asText()).contains("No progress");
+        set("goals", g.get("_id"), "progress", 40);
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Progress|");
+        assertThat(sync(id).get("reason").asText()).contains("no key results");
+        set("goals", g.get("_id"), "keyResults", List.of(new org.bson.Document("title", "Revenue").append("status", "ACHIEVED"), new org.bson.Document("title", "NPS").append("status", "ON_TRACK")));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("KPI measurement|");
+        assertThat(sync(id).get("reason").asText()).contains("No performance review");
+        insert("hr_reviews", new org.bson.Document("organizationId", workspaceId).append("goalIds", List.of(gid)).append("status", "CALIBRATED"));
+        assertThat(names(sync(id).get("ticked"))).isEqualTo("Performance review|");
     }
 
     @Test void whatWasLinkedAndProvedIsHiddenFromSomeoneWithoutAccessToThatModule() throws Exception {

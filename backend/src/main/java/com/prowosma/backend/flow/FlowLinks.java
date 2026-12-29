@@ -23,7 +23,8 @@ import java.util.*;
 public class FlowLinks {
     public enum Kind { REQUISITION("requisitionId", "rec_requisitions", "HR"), APPLICATION("applicationId", "rec_applications", "HR"), EMPLOYEE("employeeId", "hr_employees", "HR"),
         TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT"),
-        PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense"), SALES_ORDER("salesOrderId", "cm_orders", "OPS:commerce");
+        PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense"), SALES_ORDER("salesOrderId", "cm_orders", "OPS:commerce"),
+        PRODUCTION_ORDER("productionOrderId", "mf_orders", "OPS:manufacturing"), MEETING("meetingId", "meetings", "OPS:flows"), GOAL("goalId", "goals", "OPS:flows");
         final String key, collection, module; public String key() { return key; }
         Kind(String key, String collection, String module) { this.key = key; this.collection = collection; this.module = module; }
     }
@@ -48,7 +49,8 @@ public class FlowLinks {
     }
     /** A reference is looked up by id, so it needs the right to read every record of that kind, not only one's own. */
     private static boolean reachesAll(CrmContext.Ctx c, CrmObject o) { return c.can(o, CrmAction.READ) && c.scope(o, CrmAction.READ) == com.prowosma.backend.crm.core.CrmScope.ALL; }
-    private Document one(String org, String collection, Criteria extra) { return mongo.findOne(Query.query(Criteria.where("organizationId").is(org).andOperator(extra)), Document.class, collection); }
+    private static String orgField(String collection) { return "meetings".equals(collection) ? "workspaceId" : "organizationId"; }
+    private Document one(String org, String collection, Criteria extra) { return mongo.findOne(Query.query(Criteria.where(orgField(collection)).is(org).andOperator(extra)), Document.class, collection); }
     private Document byId(String org, Kind k, String id) { return id == null ? null : one(org, k.collection, k.module.startsWith("CRM") ? new Criteria().andOperator(Criteria.where("_id").is(id), Criteria.where("archived").ne(true)) : Criteria.where("_id").is(id)); }
     private static String idOf(Document d) { return d == null || d.get("_id") == null ? null : String.valueOf(d.get("_id")); }
 
@@ -78,7 +80,7 @@ public class FlowLinks {
     public List<Option> options(String org, String email, Kind k, String q) {
         if (!canSee(k, org, email)) throw com.prowosma.backend.ops.OpsException.forbidden("You don't have access to that module.");
         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT); List<Option> out = new ArrayList<>();
-        Criteria c = Criteria.where("organizationId").is(org); if (k.module.startsWith("CRM")) c = c.and("archived").ne(true);
+        Criteria c = Criteria.where(orgField(k.collection)).is(org); if (k.module.startsWith("CRM")) c = c.and("archived").ne(true);
         for (Document d : mongo.find(Query.query(c).limit(400), Document.class, k.collection)) {
             String label;
             switch (k) {
@@ -87,6 +89,9 @@ public class FlowLinks {
                 case APPLICATION: { Document cand = one(org, "rec_candidates", Criteria.where("_id").is(d.get("candidateId"))); Document job = one(org, "rec_jobs", Criteria.where("_id").is(d.get("jobId")));
                     label = (cand == null ? "Candidate" : ((cand.getString("firstName") == null ? "" : cand.getString("firstName")) + " " + (cand.getString("lastName") == null ? "" : cand.getString("lastName"))).trim()) + " for " + (job == null ? "a job" : job.getString("title")) + " (" + low(d.getString("stage")) + ")"; break; }
                 case PURCHASE_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ")"; break;
+                case PRODUCTION_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ")"; break;
+                case MEETING: label = d.getString("title") + " (" + low(d.getString("status")) + ")"; break;
+                case GOAL: label = d.getString("title") + " (" + low(d.getString("level")) + ", " + d.get("progress") + "%)"; break;
                 case SALES_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ", " + low(d.getString("paymentStatus")) + ")"; break;
                 case EXPENSE_CLAIM: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title")) + " (" + low(d.getString("status")) + ")"; break;
                 case TICKET: label = d.getString("number") + " " + d.getString("subject"); break;
@@ -110,6 +115,9 @@ public class FlowLinks {
             case "LEAD_TO_CASH|Contract": return Kind.CONTRACT;
             case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return Kind.PURCHASE_ORDER;
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": case "EXPENSE_TO_REIMBURSEMENT|Accounting": return Kind.EXPENSE_CLAIM;
+            case "MANUFACTURING|Production scheduling": case "MANUFACTURING|Material consumption": case "MANUFACTURING|Manufacturing": case "MANUFACTURING|Quality inspection": case "MANUFACTURING|Cost accounting": return Kind.PRODUCTION_ORDER;
+            case "MEETING_TO_EXECUTION|Meeting": case "MEETING_TO_EXECUTION|Summary": case "MEETING_TO_EXECUTION|Action items": case "MEETING_TO_EXECUTION|Assignment confirmation": case "MEETING_TO_EXECUTION|Tasks": case "MEETING_TO_EXECUTION|Deadlines": case "MEETING_TO_EXECUTION|Completion": return Kind.MEETING;
+            case "GOAL_TO_RESULT|Company objective": case "GOAL_TO_RESULT|Team goal": case "GOAL_TO_RESULT|Progress": case "GOAL_TO_RESULT|KPI measurement": case "GOAL_TO_RESULT|Performance review": return Kind.GOAL;
             case "ORDER_TO_DELIVERY|Customer order": case "ORDER_TO_DELIVERY|Shipment": case "ORDER_TO_DELIVERY|Delivery confirmation": case "ORDER_TO_DELIVERY|Payment": return Kind.SALES_ORDER;
             default: return null;
         }
@@ -127,6 +135,11 @@ public class FlowLinks {
             case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return "/procurement";
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "/expenses";
             case "EXPENSE_TO_REIMBURSEMENT|Accounting": return "/accounting";
+            case "MANUFACTURING|Production scheduling": case "MANUFACTURING|Material consumption": case "MANUFACTURING|Manufacturing": case "MANUFACTURING|Quality inspection": return "/manufacturing";
+            case "MANUFACTURING|Cost accounting": return "/accounting";
+            case "MEETING_TO_EXECUTION|Meeting": case "MEETING_TO_EXECUTION|Summary": case "MEETING_TO_EXECUTION|Action items": case "MEETING_TO_EXECUTION|Assignment confirmation": return "/meetings";
+            case "MEETING_TO_EXECUTION|Tasks": case "MEETING_TO_EXECUTION|Deadlines": case "MEETING_TO_EXECUTION|Completion": return "/tasks";
+            case "GOAL_TO_RESULT|Company objective": case "GOAL_TO_RESULT|Team goal": case "GOAL_TO_RESULT|Progress": case "GOAL_TO_RESULT|KPI measurement": return "/planning";
             case "ORDER_TO_DELIVERY|Customer order": case "ORDER_TO_DELIVERY|Payment": return "/commerce";
             case "ORDER_TO_DELIVERY|Shipment": case "ORDER_TO_DELIVERY|Delivery confirmation": return "/fieldservice";
             default: return "";
@@ -175,6 +188,23 @@ public class FlowLinks {
             case "ORDER_TO_DELIVERY|Shipment": return "FULFILLED".equals(s) ? found("Order " + d.getString("number") + " fulfilled" + (blank(d.getString("trackingNumber")) ? "" : ", tracking " + d.getString("trackingNumber")), id) : notYet("Order " + d.getString("number") + " is " + low(s) + ", not fulfilled", id);
             case "ORDER_TO_DELIVERY|Delivery confirmation": { Document dl = one(org, "fs_deliveries", Criteria.where("reference").is(d.getString("number")).and("status").is("DELIVERED")); return dl == null ? notYet("No delivery for order " + d.getString("number") + " is marked delivered", id) : found("Delivery " + dl.getString("number") + " delivered, received by " + dl.getString("receivedBy"), id); }
             case "ORDER_TO_DELIVERY|Payment": return "PAID".equals(d.getString("paymentStatus")) ? found("Order " + d.getString("number") + " is paid in full", id) : notYet("Order " + d.getString("number") + " payment is " + low(d.getString("paymentStatus")), id);
+            case "MANUFACTURING|Production scheduling": { boolean any = false; for (Document w : docsOf(d.get("workOrders"))) if (w.get("scheduledStart") != null) any = true; return any ? found("At least one operation of " + d.getString("number") + " is scheduled", id) : notYet("No operation of " + d.getString("number") + " is scheduled", id); }
+            case "MANUFACTURING|Material consumption": { java.math.BigDecimal used = java.math.BigDecimal.ZERO; for (Document cm : docsOf(d.get("components"))) used = used.add(dec(cm.get("consumed"))); return used.signum() > 0 ? found("Material has been issued to " + d.getString("number") + " (total quantity " + used.stripTrailingZeros().toPlainString() + ")", id) : notYet("No material has been issued to " + d.getString("number"), id); }
+            case "MANUFACTURING|Manufacturing": return "DONE".equals(s) ? found("Production order " + d.getString("number") + " is done", id) : notYet("Production order " + d.getString("number") + " is " + low(s), id);
+            case "MANUFACTURING|Quality inspection": { long pass = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id).and("result").is("PASS")), "mf_inspections"); long fail = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id).and("result").is("FAIL")), "mf_inspections"); return pass > 0 ? found(pass + " passed check(s)" + (fail > 0 ? " and " + fail + " failed check(s) with a recorded disposition" : ""), id) : notYet(fail > 0 ? "Only failed checks are recorded for " + d.getString("number") : "No quality check is recorded for " + d.getString("number"), id); }
+            case "MANUFACTURING|Cost accounting": return d.get("postedEntryId") != null ? found("Order " + d.getString("number") + " was posted to accounting (" + d.getString("postedEntryLabel") + ")", id) : notYet("Order " + d.getString("number") + " has not been posted to accounting", id);
+            case "MEETING_TO_EXECUTION|Meeting": return "CANCELLED".equals(s) ? notYet("The meeting was cancelled", id) : found("Meeting \"" + d.getString("title") + "\" is " + low(s), id);
+            case "MEETING_TO_EXECUTION|Summary": return blank(d.getString("summary")) ? notYet("The meeting has no summary", id) : found("The meeting has a summary", id);
+            case "MEETING_TO_EXECUTION|Action items": { int n = docsOf(d.get("actionItems")).size(); return n == 0 ? notYet("The meeting has no action items", id) : found(n + " action item(s) recorded", id); }
+            case "MEETING_TO_EXECUTION|Assignment confirmation": { List<Document> a = docsOf(d.get("actionItems")); long un = a.stream().filter(x -> blank(x.getString("assignee"))).count(); return a.isEmpty() ? notYet("The meeting has no action items", id) : un > 0 ? notYet(un + " of " + a.size() + " action item(s) have no assignee", id) : found("All " + a.size() + " action item(s) have an assignee", id); }
+            case "MEETING_TO_EXECUTION|Tasks": { List<Document> a = docsOf(d.get("actionItems")); long missing = a.stream().filter(x -> blank(x.getString("taskId")) || mongo.count(Query.query(Criteria.where("_id").is(x.getString("taskId")).and("organizationId").is(org)), "tasks") == 0).count(); return a.isEmpty() ? notYet("The meeting has no action items", id) : missing > 0 ? notYet(missing + " of " + a.size() + " action item(s) have no task", id) : found("All " + a.size() + " action item(s) became tasks", id); }
+            case "MEETING_TO_EXECUTION|Deadlines": { List<Document> a = docsOf(d.get("actionItems")); long none = a.stream().filter(x -> blank(x.getString("dueDate"))).count(); return a.isEmpty() ? notYet("The meeting has no action items", id) : none > 0 ? notYet(none + " of " + a.size() + " action item(s) have no due date", id) : found("All " + a.size() + " action item(s) have a due date", id); }
+            case "MEETING_TO_EXECUTION|Completion": { List<Document> a = docsOf(d.get("actionItems")); long open = a.stream().filter(x -> !Boolean.TRUE.equals(x.getBoolean("done")) && (blank(x.getString("taskId")) || mongo.count(Query.query(Criteria.where("_id").is(x.getString("taskId")).and("organizationId").is(org).and("status").is("DONE")), "tasks") == 0)).count(); return a.isEmpty() ? notYet("The meeting has no action items", id) : open > 0 ? notYet(open + " of " + a.size() + " action item(s) are not finished", id) : found("All " + a.size() + " action item(s) are finished", id); }
+            case "GOAL_TO_RESULT|Company objective": return "COMPANY".equals(d.getString("level")) ? found("Company goal \"" + d.getString("title") + "\" exists (" + low(s) + ")", id) : notYet("The linked goal is a " + low(d.getString("level")) + " goal, not a company goal", id);
+            case "GOAL_TO_RESULT|Team goal": { Document ch = one(org, "goals", Criteria.where("parentGoalId").is(id).and("level").is("TEAM")); return ch == null ? notYet("No team goal sits under this goal", id) : found("Team goal \"" + ch.getString("title") + "\" sits under this goal", idOf(ch)); }
+            case "GOAL_TO_RESULT|Progress": { int checkIns = docsOf(d.get("checkIns")).size(); Object pr = d.get("progress"); int p = pr instanceof Number nn ? nn.intValue() : 0; return checkIns > 0 || p > 0 ? found("Progress " + p + "% with " + checkIns + " check-in(s)", id) : notYet("No progress or check-in is recorded on this goal", id); }
+            case "GOAL_TO_RESULT|KPI measurement": { List<Document> k = docsOf(d.get("keyResults")); return k.isEmpty() ? notYet("This goal has no key results to measure", id) : found(k.size() + " key result(s) measured, " + k.stream().filter(x -> "ACHIEVED".equals(x.getString("status"))).count() + " achieved", id); }
+            case "GOAL_TO_RESULT|Performance review": { Document r = one(org, "hr_reviews", Criteria.where("goalIds").is(id)); return r == null ? notYet("No performance review links this goal", id) : found("A performance review links this goal (" + low(r.getString("status")) + ")", idOf(r)); }
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": { boolean any = false; if (d.get("lines") instanceof List<?> ls) for (Object o : ls) if (o instanceof Document l && !blank(l.getString("receiptRef"))) any = true; return any ? found("At least one line of claim " + d.getString("number") + " has a receipt reference", id) : notYet("No line of claim " + d.getString("number") + " has a receipt reference", id); }
             case "EXPENSE_TO_REIMBURSEMENT|Expense claim": return Set.of("DRAFT", "CANCELLED").contains(s) ? notYet("Claim " + d.getString("number") + " is " + low(s) + ", not submitted", id) : found("Claim " + d.getString("number") + " is " + low(s), id);
             case "EXPENSE_TO_REIMBURSEMENT|Approval": return Set.of("APPROVED", "PAID").contains(s) ? found("Claim " + d.getString("number") + " is approved", id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not fully approved", id);
@@ -185,6 +215,8 @@ public class FlowLinks {
     }
     private static Result found(String d, String ref) { return new Result("FOUND", d, ref); }
     private static Result notYet(String d, String ref) { return new Result("NOT_FOUND", d, ref); }
+    @SuppressWarnings("unchecked") private static List<Document> docsOf(Object o) { List<Document> out = new ArrayList<>(); if (o instanceof List<?> l) for (Object x : l) if (x instanceof Document d) out.add(d); return out; }
+    private static java.math.BigDecimal dec(Object o) { if (o instanceof org.bson.types.Decimal128 d) return d.bigDecimalValue(); if (o instanceof Number n) return java.math.BigDecimal.valueOf(n.doubleValue()); return java.math.BigDecimal.ZERO; }
     private static boolean blank(String s) { return s == null || s.isBlank(); }
     private static String low(String s) { return s == null ? "unknown" : s.toLowerCase(Locale.ROOT).replace('_', ' '); }
 }
