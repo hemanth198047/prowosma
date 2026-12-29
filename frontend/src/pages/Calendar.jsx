@@ -323,22 +323,25 @@ export default function Calendar() {
   };
 
   // ── Save / delete ──────────────────────────────────────────────
-  const handleSave = async (payload) => {
+  const handleSave = async (input) => {
+    const { repeat, repeatCount, scope, ...payload } = input;
     const existing = editor?.meeting;
     let saved;
     if (existing) {
-      const res = await updateMeeting(existing.id, payload);
+      const res = await updateMeeting(existing.id, payload, scope);
       saved = res?.data?.id ? res.data : { ...existing, ...payload };
       setMeetings((list) => list.map((m) => (m.id === existing.id ? saved : m)));
     } else {
-      const res = await createMeeting(payload);
+      const res = await createMeeting(payload, repeat, repeatCount);
       saved = res.data;
       const start = meetingStart(saved);
       const inView = range && start && start >= range.start && start < range.end;
       if (inView) setMeetings((list) => [...list, saved]);
     }
     setEditor(null);
-    toast.show(existing ? "Meeting updated" : "Meeting scheduled", "success");
+    // A series (new, or "this and the following") touches several meetings: read the visible range again.
+    if ((repeat || scope === "FOLLOWING") && range) loadMeetings(range.start, range.end);
+    toast.show(existing ? "Meeting updated" : repeat ? `${repeatCount} meetings scheduled` : "Meeting scheduled", "success");
     if (!existing) {
       const start = meetingStart(saved);
       if (start && range && (start < range.start || start >= range.end)) api()?.gotoDate(start);
@@ -353,8 +356,17 @@ export default function Calendar() {
       danger: true,
     });
     if (!ok) return;
+    let scope = "THIS";
+    const later = meeting.seriesId && meeting.seriesIndex && meeting.seriesCount && meeting.seriesIndex < meeting.seriesCount;
+    if (later && await confirm({
+      title: "Delete the following meetings too?",
+      message: "This meeting is part of a repeating series. Delete this one and every later meeting of the series? Earlier ones stay.",
+      confirmText: "Delete this and following",
+      danger: true,
+    })) scope = "FOLLOWING";
     try {
-      await deleteMeeting(meeting.id);
+      await deleteMeeting(meeting.id, scope);
+      if (scope === "FOLLOWING" && range) loadMeetings(range.start, range.end);
       setMeetings((list) => list.filter((m) => m.id !== meeting.id));
       setPeek(null);
       setEditor(null);

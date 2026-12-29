@@ -16,9 +16,14 @@ export const getAvailability = (emails, from, to, excludeId) =>
     params: { emails: emails.join(","), from: from.toISOString(), to: to.toISOString(), ...(excludeId ? { excludeId } : {}) },
   });
 export const getMeeting       = (id)    => client.get(`/meetings/${id}`);
-export const createMeeting    = (data)  => client.post("/meetings", data);
-export const updateMeeting    = (id, data) => client.put(`/meetings/${id}`, data);
-export const deleteMeeting    = (id)    => client.delete(`/meetings/${id}`);
+// repeat: DAILY | WEEKDAYS | WEEKLY | BIWEEKLY | MONTHLY with count 2–26 makes a series; the first meeting comes back.
+export const createMeeting    = (data, repeat, count) =>
+  client.post("/meetings", data, repeat ? { params: { repeat, count } } : undefined);
+// scope "FOLLOWING" applies the change (or the delete) to this meeting and the later ones of its series.
+export const updateMeeting    = (id, data, scope) =>
+  client.put(`/meetings/${id}`, data, scope === "FOLLOWING" ? { params: { scope } } : undefined);
+export const deleteMeeting    = (id, scope) =>
+  client.delete(`/meetings/${id}`, scope === "FOLLOWING" ? { params: { scope } } : undefined);
 // Mail the invitation again (to everyone, or just `emails`). Resolves { sent: [], failed: [] }.
 export const resendMeetingInvites = (id, emails) =>
   client.post(`/meetings/${id}/resend-invites`, emails?.length ? { emails } : {});

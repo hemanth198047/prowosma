@@ -12,6 +12,7 @@ public interface MeetingRepository extends MongoRepository<Meeting, String> {
     List<Meeting> findByDocIdOrderByMeetingDateDesc(String docId);
     List<Meeting> findByWorkspaceIdAndTitleContainingIgnoreCaseOrderByMeetingDateDesc(String wsId, String title);
     List<Meeting> findByWorkspaceIdAndStatusOrderByMeetingDateDesc(String wsId, String status);
+    List<Meeting> findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(String workspaceId, String seriesId);
     Page<Meeting> findByWorkspaceId(String workspaceId, Pageable pageable);
 
     // Calendar view: meetings that start inside the visible date range.

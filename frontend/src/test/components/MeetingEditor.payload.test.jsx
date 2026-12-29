@@ -35,3 +35,44 @@ describe("MeetingEditor saves what the server needs", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 });
+
+describe("Repeating meetings in the calendar form", () => {
+  const slot2 = () => ({ start: new Date("2030-11-30T15:00:00"), end: new Date("2030-11-30T15:45:00") });
+  it("shows a Repeat choice on a new meeting and sends it with the count", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(<MeetingEditor meeting={null} slot={slot2()} projects={[]} team={[]} meetings={[]} onSave={onSave} onClose={() => {}} />);
+    expect(screen.getByLabelText("Repeat")).toHaveValue("");
+    expect(screen.queryByLabelText("Number of meetings")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Standup" } });
+    fireEvent.change(screen.getByLabelText("Repeat"), { target: { value: "WEEKLY" } });
+    fireEvent.change(screen.getByLabelText("Number of meetings"), { target: { value: "99" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ repeat: "WEEKLY", repeatCount: 26 });   // capped at what the server allows
+  });
+  it("sends no repeat when it is left at 'Does not repeat'", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(<MeetingEditor meeting={null} slot={slot2()} projects={[]} team={[]} meetings={[]} onSave={onSave} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "One-off" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].repeat).toBeUndefined();
+  });
+  it("on a meeting of a series, offers 'this only' or 'this and following' and sends the choice", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    const m = { id: "m2", title: "Standup", meetingDate: "2030-11-30T15:00:00", durationMins: 45, attendees: [], seriesId: "s1", seriesIndex: 2, seriesCount: 4, seriesFrequency: "WEEKLY" };
+    render(<MeetingEditor meeting={m} slot={null} projects={[]} team={[]} meetings={[]} onSave={onSave} onClose={() => {}} />);
+    expect(screen.queryByLabelText("Repeat")).toBeNull();
+    expect(screen.getByText(/Meeting 2 of 4, repeats every week/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Apply changes to"), { target: { value: "FOLLOWING" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].scope).toBe("FOLLOWING");
+  });
+  it("a single meeting has no series controls", () => {
+    const m = { id: "m1", title: "One", meetingDate: "2030-11-30T15:00:00", durationMins: 30, attendees: [] };
+    render(<MeetingEditor meeting={m} slot={null} projects={[]} team={[]} meetings={[]} onSave={() => {}} onClose={() => {}} />);
+    expect(screen.queryByLabelText("Apply changes to")).toBeNull();
+    expect(screen.queryByLabelText("Repeat")).toBeNull();
+  });
+});

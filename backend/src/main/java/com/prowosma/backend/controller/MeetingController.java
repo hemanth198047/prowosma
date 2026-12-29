@@ -95,15 +95,42 @@ public class MeetingController {
     }
 
     @PostMapping
-    public Meeting create(@RequestBody Meeting meeting, Authentication auth) {
+    public Meeting create(@RequestBody Meeting meeting, @RequestParam(required = false) String repeat, @RequestParam(required = false) Integer count, Authentication auth) {
         meeting.setWorkspaceId(workspaceContext.getWorkspaceId());
         meeting.setStatus("SCHEDULED");
         meeting.setTimezone(cleanZone(meeting.getTimezone()));
         if (meeting.getActionItems() == null) meeting.setActionItems(new ArrayList<>());
         meeting.setAttendees(cleanAttendees(meeting.getAttendees()));
+        if (repeat != null && !repeat.isBlank()) return createSeries(meeting, repeat.trim().toUpperCase(java.util.Locale.ROOT), count == null ? 0 : count, auth.getName());
         Meeting saved = meetingService.create(meeting, auth.getName());
         meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(List.of(), saved.getAttendees()), auth.getName());
         return saved;
+    }
+
+    /** A repeating meeting: one meeting per occurrence, all sharing a series id, each invited like any other. Answers the first occurrence. */
+    private Meeting createSeries(Meeting first, String frequency, int count, String actor) {
+        if (first.getMeetingDate() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A repeating meeting needs a start date and time.");
+        List<LocalDateTime> dates;
+        try { dates = com.prowosma.backend.service.MeetingRecurrence.occurrences(first.getMeetingDate(), first.getTimezone(), frequency, count); }
+        catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
+        String seriesId = java.util.UUID.randomUUID().toString();
+        Meeting head = null;
+        for (int i = 0; i < dates.size(); i++) {
+            Meeting m = i == 0 ? first : copyForSeries(first);
+            m.setMeetingDate(dates.get(i)); m.setSeriesId(seriesId); m.setSeriesIndex(i + 1); m.setSeriesCount(dates.size()); m.setSeriesFrequency(frequency);
+            Meeting saved = meetingService.create(m, actor);
+            meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(List.of(), saved.getAttendees()), actor);
+            if (head == null) head = saved;
+        }
+        return head;
+    }
+
+    private static Meeting copyForSeries(Meeting s) {
+        Meeting m = new Meeting();
+        m.setWorkspaceId(s.getWorkspaceId()); m.setTitle(s.getTitle()); m.setDescription(s.getDescription()); m.setAgenda(s.getAgenda()); m.setStatus("SCHEDULED");
+        m.setProjectId(s.getProjectId()); m.setDurationMins(s.getDurationMins()); m.setLocation(s.getLocation()); m.setTimezone(s.getTimezone()); m.setMeetingType(s.getMeetingType());
+        m.setAttendees(new ArrayList<>(s.getAttendees() == null ? List.of() : s.getAttendees())); m.setActionItems(new ArrayList<>());
+        return m;
     }
 
     /** Reads the attendee list however it was typed (commas, semicolons, new lines, "Name <a@b.com>"); an entry with no address in it is refused, not silently kept. */
@@ -115,10 +142,12 @@ public class MeetingController {
     }
 
     @PutMapping("/{id}")
-    public Meeting update(@PathVariable String id, @RequestBody Map<String, Object> patch, Authentication auth) {
+    public Meeting update(@PathVariable String id, @RequestBody Map<String, Object> patch, @RequestParam(required = false) String scope, Authentication auth) {
         List<String> attendeesBefore = new ArrayList<>();
+        LocalDateTime[] dateBeforeHolder = new LocalDateTime[1];
         Meeting updated = meetingRepository.findById(id).map(m -> {
             if (m.getAttendees() != null) attendeesBefore.addAll(m.getAttendees());
+            dateBeforeHolder[0] = m.getMeetingDate();
             if (patch.containsKey("title"))       m.setTitle((String) patch.get("title"));
             if (patch.containsKey("description")) m.setDescription((String) patch.get("description"));
             if (patch.containsKey("agenda"))      m.setAgenda((String) patch.get("agenda"));
@@ -164,6 +193,7 @@ public class MeetingController {
         // Only people who were just added get an invitation, not everyone again each time the meeting is edited.
         meetingNotifier.invite(updated, com.prowosma.backend.service.MeetingNotifier.newlyAdded(attendeesBefore, updated.getAttendees()),
                 auth == null ? null : auth.getName());
+        if ("FOLLOWING".equalsIgnoreCase(scope) && updated.getSeriesId() != null) applyToFollowing(updated, patch, dateBeforeHolder[0], auth == null ? null : auth.getName());
         return updated;
     }
 
@@ -250,15 +280,41 @@ public class MeetingController {
         }).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Meeting not found: " + id));
     }
 
+    /** "This and the ones after it": the same changes go to the later meetings of the series, and a change of day or time moves them by the same amount. Notes, summaries and status stay per meeting. */
+    private void applyToFollowing(Meeting edited, Map<String, Object> patch, LocalDateTime dateBefore, String actor) {
+        for (Meeting m : meetingRepository.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceContext.getWorkspaceId(), edited.getSeriesId())) {
+            if (m.getSeriesIndex() == null || edited.getSeriesIndex() == null || m.getSeriesIndex() <= edited.getSeriesIndex()) continue;
+            List<String> before = m.getAttendees() == null ? List.of() : new ArrayList<>(m.getAttendees());
+            if (patch.containsKey("title")) m.setTitle((String) patch.get("title"));
+            if (patch.containsKey("description")) m.setDescription((String) patch.get("description"));
+            if (patch.containsKey("agenda")) m.setAgenda((String) patch.get("agenda"));
+            if (patch.containsKey("projectId")) m.setProjectId((String) patch.get("projectId"));
+            if (patch.containsKey("location")) m.setLocation((String) patch.get("location"));
+            if (patch.containsKey("meetingType")) m.setMeetingType((String) patch.get("meetingType"));
+            if (patch.get("durationMins") instanceof Number n) m.setDurationMins(n.intValue());
+            if (patch.get("attendees") instanceof List<?>) m.setAttendees(new ArrayList<>(edited.getAttendees()));
+            if (patch.get("meetingDate") != null && dateBefore != null && edited.getMeetingDate() != null && m.getMeetingDate() != null)
+                m.setMeetingDate(com.prowosma.backend.service.MeetingRecurrence.shift(m.getMeetingDate(), dateBefore, edited.getMeetingDate(), edited.getTimezone()));
+            m.setUpdatedAt(LocalDateTime.now());
+            Meeting saved = meetingRepository.save(m);
+            meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(before, saved.getAttendees()), actor);
+        }
+    }
+
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, String>> delete(@PathVariable String id) {
+    public ResponseEntity<Map<String, String>> delete(@PathVariable String id, @RequestParam(required = false) String scope) {
         // The tenant guard already leaves another workspace's meeting untouched, but it answered "deleted" all the same. Say what happened:
         // a meeting that isn't in this workspace (or doesn't exist) is "not found", so the screen doesn't claim a delete that never was.
         Meeting m = meetingRepository.findById(id)
                 .filter(x -> java.util.Objects.equals(x.getWorkspaceId(), workspaceContext.getWorkspaceId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Meeting not found: " + id));
+        int removed = 1;
+        if ("FOLLOWING".equalsIgnoreCase(scope) && m.getSeriesId() != null && m.getSeriesIndex() != null) {
+            for (Meeting x : meetingRepository.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(m.getWorkspaceId(), m.getSeriesId()))
+                if (x.getSeriesIndex() != null && x.getSeriesIndex() > m.getSeriesIndex()) { meetingRepository.delete(x); removed++; }
+        }
         meetingRepository.delete(m);
-        return ResponseEntity.ok(Map.of("message", "Meeting deleted"));
+        return ResponseEntity.ok(Map.of("message", removed > 1 ? removed + " meetings deleted" : "Meeting deleted"));
     }
 
     // ── Meeting Continuity ────────────────────────────────────────────

@@ -29,6 +29,11 @@ public class Meeting {
     // is always stored in UTC (meetingDate).
     private String timezone;
     private LocalDateTime invitesResentAt;        // when the invitations were last sent again by hand (limits repeats)
+    /** Set when the meeting is one of a repeating series made together: all occurrences share the id. */
+    private String seriesId;
+    private Integer seriesIndex;            // 1-based position in the series
+    private Integer seriesCount;
+    private String seriesFrequency;         // DAILY, WEEKDAYS, WEEKLY, BIWEEKLY or MONTHLY
     private String docId;
     private List<String> attendees = new ArrayList<>();
     /** Per invitation e-mail: address, whether the mail server accepted it, and when. Written by MeetingNotifier. */

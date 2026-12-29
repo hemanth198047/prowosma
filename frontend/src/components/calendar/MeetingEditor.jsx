@@ -1,7 +1,7 @@
 import { apiErrorMessage } from "../../utils/apiError";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Users, Clock, MapPin, AlignLeft, Folder, Tag, AlertTriangle, Video, Trash2, CalendarSearch, Mail } from "lucide-react";
+import { X, Users, Clock, MapPin, AlignLeft, Folder, Tag, AlertTriangle, Video, Trash2, CalendarSearch, Mail, Repeat } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 import { getAvailability } from "../../api/meetings";
 import { parseAvailability, statusFor } from "../../utils/availability";
@@ -20,6 +20,16 @@ import DateInput from "../DateInput";
 
 const TIME_OPTIONS = timeOptions(15);
 
+export const REPEAT_OPTIONS = [
+  { value: "", label: "Does not repeat" },
+  { value: "DAILY", label: "Every day" },
+  { value: "WEEKDAYS", label: "Every weekday (Mon–Fri)" },
+  { value: "WEEKLY", label: "Every week" },
+  { value: "BIWEEKLY", label: "Every two weeks" },
+  { value: "MONTHLY", label: "Every month" },
+];
+const FREQ_LABEL = Object.fromEntries(REPEAT_OPTIONS.filter((o) => o.value).map((o) => [o.value, o.label.toLowerCase()]));
+
 function initialForm(meeting, slot) {
   const start = meeting ? meetingStart(meeting) : slot.start;
   const end = meeting ? meetingEnd(meeting) : slot.end;
@@ -35,6 +45,9 @@ function initialForm(meeting, slot) {
     meetingType: meeting?.meetingType || "OTHER",
     projectId: meeting?.projectId || "",
     agenda: meeting?.agenda || "",
+    repeat: "",
+    repeatCount: 8,
+    scope: "THIS",
   };
 }
 
@@ -209,6 +222,9 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
         meetingType: form.meetingType,
         projectId: form.projectId || null,
         agenda: form.agenda,
+        // Not part of the meeting itself: the calendar page turns these into the request's repeat / scope.
+        ...(!meeting && form.repeat ? { repeat: form.repeat, repeatCount: Math.min(26, Math.max(2, Number(form.repeatCount) || 2)) } : {}),
+        ...(meeting?.seriesId ? { scope: form.scope } : {}),
       });
     } catch (e) {
       setError(apiErrorMessage(e, "Couldn't save the meeting. Please try again."));
@@ -383,6 +399,41 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
               )}
             </div>
           </div>
+
+          {!meeting && (
+            <div className="cal-ed-row">
+              <Repeat size={16} className="cal-ed-icon" aria-hidden="true" />
+              <div className="cal-ed-field cal-ed-when">
+                <select aria-label="Repeat" value={form.repeat} onChange={(e) => set("repeat", e.target.value)}>
+                  {REPEAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                {form.repeat && (
+                  <>
+                    <span className="cal-ed-to">for</span>
+                    <input
+                      type="number" min={2} max={26} aria-label="Number of meetings" className="cal-ed-time" style={{ width: 70 }}
+                      value={form.repeatCount} onChange={(e) => set("repeatCount", e.target.value)}
+                    />
+                    <span className="cal-ed-to">meetings</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {meeting?.seriesId && (
+            <div className="cal-ed-row">
+              <Repeat size={16} className="cal-ed-icon" aria-hidden="true" />
+              <div className="cal-ed-field cal-ed-when">
+                <span className="cal-ed-hint">
+                  Meeting {meeting.seriesIndex} of {meeting.seriesCount}, repeats {FREQ_LABEL[meeting.seriesFrequency] || "regularly"}
+                </span>
+                <select aria-label="Apply changes to" value={form.scope} onChange={(e) => set("scope", e.target.value)}>
+                  <option value="THIS">Change only this meeting</option>
+                  <option value="FOLLOWING">Change this and the following meetings</option>
+                </select>
+              </div>
+            </div>
+          )}
 
           <div className="cal-ed-row cal-ed-row-split">
             <Tag size={16} className="cal-ed-icon" aria-hidden="true" />
