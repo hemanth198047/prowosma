@@ -3,6 +3,7 @@ package com.prowosma.backend.crm.app;
 import com.prowosma.backend.crm.core.*;
 import com.prowosma.backend.crm.model.*;
 import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -26,6 +27,65 @@ public class CrmServiceDesk {
     private CrmDeskPlus plus;
 
     public CrmServiceDesk(CrmStore store, CrmAudit audit, CrmAutomation automation) { this.store = store; this.audit = audit; this.automation = automation; }
+
+    // ── support tiers ────────────────────────────────────────────────────────
+    public CrmSlaTiers tiers(CrmContext.Ctx ctx) {
+        ctx.require(CrmObject.TICKET, CrmAction.READ);
+        CrmSlaTiers t = store.mongo().findById(ctx.org(), CrmSlaTiers.class);
+        if (t == null) { t = new CrmSlaTiers(); t.setId(ctx.org()); }
+        return t;
+    }
+
+    /** Replaces the tiers and the company assignments. Targets are whole hours; the response target can't be longer than the resolution target. */
+    public CrmSlaTiers saveTiers(CrmContext.Ctx ctx, Map<String, Object> body) {
+        if (!ctx.admin()) throw CrmException.forbidden("Only CRM administrators can change support tiers.");
+        CrmSlaTiers t = new CrmSlaTiers(); t.setId(ctx.org()); t.setUpdatedBy(ctx.email());
+        if (!(body.get("tiers") instanceof List<?> raw)) throw CrmException.invalid("Send the tiers as a list.");
+        if (raw.size() > 10) throw CrmException.invalid("Use at most 10 tiers.");
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Object o : raw) {
+            if (!(o instanceof Map<?, ?> m)) throw CrmException.invalid("Each tier needs a name and targets.");
+            String name = m.get("name") == null ? "" : String.valueOf(m.get("name")).trim();
+            if (name.isEmpty() || name.length() > 40) throw CrmException.invalid("Give each tier a name of up to 40 characters.");
+            if (!names.add(name.toLowerCase(java.util.Locale.ROOT))) throw CrmException.invalid("Two tiers are called " + name + ".");
+            CrmSlaTiers.Tier tier = new CrmSlaTiers.Tier(); tier.setName(name);
+            if (m.get("targets") instanceof Map<?, ?> tg) for (var e : tg.entrySet()) {
+                String pr = String.valueOf(e.getKey());
+                if (!PRIORITIES.contains(pr)) throw CrmException.invalid("A target's priority is LOW, MEDIUM, HIGH or URGENT.");
+                if (!(e.getValue() instanceof Map<?, ?> v)) throw CrmException.invalid("Give the response and resolution hours for " + pr + ".");
+                int resp, reso;
+                try { resp = Integer.parseInt(String.valueOf(v.get("responseHours"))); reso = Integer.parseInt(String.valueOf(v.get("resolutionHours"))); } catch (NumberFormatException x) { throw CrmException.invalid("Enter whole hours for " + pr + "."); }
+                if (resp < 1 || reso < 1 || resp > 2000 || reso > 2000) throw CrmException.invalid("Hours must be from 1 to 2000.");
+                if (resp > reso) throw CrmException.invalid("For " + pr + ", the response target can't be longer than the resolution target.");
+                CrmSlaTiers.Target target = new CrmSlaTiers.Target(); target.setResponseHours(resp); target.setResolutionHours(reso);
+                tier.getTargets().put(pr, target);
+            }
+            t.getTiers().add(tier);
+        }
+        if (body.get("assignments") instanceof Map<?, ?> as) for (var e : as.entrySet()) {
+            String company = String.valueOf(e.getKey()), tierName = e.getValue() == null ? "" : String.valueOf(e.getValue()).trim();
+            if (tierName.isEmpty()) continue;
+            if (!names.contains(tierName.toLowerCase(java.util.Locale.ROOT))) throw CrmException.invalid("There is no tier called " + tierName + ".");
+            if (!store.mongo().exists(Query.query(Criteria.where("_id").is(company).and("organizationId").is(ctx.org())), CrmCompany.class)) throw CrmException.invalid("One of those companies doesn't exist.");
+            t.getAssignments().put(company, t.getTiers().stream().filter(x -> x.getName().equalsIgnoreCase(tierName)).findFirst().get().getName());
+        }
+        store.mongo().save(t);
+        return t;
+    }
+
+    /** The targets for a ticket: its company's tier for this priority if there is one, else the standard targets. */
+    SlaPolicy.Targets targetsFor(String org, String companyId, String priority) {
+        SlaPolicy.Targets standard = SlaPolicy.targets(priority);
+        if (companyId == null || companyId.isBlank()) return standard;
+        CrmSlaTiers t = store.mongo().findById(org, CrmSlaTiers.class);
+        String tierName = t == null ? null : t.getAssignments().get(companyId);
+        if (tierName == null) return standard;
+        for (CrmSlaTiers.Tier tier : t.getTiers()) {
+            CrmSlaTiers.Target x = tier.getName().equals(tierName) ? tier.getTargets().get(priority) : null;
+            if (x != null) return new SlaPolicy.Targets(java.time.Duration.ofHours(x.getResponseHours()), java.time.Duration.ofHours(x.getResolutionHours()));
+        }
+        return standard;
+    }
 
     // ── support hours ────────────────────────────────────────────────────────
     public CrmSlaHours hours(CrmContext.Ctx ctx) {
@@ -84,7 +144,7 @@ public class CrmServiceDesk {
         if (t.getCompanyId() != null && !t.getCompanyId().isBlank()) store.loadForLink(CrmCompany.class, ctx, CrmObject.COMPANY, t.getCompanyId(), "company"); else t.setCompanyId(null);
         if (t.getContactId() != null && !t.getContactId().isBlank()) store.loadForLink(CrmContact.class, ctx, CrmObject.CONTACT, t.getContactId(), "contact"); else t.setContactId(null);
         Instant now = Instant.now();
-        SlaPolicy.Targets tg = SlaPolicy.targets(t.getPriority());
+        SlaPolicy.Targets tg = targetsFor(ctx.org(), t.getCompanyId(), t.getPriority());
         t.setResponseDueAt(slaDue(ctx.org(), now, tg.response(), 0)); t.setResolutionDueAt(slaDue(ctx.org(), now, tg.resolution(), 0));
         t.setNumber(String.format("T-%05d", store.nextNumber(ctx.org(), "ticket")));
         t.setStatus("OPEN");
@@ -106,7 +166,7 @@ public class CrmServiceDesk {
         if (t.getSubject() == null || t.getSubject().isBlank()) throw CrmException.invalid("Give the ticket a subject.");
         if (!PRIORITIES.contains(t.getPriority())) throw CrmException.invalid("Priority is LOW, MEDIUM, HIGH or URGENT.");
         if (!priorityBefore.equals(t.getPriority())) {
-            SlaPolicy.Targets tg = SlaPolicy.targets(t.getPriority());
+            SlaPolicy.Targets tg = targetsFor(ctx.org(), t.getCompanyId(), t.getPriority());
             Instant from = t.getCreatedAt() == null ? Instant.now() : t.getCreatedAt();
             if (t.getFirstResponseAt() == null) t.setResponseDueAt(slaDue(ctx.org(), from, tg.response(), t.getPausedSeconds()));
             t.setResolutionDueAt(slaDue(ctx.org(), from, tg.resolution(), t.getPausedSeconds()));

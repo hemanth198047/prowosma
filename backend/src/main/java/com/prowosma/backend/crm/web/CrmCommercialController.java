@@ -96,6 +96,9 @@ public class CrmCommercialController {
     @GetMapping("/support-hours") public CrmSlaHours supportHours(Authentication a) { return desk.hours(ctx(a)); }
     @PutMapping("/support-hours") public CrmSlaHours saveSupportHours(Authentication a, @RequestBody Map<String, Object> b) { return desk.saveHours(ctx(a), b); }
 
+    @GetMapping("/sla-tiers") public CrmSlaTiers slaTiers(Authentication a) { return desk.tiers(ctx(a)); }
+    @PutMapping("/sla-tiers") public CrmSlaTiers saveSlaTiers(Authentication a, @RequestBody Map<String, Object> b) { return desk.saveTiers(ctx(a), b); }
+
     // ── tickets ──
     @GetMapping("/tickets") public CrmStore.Page<CrmTicket> tickets(Authentication a, @RequestParam(required = false) String q, @RequestParam(required = false) String status, @RequestParam(required = false) String priority, @RequestParam(required = false) String companyId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) { return desk.tickets(ctx(a), q, status, priority, companyId, page, size); }
     @GetMapping("/tickets/{id}") public CrmTicket ticket(Authentication a, @PathVariable String id) { return desk.ticket(ctx(a), id); }

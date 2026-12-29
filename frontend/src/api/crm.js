@@ -221,3 +221,7 @@ export const getSurveyTrigger = () => client.get("/crm/success/survey-trigger").
 export const saveSurveyTrigger = (body) => client.put("/crm/success/survey-trigger", body).then(unwrap);
 export const deleteCustomPlaybook = (id) => client.delete(`/crm/success/custom-playbooks/${id}`);
 export const getPlanReport = () => client.get("/crm/success/plan-report").then(unwrap);
+
+// Support tiers: response/resolution targets per ticket priority, by customer company
+export const getSlaTiers = () => client.get("/crm/sla-tiers").then(unwrap);
+export const saveSlaTiers = (body) => client.put("/crm/sla-tiers", body).then(unwrap);
