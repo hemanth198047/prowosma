@@ -63,7 +63,7 @@ export default function FilesPage() {
 
   const row = (f) => (
     <tr key={f.id}>
-      <td><button type="button" className="btn-link" onClick={() => openFile(f.id)}>{f.name}</button>{f.lockedBy && <span title={`Checked out by ${f.lockedBy}`}> 🔒</span>}{f.legalHold && " ⚖"}</td>
+      <td><button type="button" className="btn-link" onClick={() => openFile(f.id)}>{f.name}</button>{f.matchedIn === "content" && <span className="muted"> (found inside the file)</span>}{f.lockedBy && <span title={`Checked out by ${f.lockedBy}`}> 🔒</span>}{f.legalHold && " ⚖"}</td>
       <td>{size(f.size)}</td><td>v{f.version}</td><td>{(f.tags || []).join(", ")}</td>
       <td>{f.updatedAt ? new Date(f.updatedAt).toLocaleDateString() : ""}</td>
       <td><button type="button" className="btn" onClick={() => download(f.id, null, f.name)}>Download</button></td>
@@ -98,8 +98,8 @@ export default function FilesPage() {
 
       {view === "search" && <>
         <form className="crm-panel" onSubmit={async (e) => { e.preventDefault(); try { setResults(await searchFiles({ q })); } catch (x) { fail(x); } }} aria-label="Search files">
-          <label>Search names, descriptions and tags<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label> <button className="btn" type="submit">Search</button>
-          <p className="muted">File contents aren't searched yet.</p>
+          <label>Search names, descriptions, tags and the text inside plain-text files<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label> <button className="btn" type="submit">Search</button>
+          <p className="muted">Plain-text files (txt, md, csv, json, log) are searched inside. PDF, Word and image contents are not searched.</p>
         </form>
         {table(results)}
       </>}

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { getSlaTiers, listRecords, saveSlaTiers } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
+import { apiErrorMessage } from "../../utils/apiError";
 
 const PRIORITIES = ["URGENT", "HIGH", "MEDIUM", "LOW"];
 const STANDARD = { URGENT: "1 / 4", HIGH: "4 / 24", MEDIUM: "8 / 72", LOW: "24 / 168" };
-const errText = (e, fallback) => e?.response?.data?.message || e?.response?.data?.error || fallback;
 
 /** Support tiers: faster (or slower) ticket targets for chosen customer companies. A priority a tier leaves blank keeps the standard target. */
 export default function SlaTiersPanel() {
@@ -28,7 +28,7 @@ export default function SlaTiersPanel() {
   async function save() {
     const tiers = d.tiers.map((t) => ({ name: t.name, targets: Object.fromEntries(Object.entries(t.targets || {}).filter(([, v]) => v && v.responseHours !== "" && v.resolutionHours !== "" && v.responseHours != null).map(([k, v]) => [k, { responseHours: Number(v.responseHours), resolutionHours: Number(v.resolutionHours) }])) }));
     try { const r = await saveSlaTiers({ tiers, assignments: d.assignments }); setD({ tiers: r.tiers || [], assignments: r.assignments || {} }); show("Support tiers saved.", "success"); }
-    catch (x) { show(errText(x, "Couldn't save."), "error"); }
+    catch (x) { show(apiErrorMessage(x, "Couldn't save."), "error"); }
   }
   const names = d.tiers.map((t) => t.name).filter(Boolean);
   return (

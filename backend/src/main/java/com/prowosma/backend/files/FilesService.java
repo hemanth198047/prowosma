@@ -246,8 +246,27 @@ public class FilesService {
             v.setStoredName(storage.store(file));
         } catch (IOException e) { throw OpsException.invalid("UPLOAD_REJECTED", e.getMessage() == null ? "That file was not accepted." : e.getMessage()); }
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        v.setText(searchableText(file));
         v.setSize(file.getSize()); v.setContentType(file.getContentType() == null ? "application/octet-stream" : file.getContentType()); v.setUploadedBy(c.email()); v.setAt(Instant.now()); v.setNote(n.isEmpty() ? null : n);
         return v;
+    }
+
+    private static final Set<String> TEXT_EXT = Set.of("txt", "md", "csv", "json", "log", "tsv");
+    private static final int TEXT_MAX_BYTES = 1_000_000, TEXT_MAX_CHARS = 100_000;
+
+    /** The text of a small plain-text file so it can be searched. Other kinds of file (PDF, Word, images) are not read: that would need text extraction or OCR, which is not built. */
+    static String searchableText(MultipartFile file) {
+        String n = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
+        String ext = n.contains(".") ? n.substring(n.lastIndexOf('.') + 1) : "";
+        String ct = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
+        if (file.getSize() > TEXT_MAX_BYTES || !(TEXT_EXT.contains(ext) || ct.startsWith("text/plain") || ct.startsWith("text/markdown") || ct.startsWith("text/csv") || ct.equals("application/json"))) return null;
+        try (InputStream in = file.getInputStream()) {
+            byte[] b = in.readNBytes(TEXT_MAX_BYTES);
+            java.nio.charset.CharsetDecoder dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder();    // a file that is not valid UTF-8 is not treated as text
+            String t = dec.decode(java.nio.ByteBuffer.wrap(b)).toString();
+            if (t.indexOf('\u0000') >= 0) return null;
+            return t.length() > TEXT_MAX_CHARS ? t.substring(0, TEXT_MAX_CHARS) : t;
+        } catch (IOException e) { return null; }
     }
 
     private static List<String> tags(Object raw) {
@@ -359,15 +378,21 @@ public class FilesService {
         catch (IOException e) { throw OpsException.notFound("stored file"); }
     }
 
-    /** Looks at names, descriptions, categories and tags the person is allowed to see. File contents are not searched. */
+    /** Looks at names, descriptions, categories and tags, and inside the current version of plain-text files (txt, md, csv, json, log), for what the person is allowed to see. PDF, Word and image contents are not searched. */
     public List<Map<String, Object>> search(OpsContext.Ctx c, String q, String tag, String category) {
         Criteria cr = org(c).and("deleted").is(false);
         String s = str(q);
-        if (!s.isEmpty()) { if (s.length() > 100) throw OpsException.invalid("INVALID_QUERY", "Search for at most 100 characters."); String rx = Pattern.quote(s); cr = cr.orOperator(Criteria.where("name").regex(rx, "i"), Criteria.where("description").regex(rx, "i"), Criteria.where("tags").regex(rx, "i")); }
+        if (!s.isEmpty()) { if (s.length() > 100) throw OpsException.invalid("INVALID_QUERY", "Search for at most 100 characters."); String rx = Pattern.quote(s); cr = cr.orOperator(Criteria.where("name").regex(rx, "i"), Criteria.where("description").regex(rx, "i"), Criteria.where("tags").regex(rx, "i"), Criteria.where("versions.text").regex(rx, "i")); }
         if (!str(tag).isEmpty()) cr = cr.and("tags").is(str(tag).toLowerCase(Locale.ROOT));
         if (!str(category).isEmpty()) cr = cr.and("category").is(str(category));
         Map<String, FileFolder> cache = new HashMap<>(); List<Map<String, Object>> out = new ArrayList<>();
-        for (FileItem it : mongo.find(Query.query(cr).with(Sort.by(Sort.Direction.DESC, "updatedAt")).limit(1000), FileItem.class)) { int lv = fileLevel(c, it, cache); if (lv > 0) { out.add(fileView(it, lv)); if (out.size() >= 200) break; } }
+        String needle = s.toLowerCase(Locale.ROOT);
+        for (FileItem it : mongo.find(Query.query(cr).with(Sort.by(Sort.Direction.DESC, "updatedAt")).limit(1000), FileItem.class)) {
+            boolean meta = needle.isEmpty() || str(it.getName()).toLowerCase(Locale.ROOT).contains(needle) || str(it.getDescription()).toLowerCase(Locale.ROOT).contains(needle) || it.getTags().stream().anyMatch(t -> t.contains(needle));
+            boolean content = !needle.isEmpty() && it.current() != null && it.current().getText() != null && it.current().getText().toLowerCase(Locale.ROOT).contains(needle);
+            if (!meta && !content) continue;      // an older version matched, or the match was only a pattern accident: the current file is what counts
+            int lv = fileLevel(c, it, cache);
+            if (lv > 0) { Map<String, Object> v = fileView(it, lv); if (!meta) v.put("matchedIn", "content"); out.add(v); if (out.size() >= 200) break; } }
         return out;
     }
 

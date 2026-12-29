@@ -402,3 +402,9 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Also shipped to main separately (branch feature/calendar-recurring-meetings, 40f2aaa5, user approved): Calendar recurring meetings.
 - Awaiting user: invoice workspace-check hotfix yes/no; KI-126/KI-127; accountant view KI-116/117; Cloudflare yes/no; client-error log lines.
 - Next: Batch 3 (REC-001, PRF-010, SUP-010, DOC-010).
+
+## Checkpoint 2026-12-29 (Batch 3: people and service)
+- Coded: REC-001 (public careers page + apply form, hiring costs, cost per hire: RecCareers, RecCareerSite, RecCost, CareersPublicController, SecurityConfig permit /api/public/careers/**, CareersAndCosts.jsx, CareersPage.jsx, route /careers/:key); PRF-010 (goal links on reviews: PerfService.linkGoals, PUT /api/hr/perf/reviews/{id}/goals, ReviewGoalLinks.jsx); SUP-010 (support tiers: CrmSlaTiers, CrmServiceDesk.tiers/saveTiers/targetsFor, GET/PUT /api/crm/sla-tiers, SlaTiersPanel.jsx); DOC-010 (search inside plain-text files: FileItem.Ver.text, FilesService.searchableText).
+- DB: new collections rec_costs, rec_career_sites, crm_sla_tiers; hr_reviews.goalIds; versions[].text on files.
+- Tests (in-memory Mongo): RecCareersApiTest 3, HrPerformanceApiTest 4, CrmSlaTiersTest 3, FilesApiTest 5; hr.* + crm.* + files.* BUILD SUCCESSFUL; frontend full run 212 files passed (after fixing one lint-style test), vite build OK.
+- Next: Batch 4 (FRM-010, BRD-010, DEV-010, LCD-010).

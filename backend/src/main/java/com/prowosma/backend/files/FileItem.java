@@ -48,6 +48,8 @@ public class FileItem {
         private String uploadedBy;
         private Instant at;
         private String note;
+        /** The words of a plain-text file (txt, md, csv, json, log), first 100,000 characters, kept so the library can search inside it. Null for every other kind of file. */
+        @com.fasterxml.jackson.annotation.JsonIgnore private String text;
     }
 
     public Ver current() { return versions.isEmpty() ? null : versions.get(versions.size() - 1); }

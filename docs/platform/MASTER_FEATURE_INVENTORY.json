@@ -1762,11 +1762,11 @@
       "name": "File library: folders with sharing, versions, check-out, share links with expiry/password/limit, recycle bin, retention, legal hold, quota",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "FilesApiTest (4): versions and restore, check-in/out, bin, legal hold, retention, share links (expiry, password, download limit, revoke), private-file isolation, pass; embedded in-memory database, no browser run",
+      "evidence": "FilesApiTest (4): versions and restore, check-in/out, bin, legal hold, retention, share links (expiry, password, download limit, revoke), private-file isolation, pass; embedded in-memory database, no browser run; FilesApiTest 5 (incl. content search) passed 2026-12-29 (in-memory Mongo)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No content search or OCR, previews limited to images and PDF, no co-editing of uploaded files, PDF tools, watermarks, conversion, comparison, backup/restore, approvals or e-acceptance on files."
+      "limitations": "No content search or OCR, previews limited to images and PDF, no co-editing of uploaded files, PDF tools, watermarks, conversion, comparison, backup/restore, approvals or e-acceptance on files. Added 2026-12-29: file search now also looks inside the current version of plain-text files (txt, md, csv, json, log, up to 1 MB, first 100,000 characters kept), marks such hits as found inside the file, and never sends the extracted text to the browser. Files uploaded before this change have no extracted text until a new version is added. PDF, Word and image contents are still not searched (needs text extraction or OCR)."
     },
     {
       "id": "COM-010",

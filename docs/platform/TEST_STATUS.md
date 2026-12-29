@@ -256,3 +256,6 @@ Backend: StatutoryPayrollApiTest 20/20, HrPayrollApiTest 58/58 (new tests for de
 
 ## 2026-12-29 Batch 2
 ExpensePostingApiTest 6, InvLotsApiTest 3, PrcSourcingApiTest 3, AccountingScaleApiTest 1 pass; accounting.* + ops.* BUILD SUCCESSFUL; frontend 210 files / 2,206 tests pass; vite build OK. In-memory Mongo only: no real MongoDB, load, browser or security run.
+
+## 2026-12-29 Batch 3
+RecCareersApiTest 3, HrPerformanceApiTest 4, CrmSlaTiersTest 3, FilesApiTest 5 pass; backend hr.* + crm.* + files.* BUILD SUCCESSFUL; frontend suite passes, vite build OK. In-memory Mongo only: no real MongoDB, load, browser or security run. The public careers page and the apply form have not been opened in a browser.

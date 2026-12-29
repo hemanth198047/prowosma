@@ -132,4 +132,32 @@ class FilesApiTest extends TwoWorkspaceTestBase {
         assertThat(json(call(get(F + "/search?q=private"), memberToken(), workspaceId, null))).isEmpty();
         assertThat(json(call(get(F + "/search?q=private"), ownerToken(), workspaceId, null))).hasSize(1);
     }
+
+    MvcResult uploadAs(String token, String name, String type, byte[] content) throws Exception {
+        var b = multipart(F + "/items").file(new MockMultipartFile("file", name, type, content));
+        b.header("Authorization", authHeader(token)).header("X-Workspace-Id", workspaceId);
+        return mvc.perform(b).andReturn();
+    }
+    JsonNode search(String token, String ws, String q) throws Exception { return json(call(get(F + "/search?q=" + q), token, ws, null)); }
+
+    @Test void searchLooksInsideTextFilesButOnlyForTheCurrentVersion_andNotInsideOtherKindsOfFile() throws Exception {
+        String id = newFile(ownerToken(), "minutes.txt", "We agreed the zebracrossing budget");
+        assertThat(st(uploadAs(ownerToken(), "scan.pdf", "application/pdf", "zebracrossing hidden in a pdf".getBytes()))).isEqualTo(201);
+        assertThat(st(uploadAs(ownerToken(), "bin.dat", "application/octet-stream", new byte[]{'z', 'e', 'b', 'r', 'a', 'x', 0, 1, 2}))).isEqualTo(201);
+        JsonNode hit = search(ownerToken(), workspaceId, "ZebraCrossing");
+        assertThat(hit).hasSize(1);
+        assertThat(hit.get(0).get("name").asText()).isEqualTo("minutes.txt");
+        assertThat(hit.get(0).get("matchedIn").asText()).isEqualTo("content");
+        assertThat(search(ownerToken(), workspaceId, "zebrax")).as("binary data is never treated as text").isEmpty();
+        // a name match is not labelled as a content match
+        assertThat(search(ownerToken(), workspaceId, "minutes").get(0).has("matchedIn")).isFalse();
+        // a newer version replaces what is searched: the old words no longer find the file
+        assertThat(st(version(ownerToken(), id, "now about pelican barrier"))).isEqualTo(200);
+        assertThat(search(ownerToken(), workspaceId, "zebracrossing")).isEmpty();
+        assertThat(search(ownerToken(), workspaceId, "pelican")).hasSize(1);
+        // the extracted text is never sent to the browser
+        assertThat(raw(call(get(F + "/items/" + id), ownerToken(), workspaceId, null))).doesNotContain("pelican barrier");
+        // nobody finds what they cannot see
+        assertThat(search(otherOwnerToken(), otherWorkspaceId, "pelican")).isEmpty();
+    }
 }
