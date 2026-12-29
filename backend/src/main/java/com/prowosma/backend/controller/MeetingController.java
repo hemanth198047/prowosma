@@ -95,23 +95,27 @@ public class MeetingController {
     }
 
     @PostMapping
-    public Meeting create(@RequestBody Meeting meeting, @RequestParam(required = false) String repeat, @RequestParam(required = false) Integer count, Authentication auth) {
+    public Meeting create(@RequestBody Meeting meeting, @RequestParam(required = false) String repeat, @RequestParam(required = false) Integer count, @RequestParam(required = false) String until, Authentication auth) {
         meeting.setWorkspaceId(workspaceContext.getWorkspaceId());
         meeting.setStatus("SCHEDULED");
         meeting.setTimezone(cleanZone(meeting.getTimezone()));
         if (meeting.getActionItems() == null) meeting.setActionItems(new ArrayList<>());
         meeting.setAttendees(cleanAttendees(meeting.getAttendees()));
-        if (repeat != null && !repeat.isBlank()) return createSeries(meeting, repeat.trim().toUpperCase(java.util.Locale.ROOT), count == null ? 0 : count, auth.getName());
+        if (repeat != null && !repeat.isBlank()) return createSeries(meeting, repeat.trim().toUpperCase(java.util.Locale.ROOT), count == null ? 0 : count, until, auth.getName());
         Meeting saved = meetingService.create(meeting, auth.getName());
         meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(List.of(), saved.getAttendees()), auth.getName());
         return saved;
     }
 
     /** A repeating meeting: one meeting per occurrence, all sharing a series id, each invited like any other. Answers the first occurrence. */
-    private Meeting createSeries(Meeting first, String frequency, int count, String actor) {
+    private Meeting createSeries(Meeting first, String frequency, int count, String until, String actor) {
         if (first.getMeetingDate() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A repeating meeting needs a start date and time.");
         List<LocalDateTime> dates;
-        try { dates = com.prowosma.backend.service.MeetingRecurrence.occurrences(first.getMeetingDate(), first.getTimezone(), frequency, count); }
+        try {
+            dates = until == null || until.isBlank()
+                    ? com.prowosma.backend.service.MeetingRecurrence.occurrences(first.getMeetingDate(), first.getTimezone(), frequency, count)
+                    : com.prowosma.backend.service.MeetingRecurrence.occurrencesUntil(first.getMeetingDate(), first.getTimezone(), frequency, java.time.LocalDate.parse(until.trim()));
+        } catch (java.time.format.DateTimeParseException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The end date is not a date (use yyyy-mm-dd)."); }
         catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
         String seriesId = java.util.UUID.randomUUID().toString();
         Meeting head = null;
@@ -123,6 +127,62 @@ public class MeetingController {
             if (head == null) head = saved;
         }
         return head;
+    }
+
+    private Meeting ownMeeting(String id, Authentication auth) {
+        Meeting m = meetingRepository.findById(id).filter(x -> java.util.Objects.equals(x.getWorkspaceId(), workspaceContext.getWorkspaceId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Meeting not found: " + id));
+        if (auth == null || !ownershipService.canModify(auth.getName(), m.getCreatedBy()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the person who made this meeting, or an admin, can make it repeat.");
+        return m;
+    }
+
+    /**
+     * Makes a meeting that already exists repeat: it becomes meeting 1 of a new series and the later ones are created after it.
+     * Meetings that were typed in one by one earlier cannot be recognised as a series, so this is how they are turned into one.
+     */
+    @PostMapping("/{id}/repeat")
+    public Meeting makeRepeat(@PathVariable String id, @RequestParam String repeat, @RequestParam(required = false) Integer count, @RequestParam(required = false) String until, Authentication auth) {
+        Meeting m = ownMeeting(id, auth);
+        if (m.getSeriesId() != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "This meeting already belongs to a repeating series. Use \"add more meetings\" to carry it on.");
+        if (m.getMeetingDate() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The meeting has no start time.");
+        String frequency = repeat.trim().toUpperCase(java.util.Locale.ROOT);
+        List<LocalDateTime> dates;
+        try {
+            dates = until == null || until.isBlank()
+                    ? com.prowosma.backend.service.MeetingRecurrence.occurrences(m.getMeetingDate(), m.getTimezone(), frequency, count == null ? 0 : count)
+                    : com.prowosma.backend.service.MeetingRecurrence.occurrencesUntil(m.getMeetingDate(), m.getTimezone(), frequency, java.time.LocalDate.parse(until.trim()));
+        } catch (java.time.format.DateTimeParseException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The end date is not a date (use yyyy-mm-dd)."); }
+        catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
+        String seriesId = java.util.UUID.randomUUID().toString();
+        m.setSeriesId(seriesId); m.setSeriesIndex(1); m.setSeriesCount(dates.size()); m.setSeriesFrequency(frequency); m.setUpdatedAt(LocalDateTime.now());
+        Meeting head = meetingRepository.save(m);
+        for (int i = 1; i < dates.size(); i++) addOccurrence(head, dates.get(i), i + 1, dates.size(), auth.getName());
+        return head;
+    }
+
+    /** Carries a series on: {@code count} more meetings after its last one, on the same pattern, copied from the last meeting. */
+    @PostMapping("/{id}/extend")
+    public Meeting extend(@PathVariable String id, @RequestParam int count, Authentication auth) {
+        Meeting m = ownMeeting(id, auth);
+        if (m.getSeriesId() == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "This meeting is not part of a repeating series.");
+        List<Meeting> all = meetingRepository.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(m.getWorkspaceId(), m.getSeriesId());
+        Meeting first = all.get(0), last = all.get(all.size() - 1);
+        int total = all.size();
+        if (count < 1 || total + count > com.prowosma.backend.service.MeetingRecurrence.MAX_SERIES)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A series can hold at most " + com.prowosma.backend.service.MeetingRecurrence.MAX_SERIES + " meetings; this one has " + total + ".");
+        // Carried on from the last meeting, so a series that was moved with "this and following" carries on from where it now is.
+        List<LocalDateTime> next = com.prowosma.backend.service.MeetingRecurrence.range(last.getMeetingDate(), last.getTimezone(), first.getSeriesFrequency(), 1, 1 + count);
+        for (int i = 0; i < count; i++) addOccurrence(last, next.get(i), total + i + 1, total + count, auth.getName());
+        for (Meeting x : all) { x.setSeriesCount(total + count); meetingRepository.save(x); }
+        return meetingRepository.findById(m.getId()).orElse(m);
+    }
+
+    private void addOccurrence(Meeting from, LocalDateTime when, int index, int total, String actor) {
+        Meeting c = copyForSeries(from);
+        c.setMeetingDate(when); c.setSeriesId(from.getSeriesId()); c.setSeriesIndex(index); c.setSeriesCount(total); c.setSeriesFrequency(from.getSeriesFrequency());
+        Meeting saved = meetingService.create(c, actor);
+        meetingNotifier.invite(saved, com.prowosma.backend.service.MeetingNotifier.newlyAdded(List.of(), saved.getAttendees()), actor);
     }
 
     private static Meeting copyForSeries(Meeting s) {

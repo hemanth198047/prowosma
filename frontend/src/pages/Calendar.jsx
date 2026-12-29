@@ -9,7 +9,7 @@ import { getTasks } from "../api/tasks";
 import { getProjects } from "../api/projects";
 import { getGoals } from "../api/goals";
 import { getTeamMembers } from "../api/team";
-import { createMeeting, deleteMeeting, getMeetingsInRange, resendMeetingInvites, updateMeeting } from "../api/meetings";
+import { createMeeting, deleteMeeting, extendMeetingSeries, makeMeetingRepeat, getMeetingsInRange, resendMeetingInvites, updateMeeting } from "../api/meetings";
 import { getUmaDashboard, getUmaGoogleEvents } from "../api/aiMeetingAssistant";
 import { unwrapList } from "../api/client";
 import { apiErrorMessage } from "../utils/apiError";
@@ -311,8 +311,18 @@ export default function Calendar() {
     const start = info.event.start;
     const end = info.event.end || new Date(start.getTime() + (meeting.durationMins || 30) * 60000);
     const patch = { meetingDate: toServerDateTime(start), durationMins: minutesBetween(start, end), timezone: browserZone() };
+    // A meeting of a repeating series: ask whether the later ones move with it.
+    let scope = "THIS";
+    if (meeting.seriesId && meeting.seriesIndex < meeting.seriesCount
+        && await confirm({
+          title: "Move the following meetings too?",
+          message: "This meeting is part of a repeating series. Move this and every later meeting by the same amount, or only this one?",
+          confirmText: "Move this and following",
+          cancelText: "Only this one",
+        })) scope = "FOLLOWING";
     try {
-      const res = await updateMeeting(meeting.id, patch);
+      const res = await updateMeeting(meeting.id, patch, scope);
+      if (scope === "FOLLOWING" && range) loadMeetings(range.start, range.end);
       const saved = res?.data?.id ? res.data : { ...meeting, ...patch };
       setMeetings((list) => list.map((m) => (m.id === meeting.id ? saved : m)));
       toast.show(`Moved “${meeting.title}”`, "success");
@@ -324,15 +334,19 @@ export default function Calendar() {
 
   // ── Save / delete ──────────────────────────────────────────────
   const handleSave = async (input) => {
-    const { repeat, repeatCount, scope, ...payload } = input;
+    const { repeat, repeatCount, repeatUntil, scope, ...payload } = input;
     const existing = editor?.meeting;
     let saved;
     if (existing) {
       const res = await updateMeeting(existing.id, payload, scope);
       saved = res?.data?.id ? res.data : { ...existing, ...payload };
       setMeetings((list) => list.map((m) => (m.id === existing.id ? saved : m)));
+      if (repeat && !existing.seriesId) {
+        const r = await makeMeetingRepeat(existing.id, repeat, repeatCount, repeatUntil);
+        if (r?.data?.id) setMeetings((list) => list.map((m) => (m.id === existing.id ? r.data : m)));
+      }
     } else {
-      const res = await createMeeting(payload, repeat, repeatCount);
+      const res = await createMeeting(payload, repeat, repeatCount, repeatUntil);
       saved = res.data;
       const start = meetingStart(saved);
       const inView = range && start && start >= range.start && start < range.end;
@@ -341,7 +355,7 @@ export default function Calendar() {
     setEditor(null);
     // A series (new, or "this and the following") touches several meetings: read the visible range again.
     if ((repeat || scope === "FOLLOWING") && range) loadMeetings(range.start, range.end);
-    toast.show(existing ? "Meeting updated" : repeat ? `${repeatCount} meetings scheduled` : "Meeting scheduled", "success");
+    toast.show(existing ? (repeat ? "Meeting updated and set to repeat" : "Meeting updated") : repeat ? "Repeating meetings scheduled" : "Meeting scheduled", "success");
     if (!existing) {
       const start = meetingStart(saved);
       if (start && range && (start < range.start || start >= range.end)) api()?.gotoDate(start);
@@ -373,6 +387,23 @@ export default function Calendar() {
       toast.show("Meeting deleted", "success");
     } catch {
       toast.show("Couldn't delete the meeting.", "error");
+    }
+  };
+
+  const handleExtend = async (meeting) => {
+    const ok = await confirm({
+      title: "Add more meetings?",
+      message: `8 more meetings will be added after the last one of “${meeting.title}”, and each will send its invitation email.`,
+      confirmText: "Add 8 meetings",
+    });
+    if (!ok) return;
+    try {
+      await extendMeetingSeries(meeting.id, 8);
+      setEditor(null);
+      if (range) loadMeetings(range.start, range.end);
+      toast.show("8 more meetings added", "success");
+    } catch (e) {
+      toast.show(apiErrorMessage(e, "Couldn't add more meetings."), "error");
     }
   };
 
@@ -561,6 +592,7 @@ export default function Calendar() {
           team={team}
           meetings={meetings}
           onSave={handleSave}
+          onExtend={editor.meeting?.seriesId ? () => handleExtend(editor.meeting) : undefined}
           onDelete={() => handleDelete(editor.meeting)}
           onResend={editor.meeting?.attendees?.length && editor.meeting.status === "SCHEDULED" ? () => handleResend(editor.meeting) : null}
           onClose={() => setEditor(null)}

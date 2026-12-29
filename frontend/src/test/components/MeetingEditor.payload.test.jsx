@@ -69,10 +69,48 @@ describe("Repeating meetings in the calendar form", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0].scope).toBe("FOLLOWING");
   });
-  it("a single meeting has no series controls", () => {
+  it("a single meeting has no 'apply to' choice (only a Repeat choice)", () => {
     const m = { id: "m1", title: "One", meetingDate: "2030-11-30T15:00:00", durationMins: 30, attendees: [] };
     render(<MeetingEditor meeting={m} slot={null} projects={[]} team={[]} meetings={[]} onSave={() => {}} onClose={() => {}} />);
     expect(screen.queryByLabelText("Apply changes to")).toBeNull();
-    expect(screen.queryByLabelText("Repeat")).toBeNull();
+    expect(screen.getByLabelText("Repeat")).toBeInTheDocument();
+  });
+});
+
+describe("Repeat: end date, existing meetings, add more", () => {
+  const slot3 = () => ({ start: new Date("2030-11-30T15:00:00"), end: new Date("2030-11-30T15:45:00") });
+  it("can stop on a date instead of after a number of meetings, and needs the date", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(<MeetingEditor meeting={null} slot={slot3()} projects={[]} team={[]} meetings={[]} onSave={onSave} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Standup" } });
+    fireEvent.change(screen.getByLabelText("Repeat"), { target: { value: "WEEKLY" } });
+    fireEvent.change(screen.getByLabelText("Stop repeating"), { target: { value: "DATE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Pick the date/)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Repeat until"), { target: { value: "2031-03-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const p = onSave.mock.calls[0][0];
+    expect(p.repeat).toBe("WEEKLY"); expect(p.repeatUntil).toBe("2031-03-01"); expect(p.repeatCount).toBeUndefined();
+  });
+  it("an existing single meeting can be made to repeat", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    const m = { id: "m1", title: "Old", meetingDate: "2030-11-30T15:00:00", durationMins: 30, attendees: [] };
+    render(<MeetingEditor meeting={m} slot={null} projects={[]} team={[]} meetings={[]} onSave={onSave} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Repeat"), { target: { value: "MONTHLY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ repeat: "MONTHLY", repeatCount: 8 });
+  });
+  it("offers 'Add more meetings' only on the last meeting of a series", () => {
+    const base = { title: "S", meetingDate: "2030-11-30T15:00:00", durationMins: 30, attendees: [], seriesId: "s", seriesCount: 3, seriesFrequency: "WEEKLY" };
+    const { unmount } = render(<MeetingEditor meeting={{ ...base, id: "a", seriesIndex: 2 }} slot={null} projects={[]} team={[]} meetings={[]} onSave={() => {}} onExtend={() => {}} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Add more meetings" })).toBeNull();
+    unmount();
+    const onExtend = vi.fn();
+    render(<MeetingEditor meeting={{ ...base, id: "b", seriesIndex: 3 }} slot={null} projects={[]} team={[]} meetings={[]} onSave={() => {}} onExtend={onExtend} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add more meetings" }));
+    expect(onExtend).toHaveBeenCalled();
   });
 });

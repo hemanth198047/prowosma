@@ -12,12 +12,33 @@ import java.util.Set;
 public final class MeetingRecurrence {
     public static final Set<String> FREQUENCIES = Set.of("DAILY", "WEEKDAYS", "WEEKLY", "BIWEEKLY", "MONTHLY");
     public static final int MAX_OCCURRENCES = 26;
+    /** The most meetings one series may hold, however it was made (an end date, or "add more" later): two years of weekly meetings. */
+    public static final int MAX_SERIES = 104;
 
     private MeetingRecurrence() {}
 
     public static List<LocalDateTime> occurrences(LocalDateTime startUtc, String timezone, String frequency, int count) {
-        if (!FREQUENCIES.contains(frequency)) throw new IllegalArgumentException("Repeat must be one of " + FREQUENCIES + ".");
         if (count < 2 || count > MAX_OCCURRENCES) throw new IllegalArgumentException("A repeating meeting has 2 to " + MAX_OCCURRENCES + " occurrences.");
+        return generate(startUtc, timezone, frequency, count);
+    }
+
+    /** Every occurrence from the start up to and including the end date (a date in the meeting's own time zone), at least 2, at most {@link #MAX_SERIES}. */
+    public static List<LocalDateTime> occurrencesUntil(LocalDateTime startUtc, String timezone, String frequency, LocalDate until) {
+        ZoneId zone = zone(timezone);
+        List<LocalDateTime> all = generate(startUtc, timezone, frequency, MAX_SERIES + 1), out = new ArrayList<>();
+        for (LocalDateTime d : all) if (!d.atZone(ZoneOffset.UTC).withZoneSameInstant(zone).toLocalDate().isAfter(until)) out.add(d);
+        if (out.size() < 2) throw new IllegalArgumentException("The end date must leave room for at least two meetings.");
+        if (out.size() > MAX_SERIES) throw new IllegalArgumentException("A series can hold at most " + MAX_SERIES + " meetings. Pick an earlier end date.");
+        return out;
+    }
+
+    /** The occurrences with numbers from..to-1 (0-based) of the pattern that starts at {@code startUtc}. */
+    public static List<LocalDateTime> range(LocalDateTime startUtc, String timezone, String frequency, int from, int to) {
+        return generate(startUtc, timezone, frequency, to).subList(from, to);
+    }
+
+    private static List<LocalDateTime> generate(LocalDateTime startUtc, String timezone, String frequency, int count) {
+        if (!FREQUENCIES.contains(frequency)) throw new IllegalArgumentException("Repeat must be one of " + FREQUENCIES + ".");
         ZoneId zone = zone(timezone);
         LocalDateTime first = startUtc.atZone(ZoneOffset.UTC).withZoneSameInstant(zone).toLocalDateTime();
         List<LocalDateTime> out = new ArrayList<>();

@@ -130,4 +130,38 @@ class MeetingSeriesApiTest extends TwoWorkspaceTestBase {
         call(delete(BASE + "/" + head.get("id").asText()), otherOwnerToken(), otherWorkspaceId, null, 404);
         assertThat(meetings.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceId, sid)).hasSize(2);
     }
+
+    @Test void anEndDateMakesTheSeriesRunUpToThatDay() throws Exception {
+        String until = LocalDateTime.now().plusDays(2 + 20).toLocalDate().toString();     // first meeting in 2 days, weekly: 3 meetings fit up to day 22
+        JsonNode head = json(call(post(BASE + "?repeat=WEEKLY&until=" + until), memberToken(), workspaceId, first("Weekly"), 200));
+        List<Meeting> all = meetings.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceId, head.get("seriesId").asText());
+        assertThat(all.size()).isBetween(3, 4);
+        assertThat(all.get(all.size() - 1).getMeetingDate().toLocalDate()).isBeforeOrEqualTo(java.time.LocalDate.parse(until).plusDays(1));
+        call(post(BASE + "?repeat=WEEKLY&until=" + LocalDateTime.now().plusDays(5).toLocalDate()), memberToken(), workspaceId, first("Too short"), 400);   // only one fits
+        call(post(BASE + "?repeat=DAILY&until=" + LocalDateTime.now().plusDays(400).toLocalDate()), memberToken(), workspaceId, first("Too long"), 400);   // more than 104
+        call(post(BASE + "?repeat=WEEKLY&until=banana"), memberToken(), workspaceId, first("Bad date"), 400);
+    }
+
+    @Test void aMeetingMadeEarlierCanBeTurnedIntoASeries_onlyByItsOwnerAndOnlyOnce() throws Exception {
+        JsonNode one = create(memberToken(), workspaceId, first("Old one-off"));
+        assertThat(one.has("seriesId") && !one.get("seriesId").isNull()).isFalse();
+        call(post(BASE + "/" + one.get("id").asText() + "/repeat?repeat=WEEKLY&count=3"), otherOwnerToken(), otherWorkspaceId, null, 404);
+        JsonNode head = json(call(post(BASE + "/" + one.get("id").asText() + "/repeat?repeat=WEEKLY&count=3"), memberToken(), workspaceId, null, 200));
+        assertThat(head.get("id").asText()).isEqualTo(one.get("id").asText());
+        assertThat(meetings.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceId, head.get("seriesId").asText())).hasSize(3);
+        call(post(BASE + "/" + one.get("id").asText() + "/repeat?repeat=WEEKLY&count=3"), memberToken(), workspaceId, null, 409);
+    }
+
+    @Test void aSeriesCanBeCarriedOnWithMoreMeetings_uptoTheLimit() throws Exception {
+        JsonNode head = json(call(post(BASE + "?repeat=WEEKLY&count=3"), memberToken(), workspaceId, first("Standup"), 200));
+        String sid = head.get("seriesId").asText();
+        Meeting last = meetings.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceId, sid).get(2);
+        call(post(BASE + "/" + last.getId() + "/extend?count=2"), otherOwnerToken(), otherWorkspaceId, null, 404);
+        call(post(BASE + "/" + last.getId() + "/extend?count=2"), memberToken(), workspaceId, null, 200);
+        List<Meeting> all = meetings.findByWorkspaceIdAndSeriesIdOrderBySeriesIndexAsc(workspaceId, sid);
+        assertThat(all).hasSize(5);
+        assertThat(all).allSatisfy(m -> assertThat(m.getSeriesCount()).isEqualTo(5));
+        assertThat(java.time.Duration.between(all.get(2).getMeetingDate(), all.get(3).getMeetingDate()).toDays()).isEqualTo(7);
+        call(post(BASE + "/" + last.getId() + "/extend?count=100"), memberToken(), workspaceId, null, 400);
+    }
 }

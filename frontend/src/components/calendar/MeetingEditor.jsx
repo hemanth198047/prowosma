@@ -47,6 +47,8 @@ function initialForm(meeting, slot) {
     agenda: meeting?.agenda || "",
     repeat: "",
     repeatCount: 8,
+    repeatEnd: "COUNT",
+    repeatUntil: "",
     scope: "THIS",
   };
 }
@@ -67,7 +69,7 @@ function TimeSelect({ id, value, onChange, label }) {
  * Outlook-style "New event / Edit event" form.
  * Esc = close (asks first if there are unsaved changes), Ctrl/⌘+Enter or Ctrl/⌘+S = save.
  */
-export default function MeetingEditor({ meeting, slot, projects, team, meetings, onSave, onDelete, onClose, onOpenFull, onResend }) {
+export default function MeetingEditor({ meeting, slot, projects, team, meetings, onSave, onDelete, onClose, onOpenFull, onResend, onExtend }) {
   const confirm = useConfirm();
   const [form, setForm] = useState(() => initialForm(meeting, slot));
   const [saving, setSaving] = useState(false);
@@ -209,6 +211,7 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
     setError("");
     if (!form.title.trim()) { setError("Add a title."); titleRef.current?.focus(); return; }
     if (!rangeOk) { setError("The meeting must end after it starts."); return; }
+    if (form.repeat && form.repeatEnd === "DATE" && !form.repeatUntil) { setError("Pick the date the repeating meetings should stop."); return; }
     const attendees = [...form.attendees, ...parseAttendees(form.attendeeDraft)];
     setSaving(true);
     try {
@@ -223,7 +226,9 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
         projectId: form.projectId || null,
         agenda: form.agenda,
         // Not part of the meeting itself: the calendar page turns these into the request's repeat / scope.
-        ...(!meeting && form.repeat ? { repeat: form.repeat, repeatCount: Math.min(26, Math.max(2, Number(form.repeatCount) || 2)) } : {}),
+        ...(!meeting?.seriesId && form.repeat
+          ? { repeat: form.repeat, ...(form.repeatEnd === "DATE" ? { repeatUntil: form.repeatUntil } : { repeatCount: Math.min(26, Math.max(2, Number(form.repeatCount) || 2)) }) }
+          : {}),
         ...(meeting?.seriesId ? { scope: form.scope } : {}),
       });
     } catch (e) {
@@ -400,7 +405,7 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
             </div>
           </div>
 
-          {!meeting && (
+          {!meeting?.seriesId && (
             <div className="cal-ed-row">
               <Repeat size={16} className="cal-ed-icon" aria-hidden="true" />
               <div className="cal-ed-field cal-ed-when">
@@ -409,12 +414,18 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
                 </select>
                 {form.repeat && (
                   <>
-                    <span className="cal-ed-to">for</span>
-                    <input
-                      type="number" min={2} max={26} aria-label="Number of meetings" className="cal-ed-time" style={{ width: 70 }}
-                      value={form.repeatCount} onChange={(e) => set("repeatCount", e.target.value)}
-                    />
-                    <span className="cal-ed-to">meetings</span>
+                    <select aria-label="Stop repeating" value={form.repeatEnd} onChange={(e) => set("repeatEnd", e.target.value)}>
+                      <option value="COUNT">after a number of meetings</option>
+                      <option value="DATE">on a date</option>
+                    </select>
+                    {form.repeatEnd === "DATE" ? (
+                      <DateInput type="date" aria-label="Repeat until" value={form.repeatUntil} onChange={(e) => set("repeatUntil", e.target.value)} />
+                    ) : (
+                      <input
+                        type="number" min={2} max={26} aria-label="Number of meetings" className="cal-ed-time" style={{ width: 70 }}
+                        value={form.repeatCount} onChange={(e) => set("repeatCount", e.target.value)}
+                      />
+                    )}
                   </>
                 )}
               </div>
@@ -431,6 +442,9 @@ export default function MeetingEditor({ meeting, slot, projects, team, meetings,
                   <option value="THIS">Change only this meeting</option>
                   <option value="FOLLOWING">Change this and the following meetings</option>
                 </select>
+                {onExtend && meeting.seriesIndex === meeting.seriesCount && (
+                  <button type="button" className="btn cal-btn-ghost" onClick={onExtend} disabled={saving}>Add more meetings</button>
+                )}
               </div>
             </div>
           )}

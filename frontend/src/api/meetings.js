@@ -17,8 +17,13 @@ export const getAvailability = (emails, from, to, excludeId) =>
   });
 export const getMeeting       = (id)    => client.get(`/meetings/${id}`);
 // repeat: DAILY | WEEKDAYS | WEEKLY | BIWEEKLY | MONTHLY with count 2–26 makes a series; the first meeting comes back.
-export const createMeeting    = (data, repeat, count) =>
-  client.post("/meetings", data, repeat ? { params: { repeat, count } } : undefined);
+// until: yyyy-mm-dd instead of a count (at most 104 meetings in a series).
+export const createMeeting    = (data, repeat, count, until) =>
+  client.post("/meetings", data, repeat ? { params: until ? { repeat, until } : { repeat, count } } : undefined);
+// Turn a meeting that already exists into the first of a series / add more meetings after the last one of a series.
+export const makeMeetingRepeat = (id, repeat, count, until) =>
+  client.post(`/meetings/${id}/repeat`, null, { params: until ? { repeat, until } : { repeat, count } });
+export const extendMeetingSeries = (id, count) => client.post(`/meetings/${id}/extend`, null, { params: { count } });
 // scope "FOLLOWING" applies the change (or the delete) to this meeting and the later ones of its series.
 export const updateMeeting    = (id, data, scope) =>
   client.put(`/meetings/${id}`, data, scope === "FOLLOWING" ? { params: { scope } } : undefined);
