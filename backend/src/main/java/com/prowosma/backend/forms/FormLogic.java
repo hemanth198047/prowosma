@@ -98,4 +98,35 @@ final class FormLogic {
     }
 
     static OpsException bad(String code, String msg) { return OpsException.invalid(code, msg); }
+
+    /** Longest custom pattern a form builder may write. */
+    public static final int PATTERN_MAX = 100;
+    private static final int PATTERN_STEPS = 200_000;
+
+    /** A string that gives up (throws) after too many character reads, so a badly written pattern cannot hang the server. */
+    private static final class Budgeted implements CharSequence {
+        private final CharSequence s; private int steps;
+        Budgeted(CharSequence s) { this.s = s; }
+        public int length() { return s.length(); }
+        public char charAt(int i) { if (++steps > PATTERN_STEPS) throw new IllegalStateException("pattern too slow"); return s.charAt(i); }
+        public CharSequence subSequence(int a, int b) { return new Budgeted(s.subSequence(a, b)); }
+        @Override public String toString() { return s.toString(); }
+    }
+
+    /** True if the whole text matches the pattern. Throws IllegalStateException if the pattern takes too long on this text. */
+    public static boolean fullMatch(java.util.regex.Pattern p, String text) { return p.matcher(new Budgeted(text)).matches(); }
+
+    /**
+     * Checks a pattern a form builder wrote: short, valid, and fast on hard inputs (long runs of one character, near-matches). Anything that backtracks badly is refused when the form is saved.
+     * Returns the compiled pattern.
+     */
+    public static java.util.regex.Pattern customPattern(String raw) {
+        if (raw.length() > PATTERN_MAX) throw bad("INVALID_PATTERN", "A pattern can be at most " + PATTERN_MAX + " characters.");
+        java.util.regex.Pattern p;
+        try { p = java.util.regex.Pattern.compile(raw); } catch (java.util.regex.PatternSyntaxException e) { throw bad("INVALID_PATTERN", "That pattern can't be read: " + e.getDescription() + "."); }
+        for (String probe : new String[]{"a".repeat(300) + "!", "1".repeat(300) + "x", "ab".repeat(150) + "!", " ".repeat(300) + "-", "a@".repeat(150) + "!"}) {
+            try { fullMatch(p, probe); } catch (IllegalStateException e) { throw bad("PATTERN_TOO_SLOW", "That pattern is too slow on long input. Make it simpler (avoid repeating a repeated group)."); }
+        }
+        return p;
+    }
 }

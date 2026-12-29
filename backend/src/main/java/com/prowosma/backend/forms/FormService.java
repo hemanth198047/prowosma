@@ -92,6 +92,12 @@ public class FormService {
                     if (rf.get("min") != null && !str(rf.get("min")).isEmpty()) v.append("min", str(num(rf.get("min"), "Minimum", 4, true, true)));
                     if (rf.get("max") != null && !str(rf.get("max")).isEmpty()) v.append("max", str(num(rf.get("max"), "Maximum", 4, true, true)));
                     if (!str(rf.get("preset")).isEmpty()) { String pr = str(rf.get("preset")).toUpperCase(Locale.ROOT); if (!PRESETS.containsKey(pr)) throw FormLogic.bad("INVALID_PRESET", "Format must be PHONE, ALPHANUM or POSTCODE."); v.append("preset", pr); }
+                    if (!str(rf.get("pattern")).isEmpty()) {
+                        if (!type.equals("TEXT")) throw FormLogic.bad("INVALID_PATTERN", "A pattern can only be set on a short text field.");
+                        if (v.containsKey("preset")) throw FormLogic.bad("INVALID_PATTERN", "Choose either a format or a pattern, not both.");
+                        String pat = str(rf.get("pattern")); FormLogic.customPattern(pat); v.append("pattern", pat);
+                        String hint = str(rf.get("patternHint")); if (hint.length() > 120) throw FormLogic.bad("INVALID_PATTERN", "The hint can be at most 120 characters."); if (!hint.isEmpty()) v.append("patternHint", hint);
+                    }
                     if (!v.isEmpty()) f.append("validate", v);
                     if (type.equals("CALC")) { String ex = text(rf, "formula", 200, true); if (FormLogic.calc(ex.replaceAll("\\{[A-Za-z][A-Za-z0-9_]*}", "1"), Map.of()) == null && !ex.contains("/")) throw FormLogic.bad("INVALID_FORMULA", "That formula can't be read."); f.append("formula", ex); }
                     if (rf.get("visibleIf") instanceof Map<?, ?> vm) f.append("visibleIf", cond(vm, ids));
@@ -295,6 +301,10 @@ public class FormService {
             case "TEXT", "LONGTEXT" -> {
                 String s = str(a); int max = type.equals("TEXT") ? 300 : 5000; if (s.length() > max) throw OpsException.invalid("TOO_LONG", f.getString("label") + " is too long.").with("field", id);
                 if (v != null && v.getString("preset") != null && !PRESETS.get(v.getString("preset")).matcher(s).matches()) throw OpsException.invalid("BAD_FORMAT", f.getString("label") + " isn't in the expected format.").with("field", id);
+                if (v != null && v.getString("pattern") != null) {
+                    boolean ok; try { ok = FormLogic.fullMatch(java.util.regex.Pattern.compile(v.getString("pattern")), s); } catch (IllegalStateException e) { ok = false; }
+                    if (!ok) throw OpsException.invalid("BAD_FORMAT", f.getString("label") + (v.getString("patternHint") != null ? ": " + v.getString("patternHint") : " isn't in the expected format.")).with("field", id);
+                }
                 return s;
             }
             case "EMAIL" -> { String s = str(a).toLowerCase(Locale.ROOT); if (!EMAIL.matcher(s).matches() || s.length() > 254) throw OpsException.invalid("BAD_EMAIL", "Enter a valid email for " + f.getString("label") + ".").with("field", id); return s; }

@@ -119,4 +119,25 @@ class FormsApiTest extends TwoWorkspaceTestBase {
         assertThat(st(call(get(F + "/" + aid + "/responses"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
         assertThat(json(call(get(F), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
     }
+
+    String patternField(String pattern, String extra) { return "[{\"title\":\"P\",\"fields\":[{\"id\":\"code\",\"type\":\"TEXT\",\"label\":\"Code\",\"pattern\":\"" + pattern + "\"" + extra + "}]}]"; }
+
+    @Test void aFieldCanHaveACustomPattern_thatIsCheckedOnSave_andEnforcedOnSubmit() throws Exception {
+        String id = make("", patternField("[A-Z]{2}-\\\\d{4}", ",\"patternHint\":\"Two capital letters, a dash and four digits, like AB-1234\""));
+        String key = publish(id);
+        assertThat(st(pub(key, "{\"code\":\"AB-1234\"}"))).isEqualTo(200);
+        MvcResult bad = pub(key, "{\"code\":\"ab-12\"}");
+        assertThat(st(bad)).isEqualTo(400);
+        assertThat(code(bad)).isEqualTo("BAD_FORMAT");
+        assertThat(raw(bad)).contains("like AB-1234");
+        assertThat(st(pub(key, "{\"code\":\"XAB-1234\"}"))).as("the whole answer must match, not part of it").isEqualTo(400);
+    }
+
+    @Test void badOrSlowPatternsAreRefusedWhenTheFormIsSaved() throws Exception {
+        assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":" + patternField("[a-", "") + "}"))).isEqualTo("INVALID_PATTERN");
+        assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":" + patternField("x".repeat(101), "") + "}"))).isEqualTo("INVALID_PATTERN");
+        assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":" + patternField("(.*a){12}", "") + "}"))).as("catastrophic backtracking").isEqualTo("PATTERN_TOO_SLOW");
+        assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":" + patternField("[A-Z]+", ",\"preset\":\"PHONE\"") + "}"))).as("a format and a pattern together").isEqualTo("INVALID_PATTERN");
+        assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":[{\"fields\":[{\"id\":\"n\",\"type\":\"NUMBER\",\"label\":\"N\",\"pattern\":\"\\\\d+\"}]}]}"))).as("text fields only").isEqualTo("INVALID_PATTERN");
+    }
 }
