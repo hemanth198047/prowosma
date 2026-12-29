@@ -151,19 +151,20 @@ public class CrmMarketingPlus {
 
     private record Member(String id, String name, String email, boolean consent, boolean unsubscribed) {}
 
-    private List<Member> members(CrmContext.Ctx ctx, CrmMktList l, boolean[] partial) {
+    private List<Member> members(CrmContext.Ctx ctx, CrmMktList l, boolean[] partial) { return members(ctx, l, partial, 5000); }
+    private List<Member> members(CrmContext.Ctx ctx, CrmMktList l, boolean[] partial, int limit) {
         List<Member> out = new ArrayList<>();
         if ("CONTACT".equals(l.getKind())) {
             List<Criteria> parts = new ArrayList<>();
             if ("STATIC".equals(l.getMode())) parts.add(Criteria.where("_id").in(l.getMemberIds()));
             else l.getCriteria().forEach((k, v) -> parts.add("tag".equals(k) ? Criteria.where("tags").is(v) : Criteria.where(k).is(v)));
-            var scan = store.scan(CrmContact.class, ctx, CrmObject.CONTACT, CrmStore.and(parts.toArray(Criteria[]::new)), 5000); partial[0] = scan.partial();
+            var scan = store.scan(CrmContact.class, ctx, CrmObject.CONTACT, CrmStore.and(parts.toArray(Criteria[]::new)), limit); partial[0] = scan.partial();
             for (CrmContact c : scan.items()) out.add(new Member(c.getId(), ((s(c.getFirstName()) + " " + s(c.getLastName())).trim()), c.getEmails().isEmpty() ? null : c.getEmails().get(0), c.isMarketingConsent(), c.isUnsubscribed()));
         } else {
             List<Criteria> parts = new ArrayList<>();
             if ("STATIC".equals(l.getMode())) parts.add(Criteria.where("_id").in(l.getMemberIds()));
             else l.getCriteria().forEach((k, v) -> parts.add("tag".equals(k) ? Criteria.where("tags").is(v) : Criteria.where(k).is(v)));
-            var scan = store.scan(CrmLead.class, ctx, CrmObject.LEAD, CrmStore.and(parts.toArray(Criteria[]::new)), 5000); partial[0] = scan.partial();
+            var scan = store.scan(CrmLead.class, ctx, CrmObject.LEAD, CrmStore.and(parts.toArray(Criteria[]::new)), limit); partial[0] = scan.partial();
             for (CrmLead c : scan.items()) out.add(new Member(c.getId(), s(c.getDisplayName()), c.getEmail(), c.isMarketingConsent(), false));
         }
         return out;
@@ -206,12 +207,16 @@ public class CrmMarketingPlus {
     }
 
     /** CSV for a sending provider, only people who may be mailed. Each row carries that person's unsubscribe path. */
+    static final int EXPORT_LIMIT = 100_000;
     public String exportCsv(CrmContext.Ctx ctx, String id) {
         CrmMktList l = loadList(ctx, id);
         ctx.require("CONTACT".equals(l.getKind()) ? CrmObject.CONTACT : CrmObject.LEAD, CrmAction.EXPORT);
         boolean[] partial = {false};
         StringBuilder sb = new StringBuilder("name,email,unsubscribe_path\n");
-        for (Member m : members(ctx, l, partial)) {
+        List<Member> everyone = members(ctx, l, partial, EXPORT_LIMIT);
+        // a list longer than the limit is refused, never exported part-way without saying so
+        if (partial[0]) throw CrmException.conflict("EXPORT_TOO_LARGE", "This list has more than " + EXPORT_LIMIT + " people, so it can't be exported in one file. Narrow the list (for example by tag) and export the parts.");
+        for (Member m : everyone) {
             if (m.email() == null || !m.consent() || m.unsubscribed() || suppressed(ctx.org(), m.email())) continue;
             sb.append(csv(m.name())).append(',').append(csv(m.email())).append(',').append(csv("/unsubscribe/" + unsubToken(ctx.org(), m.email()))).append('\n');
         }

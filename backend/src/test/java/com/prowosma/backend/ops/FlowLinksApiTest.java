@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** FLW-010: steps of a business process proven by records in the recruitment, payroll, performance, service desk and quote/contract modules. */
 class FlowLinksApiTest extends OpsApiTestBase {
     static final String F = "/api/flows";
-    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims", "prc_receipts", "prc_payments"};
+    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims", "prc_receipts", "prc_payments", "cm_orders", "fs_deliveries"};
 
     @BeforeEach void clean() {
         for (var n : mongoTemplate.getDb().listCollectionNames()) if (n.startsWith("fl_")) mongoTemplate.remove(new Query(), n);
@@ -161,6 +161,32 @@ class FlowLinksApiTest extends OpsApiTestBase {
         assertThat(names(r3.get("ticked"))).isEqualTo("Reimbursement|");
         assertThat(r3.get("reason").asText()).contains("not been posted");
         assertThat(owner(get(F + "/records?kind=expense_claim"), null, 200).toString()).contains("EXP-00001");
+    }
+
+    @Test void anOrderProcessFollowsTheShopOrderItsDeliveryAndItsPayment() throws Exception {
+        org.bson.Document o = new org.bson.Document("organizationId", workspaceId).append("number", "ORD-1").append("status", "PLACED").append("paymentStatus", "UNPAID");
+        mongoTemplate.getCollection("cm_orders").insertOne(o);
+        String oid = o.get("_id").toString();
+        org.bson.Document other = new org.bson.Document("organizationId", otherWorkspaceId).append("number", "ORD-9").append("status", "PLACED");
+        mongoTemplate.getCollection("cm_orders").insertOne(other);
+        String id = start("ORDER_TO_DELIVERY", "ORD-1").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("salesOrderId", other.get("_id").toString()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        member(put(F + "/instances/" + id + "/refs"), refsJson("salesOrderId", oid), 403);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("salesOrderId", oid), 200);
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Customer order|");
+        for (int i = 1; i <= 4; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);   // stock, reservation, picking, packing by hand
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("not fulfilled");
+        var up = new org.springframework.data.mongodb.core.query.Update();
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(o.get("_id"))), up.set("status", "FULFILLED").set("trackingNumber", "TRK1"), "cm_orders");
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Shipment|");
+        owner(post(F + "/instances/" + id + "/steps/6"), "{}", 200);   // invoice by hand
+        mongoTemplate.getCollection("fs_deliveries").insertOne(new org.bson.Document("organizationId", workspaceId).append("reference", "ORD-1").append("number", "DL-1").append("status", "OUT_FOR_DELIVERY"));
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("marked delivered");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("reference").is("ORD-1")), new org.springframework.data.mongodb.core.query.Update().set("status", "DELIVERED").set("receivedBy", "Sam"), "fs_deliveries");
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Delivery confirmation|");
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("unpaid");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(o.get("_id"))), new org.springframework.data.mongodb.core.query.Update().set("paymentStatus", "PAID"), "cm_orders");
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Payment|");
     }
 
     @Test void whatWasLinkedAndProvedIsHiddenFromSomeoneWithoutAccessToThatModule() throws Exception {

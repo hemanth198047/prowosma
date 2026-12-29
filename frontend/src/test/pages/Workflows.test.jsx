@@ -63,5 +63,6 @@ describe("Business workflows: linked records", () => {
     await waitFor(() => expect(api.flSetRefs).toHaveBeenCalledWith("p1", expect.objectContaining({ purchaseOrderId: "po1" })));
     expect(api.flRecords).toHaveBeenCalledWith("purchase_order");
     expect(api.flRecords).toHaveBeenCalledWith("expense_claim");
+    expect(api.flRecords).toHaveBeenCalledWith("sales_order");
   });
 });

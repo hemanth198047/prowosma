@@ -23,7 +23,7 @@ import java.util.*;
 public class FlowLinks {
     public enum Kind { REQUISITION("requisitionId", "rec_requisitions", "HR"), APPLICATION("applicationId", "rec_applications", "HR"), EMPLOYEE("employeeId", "hr_employees", "HR"),
         TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT"),
-        PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense");
+        PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense"), SALES_ORDER("salesOrderId", "cm_orders", "OPS:commerce");
         final String key, collection, module; public String key() { return key; }
         Kind(String key, String collection, String module) { this.key = key; this.collection = collection; this.module = module; }
     }
@@ -87,6 +87,7 @@ public class FlowLinks {
                 case APPLICATION: { Document cand = one(org, "rec_candidates", Criteria.where("_id").is(d.get("candidateId"))); Document job = one(org, "rec_jobs", Criteria.where("_id").is(d.get("jobId")));
                     label = (cand == null ? "Candidate" : ((cand.getString("firstName") == null ? "" : cand.getString("firstName")) + " " + (cand.getString("lastName") == null ? "" : cand.getString("lastName"))).trim()) + " for " + (job == null ? "a job" : job.getString("title")) + " (" + low(d.getString("stage")) + ")"; break; }
                 case PURCHASE_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ")"; break;
+                case SALES_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ", " + low(d.getString("paymentStatus")) + ")"; break;
                 case EXPENSE_CLAIM: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title")) + " (" + low(d.getString("status")) + ")"; break;
                 case TICKET: label = d.getString("number") + " " + d.getString("subject"); break;
                 default: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title"));
@@ -109,6 +110,7 @@ public class FlowLinks {
             case "LEAD_TO_CASH|Contract": return Kind.CONTRACT;
             case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return Kind.PURCHASE_ORDER;
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": case "EXPENSE_TO_REIMBURSEMENT|Accounting": return Kind.EXPENSE_CLAIM;
+            case "ORDER_TO_DELIVERY|Customer order": case "ORDER_TO_DELIVERY|Shipment": case "ORDER_TO_DELIVERY|Delivery confirmation": case "ORDER_TO_DELIVERY|Payment": return Kind.SALES_ORDER;
             default: return null;
         }
     }
@@ -125,6 +127,8 @@ public class FlowLinks {
             case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return "/procurement";
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "/expenses";
             case "EXPENSE_TO_REIMBURSEMENT|Accounting": return "/accounting";
+            case "ORDER_TO_DELIVERY|Customer order": case "ORDER_TO_DELIVERY|Payment": return "/commerce";
+            case "ORDER_TO_DELIVERY|Shipment": case "ORDER_TO_DELIVERY|Delivery confirmation": return "/fieldservice";
             default: return "";
         }
     }
@@ -167,6 +171,10 @@ public class FlowLinks {
             case "PROCURE_TO_PAY|Goods receipt": return "RECEIVED".equals(s) ? found("Order " + d.getString("number") + " is fully received", id) : notYet("Order " + d.getString("number") + " is " + low(s) + (("PARTIALLY_RECEIVED".equals(s)) ? ": only part of it has been received" : ""), id);
             case "PROCURE_TO_PAY|Supplier bill": { Document r = one(org, "prc_receipts", Criteria.where("orderId").is(id).and("billId").ne(null)); return r == null ? notYet("No supplier bill is recorded against a receipt of order " + d.getString("number"), id) : found("Supplier bill recorded against a receipt of order " + d.getString("number"), id); }
             case "PROCURE_TO_PAY|Payment authorization": { Document p = one(org, "prc_payments", Criteria.where("orderId").is(id)); return p == null ? notYet("No payment has been recorded for order " + d.getString("number"), id) : found("Payment " + p.getString("amount") + " recorded by " + p.getString("by") + (Boolean.TRUE.equals(p.getBoolean("overridden")) ? " with a manager override" : "") + "; recorded in the books only, no money is sent from here", id); }
+            case "ORDER_TO_DELIVERY|Customer order": return Set.of("CANCELLED", "REFUNDED").contains(s) ? notYet("Order " + d.getString("number") + " is " + low(s), id) : found("Order " + d.getString("number") + " is " + low(s), id);
+            case "ORDER_TO_DELIVERY|Shipment": return "FULFILLED".equals(s) ? found("Order " + d.getString("number") + " fulfilled" + (blank(d.getString("trackingNumber")) ? "" : ", tracking " + d.getString("trackingNumber")), id) : notYet("Order " + d.getString("number") + " is " + low(s) + ", not fulfilled", id);
+            case "ORDER_TO_DELIVERY|Delivery confirmation": { Document dl = one(org, "fs_deliveries", Criteria.where("reference").is(d.getString("number")).and("status").is("DELIVERED")); return dl == null ? notYet("No delivery for order " + d.getString("number") + " is marked delivered", id) : found("Delivery " + dl.getString("number") + " delivered, received by " + dl.getString("receivedBy"), id); }
+            case "ORDER_TO_DELIVERY|Payment": return "PAID".equals(d.getString("paymentStatus")) ? found("Order " + d.getString("number") + " is paid in full", id) : notYet("Order " + d.getString("number") + " payment is " + low(d.getString("paymentStatus")), id);
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": { boolean any = false; if (d.get("lines") instanceof List<?> ls) for (Object o : ls) if (o instanceof Document l && !blank(l.getString("receiptRef"))) any = true; return any ? found("At least one line of claim " + d.getString("number") + " has a receipt reference", id) : notYet("No line of claim " + d.getString("number") + " has a receipt reference", id); }
             case "EXPENSE_TO_REIMBURSEMENT|Expense claim": return Set.of("DRAFT", "CANCELLED").contains(s) ? notYet("Claim " + d.getString("number") + " is " + low(s) + ", not submitted", id) : found("Claim " + d.getString("number") + " is " + low(s), id);
             case "EXPENSE_TO_REIMBURSEMENT|Approval": return Set.of("APPROVED", "PAID").contains(s) ? found("Claim " + d.getString("number") + " is approved", id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not fully approved", id);

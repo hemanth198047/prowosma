@@ -441,3 +441,9 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - FLW-010: PROCURE_TO_PAY Supplier bill (prc_receipts.billId) and Payment authorization (prc_payments for the order) proven from the linked purchase order. FlowLinksApiTest 9/9.
 - Tests (in-memory Mongo): backend ops.* + assets.* + expense.* 190 passed, 0 failed. No frontend change.
 - Still open: attendance and marketing-list exports (in-memory), other cross-module proofs (order-to-delivery, manufacturing, goal-to-result, meeting-to-execution), caching/job review/indexing/partitioning/tracing.
+
+## Checkpoint — Batch 8, 2026-12-29
+- PERF-010: marketing-list export no longer silently cut at 5,000 (limit 100,000, then EXPORT_TOO_LARGE refusal, CrmMarketingPlus.EXPORT_LIMIT). CrmMarketingExportTest 1/1. Attendance export unchanged (no cut-off; still in memory).
+- FLW-010: ORDER_TO_DELIVERY proofs from a linked shop order (Customer order, Shipment, Delivery confirmation, Payment); Kind SALES_ORDER; picker on Workflows page. FlowLinksApiTest 10/10.
+- Tests (in-memory Mongo): crm.* + attendance.* BUILD SUCCESSFUL; frontend 213 files / 2,222 tests; vite build OK.
+- Still open: attendance in-memory build, further proofs (manufacturing, goal-to-result, meeting-to-execution, remaining hand steps), caching/job review/indexing/partitioning/tracing.
