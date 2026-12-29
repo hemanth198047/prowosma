@@ -408,3 +408,8 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - DB: new collections rec_costs, rec_career_sites, crm_sla_tiers; hr_reviews.goalIds; versions[].text on files.
 - Tests (in-memory Mongo): RecCareersApiTest 3, HrPerformanceApiTest 4, CrmSlaTiersTest 3, FilesApiTest 5; hr.* + crm.* + files.* BUILD SUCCESSFUL; frontend full run 212 files passed (after fixing one lint-style test), vite build OK.
 - Next: Batch 4 (FRM-010, BRD-010, DEV-010, LCD-010).
+
+## Checkpoint 2026-12-29 (Batch 4: builders)
+- Coded: FRM-010 custom pattern validation (FormLogic.customPattern/fullMatch, FormService, FormsPage.jsx fields). Not built: BRD-010, DEV-010, LCD-010 (large or external; see inventory notes). Auto-conversion of public form submissions deliberately not built: needs a decision.
+- Tests: FormsApiTest 5, forms.* + LowCodeApiTest pass; frontend 2,220/2,221 in the full run, the one failure (RecordMeetingPanel, KI-099 flaky) passes alone; vite build OK.
+- Next: Batch 5 (AI-010, FLW-010, CMD-010, PERF-010).

@@ -1944,11 +1944,11 @@
       "name": "Form builder with logic, calculations, quizzes, public forms by random key, save-and-resume, routing, approval, conversion to task/lead/ticket, analytics, templates",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "FormsApiTest (3): validation, logic, calculations, quiz scores, response limit, approval, routing, export, public key, isolation; pass; embedded in-memory database, no browser run",
+      "evidence": "FormsApiTest (3): validation, logic, calculations, quiz scores, response limit, approval, routing, export, public key, isolation; pass; embedded in-memory database, no browser run; FormsApiTest 5 (incl. 2 pattern tests) passed 2026-12-29 (in-memory Mongo)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No public file upload, no auto-conversion on submit, structured builder not drag-and-drop, no e-mailed confirmations, typed-name signature only, no custom regex"
+      "limitations": "No public file upload, no auto-conversion on submit, structured builder not drag-and-drop, no e-mailed confirmations, typed-name signature only, no custom regex Added 2026-12-29: a short-text question can carry a custom pattern (up to 100 characters; checked when the form is saved against long hard inputs and refused if it is invalid or too slow; each answer must match in full, within a step budget) with a hint shown on a mismatch; cannot be combined with a built-in format. The builder screen field is covered only by the page smoke test. Still missing: automatic conversion on submit (deliberately not built: a public, unauthenticated submission would create leads, tickets or tasks with no person approving; needs a decision), public file upload, e-mailed confirmations, drag-and-drop builder."
     },
     {
       "id": "BRD-010",
@@ -1962,7 +1962,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Polling not live cursors, image elements are placeholders Added 2026-12-25: PNG export and a \"tidy as tree\" layout from a selected box (boardTools.test.js, 6 pass in jsdom; not viewed on a display, and the PNG draw path is only tested with stand-ins for Image and canvas)."
+      "limitations": "Polling not live cursors, image elements are placeholders Added 2026-12-25: PNG export and a \"tidy as tree\" layout from a selected box (boardTools.test.js, 6 pass in jsdom; not viewed on a display, and the PNG draw path is only tested with stand-ins for Image and canvas). Reviewed 2026-12-29 for Batch 4: nothing built here. What is left is mostly large or needs an outside system or a decision (BRD: live cursors and real images; DEV: Git host, CI and browser-runner connections; LCD: drag-and-drop layout and formulas that read other objects)."
     },
     {
       "id": "COM-010",
@@ -2032,7 +2032,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no screenshot upload in the screen. A Roadmap tab (sprints and release target dates on a timeline; undated items listed apart; epics not drawn because they have no dates) was added 2026-12-25 with 3 unit tests; never viewed on a display."
+      "limitations": "No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no screenshot upload in the screen. A Roadmap tab (sprints and release target dates on a timeline; undated items listed apart; epics not drawn because they have no dates) was added 2026-12-25 with 3 unit tests; never viewed on a display. Reviewed 2026-12-29 for Batch 4: nothing built here. What is left is mostly large or needs an outside system or a decision (BRD: live cursors and real images; DEV: Git host, CI and browser-runner connections; LCD: drag-and-drop layout and formulas that read other objects)."
     },
     {
       "id": "SUB-010",
@@ -2060,7 +2060,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No drag-and-drop layout; roles limited to managers and members plus own-records; formulas cannot read other objects; views and dashboards computed in memory (5000 records); notifications in-app only"
+      "limitations": "No drag-and-drop layout; roles limited to managers and members plus own-records; formulas cannot read other objects; views and dashboards computed in memory (5000 records); notifications in-app only Reviewed 2026-12-29 for Batch 4: nothing built here. What is left is mostly large or needs an outside system or a decision (BRD: live cursors and real images; DEV: Git host, CI and browser-runner connections; LCD: drag-and-drop layout and formulas that read other objects)."
     },
     {
       "id": "SEC-010",
