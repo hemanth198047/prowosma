@@ -173,15 +173,22 @@ public class WorkSessionService {
         return out;
     }
 
-    /** Every session in a range, for the CSV export: managers of a project see all of its sessions; everyone sees their own. */
-    public List<WorkSession> export(String org, String rawEmail, String projectId, Instant from, Instant to) {
+    /** Every session in a range, for the CSV export: managers of a project see all of its sessions; everyone sees their own.
+     *  Read 1,000 at a time and handed on one by one, so a large range is never held in memory whole. */
+    public void exportEach(String org, String rawEmail, String projectId, Instant from, Instant to, java.util.function.Consumer<WorkSession> out) {
         Criteria c = Criteria.where("organizationId").is(org).and("startedAt").gte(from).lt(to);
         if (projectId != null && !projectId.isBlank()) c = c.and("projectId").is(visibleProject(org, projectId).getId());
-        List<WorkSession> list = mongo.find(new Query(c).with(Sort.by("startedAt")).limit(20000), WorkSession.class);
         String me = low(rawEmail);
         Map<String, Boolean> manages = new HashMap<>();
-        return list.stream().filter(s -> me.equals(s.getEmail()) || manages.computeIfAbsent(s.getProjectId(),
-                id -> projects.findById(id).map(p -> seesEveryone(p, me)).orElse(false))).toList();
+        final int page = 1000;
+        for (int skip = 0; ; skip += page) {
+            List<WorkSession> list = mongo.find(new Query(c).with(Sort.by("startedAt", "_id")).skip(skip).limit(page), WorkSession.class);
+            for (WorkSession s : list) {
+                if (me.equals(s.getEmail()) || manages.computeIfAbsent(s.getProjectId(),
+                        id -> projects.findById(id).map(p -> seesEveryone(p, me)).orElse(false))) out.accept(s);
+            }
+            if (list.size() < page) break;
+        }
     }
 
     /** A manager removes a mistaken session (e.g. someone forgot to stop overnight). */

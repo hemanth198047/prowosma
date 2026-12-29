@@ -22,7 +22,8 @@ import java.util.*;
 @Component
 public class FlowLinks {
     public enum Kind { REQUISITION("requisitionId", "rec_requisitions", "HR"), APPLICATION("applicationId", "rec_applications", "HR"), EMPLOYEE("employeeId", "hr_employees", "HR"),
-        TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT");
+        TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT"),
+        PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense");
         final String key, collection, module; public String key() { return key; }
         Kind(String key, String collection, String module) { this.key = key; this.collection = collection; this.module = module; }
     }
@@ -30,12 +31,13 @@ public class FlowLinks {
 
     public record Result(String state, String detail, String reference) { }   // state: FOUND, NOT_FOUND, NEEDS_REF, NO_ACCESS
 
-    private final MongoTemplate mongo; private final HrContext hr; private final CrmContext crm;
-    public FlowLinks(MongoTemplate mongo, HrContext hr, CrmContext crm) { this.mongo = mongo; this.hr = hr; this.crm = crm; }
+    private final MongoTemplate mongo; private final HrContext hr; private final CrmContext crm; private final com.prowosma.backend.ops.OpsContext ops;
+    public FlowLinks(MongoTemplate mongo, HrContext hr, CrmContext crm, com.prowosma.backend.ops.OpsContext ops) { this.mongo = mongo; this.hr = hr; this.crm = crm; this.ops = ops; }
 
     // ── who may look ──
     public boolean canSee(Kind k, String org, String email) {
         try {
+            if (k.module.startsWith("OPS:")) return ops.of(email, k.module.substring(4)).manager();
             switch (k.module) {
                 case "HR": return hr.of(email).admin();
                 case "CRM_TICKET": return reachesAll(crm.of(email), CrmObject.TICKET);
@@ -84,6 +86,8 @@ public class FlowLinks {
                 case EMPLOYEE: label = ((d.getString("firstName") == null ? "" : d.getString("firstName")) + " " + (d.getString("lastName") == null ? "" : d.getString("lastName"))).trim() + (d.getString("employeeNumber") == null ? "" : " (" + d.getString("employeeNumber") + ")"); break;
                 case APPLICATION: { Document cand = one(org, "rec_candidates", Criteria.where("_id").is(d.get("candidateId"))); Document job = one(org, "rec_jobs", Criteria.where("_id").is(d.get("jobId")));
                     label = (cand == null ? "Candidate" : ((cand.getString("firstName") == null ? "" : cand.getString("firstName")) + " " + (cand.getString("lastName") == null ? "" : cand.getString("lastName"))).trim()) + " for " + (job == null ? "a job" : job.getString("title")) + " (" + low(d.getString("stage")) + ")"; break; }
+                case PURCHASE_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ")"; break;
+                case EXPENSE_CLAIM: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title")) + " (" + low(d.getString("status")) + ")"; break;
                 case TICKET: label = d.getString("number") + " " + d.getString("subject"); break;
                 default: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title"));
             }
@@ -103,6 +107,8 @@ public class FlowLinks {
             case "SUPPORT_TO_RESOLUTION|Ticket": case "SUPPORT_TO_RESOLUTION|Classification": case "SUPPORT_TO_RESOLUTION|Assignment": case "SUPPORT_TO_RESOLUTION|Customer communication": case "SUPPORT_TO_RESOLUTION|Feedback": return Kind.TICKET;
             case "LEAD_TO_CASH|Customer acceptance": return Kind.QUOTE;
             case "LEAD_TO_CASH|Contract": return Kind.CONTRACT;
+            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": return Kind.PURCHASE_ORDER;
+            case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": case "EXPENSE_TO_REIMBURSEMENT|Accounting": return Kind.EXPENSE_CLAIM;
             default: return null;
         }
     }
@@ -116,6 +122,9 @@ public class FlowLinks {
             case "HIRE_TO_RETIRE|Promotion": return "/hr/people";
             case "SUPPORT_TO_RESOLUTION|Ticket": case "SUPPORT_TO_RESOLUTION|Classification": case "SUPPORT_TO_RESOLUTION|Assignment": case "SUPPORT_TO_RESOLUTION|Customer communication": case "SUPPORT_TO_RESOLUTION|Feedback": return "/crm/desk";
             case "LEAD_TO_CASH|Contract": return "/crm/contract-docs";
+            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": return "/procurement";
+            case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "/expenses";
+            case "EXPENSE_TO_REIMBURSEMENT|Accounting": return "/accounting";
             default: return "";
         }
     }
@@ -154,6 +163,13 @@ public class FlowLinks {
                 if (!"ACTIVE".equals(s)) return notYet("Contract " + d.getString("number") + " is " + low(s), id);
                 Document doc = one(org, "crm_contract_docs", Criteria.where("contractId").is(id).and("status").is("SIGNED"));
                 return found("Contract " + d.getString("number") + " is active" + (doc != null ? "; signed document " + doc.getString("number") : "; no signed contract document is linked, so signing is not checked"), id); }
+            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": return Set.of("APPROVED", "PARTIALLY_RECEIVED", "RECEIVED").contains(s) ? found("Order " + d.getString("number") + " is approved" + (blank(d.getString("approvedBy")) ? "" : " by " + d.getString("approvedBy")), id) : notYet("Order " + d.getString("number") + " is " + low(s) + ", not approved", id);
+            case "PROCURE_TO_PAY|Goods receipt": return "RECEIVED".equals(s) ? found("Order " + d.getString("number") + " is fully received", id) : notYet("Order " + d.getString("number") + " is " + low(s) + (("PARTIALLY_RECEIVED".equals(s)) ? ": only part of it has been received" : ""), id);
+            case "EXPENSE_TO_REIMBURSEMENT|Receipt": { boolean any = false; if (d.get("lines") instanceof List<?> ls) for (Object o : ls) if (o instanceof Document l && !blank(l.getString("receiptRef"))) any = true; return any ? found("At least one line of claim " + d.getString("number") + " has a receipt reference", id) : notYet("No line of claim " + d.getString("number") + " has a receipt reference", id); }
+            case "EXPENSE_TO_REIMBURSEMENT|Expense claim": return Set.of("DRAFT", "CANCELLED").contains(s) ? notYet("Claim " + d.getString("number") + " is " + low(s) + ", not submitted", id) : found("Claim " + d.getString("number") + " is " + low(s), id);
+            case "EXPENSE_TO_REIMBURSEMENT|Approval": return Set.of("APPROVED", "PAID").contains(s) ? found("Claim " + d.getString("number") + " is approved", id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not fully approved", id);
+            case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "PAID".equals(s) ? found("Claim " + d.getString("number") + " is paid" + (blank(d.getString("paymentRef")) ? "" : ", payment reference " + d.getString("paymentRef")), id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not paid", id);
+            case "EXPENSE_TO_REIMBURSEMENT|Accounting": return d.get("postedDate") != null ? found("Claim " + d.getString("number") + " was posted to accounting", id) : notYet("Claim " + d.getString("number") + " has not been posted to accounting", id);
             default: return null;
         }
     }

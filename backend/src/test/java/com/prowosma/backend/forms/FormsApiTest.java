@@ -44,6 +44,19 @@ class FormsApiTest extends TwoWorkspaceTestBase {
     }
     String publish(String id) throws Exception { return owner(post(F + "/" + id + "/publish"), null, 200).get("key").asText(); }
 
+    @Test void theResponseExportStreamsPastOnePageAndPastTheOldFiveThousandCap() throws Exception {
+        String id = make("", "[{\"fields\":[{\"id\":\"q1\",\"type\":\"TEXT\",\"label\":\"Name\"}]}]");
+        java.util.List<org.bson.Document> docs = new java.util.ArrayList<>();
+        java.util.Date base = new java.util.Date(System.currentTimeMillis() - 100000000L);
+        for (int i = 0; i < 5230; i++) docs.add(new org.bson.Document("_id", "r" + i).append("organizationId", workspaceId).append("formId", id).append("respondent", "p" + i)
+                .append("status", "NEW").append("createdAt", new java.util.Date(base.getTime() + i)).append("answers", new org.bson.Document("q1", "answer-" + i)));
+        mongoTemplate.getCollection("frm_responses").insertMany(docs);
+        String csv = raw(call(get(F + "/" + id + "/export.csv"), ownerToken(), workspaceId, null));
+        assertThat(csv.lines().filter(l -> l.contains("answer-")).count()).isEqualTo(5230);
+        assertThat(csv.lines().filter(l -> l.contains("answer-")).distinct().count()).isEqualTo(5230);
+        assertThat(csv).startsWith("submitted_at,respondent,status,assigned_to,score,\"Name\"");
+    }
+
     @Test void definitionsAreValidatedAndOnlyDraftsChange() throws Exception {
         String bad = "[{\"title\":\"P\",\"fields\":[{\"id\":\"a\",\"type\":\"TEXT\",\"label\":\"A\"},{\"id\":\"a\",\"type\":\"TEXT\",\"label\":\"B\"}]}]";
         assertThat(code(call(post(F), ownerToken(), workspaceId, "{\"title\":\"T\",\"pages\":" + bad + "}"))).isEqualTo("DUPLICATE_FIELD");

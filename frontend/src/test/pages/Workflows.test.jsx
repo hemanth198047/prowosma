@@ -52,4 +52,16 @@ describe("Business workflows: linked records", () => {
     await open();
     expect(screen.queryByRole("button", { name: "Done without the record" })).toBeNull();
   });
+  it("offers a purchase order picker for a procure-to-pay process and an expense claim picker for expenses (the page asks for both kinds)", async () => {
+    api.flGet.mockResolvedValue({ ...proc, type: "PROCURE_TO_PAY" });
+    api.flRecords.mockResolvedValue([{ id: "po1", label: "PO-1 (approved)" }]);
+    api.flSetRefs.mockResolvedValue(proc);
+    await open();
+    await screen.findAllByRole("option", { name: "PO-1 (approved)" });
+    fireEvent.change(screen.getByLabelText("Purchase order"), { target: { value: "po1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save links" }));
+    await waitFor(() => expect(api.flSetRefs).toHaveBeenCalledWith("p1", expect.objectContaining({ purchaseOrderId: "po1" })));
+    expect(api.flRecords).toHaveBeenCalledWith("purchase_order");
+    expect(api.flRecords).toHaveBeenCalledWith("expense_claim");
+  });
 });

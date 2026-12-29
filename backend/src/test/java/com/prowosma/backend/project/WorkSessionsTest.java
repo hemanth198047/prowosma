@@ -93,6 +93,21 @@ class WorkSessionsTest extends ProwosmaTestBase {
     }
 
     @Test
+    void theTimeExportStreamsMoreThanOnePageAndKeepsEveryRowOnce() throws Exception {
+        Instant base = Instant.now().minus(Duration.ofHours(30));
+        for (int i = 0; i < 2350; i++) {
+            WorkSession w = new WorkSession(); w.setOrganizationId(workspaceId); w.setProjectId(film); w.setProjectName("Wedding film");
+            w.setEmail(ownerEmail); w.setName("Owner"); w.setStartedAt(base.plusSeconds(i)); w.setEndedAt(base.plusSeconds(i + 30)); w.setMinutes(1); w.setNote("bulk-" + i); w.setEndedBy("SELF");
+            mongoTemplate.save(w);
+        }
+        String csv = mvc.perform(as(get("/api/work-sessions/export.csv?days=7&projectId=" + film), ownerToken())).andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines().filter(l -> l.contains("bulk-")).count()).isEqualTo(2350);
+        assertThat(csv.lines().filter(l -> l.contains("bulk-")).distinct().count()).isEqualTo(2350);
+        assertThat(csv).startsWith("Project,Person,Email");
+        mvc.perform(as(get("/api/work-sessions/export.csv?days=7&projectId=nope"), ownerToken())).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is4xxClientError());
+    }
+
+    @Test
     void aForgottenTimerIsCappedAt12Hours() {
         Instant t0 = Instant.now().minus(Duration.ofHours(20));
         service.start(workspaceId, memberEmail, film, null, t0);

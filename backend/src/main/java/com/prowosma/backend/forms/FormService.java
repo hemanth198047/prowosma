@@ -452,18 +452,31 @@ public class FormService {
     }
 
     public String exportCsv(OpsContext.Ctx c, String formId) {
+        StringBuilder sb = new StringBuilder();
+        try { exportCsv(c, formId, sb); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        return sb.toString();
+    }
+
+    /** Writes the responses 1,000 at a time, so any number of responses is exported without being held in memory whole. */
+    public void exportCsv(OpsContext.Ctx c, String formId, Appendable out) throws java.io.IOException {
         c.requireManager();
         Document form = store.get(c, FORMS, formId, "form");
         List<Document> fields = allFields(FormLogic.list(form.get("pages")));
-        StringBuilder sb = new StringBuilder("submitted_at,respondent,status,assigned_to,score");
-        for (Document f : fields) sb.append(',').append(csv(f.getString("label")));
-        sb.append('\n');
-        for (Document r : store.list(c, RESP, Criteria.where("formId").is(formId), Sort.by("createdAt"), 5000)) {
-            sb.append(((Date) r.get("createdAt")).toInstant()).append(',').append(csv(r.getString("respondent"))).append(',').append(r.getString("status")).append(',').append(csv(r.getString("assignedTo"))).append(',').append(r.get("score") == null ? "" : r.getString("score"));
-            Document a = r.get("answers", Document.class);
-            for (Document f : fields) { Object v = a.get(f.getString("id")); String s = v == null ? "" : v instanceof Collection<?> col ? String.join("; ", col.stream().map(String::valueOf).toList()) : v instanceof Document d ? d.getString("typedName") : String.valueOf(v); sb.append(',').append(csv(s)); }
-            sb.append('\n');
+        StringBuilder head = new StringBuilder("submitted_at,respondent,status,assigned_to,score");
+        for (Document f : fields) head.append(',').append(csv(f.getString("label")));
+        out.append(head).append('\n');
+        final int page = 1000;
+        for (int skip = 0; ; skip += page) {
+            List<Document> rows = store.mongo().find(Query.query(new Criteria().andOperator(OpsStore.org(c), Criteria.where("formId").is(formId)))
+                    .with(Sort.by("createdAt", "_id")).skip(skip).limit(page), Document.class, RESP);
+            for (Document r : rows) {
+                StringBuilder sb = new StringBuilder();
+                sb.append(((Date) r.get("createdAt")).toInstant()).append(',').append(csv(r.getString("respondent"))).append(',').append(r.getString("status")).append(',').append(csv(r.getString("assignedTo"))).append(',').append(r.get("score") == null ? "" : r.getString("score"));
+                Document a = r.get("answers", Document.class);
+                for (Document f : fields) { Object v = a.get(f.getString("id")); String s = v == null ? "" : v instanceof Collection<?> col ? String.join("; ", col.stream().map(String::valueOf).toList()) : v instanceof Document d ? d.getString("typedName") : String.valueOf(v); sb.append(',').append(csv(s)); }
+                out.append(sb).append('\n');
+            }
+            if (rows.size() < page) break;
         }
-        return sb.toString();
     }
 }

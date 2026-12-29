@@ -262,3 +262,6 @@ RecCareersApiTest 3, HrPerformanceApiTest 4, CrmSlaTiersTest 3, FilesApiTest 5 p
 
 ## Batch 5 (partial) — 2026-12-29
 AiGovernanceApiTest 5/5, FlowsCommandApiTest 6/6, frontend 213 files / 2,221 tests passed, vite build OK. All against in-memory Mongo only.
+
+## Batch 6 — 2026-12-29
+Backend ops.*, forms.*, project.*, audit.* 220 passed / 0 failed; frontend 213 files, 2,222 tests passed; vite build OK. In-memory Mongo only.

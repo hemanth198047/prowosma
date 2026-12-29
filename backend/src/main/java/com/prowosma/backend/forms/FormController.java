@@ -35,7 +35,11 @@ public class FormController {
     @PostMapping("/api/forms/responses/{rid}/reject") public Map<String, Object> reject(Authentication a, @PathVariable String rid, @RequestBody(required = false) Map<String, Object> b) { return svc.decide(ctx(a), rid, false, b == null || b.get("note") == null ? null : String.valueOf(b.get("note"))); }
     @PostMapping("/api/forms/responses/{rid}/convert/{target}") public Map<String, Object> convert(Authentication a, @PathVariable String rid, @PathVariable String target) { return svc.convert(ctx(a), rid, target.toUpperCase()); }
     @GetMapping("/api/forms/{id}/analytics") public Map<String, Object> analytics(Authentication a, @PathVariable String id) { return svc.analytics(ctx(a), id); }
-    @GetMapping(value = "/api/forms/{id}/export.csv", produces = MediaType.TEXT_PLAIN_VALUE) public String export(Authentication a, @PathVariable String id) { return svc.exportCsv(ctx(a), id); }
+    @GetMapping(value = "/api/forms/{id}/export.csv", produces = MediaType.TEXT_PLAIN_VALUE)
+    public void export(Authentication a, @PathVariable String id, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        response.setContentType("text/plain"); response.setCharacterEncoding("UTF-8");
+        java.io.Writer w = response.getWriter(); svc.exportCsv(ctx(a), id, w); w.flush();
+    }
 
     // no sign-in: the random key in the link is the only way in
     @GetMapping("/api/public/forms/{key}") public Map<String, Object> publicForm(@PathVariable String key) { return svc.publicForm(key); }

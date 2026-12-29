@@ -128,22 +128,32 @@ public class WorkSessionController {
     }
 
     @GetMapping(value = "/export.csv", produces = "text/csv")
-    public ResponseEntity<String> export(@RequestParam(required = false) String projectId, @RequestParam(required = false) String from,
-                                         @RequestParam(required = false) String to, @RequestParam(required = false) Integer days, Authentication auth) {
+    public void export(@RequestParam(required = false) String projectId, @RequestParam(required = false) String from,
+                       @RequestParam(required = false) String to, @RequestParam(required = false) Integer days, Authentication auth,
+                       jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
         Instant[] r = range(from, to, days);
         ZoneId zone = attendance.zone(org());
         DateTimeFormatter f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-        StringBuilder sb = new StringBuilder("Project,Person,Email,Started,Stopped,Minutes,Hours,Note,How it ended\n");
         Instant now = Instant.now();
-        for (WorkSession s : service.export(org(), auth.getName(), projectId, r[0], r[1])) {
+        // resolve access (and any refusal) before the first byte is written
+        response.setContentType("text/csv");
+        response.setCharacterEncoding("UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"project-time.csv\"");
+        java.io.Writer w = response.getWriter();
+        w.write("Project,Person,Email,Started,Stopped,Minutes,Hours,Note,How it ended\n");
+        java.io.IOException[] failed = new java.io.IOException[1];
+        service.exportEach(org(), auth.getName(), projectId, r[0], r[1], s -> {
+            if (failed[0] != null) return;
             long m = s.isRunning() ? Duration.between(s.getStartedAt(), now).toMinutes() : s.getMinutes();
-            sb.append(csv(s.getProjectName())).append(',').append(csv(s.getName())).append(',').append(csv(s.getEmail())).append(',')
-              .append(f.format(s.getStartedAt().atZone(zone))).append(',').append(s.isRunning() ? "running" : f.format(s.getEndedAt().atZone(zone))).append(',')
-              .append(m).append(',').append(String.format(Locale.ROOT, "%.2f", m / 60.0)).append(',').append(csv(s.getNote())).append(',')
-              .append(csv(s.isRunning() ? "" : s.getEndedBy())).append('\n');
-        }
-        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"project-time.csv\"")
-                .contentType(MediaType.parseMediaType("text/csv")).body(sb.toString());
+            try {
+                w.write(csv(s.getProjectName()) + "," + csv(s.getName()) + "," + csv(s.getEmail()) + ","
+                        + f.format(s.getStartedAt().atZone(zone)) + "," + (s.isRunning() ? "running" : f.format(s.getEndedAt().atZone(zone))) + ","
+                        + m + "," + String.format(Locale.ROOT, "%.2f", m / 60.0) + "," + csv(s.getNote()) + ","
+                        + csv(s.isRunning() ? "" : s.getEndedBy()) + "\n");
+            } catch (java.io.IOException e) { failed[0] = e; }
+        });
+        if (failed[0] != null) throw failed[0];
+        w.flush();
     }
 
     /** Quotes a CSV cell, and stops spreadsheet formulas (a cell starting with = + - @). */

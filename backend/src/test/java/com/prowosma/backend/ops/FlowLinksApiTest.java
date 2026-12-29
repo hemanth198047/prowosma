@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** FLW-010: steps of a business process proven by records in the recruitment, payroll, performance, service desk and quote/contract modules. */
 class FlowLinksApiTest extends OpsApiTestBase {
     static final String F = "/api/flows";
-    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts"};
+    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims"};
 
     @BeforeEach void clean() {
         for (var n : mongoTemplate.getDb().listCollectionNames()) if (n.startsWith("fl_")) mongoTemplate.remove(new Query(), n);
@@ -114,6 +114,46 @@ class FlowLinksApiTest extends OpsApiTestBase {
         boolean saw = false;
         for (JsonNode c : owner(get(F + "/instances/" + id + "/checks"), null, 200).get("checks")) if (c.get("name").asText().equals("Customer communication")) { saw = true; assertThat(c.get("result").asText()).isEqualTo("NOT_FOUND"); }
         assertThat(saw).isTrue();
+    }
+
+    @Test void aPurchaseProcessFollowsTheOrderAndAnExpenseProcessFollowsTheClaim() throws Exception {
+        com.prowosma.backend.procurement.PrcOrder po = new com.prowosma.backend.procurement.PrcOrder(); po.setOrganizationId(workspaceId); po.setNumber("PO-1"); po.setStatus("PENDING_APPROVAL"); po = save(po);
+        com.prowosma.backend.procurement.PrcOrder foreign = new com.prowosma.backend.procurement.PrcOrder(); foreign.setOrganizationId(otherWorkspaceId); foreign.setNumber("PO-9"); foreign = save(foreign);
+        String id = start("PROCURE_TO_PAY", "Laptops").get("id").asText();
+        assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", foreign.getId()), 400).get("code").asText()).isEqualTo("BAD_LINK");
+        member(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 403);
+        owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 200);
+        owner(post(F + "/instances/" + id + "/steps/0"), "{}", 200); owner(post(F + "/instances/" + id + "/steps/1"), "{}", 200);
+        JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
+        assertThat(r.get("ticked")).isEmpty(); assertThat(r.get("reason").asText()).contains("not approved");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "PARTIALLY_RECEIVED"), "prc_orders");
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).as("stops at the supplier quotation, done by hand").isEqualTo("Approval|");
+        owner(post(F + "/instances/" + id + "/steps/3"), "{}", 200);
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Purchase order|");
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("only part of it");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "RECEIVED"), "prc_orders");
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Goods receipt|");
+        assertThat(member(get(F + "/instances/" + id), null, 200).toString()).doesNotContain(po.getId());
+
+        org.bson.Document claim = new org.bson.Document("organizationId", workspaceId).append("number", "EXP-00001").append("title", "Trip").append("status", "SUBMITTED")
+                .append("lines", List.of(new org.bson.Document("receiptRef", "R-1")));
+        mongoTemplate.getCollection("exp_claims").insertOne(claim);
+        String cid = claim.get("_id").toString();
+        String x = start("EXPENSE_TO_REIMBURSEMENT", "Trip claim").get("id").asText();
+        owner(put(F + "/instances/" + x + "/refs"), refsJson("expenseClaimId", cid), 200);
+        assertThat(names(owner(post(F + "/instances/" + x + "/sync"), null, 200).get("ticked"))).as("receipt proven, OCR is by hand").isEqualTo("Receipt|");
+        owner(post(F + "/instances/" + x + "/steps/1"), "{}", 200);
+        JsonNode r2 = owner(post(F + "/instances/" + x + "/sync"), null, 200);
+        assertThat(names(r2.get("ticked"))).isEqualTo("Expense claim|");
+        owner(post(F + "/instances/" + x + "/steps/3"), "{}", 200);   // policy check by hand
+        assertThat(owner(post(F + "/instances/" + x + "/sync"), null, 200).get("reason").asText()).contains("not fully approved");
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(claim.get("_id"))), new org.springframework.data.mongodb.core.query.Update().set("status", "PAID").set("paymentRef", "UTR-77"), "exp_claims");
+        assertThat(names(owner(post(F + "/instances/" + x + "/sync"), null, 200).get("ticked"))).isEqualTo("Approval|");
+        owner(post(F + "/instances/" + x + "/steps/5"), "{}", 200);
+        JsonNode r3 = owner(post(F + "/instances/" + x + "/sync"), null, 200);
+        assertThat(names(r3.get("ticked"))).isEqualTo("Reimbursement|");
+        assertThat(r3.get("reason").asText()).contains("not been posted");
+        assertThat(owner(get(F + "/records?kind=expense_claim"), null, 200).toString()).contains("EXP-00001");
     }
 
     @Test void whatWasLinkedAndProvedIsHiddenFromSomeoneWithoutAccessToThatModule() throws Exception {
