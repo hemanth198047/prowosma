@@ -1720,11 +1720,11 @@
       "name": "Requisitions, jobs, candidates, applications, interviews, scorecards, offers, convert to employee",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "HrRecruitmentApiTest (2): requisition approval by another admin, job, candidate, application, interview, panel-only scorecard, offer approval by another admin, conversion once, analytics, tenant isolation, pass; embedded in-memory database, no browser run",
+      "evidence": "HrRecruitmentApiTest (2): requisition approval by another admin, job, candidate, application, interview, panel-only scorecard, offer approval by another admin, conversion once, analytics, tenant isolation, pass; embedded in-memory database, no browser run; RecCareersApiTest 3 and CareersAndCosts.test.jsx 6 passed 2026-12-29 (in-memory Mongo)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No public career page, resume upload or parsing, candidate email, background checks or cost-per-hire."
+      "limitations": "No public career page, resume upload or parsing, candidate email, background checks or cost-per-hire. Added 2026-12-29: a public careers page (off until an administrator turns it on, reached by a private key link, shows open jobs only) with an apply form that creates a candidate (source DIRECT) and an application at APPLIED, needing consent, with a hidden bot field and an hourly cap; hiring costs typed in by HR (exact decimals, per currency) and cost per hire per currency. Still missing: resume upload and parsing, any e-mail to candidates (nothing is sent), background checks."
     },
     {
       "id": "INV-001",

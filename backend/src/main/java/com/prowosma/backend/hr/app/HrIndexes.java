@@ -118,6 +118,8 @@ public class HrIndexes {
             mongo.indexOps("rec_requisitions").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("rec_jobs").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("rec_candidates").ensureIndex(on(true, "organizationId", "email"));
+            mongo.indexOps("rec_costs").ensureIndex(on(false, "organizationId", "incurredOn"));
+            mongo.indexOps("rec_career_sites").ensureIndex(on(false, "key"));
             mongo.indexOps("rec_applications").ensureIndex(on(false, "organizationId", "jobId", "stage"));
             mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "applicationId"));
             mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "panel", "scheduledAt"));

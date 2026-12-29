@@ -25,3 +25,13 @@ export const getOffers = () => client.get(`${B}/offers`).then(unwrap);
 export const offerAction = (id, action, note) => client.post(`${B}/offers/${id}/${action}`, { note }).then(unwrap);
 export const convertOffer = (id, body) => client.post(`${B}/offers/${id}/convert`, body || {}).then(unwrap);
 export const getRecruitingAnalytics = () => client.get(`${B}/analytics`).then(unwrap);
+
+// Careers page and cost of hiring
+export const getCareerSite = () => client.get(`${B}/career-site`).then(unwrap);
+export const saveCareerSite = (body) => client.put(`${B}/career-site`, body).then(unwrap);
+export const getHiringCosts = () => client.get(`${B}/costs`).then(unwrap);
+export const addHiringCost = (body) => client.post(`${B}/costs`, body).then(unwrap);
+export const deleteHiringCost = (id) => client.delete(`${B}/costs/${id}`).then(unwrap);
+// Public (no sign-in): the key in the path is the only credential.
+export const getPublicJobs = (key) => client.get(`/public/careers/${encodeURIComponent(key)}`).then(unwrap);
+export const applyPublic = (key, jobId, body) => client.post(`/public/careers/${encodeURIComponent(key)}/jobs/${encodeURIComponent(jobId)}/apply`, body).then(unwrap);

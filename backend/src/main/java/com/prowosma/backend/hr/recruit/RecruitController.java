@@ -17,7 +17,9 @@ public class RecruitController {
     private final HrContext context;
     private final HrRecruitment rec;
 
-    public RecruitController(HrContext context, HrRecruitment rec) { this.context = context; this.rec = rec; }
+    private final RecCareers careers;
+
+    public RecruitController(HrContext context, HrRecruitment rec, RecCareers careers) { this.context = context; this.rec = rec; this.careers = careers; }
 
     private HrContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -55,6 +57,12 @@ public class RecruitController {
     @PostMapping("/offers/{id}/declined") public Map<String, Object> declinedOffer(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return rec.recordOfferAnswer(ctx(a), id, false, note(b)); }
     @PostMapping("/offers/{id}/withdraw") public Map<String, Object> withdrawOffer(Authentication a, @PathVariable String id) { return rec.withdrawOffer(ctx(a), id); }
     @PostMapping("/offers/{id}/convert") public Map<String, Object> convert(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return rec.convertToEmployee(ctx(a), id, b == null ? Map.of() : b); }
+
+    @GetMapping("/career-site") public Map<String, Object> careerSite(Authentication a) { return careers.site(ctx(a)); }
+    @PutMapping("/career-site") public Map<String, Object> saveCareerSite(Authentication a, @RequestBody Map<String, Object> b) { return careers.saveSite(ctx(a), b); }
+    @GetMapping("/costs") public List<Map<String, Object>> costs(Authentication a) { return careers.costs(ctx(a)); }
+    @PostMapping("/costs") public ResponseEntity<Map<String, Object>> addCost(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(careers.addCost(ctx(a), b)); }
+    @DeleteMapping("/costs/{id}") public Map<String, Object> deleteCost(Authentication a, @PathVariable String id) { return careers.deleteCost(ctx(a), id); }
 
     @GetMapping("/analytics") public Map<String, Object> analytics(Authentication a) { return rec.analytics(ctx(a)); }
 

@@ -35,6 +35,9 @@ public class HrRecruitment {
     private final MongoTemplate mongo;
     private final HrService hr;
 
+    private RecCareers careers;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) void setCareers(RecCareers c) { this.careers = c; }
+
     public HrRecruitment(MongoTemplate mongo, HrService hr) { this.mongo = mongo; this.hr = hr; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
@@ -412,7 +415,7 @@ public class HrRecruitment {
     }
 
     // ───────────── analytics ─────────────
-    /** Pipeline counts, sources, and time to hire (application to hire, in days). Cost per hire is not computed: no recruitment costs are recorded. */
+    /** Pipeline counts, sources, and time to hire (application to hire, in days). Cost per hire (per currency) divides the costs HR typed in by the number hired. */
     public Map<String, Object> analytics(HrContext.Ctx c) {
         c.requireAdmin();
         Map<String, Long> byStage = new LinkedHashMap<>(); for (String s : STAGES) byStage.put(s, 0L);
@@ -428,6 +431,7 @@ public class HrRecruitment {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("openJobs", mongo.count(Query.query(org(c.org()).and("status").is("OPEN")), RecJob.class)); out.put("applicationsByStage", byStage); out.put("hires", hired);
         out.put("averageDaysToHire", hired == 0 ? null : Math.round(total / hired * 10) / 10.0); out.put("hiresBySource", hiresBySource);
+        if (careers != null) out.put("costPerHire", careers.costPerHire(c.org(), hired));
         return out;
     }
 }
