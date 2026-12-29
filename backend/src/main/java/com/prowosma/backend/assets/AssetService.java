@@ -494,11 +494,23 @@ public class AssetService {
     }
 
     public String registerCsv(OpsContext.Ctx c) {
+        StringBuilder sb = new StringBuilder();
+        try { registerCsv(c, sb); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        return sb.toString();
+    }
+
+    /** Every asset, written as it is read (1,000 at a time), so a large register is neither cut short nor held in memory whole. */
+    public void registerCsv(OpsContext.Ctx c, Appendable out) throws java.io.IOException {
         c.requireManager();
-        StringBuilder sb = new StringBuilder("tag,name,type,status,assigned_to,serial,location,purchase_date,purchase_cost,warranty_ends\n");
-        for (Document d : store.list(c, ASSETS, null, Sort.by("tag"), 5000))
+        out.append("tag,name,type,status,assigned_to,serial,location,purchase_date,purchase_cost,warranty_ends\n");
+        java.io.IOException[] failed = new java.io.IOException[1];
+        store.each(c, ASSETS, null, Sort.by("tag"), d -> {
+            if (failed[0] != null) return;
+            StringBuilder sb = new StringBuilder();
             sb.append(csv(d.getString("tag"))).append(',').append(csv(d.getString("name"))).append(',').append(d.getString("type")).append(',').append(d.getString("status")).append(',').append(csv(d.getString("assignedTo"))).append(',').append(csv(d.getString("serial")))
               .append(',').append(csv(d.getString("location"))).append(',').append(str(d.get("purchaseDate"))).append(',').append(d.get("purchaseCost") == null ? "" : bd(d.get("purchaseCost")).toPlainString()).append(',').append(str(d.get("warrantyEnds"))).append('\n');
-        return sb.toString();
+            try { out.append(sb); } catch (java.io.IOException ex) { failed[0] = ex; }
+        });
+        if (failed[0] != null) throw failed[0];
     }
 }

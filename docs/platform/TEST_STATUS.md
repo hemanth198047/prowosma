@@ -265,3 +265,6 @@ AiGovernanceApiTest 5/5, FlowsCommandApiTest 6/6, frontend 213 files / 2,221 tes
 
 ## Batch 6 — 2026-12-29
 Backend ops.*, forms.*, project.*, audit.* 220 passed / 0 failed; frontend 213 files, 2,222 tests passed; vite build OK. In-memory Mongo only.
+
+## Batch 7 — 2026-12-29
+Backend ops.*, assets.*, expense.* 190 passed / 0 failed (in-memory Mongo only). Frontend unchanged since Batch 6 (213 files / 2,222 tests).

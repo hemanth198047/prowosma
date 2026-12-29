@@ -410,14 +410,25 @@ public class ExpenseService {
 
     /** Approved claims not yet paid, as CSV for the finance team. */
     public String payableCsv(OpsContext.Ctx c) {
+        StringBuilder sb = new StringBuilder();
+        try { payableCsv(c, sb); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+        return sb.toString();
+    }
+
+    /** Every approved, unpaid claim, written as it is read. A payment list must never stop silently part-way. */
+    public void payableCsv(OpsContext.Ctx c, Appendable out) throws java.io.IOException {
         c.requireManager();
-        StringBuilder sb = new StringBuilder("number,employee,title,total,advance_applied,payable,currency\n");
-        for (Document d : store.list(c, CLAIMS, Criteria.where("status").is("APPROVED"), Sort.by("createdAt"), 5000)) {
+        out.append("number,employee,title,total,advance_applied,payable,currency\n");
+        java.io.IOException[] failed = new java.io.IOException[1];
+        store.each(c, CLAIMS, Criteria.where("status").is("APPROVED"), Sort.by("createdAt"), d -> {
+            if (failed[0] != null) return;
             BigDecimal adv = bd(d.get("advanceApplied"));
+            StringBuilder sb = new StringBuilder();
             sb.append(csv(d.getString("number"))).append(',').append(csv(d.getString("employee"))).append(',').append(csv(d.getString("title"))).append(',').append(bd(d.get("total")).toPlainString()).append(',').append(adv.toPlainString())
               .append(',').append(bd(d.get("total")).subtract(adv).toPlainString()).append(',').append(csv(d.getString("currency"))).append('\n');
-        }
-        return sb.toString();
+            try { out.append(sb); } catch (java.io.IOException ex) { failed[0] = ex; }
+        });
+        if (failed[0] != null) throw failed[0];
     }
 
     // ───────────── advances ─────────────

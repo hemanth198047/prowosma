@@ -107,7 +107,7 @@ public class FlowLinks {
             case "SUPPORT_TO_RESOLUTION|Ticket": case "SUPPORT_TO_RESOLUTION|Classification": case "SUPPORT_TO_RESOLUTION|Assignment": case "SUPPORT_TO_RESOLUTION|Customer communication": case "SUPPORT_TO_RESOLUTION|Feedback": return Kind.TICKET;
             case "LEAD_TO_CASH|Customer acceptance": return Kind.QUOTE;
             case "LEAD_TO_CASH|Contract": return Kind.CONTRACT;
-            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": return Kind.PURCHASE_ORDER;
+            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return Kind.PURCHASE_ORDER;
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": case "EXPENSE_TO_REIMBURSEMENT|Accounting": return Kind.EXPENSE_CLAIM;
             default: return null;
         }
@@ -122,7 +122,7 @@ public class FlowLinks {
             case "HIRE_TO_RETIRE|Promotion": return "/hr/people";
             case "SUPPORT_TO_RESOLUTION|Ticket": case "SUPPORT_TO_RESOLUTION|Classification": case "SUPPORT_TO_RESOLUTION|Assignment": case "SUPPORT_TO_RESOLUTION|Customer communication": case "SUPPORT_TO_RESOLUTION|Feedback": return "/crm/desk";
             case "LEAD_TO_CASH|Contract": return "/crm/contract-docs";
-            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": return "/procurement";
+            case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": case "PROCURE_TO_PAY|Goods receipt": case "PROCURE_TO_PAY|Supplier bill": case "PROCURE_TO_PAY|Payment authorization": return "/procurement";
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": case "EXPENSE_TO_REIMBURSEMENT|Expense claim": case "EXPENSE_TO_REIMBURSEMENT|Approval": case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "/expenses";
             case "EXPENSE_TO_REIMBURSEMENT|Accounting": return "/accounting";
             default: return "";
@@ -165,6 +165,8 @@ public class FlowLinks {
                 return found("Contract " + d.getString("number") + " is active" + (doc != null ? "; signed document " + doc.getString("number") : "; no signed contract document is linked, so signing is not checked"), id); }
             case "PROCURE_TO_PAY|Approval": case "PROCURE_TO_PAY|Purchase order": return Set.of("APPROVED", "PARTIALLY_RECEIVED", "RECEIVED").contains(s) ? found("Order " + d.getString("number") + " is approved" + (blank(d.getString("approvedBy")) ? "" : " by " + d.getString("approvedBy")), id) : notYet("Order " + d.getString("number") + " is " + low(s) + ", not approved", id);
             case "PROCURE_TO_PAY|Goods receipt": return "RECEIVED".equals(s) ? found("Order " + d.getString("number") + " is fully received", id) : notYet("Order " + d.getString("number") + " is " + low(s) + (("PARTIALLY_RECEIVED".equals(s)) ? ": only part of it has been received" : ""), id);
+            case "PROCURE_TO_PAY|Supplier bill": { Document r = one(org, "prc_receipts", Criteria.where("orderId").is(id).and("billId").ne(null)); return r == null ? notYet("No supplier bill is recorded against a receipt of order " + d.getString("number"), id) : found("Supplier bill recorded against a receipt of order " + d.getString("number"), id); }
+            case "PROCURE_TO_PAY|Payment authorization": { Document p = one(org, "prc_payments", Criteria.where("orderId").is(id)); return p == null ? notYet("No payment has been recorded for order " + d.getString("number"), id) : found("Payment " + p.getString("amount") + " recorded by " + p.getString("by") + (Boolean.TRUE.equals(p.getBoolean("overridden")) ? " with a manager override" : "") + "; recorded in the books only, no money is sent from here", id); }
             case "EXPENSE_TO_REIMBURSEMENT|Receipt": { boolean any = false; if (d.get("lines") instanceof List<?> ls) for (Object o : ls) if (o instanceof Document l && !blank(l.getString("receiptRef"))) any = true; return any ? found("At least one line of claim " + d.getString("number") + " has a receipt reference", id) : notYet("No line of claim " + d.getString("number") + " has a receipt reference", id); }
             case "EXPENSE_TO_REIMBURSEMENT|Expense claim": return Set.of("DRAFT", "CANCELLED").contains(s) ? notYet("Claim " + d.getString("number") + " is " + low(s) + ", not submitted", id) : found("Claim " + d.getString("number") + " is " + low(s), id);
             case "EXPENSE_TO_REIMBURSEMENT|Approval": return Set.of("APPROVED", "PAID").contains(s) ? found("Claim " + d.getString("number") + " is approved", id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not fully approved", id);

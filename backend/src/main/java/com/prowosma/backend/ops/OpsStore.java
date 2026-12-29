@@ -110,6 +110,19 @@ public class OpsStore {
         return mongo.find(q.limit(Math.max(1, Math.min(limit, 5000))), Document.class, coll);
     }
 
+    /** Every matching record, read 1,000 at a time in a stable order and handed on one by one: for exports that must not stop at the 5,000 a list returns. */
+    public void each(OpsContext.Ctx c, String coll, Criteria extra, Sort sort, java.util.function.Consumer<Document> out) {
+        Criteria cr = org(c);
+        final int page = 1000;
+        Sort stable = (sort == null ? Sort.unsorted() : sort).and(Sort.by("_id"));
+        for (int skip = 0; ; skip += page) {
+            Query q = Query.query(extra == null ? cr : new Criteria().andOperator(cr, extra)).with(stable).skip(skip).limit(page);
+            List<Document> rows = mongo.find(q, Document.class, coll);
+            rows.forEach(out);
+            if (rows.size() < page) break;
+        }
+    }
+
     public void save(String coll, Document d) { d.put("updatedAt", new Date()); mongo.save(d, coll); }
 
     /** Changes a document only if it is still in one of the given statuses; false means someone else got there first. */

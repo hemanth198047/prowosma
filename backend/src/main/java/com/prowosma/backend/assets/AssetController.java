@@ -51,7 +51,7 @@ public class AssetController {
     @PutMapping("/requests/{id}") public Map<String, Object> updateRequest(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.updateRequest(ctx(a), id, b); }
 
     @GetMapping("/report") public Map<String, Object> report(Authentication a) { return svc.report(ctx(a)); }
-    @GetMapping(value = "/register.csv", produces = MediaType.TEXT_PLAIN_VALUE) public String csv(Authentication a) { return svc.registerCsv(ctx(a)); }
+    @GetMapping(value = "/register.csv", produces = MediaType.TEXT_PLAIN_VALUE) public void csv(Authentication a, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException { response.setContentType("text/plain"); response.setCharacterEncoding("UTF-8"); java.io.Writer w = response.getWriter(); svc.registerCsv(ctx(a), w); w.flush(); }
 
     // relationships, discovery, disposal journal and purchase orders
     @GetMapping("/items/{id}/relations") public Map<String, Object> relations(Authentication a, @PathVariable String id) { return links.relations(ctx(a), id); }

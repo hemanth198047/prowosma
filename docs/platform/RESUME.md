@@ -435,3 +435,9 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - FLW-010: FlowLinks.Kind PURCHASE_ORDER and EXPENSE_CLAIM (needs manager of procurement / expense module via OpsContext); steps proven: PROCURE_TO_PAY Approval/Purchase order/Goods receipt; EXPENSE_TO_REIMBURSEMENT Receipt/Expense claim/Approval/Reimbursement/Accounting. WorkflowsPage pickers added.
 - Tests (in-memory Mongo): backend ops.* + forms.* + project.* + audit.* 220 passed, 0 failed; frontend 213 files / 2,222 tests passed; vite build OK.
 - Still open: streaming for payroll/attendance/BI/assets/expense/marketing-list CSVs; other cross-module proofs; caching, job review, indexing, partitioning, tracing.
+
+## Checkpoint — Batch 7, 2026-12-29
+- PERF-010: OpsStore.each (paged read), AssetService.registerCsv and ExpenseService.payableCsv stream every row (were cut at 5,000). ExportStreamingApiTest 2/2.
+- FLW-010: PROCURE_TO_PAY Supplier bill (prc_receipts.billId) and Payment authorization (prc_payments for the order) proven from the linked purchase order. FlowLinksApiTest 9/9.
+- Tests (in-memory Mongo): backend ops.* + assets.* + expense.* 190 passed, 0 failed. No frontend change.
+- Still open: attendance and marketing-list exports (in-memory), other cross-module proofs (order-to-delivery, manufacturing, goal-to-result, meeting-to-execution), caching/job review/indexing/partitioning/tracing.

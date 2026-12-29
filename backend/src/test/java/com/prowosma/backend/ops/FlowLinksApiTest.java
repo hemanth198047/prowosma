@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** FLW-010: steps of a business process proven by records in the recruitment, payroll, performance, service desk and quote/contract modules. */
 class FlowLinksApiTest extends OpsApiTestBase {
     static final String F = "/api/flows";
-    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims"};
+    static final String[] COLLECTIONS = {"rec_requisitions", "rec_jobs", "rec_applications", "rec_interviews", "rec_offers", "hr_employees", "pay_slips", "hr_reviews", "hr_promotions", "pay_settlements", "crm_tickets", "crm_quotes", "crm_contracts", "prc_orders", "exp_claims", "prc_receipts", "prc_payments"};
 
     @BeforeEach void clean() {
         for (var n : mongoTemplate.getDb().listCollectionNames()) if (n.startsWith("fl_")) mongoTemplate.remove(new Query(), n);
@@ -133,6 +133,13 @@ class FlowLinksApiTest extends OpsApiTestBase {
         assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("only part of it");
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "RECEIVED"), "prc_orders");
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Goods receipt|");
+        owner(post(F + "/instances/" + id + "/steps/6"), "{}", 200);   // quality inspection by hand
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("No supplier bill");
+        mongoTemplate.getCollection("prc_receipts").insertOne(new org.bson.Document("organizationId", workspaceId).append("orderId", po.getId()).append("billId", "b1"));
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Supplier bill|");
+        assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("No payment");
+        mongoTemplate.getCollection("prc_payments").insertOne(new org.bson.Document("_id", workspaceId + ":k1").append("organizationId", workspaceId).append("orderId", po.getId()).append("amount", "100.00").append("by", "a@x.test").append("overridden", false));
+        assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Payment authorization|");
         assertThat(member(get(F + "/instances/" + id), null, 200).toString()).doesNotContain(po.getId());
 
         org.bson.Document claim = new org.bson.Document("organizationId", workspaceId).append("number", "EXP-00001").append("title", "Trip").append("status", "SUBMITTED")
