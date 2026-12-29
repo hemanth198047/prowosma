@@ -16,8 +16,9 @@ public class ProcurementController {
     private final ProcurementService prc;
 
     private final PrcBilling billing;
+    private final PrcSourcing sourcing;
 
-    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing) { this.context = context; this.prc = prc; this.billing = billing; }
+    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing, PrcSourcing sourcing) { this.context = context; this.prc = prc; this.billing = billing; this.sourcing = sourcing; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.PROCUREMENT); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -46,5 +47,16 @@ public class ProcurementController {
         String safe = f.name().replaceAll("[^A-Za-z0-9._ -]", "_");
         return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).body(new org.springframework.core.io.InputStreamResource(f.stream()));
     }
+    @GetMapping("/requisitions") public List<Map<String, Object>> requisitions(Authentication a, @RequestParam(required = false) String status) { return sourcing.requisitions(ctx(a), status); }
+    @PostMapping("/requisitions") public ResponseEntity<Map<String, Object>> createRequisition(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(sourcing.createRequisition(ctx(a), b)); }
+    @PostMapping("/requisitions/{id}/submit") public Map<String, Object> submitRequisition(Authentication a, @PathVariable String id) { return sourcing.submitRequisition(ctx(a), id); }
+    @PostMapping("/requisitions/{id}/approve") public Map<String, Object> approveRequisition(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return sourcing.decideRequisition(ctx(a), id, true, b); }
+    @PostMapping("/requisitions/{id}/reject") public Map<String, Object> rejectRequisition(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return sourcing.decideRequisition(ctx(a), id, false, b); }
+    @PostMapping("/requisitions/{id}/cancel") public Map<String, Object> cancelRequisition(Authentication a, @PathVariable String id) { return sourcing.cancelRequisition(ctx(a), id); }
+    @GetMapping("/rfqs") public List<Map<String, Object>> rfqs(Authentication a) { return sourcing.rfqs(ctx(a)); }
+    @PostMapping("/rfqs") public ResponseEntity<Map<String, Object>> createRfq(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(sourcing.createRfq(ctx(a), b)); }
+    @PostMapping("/rfqs/{id}/quotes") public Map<String, Object> recordQuote(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return sourcing.recordQuote(ctx(a), id, b); }
+    @GetMapping("/rfqs/{id}/comparison") public Map<String, Object> comparison(Authentication a, @PathVariable String id) { return sourcing.comparison(ctx(a), id); }
+    @PostMapping("/rfqs/{id}/award") public Map<String, Object> award(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return sourcing.award(ctx(a), id, b); }
     @GetMapping("/supplier-performance") public List<Map<String, Object>> performance(Authentication a) { return prc.performance(ctx(a)); }
 }

@@ -393,3 +393,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests (in-memory Mongo only): backend hr.* passed before the PAY-017/027 additions; HrPayrollApiTest 58/58 and StatutoryPayrollApiTest 20/20 after; frontend 208 files / 2,194 tests passed, vite build OK. Two unhandled errors in the vitest run come from OverdueImpactCard/canvas teardown, not from changed files.
 - Open: KI-126 (one-offs count in 50% test), KI-127 (above-ceiling reading), settlement PDF gratuity line unverified by test.
 - Next: Batch 2 (ACC-012, EXP-010, INV-001, PRC-001), then batches 3-5.
+
+## Checkpoint 2026-12-29 (Batch 2: finance and operations)
+- Batch 2 rows (coding done): ACC-012 (aggregated reports), EXP-010 (unpost, per-category accounts, employee payables), INV-001 (batch/serial/expiry, FEFO, landed cost), PRC-001 (requisitions with budget check, RFQ comparison and award). Batch 1 (payroll) pushed earlier.
+- Files: AccReports, ExpenseService/Controller, inventory/* (InvLot new), procurement/PrcSourcing (new), ProcurementController; frontend ExpensePage, InventoryPage, SourcingPanel (new), ProcurementPage, api/ops.js.
+- DB: new collections inv_lots, prc_requisitions, prc_rfqs; InvItem tracking fields; Expense postRevision/postHistory.
+- Tests (in-memory Mongo only): ExpensePostingApiTest 6, InvLotsApiTest 3, PrcSourcingApiTest 3, AccountingScaleApiTest 1, accounting.* and ops.* suites BUILD SUCCESSFUL; frontend full run 210 files / 2,206 tests passed, vite build OK (pre-existing unhandled canvas errors).
+- Also shipped to main separately (branch feature/calendar-recurring-meetings, 40f2aaa5, user approved): Calendar recurring meetings.
+- Awaiting user: invoice workspace-check hotfix yes/no; KI-126/KI-127; accountant view KI-116/117; Cloudflare yes/no; client-error log lines.
+- Next: Batch 3 (REC-001, PRF-010, SUP-010, DOC-010).

@@ -15,7 +15,7 @@ import java.util.*;
 
 /**
  * Reports computed straight from the posted entries (there is no separately stored balance that could drift from them).
- * Both reports read every matching entry in memory and refuse above {@link #LIMIT}: fine for a foundation, to be replaced by database
+ * The trial balance, profit and loss and balance sheet are added up by the database; the general ledger and cash flow still read entries in memory and refuse above {@link #LIMIT}. Database
  * aggregation or a read model before large ledgers are claimed. See docs/platform/DECISIONS.md.
  */
 @Component
@@ -67,16 +67,30 @@ public class AccReports {
         return new Ledger(a, f, t, AccMoney.fit(opening, cur), rows, AccMoney.fit(td, cur), AccMoney.fit(tc, cur), AccMoney.fit(running, cur));
     }
 
+
+    /**
+     * Net (debit minus credit) per account for the entries matching {@code cr}, added up by the database instead of read into memory, so the size of the ledger no longer limits the report.
+     * Entries whose id or reversed-entry id is in {@code leaveOut} are skipped.
+     */
+    private Map<String, BigDecimal> netByAccount(Criteria cr, java.util.Collection<String> leaveOut) {
+        List<Criteria> all = new ArrayList<>(); all.add(cr);
+        if (leaveOut != null && !leaveOut.isEmpty()) { all.add(Criteria.where("_id").nin(leaveOut)); all.add(Criteria.where("reversesId").nin(leaveOut)); }
+        org.springframework.data.mongodb.core.aggregation.Aggregation agg = org.springframework.data.mongodb.core.aggregation.Aggregation.newAggregation(
+                org.springframework.data.mongodb.core.aggregation.Aggregation.match(new Criteria().andOperator(all.toArray(new Criteria[0]))),
+                org.springframework.data.mongodb.core.aggregation.Aggregation.unwind("lines"),
+                org.springframework.data.mongodb.core.aggregation.Aggregation.group("lines.accountId").sum("lines.debit").as("d").sum("lines.credit").as("c"));
+        Map<String, BigDecimal> out = new HashMap<>();
+        for (org.bson.Document d : mongo.aggregate(agg, AccJournalEntry.class, org.bson.Document.class).getMappedResults())
+            out.put(d.getString("_id"), money(d.get("d")).subtract(money(d.get("c"))));
+        return out;
+    }
+
     public TrialBalance trialBalance(AccContext.Ctx c, String asOf, boolean includeZero) {
         c.require(AccAction.READ);
         String t = asOf == null || asOf.isBlank() ? LocalDate.now().toString() : PostingGate.parse(asOf, "as-of date").toString();
         Criteria cr = org(c).and("date").lte(t);
-        if (mongo.count(Query.query(cr), AccJournalEntry.class) > LIMIT) throw AccException.conflict("TOO_LARGE", "There are too many entries for one report. Choose an earlier date.");
-        Map<String, BigDecimal> net = new HashMap<>();
+        Map<String, BigDecimal> net = netByAccount(cr, null);
         String currency = periods.settings(c).getBaseCurrency();
-        for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
-            for (AccJournalEntry.Line l : e.getLines()) net.merge(l.getAccountId(), l.getDebit().subtract(l.getCredit()), BigDecimal::add);
-        }
         List<TbRow> rows = new ArrayList<>();
         BigDecimal td = BigDecimal.ZERO, tc = BigDecimal.ZERO;
         for (AccAccount a : mongo.find(Query.query(org(c)).with(Sort.by("code")), AccAccount.class)) {
@@ -96,17 +110,12 @@ public class AccReports {
         if (from != null) cr = org(c).andOperator(Criteria.where("date").gte(from), Criteria.where("date").lte(to));
         java.util.Set<String> closing = new java.util.HashSet<>();
         if (excludeClosing) for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("CLOSING")), AccJournalEntry.class)) closing.add(e.getId());
-        if (mongo.count(Query.query(cr), AccJournalEntry.class) > LIMIT) throw AccException.conflict("TOO_LARGE", "There are too many entries for one report. Narrow the dates.");
         Map<String, BigDecimal> out = new HashMap<>();
-        for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
-            // A profit-and-loss report shows the year's trading, so the closing entry and its reversal are left out of it.
-            if (closing.contains(e.getId()) || (e.getReversesId() != null && closing.contains(e.getReversesId()))) continue;
-            for (AccJournalEntry.Line l : e.getLines()) {
-                AccAccount a = accounts.get(l.getAccountId());
-                if (a == null) continue;
-                BigDecimal net = l.getDebit().subtract(l.getCredit());
-                out.merge(a.getId(), AccRootType.parse(a.getRootType()).debitNormal() ? net : net.negate(), BigDecimal::add);
-            }
+        // A profit-and-loss report shows the year's trading, so the closing entry and its reversal are left out of it.
+        for (Map.Entry<String, BigDecimal> en : netByAccount(cr, closing).entrySet()) {
+            AccAccount a = accounts.get(en.getKey());
+            if (a == null) continue;
+            out.merge(a.getId(), AccRootType.parse(a.getRootType()).debitNormal() ? en.getValue() : en.getValue().negate(), BigDecimal::add);
         }
         return out;
     }

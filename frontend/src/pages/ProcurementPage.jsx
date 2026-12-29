@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPurchaseOrder, getInvItems, getInvWarehouses, getPurchaseOrders, getSupplierPerformance, getSuppliers, poAction, prcMe, saveSupplier } from "../api/ops";
 import PageHeader from "../components/PageHeader";
 import OrderBilling from "./OrderBilling";
+import SourcingPanel from "./SourcingPanel";
 import { useToast } from "../components/ToastContext";
 import "../styles/pages/crm.css";
 import "../styles/pages/accounting.css";
@@ -98,6 +99,7 @@ export default function ProcurementPage() {
         <table className="crm-table"><thead><tr><th>Supplier</th><th className="acc-num">Orders</th><th className="acc-num">Received in full</th><th className="acc-num">On time</th></tr></thead>
           <tbody>{perf.map((p) => <tr key={p.supplierId}><td>{p.supplier}</td><td className="acc-num">{p.orders}</td><td className="acc-num">{p.receivedInFull}</td><td className="acc-num">{p.onTime} of {p.receiptsWithDate}</td></tr>)}</tbody></table>
       </section>
+      <SourcingPanel me={me} items={items} suppliers={suppliers} warehouses={warehouses} />
     </div>
   );
 }

@@ -590,3 +590,12 @@ export const tpSaveDayPlan = (date, items) => client.put("/timeplan/day-plan", {
 export const tpEntries = (from, to, email) => client.get("/timeplan/entries", { params: { from, to, ...(email ? { email } : {}) } }).then(unwrap);
 export const tpCorrect = (taskId, logId, b) => client.put(`/timeplan/tasks/${taskId}/logs/${logId}`, b).then(unwrap);
 export const tpEditAllocation = (id, b) => client.put(`/timeplan/allocations/${id}`, b).then(unwrap);
+
+export const getRequisitions = () => client.get("/procurement/requisitions").then(unwrap);
+export const createRequisition = (body) => client.post("/procurement/requisitions", body).then(unwrap);
+export const requisitionAction = (id, action, body) => client.post(`/procurement/requisitions/${encodeURIComponent(id)}/${action}`, body || {}).then(unwrap);
+export const getRfqs = () => client.get("/procurement/rfqs").then(unwrap);
+export const createRfq = (body) => client.post("/procurement/rfqs", body).then(unwrap);
+export const recordRfqQuote = (id, body) => client.post(`/procurement/rfqs/${encodeURIComponent(id)}/quotes`, body).then(unwrap);
+export const getRfqComparison = (id) => client.get(`/procurement/rfqs/${encodeURIComponent(id)}/comparison`).then(unwrap);
+export const awardRfq = (id, body) => client.post(`/procurement/rfqs/${encodeURIComponent(id)}/award`, body).then(unwrap);

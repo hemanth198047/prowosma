@@ -253,3 +253,6 @@ Backend: all com.prowosma.backend.hr.* tests, 43 classes, 387 tests, 0 failures 
 
 ## 2026-12-29 batch 1 close-out
 Backend: StatutoryPayrollApiTest 20/20, HrPayrollApiTest 58/58 (new tests for declaration lock/proof/reminders and the filing register); full hr.* last run before those two additions. Frontend: 2,194 tests passed; FilingRegister.test.jsx added. In-memory Mongo only; no real MongoDB, load or security run.
+
+## 2026-12-29 Batch 2
+ExpensePostingApiTest 6, InvLotsApiTest 3, PrcSourcingApiTest 3, AccountingScaleApiTest 1 pass; accounting.* + ops.* BUILD SUCCESSFUL; frontend 210 files / 2,206 tests pass; vite build OK. In-memory Mongo only: no real MongoDB, load, browser or security run.
