@@ -459,6 +459,10 @@ public class HrController {
     @GetMapping("/payroll/statutory/profiles") public List<Map<String, Object>> statProfiles(Authentication a) { return pay.statProfiles(ctx(a)); }
     @PutMapping("/payroll/statutory/profiles/{employeeId}") public Map<String, Object> saveStatProfile(Authentication a, @PathVariable String employeeId, @RequestBody Map<String, Object> b) { return pay.saveStatProfile(ctx(a), employeeId, b); }
     @PostMapping("/payroll/statutory/bonus-preview") public Map<String, Object> bonusPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.bonusPreview(ctx(a), b); }
+    @PostMapping("/payroll/bonus-runs/preview") public Map<String, Object> bonusRunPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.bonusRunPreview(ctx(a), b); }
+    @PostMapping("/payroll/bonus-runs") public ResponseEntity<Map<String, Object>> bonusRunApply(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.bonusRunApply(ctx(a), b)); }
+    @GetMapping("/payroll/bonus-runs") public List<Map<String, Object>> bonusRuns(Authentication a) { return pay.bonusRuns(ctx(a)); }
+    @PostMapping("/payroll/bonus-runs/{id}/void") public Map<String, Object> bonusRunVoid(Authentication a, @PathVariable String id) { return pay.bonusRunVoid(ctx(a), id); }
     @PostMapping("/payroll/statutory/gratuity-preview") public Map<String, Object> gratuityPreview(Authentication a, @RequestBody Map<String, Object> b) { return pay.gratuityPreview(ctx(a), b); }
     @GetMapping("/payroll/statutory/report/{month}") public Map<String, Object> statReport(Authentication a, @PathVariable String month) { return pay.statutoryReport(ctx(a), month); }
     @GetMapping("/payroll/statutory/annual-statement/{employeeId}/{year}") public Map<String, Object> annualStatement(Authentication a, @PathVariable String employeeId, @PathVariable String year) { return pay.annualStatement(ctx(a), employeeId, year); }

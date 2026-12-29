@@ -29,6 +29,9 @@ public class PaySettlement {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal noticeAmount = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal bonusAmount = BigDecimal.ZERO;
     private boolean bonusTaxable = true;
+    /** Gratuity worked out from the GRATUITY rule on file when the settlement was made (zero when not asked for). */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal gratuityAmount = BigDecimal.ZERO;
+    private boolean gratuityTaxable = true;
     private List<Encashment> encashments = new ArrayList<>();
     private String createdBy;
     private Instant createdAt;

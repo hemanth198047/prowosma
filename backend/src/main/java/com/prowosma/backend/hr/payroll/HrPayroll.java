@@ -1650,6 +1650,126 @@ public class HrPayroll {
         } catch (StatutoryCalc.Missing ex) { throw HrException.conflict(ex.code(), ex.getMessage()); }
     }
 
+    // ---- Statutory bonus run (PAY-025) ----
+
+    private static final int BONUS_MAX_MONTHS = 12;
+
+    /** Works out the bonus lines for the period from approved payslips. Saves nothing. */
+    private PayBonusRun bonusRunDraft(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        YearMonth from = month(b.get("fromMonth"), "fromMonth"), to = month(b.get("toMonth"), "toMonth"), target = month(b.get("targetMonth"), "targetMonth");
+        if (to.isBefore(from)) throw HrException.invalid("INVALID_PERIOD", "The period ends before it starts.");
+        if (java.time.temporal.ChronoUnit.MONTHS.between(from, to) + 1 > BONUS_MAX_MONTHS) throw HrException.invalid("INVALID_PERIOD", "A bonus period is at most 12 months.");
+        if (!target.isAfter(to)) throw HrException.invalid("INVALID_TARGET", "Pay the bonus in a month after the period it is for.");
+        if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
+        BigDecimal pct = dec(b.get("percent"), "percent");
+        BigDecimal surplus = b.get("allocableSurplus") == null || String.valueOf(b.get("allocableSurplus")).isBlank() ? null : dec(b.get("allocableSurplus"), "allocableSurplus");
+        String cur = currency(c.org()); int d = AccMoney.digits(cur);
+        List<Map<String, Object>> used = new ArrayList<>();
+        Map<String, String> rate = ruleParams(c.org(), "BONUS_RATE", "IN", to, used), ceil = ruleParams(c.org(), "BONUS_CEILING", "IN", to, used);
+        BigDecimal ceiling = StatutoryCalc.p(ceil, "wageCeiling");
+        List<String> months = new ArrayList<>();
+        for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) months.add(m.toString());
+        List<String> runIds = new ArrayList<>();
+        for (PayrollRun r : mongo.find(Query.query(org(c.org()).and("month").in(months).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) runIds.add(r.getId());
+        if (runIds.isEmpty()) throw HrException.conflict("NO_PAYSLIPS", "No payroll for this period is approved, so there are no wages to work the bonus from.");
+        Map<String, List<Payslip>> byPerson = new LinkedHashMap<>();
+        for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").in(runIds)).with(Sort.by("month")), Payslip.class)) byPerson.computeIfAbsent(p.getEmployeeId(), k -> new ArrayList<>()).add(p);
+        PayBonusRun run = new PayBonusRun(); run.setOrganizationId(c.org()); run.setFromMonth(from.toString()); run.setToMonth(to.toString()); run.setTargetMonth(target.toString());
+        run.setPercent(pct); run.setAllocableSurplus(surplus); run.setCurrency(cur); run.setRules(used);
+        BigDecimal total = BigDecimal.ZERO.setScale(d);
+        try {
+            for (Map.Entry<String, List<Payslip>> en : byPerson.entrySet()) {
+                BigDecimal wage = BigDecimal.ZERO, lastMonthly = BigDecimal.ZERO, payable = BigDecimal.ZERO; Map<String, Integer> dim = new LinkedHashMap<>(); String lastMonth = "";
+                Payslip any = en.getValue().get(0);
+                for (Payslip p : en.getValue()) {
+                    BigDecimal w = p.getStatutoryWage();                  // basic + dearness allowance when statutory deductions are on
+                    if (w == null) { w = BigDecimal.ZERO; for (Payslip.Line l : p.getLines()) if ("BASIC".equals(l.getSource())) w = w.add(l.getAmount()); }
+                    wage = wage.add(w); payable = payable.add(p.getPayableDays()); dim.put(p.getMonth(), p.getDaysInMonth());
+                    if (p.getMonth().compareTo(lastMonth) >= 0) { lastMonth = p.getMonth(); lastMonthly = w; }
+                }
+                int workingDays = dim.values().stream().mapToInt(Integer::intValue).sum();
+                StatutoryCalc.Bonus r = StatutoryCalc.bonus(lastMonthly, wage, payable.setScale(0, RoundingMode.FLOOR).intValue(), workingDays, pct, rate, ceiling, d);
+                PayBonusRun.Line l = new PayBonusRun.Line(); l.setEmployeeId(en.getKey()); l.setEmployeeNumber(any.getEmployeeNumber()); l.setEmployeeName(any.getEmployeeName());
+                l.setMonthlyWage(lastMonthly); l.setWageEarned(wage); l.setDaysWorked(payable.setScale(0, RoundingMode.FLOOR).intValue()); l.setWorkingDays(workingDays);
+                l.setEligible(r.eligible()); l.setReason(r.reason()); l.setAmount(r.amount()); run.getLines().add(l);
+                if (r.eligible()) total = total.add(r.amount());
+            }
+        } catch (StatutoryCalc.Missing ex) { throw HrException.conflict(ex.code(), ex.getMessage()); }
+        run.setTotal(total);
+        if (surplus != null && total.compareTo(surplus) > 0) throw HrException.conflict("BONUS_EXCEEDS_SURPLUS", "The bonus total " + total.toPlainString() + " is above the allocable surplus " + surplus.toPlainString() + ". Lower the percentage or check the surplus.");
+        return run;
+    }
+
+    private Map<String, Object> bonusRunView(PayBonusRun r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId()); m.put("fromMonth", r.getFromMonth()); m.put("toMonth", r.getToMonth()); m.put("targetMonth", r.getTargetMonth()); m.put("percent", r.getPercent()); m.put("allocableSurplus", r.getAllocableSurplus());
+        m.put("status", r.getStatus() == null ? "PREVIEW" : r.getStatus()); m.put("currency", r.getCurrency()); m.put("total", r.getTotal()); m.put("rules", r.getRules()); m.put("createdBy", r.getCreatedBy()); m.put("createdAt", r.getCreatedAt()); m.put("voidedAt", r.getVoidedAt());
+        List<Map<String, Object>> ls = new ArrayList<>();
+        for (PayBonusRun.Line l : r.getLines()) {
+            Map<String, Object> x = new LinkedHashMap<>(); x.put("employeeId", l.getEmployeeId()); x.put("employeeNumber", l.getEmployeeNumber()); x.put("employeeName", l.getEmployeeName()); x.put("monthlyWage", l.getMonthlyWage()); x.put("wageEarned", l.getWageEarned());
+            x.put("daysWorked", l.getDaysWorked()); x.put("workingDays", l.getWorkingDays()); x.put("eligible", l.isEligible()); x.put("reason", l.getReason()); x.put("amount", l.getAmount()); x.put("adjustmentId", l.getAdjustmentId()); ls.add(x);
+        }
+        m.put("lines", ls);
+        m.put("limits", "Wages are the basic and dearness allowance on approved payslips (the basic line when statutory deductions are off); the ceiling test uses the last month's wage. The percentage is chosen within the rule's range; the allocable surplus is typed in, not worked out. Nothing is paid until the target month's payroll is approved.");
+        return m;
+    }
+
+    /** What the run would pay, per person, with the rules used. Saves nothing. */
+    public Map<String, Object> bonusRunPreview(HrContext.Ctx c, Map<String, Object> b) { return bonusRunView(bonusRunDraft(c, b)); }
+
+    /** Applies the run: one voidable bonus earning per eligible person in the target month. All or nothing: a person whose target month is closed stops the whole run. */
+    public Map<String, Object> bonusRunApply(HrContext.Ctx c, Map<String, Object> b) {
+        PayBonusRun run = bonusRunDraft(c, b);
+        String key = c.org() + ":" + run.getFromMonth() + ":" + run.getToMonth();
+        if (mongo.exists(Query.query(Criteria.where("activeKey").is(key)), PayBonusRun.class)) throw HrException.conflict("BONUS_RUN_EXISTS", "A bonus run for this period is already applied. Void it first to run it again.");
+        List<PayBonusRun.Line> paid = new ArrayList<>();
+        for (PayBonusRun.Line l : run.getLines()) if (l.isEligible() && l.getAmount().signum() > 0) paid.add(l);
+        if (paid.isEmpty()) throw HrException.conflict("NOTHING_TO_PAY", "Nobody is eligible for a bonus with these settings.");
+        for (PayBonusRun.Line l : paid) {        // check everything first so a closed month leaves nothing half-applied
+            employee(c, l.getEmployeeId());
+            requireInputOpen(c, run.getTargetMonth(), l.getEmployeeId());
+        }
+        run.setStatus("APPLIED"); run.setActiveKey(key); run.setCreatedBy(c.email()); run.setCreatedAt(Instant.now());
+        try { mongo.insert(run); } catch (org.springframework.dao.DuplicateKeyException ex) { throw HrException.conflict("BONUS_RUN_EXISTS", "A bonus run for this period is already applied. Void it first to run it again."); }
+        boolean waits = settings(c.org()).isRequireOneOffApproval();
+        List<PayAdjustment> made = new ArrayList<>();
+        try {
+            for (PayBonusRun.Line l : paid) {
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(l.getEmployeeId()); a.setMonth(run.getTargetMonth()); a.setKind("EARNING"); a.setName("Statutory bonus " + run.getFromMonth() + " to " + run.getToMonth());
+                a.setCategory("BONUS"); a.setTaxable(true); a.setAmount(l.getAmount()); a.setArrearsKey("bonusrun:" + run.getId() + ":" + l.getEmployeeId()); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+                if (waits) a.setStatus("PENDING");
+                mongo.insert(a); made.add(a); l.setAdjustmentId(a.getId());
+            }
+            mongo.save(run);
+        } catch (RuntimeException ex) {          // undo what was made so the period can be run again
+            for (PayAdjustment a : made) mongo.remove(Query.query(Criteria.where("_id").is(a.getId())), PayAdjustment.class);
+            mongo.remove(Query.query(Criteria.where("_id").is(run.getId())), PayBonusRun.class);
+            throw ex;
+        }
+        return bonusRunView(run);
+    }
+
+    public List<Map<String, Object>> bonusRuns(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayBonusRun r : mongo.find(Query.query(org(c.org())).with(Sort.by(Sort.Direction.DESC, "createdAt")), PayBonusRun.class)) out.add(bonusRunView(r));
+        return out;
+    }
+
+    /** Takes the whole run back: every line it made is voided (the target month must still be open for each person) and the period is free again. */
+    public Map<String, Object> bonusRunVoid(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayBonusRun r = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayBonusRun.class);
+        if (r == null) throw HrException.notFound("bonus run");
+        if (!"APPLIED".equals(r.getStatus())) throw HrException.conflict("NOT_APPLIED", "This run is not applied.");
+        for (PayBonusRun.Line l : r.getLines()) if (l.getAdjustmentId() != null) requireInputOpen(c, r.getTargetMonth(), l.getEmployeeId());
+        Instant now = Instant.now();
+        mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").regex("^bonusrun:" + java.util.regex.Pattern.quote(id) + ":").and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", now), PayAdjustment.class);
+        PayBonusRun done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("APPLIED")), new Update().set("status", "VOIDED").set("voidedBy", c.email()).set("voidedAt", now).unset("activeKey"), FindAndModifyOptions.options().returnNew(true), PayBonusRun.class);
+        return bonusRunView(done != null ? done : r);
+    }
+
     /** A gratuity estimate from a GRATUITY rule on file (daysPerYear, wageDivisor, maxAmount, minYears, fixedTermMinYears). Preview only. */
     public Map<String, Object> gratuityPreview(HrContext.Ctx c, Map<String, Object> b) {
         requireAdmin(c);
@@ -1846,7 +1966,7 @@ public class HrPayroll {
         m.put("offboardingChecklists", lists); m.put("openOffboardingTasks", openTasks);
         m.put("unreturnedAssets", mongo.count(Query.query(org(c.org()).and("holderEmployeeId").is(employeeId).and("status").is("ISSUED")), com.prowosma.backend.hr.model.HrAsset.class));
         m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
-        if (done != null) { m.put("noticePayDays", done.getNoticePayDays()); m.put("noticeRecoveryDays", done.getNoticeRecoveryDays()); m.put("noticeAmount", done.getNoticeAmount()); m.put("bonus", done.getBonusAmount()); }
+        if (done != null) { m.put("noticePayDays", done.getNoticePayDays()); m.put("noticeRecoveryDays", done.getNoticeRecoveryDays()); m.put("noticeAmount", done.getNoticeAmount()); m.put("bonus", done.getBonusAmount()); m.put("gratuity", done.getGratuityAmount()); }
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
         return m;
     }
@@ -1893,9 +2013,24 @@ public class HrPayroll {
         BigDecimal bonus = BigDecimal.ZERO; boolean bonusTaxable = true;
         if (b.get("bonus") != null && !String.valueOf(b.get("bonus")).isBlank()) bonus = money(b.get("bonus"), "The bonus", cur, false);
         if (b.get("bonusTaxable") != null) { String t = String.valueOf(b.get("bonusTaxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); bonusTaxable = Boolean.parseBoolean(t); }
-        if (enc.isEmpty() && loans.signum() == 0 && noticeAmount.signum() == 0 && bonus.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out, no notice pay or recovery, no bonus and no loan balance to recover.");
+        BigDecimal gratuity = BigDecimal.ZERO; boolean gratuityTaxable = true; String gratuityNote = null;
+        if (b.get("gratuity") instanceof Map<?, ?> gm) {          // gratuity from the GRATUITY rule on file; service comes from the join and exit dates
+            String reason = String.valueOf(gm.get("reason")).trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("RETIREMENT", "RESIGNATION", "SUPERANNUATION", "FIXED_TERM", "DEATH", "DISABLEMENT").contains(reason)) throw HrException.invalid("INVALID_REASON", "The gratuity reason is RETIREMENT, RESIGNATION, SUPERANNUATION, FIXED_TERM, DEATH or DISABLEMENT.");
+            if (gm.get("taxable") != null) { String t = String.valueOf(gm.get("taxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); gratuityTaxable = Boolean.parseBoolean(t); }
+            BigDecimal wage = gm.get("lastMonthlyWage") == null || String.valueOf(gm.get("lastMonthlyWage")).isBlank() ? pa.getMonthlyBasic() : dec(gm.get("lastMonthlyWage"), "lastMonthlyWage");
+            java.time.Period svc = java.time.Period.between(LocalDate.parse(e.getJoinDate()), LocalDate.parse(e.getExitDate()).plusDays(1));
+            List<Map<String, Object>> used = new ArrayList<>();
+            Map<String, String> grule = ruleParams(c.org(), "GRATUITY", "IN", exit, used);
+            try {
+                StatutoryCalc.Gratuity g = StatutoryCalc.gratuity(wage, svc.getYears(), svc.getMonths(), reason, grule, AccMoney.digits(cur));
+                if (!g.eligible()) throw HrException.conflict("GRATUITY_NOT_DUE", g.reason());
+                gratuity = g.amount(); gratuityNote = svc.getYears() + " years " + svc.getMonths() + " months, last monthly wage " + wage.toPlainString() + (g.capped() ? ", capped" : "");
+            } catch (StatutoryCalc.Missing ex) { throw HrException.conflict(ex.code(), ex.getMessage()); }
+        }
+        if (enc.isEmpty() && loans.signum() == 0 && noticeAmount.signum() == 0 && bonus.signum() == 0 && gratuity.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out, no notice pay or recovery, no bonus, no gratuity and no loan balance to recover.");
         PaySettlement s = new PaySettlement(); s.setId(c.org() + ":" + employeeId); s.setOrganizationId(c.org()); s.setEmployeeId(employeeId); s.setTargetMonth(target.toString());
-        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setNoticePayDays(payDays); s.setNoticeRecoveryDays(recoverDays); s.setNoticeAmount(noticeAmount); s.setBonusAmount(bonus); s.setBonusTaxable(bonusTaxable); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
+        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setNoticePayDays(payDays); s.setNoticeRecoveryDays(recoverDays); s.setNoticeAmount(noticeAmount); s.setBonusAmount(bonus); s.setBonusTaxable(bonusTaxable); s.setGratuityAmount(gratuity); s.setGratuityTaxable(gratuityTaxable); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
         try { mongo.insert(s); } catch (DuplicateKeyException dup) { throw HrException.conflict("ALREADY_SETTLED", "This person's settlement has already been done."); }
         List<PaySettlement.Encashment> doneEnc = new ArrayList<>();
         try {
@@ -1918,6 +2053,11 @@ public class HrPayroll {
                 a.setAmount(bonus); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
                 mongo.insert(a);
             }
+            if (gratuity.signum() > 0) {
+                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Gratuity"); a.setCategory("OTHER"); a.setTaxable(gratuityTaxable);
+                a.setAmount(gratuity); a.setNote(gratuityNote); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
+                mongo.insert(a);
+            }
             if (loans.signum() > 0) {
                 PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("DEDUCTION"); a.setName(SETTLEMENT_LOAN_LINE);
                 a.setAmount(loans); a.setLoanRecovery(true); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
@@ -1934,7 +2074,7 @@ public class HrPayroll {
             throw ex;
         }
         Map<String, Object> out = settlementPreview(c, employeeId);
-        out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans); out.put("noticeAmount", noticeAmount); out.put("bonus", bonus);
+        out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans); out.put("noticeAmount", noticeAmount); out.put("bonus", bonus); out.put("gratuity", gratuity);
         return out;
     }
 
@@ -2308,6 +2448,7 @@ public class HrPayroll {
         PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("adjustment");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("encash:")) throw HrException.conflict("USE_REVERSE", "This earning is a leave pay-out. Reverse the pay-out instead so the days go back to the balance.");
+        if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("bonusrun:")) throw HrException.conflict("USE_UNDO", "This line belongs to a bonus run. Void the bonus run instead so the whole period is freed.");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("settlement:")) throw HrException.conflict("USE_UNDO", "This line belongs to a final settlement. Undo the settlement instead so the loans and leave days come back with it.");
         requireInputOpen(c, a.getMonth(), a.getEmployeeId());
         if (settings(c.org()).isRequireOneOffApproval() && a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay while approval is on.");

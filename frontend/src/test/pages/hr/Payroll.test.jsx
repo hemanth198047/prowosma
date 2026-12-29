@@ -381,6 +381,19 @@ describe("Payroll", () => {
     await waitFor(() => expect(api.downloadSettlementStatement).toHaveBeenCalledWith("e1"));
   });
 
+  it("sends gratuity with the settlement only when a reason is chosen", async () => {
+    const pre = { employeeId: "e1", exitDate: "2025-02-15", settled: false, dailyRate: "1107.14", rateBasis: "x", monthsNotYetApproved: [], unreturnedAssets: 0, openOffboardingTasks: 0, loanOutstanding: "0.00", paidLeave: [] };
+    api.getPaySettlement.mockReset(); api.getPaySettlement.mockResolvedValue(pre); api.settlePay.mockResolvedValue({ ...pre, settled: true, targetMonth: month, gratuity: "89423.08" });
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    await screen.findByRole("option", { name: "Asha Rao" });
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "e1" } });
+    fireEvent.change(await screen.findByLabelText("Gratuity"), { target: { value: "RESIGNATION" } });
+    fireEvent.click(screen.getByLabelText(/Gratuity counts for income tax/));
+    fireEvent.click(screen.getByRole("button", { name: "Settle" }));
+    await waitFor(() => expect(api.settlePay).toHaveBeenCalledWith("e1", { targetMonth: month, encashments: [], gratuity: { reason: "RESIGNATION", taxable: false } }));
+    expect(await screen.findByText("89423.08")).toBeInTheDocument();
+  });
+
   it("says so when nothing has been approved, and shows cost by month and department when something has", async () => {
     app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
     expect(await screen.findByText(/No approved payroll in this period yet/)).toBeTruthy();

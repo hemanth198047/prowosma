@@ -60,6 +60,7 @@ public class HrIndexes {
             mongo.indexOps("pay_structures").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("pay_assignments").ensureIndex(on(false, "organizationId", "employeeId", "effectiveFrom"));
             mongo.indexOps("pay_adjustments").ensureIndex(on(false, "organizationId", "month", "employeeId"));
+            mongo.indexOps("pay_bonus_runs").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("activeKey", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse());
             mongo.indexOps("pay_loans").ensureIndex(on(false, "organizationId", "employeeId"));
             mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "organizationId", "month", "status"));
             mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "loanId", "status"));

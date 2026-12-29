@@ -451,6 +451,27 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(post(BASE + "/payroll/employees/" + a + "/arrears"), ownerToken(), workspaceId, down))).contains("PAYROLL_LOCKED");
     }
 
+    @Test void settlementCanIncludeGratuityFromTheRuleOnFileAndRefusesWithoutOneOrBelowFiveYears() throws Exception {
+        String a = hire("Leaver", "g@corp.test", "2020-01-05"), young = hire("Young", "y@corp.test", "2024-06-01");
+        assign(a, "2025-01", "31000.00", "[]"); assign(young, "2025-01", "31000.00", "[]");
+        for (String id : List.of(a, young)) owner(post(BASE + "/employees/" + id + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false}", 200);
+        for (String m : List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        String body = "{\"targetMonth\":\"" + M + "\",\"gratuity\":{\"reason\":\"RESIGNATION\"}}";
+        assertThat(owner(post(BASE + "/payroll/employees/" + a + "/settlement"), body, 409).path("code").asText()).isEqualTo("RULE_MISSING");
+        owner(post(BASE + "/payroll/statutory-rules"), "{\"kind\":\"GRATUITY\",\"jurisdiction\":\"IN\",\"effectiveFrom\":\"2025-01\",\"sourceTitle\":\"test rule\",\"sourceUrl\":\"https://example.gov.in/g\",\"verifiedOn\":\"2025-01-01\",\"parameters\":{\"daysPerYear\":\"15\",\"wageDivisor\":\"26\",\"maxAmount\":\"2000000\",\"minYears\":\"5\",\"fixedTermMinYears\":\"1\"}}", 201);
+        assertThat(owner(post(BASE + "/payroll/employees/" + young + "/settlement"), body, 409).path("code").asText()).as("under five years").isEqualTo("GRATUITY_NOT_DUE");
+        assertThat(owner(post(BASE + "/payroll/employees/" + a + "/settlement"), body.replace("RESIGNATION", "BORED"), 400).path("code").asText()).isEqualTo("INVALID_REASON");
+        assertThat(mongoTemplate.getCollection("pay_settlements").countDocuments()).as("a refused settlement leaves nothing behind").isZero();
+        JsonNode done = owner(post(BASE + "/payroll/employees/" + a + "/settlement"), body, 200);
+        eq(done, "gratuity", "89423.08");                                          // 31,000 / 26 x 15 days x 5 years
+        JsonNode adj = owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200);
+        boolean found = false; for (JsonNode x : adj) if ("Gratuity".equals(x.path("name").asText()) && a.equals(x.path("employeeId").asText())) { found = true; eq(x, "amount", "89423.08"); }
+        assertThat(found).isTrue();
+        owner(post(BASE + "/payroll/employees/" + a + "/settlement/undo"), null, 200);
+        for (JsonNode x : owner(get(BASE + "/payroll/adjustments?month=" + M), null, 200)) if ("Gratuity".equals(x.path("name").asText())) assertThat(x.path("voided").asBoolean()).isTrue();
+    }
+
     @Test void fullAndFinalSettlementPaysLeaveOutRecoversLoansOnceAndReachesALeaverAfterTheyLeft() throws Exception {
         String annual = owner(post(BASE + "/leave-types"), "{\"name\":\"Annual\",\"daysPerYear\":12,\"paid\":true}", 201).get("id").asText();
         String a = hire("Leaver", "a@corp.test", "2020-01-05");

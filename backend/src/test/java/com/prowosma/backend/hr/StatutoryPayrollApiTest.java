@@ -273,6 +273,33 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(asMember(post(BASE + "/payroll/statutory/catalogue/epf-rate-2023-07/adopt"), "{\"confirmChecked\":true}").getResponse().getStatus()).isIn(403, 404);
     }
 
+    @Test void bonusRunWorksFromApprovedPayslipsAppliesVoidableLinesAndCannotRunTwice() throws Exception {
+        accounts();
+        adopt("bonus-rate-2025-12"); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\"}");
+        String body = "{\"fromMonth\":\"2025-12\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\"}";
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body, 409).path("code").asText()).as("no approved payroll yet").isEqualTo("NO_PAYSLIPS");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        JsonNode pv = owner(post(BASE + "/payroll/bonus-runs/preview"), body, 200);
+        assertThat(pv.path("status").asText()).isEqualTo("PREVIEW"); eq(pv, "total", "2000.00");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=2026-01"), null, 200)).as("a preview saves nothing").isEmpty();
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("\"10\"", "\"25\""), 409).path("code").asText()).isEqualTo("PERCENT_OUT_OF_RANGE");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("2026-01", "2025-12"), 400).path("code").asText()).isEqualTo("INVALID_TARGET");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs"), body.replace("}", ",\"allocableSurplus\":\"1000\"}"), 409).path("code").asText()).isEqualTo("BONUS_EXCEEDS_SURPLUS");
+        assertThat(status(asMember(post(BASE + "/payroll/bonus-runs"), body))).isEqualTo(403);
+        JsonNode run = owner(post(BASE + "/payroll/bonus-runs"), body, 201);
+        assertThat(run.path("status").asText()).isEqualTo("APPLIED"); eq(run, "total", "2000.00");
+        JsonNode adj = owner(get(BASE + "/payroll/adjustments?month=2026-01"), null, 200);
+        assertThat(adj).hasSize(1); assertThat(adj.get(0).path("category").asText()).isEqualTo("BONUS"); eq(adj.get(0), "amount", "2000.00");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs"), body, 409).path("code").asText()).isEqualTo("BONUS_RUN_EXISTS");
+        assertThat(owner(post(BASE + "/payroll/adjustments/" + adj.get(0).path("id").asText() + "/void"), null, 409).path("code").asText()).isEqualTo("USE_UNDO");
+        JsonNode done = owner(post(BASE + "/payroll/bonus-runs/" + run.path("id").asText() + "/void"), null, 200);
+        assertThat(done.path("status").asText()).isEqualTo("VOIDED");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=2026-01"), null, 200).get(0).path("voided").asBoolean()).isTrue();
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/" + run.path("id").asText() + "/void"), null, 409).path("code").asText()).isEqualTo("NOT_APPLIED");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs"), body, 201).path("status").asText()).as("a voided run frees the period").isEqualTo("APPLIED");
+        assertThat(owner(get(BASE + "/payroll/bonus-runs"), null, 200)).hasSize(2);
+    }
+
     @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {
         String g = "{\"month\":\"2026-09\",\"lastMonthlyWage\":\"26000.00\",\"completedYears\":6,\"extraMonths\":7,\"reason\":\"RESIGNATION\"}";
         assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 409).path("code").asText()).isEqualTo("RULE_MISSING");

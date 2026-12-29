@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatKinds, getStatProfiles, listEmployees, getStatReport, previewBonus, previewGratuity, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
+import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatKinds, getStatProfiles, listEmployees, getStatReport, previewBonus, previewGratuity, previewBonusRun, applyBonusRun, getBonusRuns, voidBonusRun, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
 import { getAccounts } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
 
@@ -20,6 +20,12 @@ export default function StatutorySection() {
   const [bonus, setBonus] = useState({ month: monthNow(), monthlyWage: "", wageEarned: "", daysWorked: "", workingDays: "", percent: "8.333333333" });
   const [grat, setGrat] = useState({ month: monthNow(), lastMonthlyWage: "", completedYears: "", extraMonths: "0", reason: "RESIGNATION" });
   const [out, setOut] = useState(null);
+  const [run, setRun] = useState({ fromMonth: "", toMonth: "", targetMonth: monthNow(), percent: "8.333333333", allocableSurplus: "" });
+  const [runPrev, setRunPrev] = useState(null);
+  const [runs, setRuns] = useState([]);
+  const runBody = () => ({ fromMonth: run.fromMonth, toMonth: run.toMonth, targetMonth: run.targetMonth, percent: run.percent, ...(run.allocableSurplus ? { allocableSurplus: run.allocableSurplus } : {}) });
+  const loadRuns = useCallback(async () => { try { setRuns(await getBonusRuns()); } catch { setRuns([]); } }, []);
+  useEffect(() => { loadRuns(); }, [loadRuns]);
   const [stmt, setStmt] = useState({ employeeId: "", year: String(new Date().getFullYear()) });
   const [statement, setStatement] = useState(null);
   const [people, setPeople] = useState([]);
@@ -86,6 +92,19 @@ export default function StatutorySection() {
         <button className="btn" type="submit">Estimate gratuity</button>
       </form>
       {out && <div className="crm-panel" role="status"><p><strong>{out.eligible ? `${out.amount} ${out.currency}` : "Not eligible"}</strong> — {out.reason}</p><p className="muted">{out.limits}</p><p className="muted">Rules used: {out.rules.map((r) => `${r.kind} from ${r.effectiveFrom}`).join("; ")}</p></div>}
+      <h4>Bonus run (a whole year, everybody at once)</h4>
+      <p className="muted">Works each person's bonus from their approved payslips and the bonus rules on file, then adds one bonus earning per person to the month you choose. Nothing is paid until that month's payroll is approved. A run can be voided as a whole while that month is open.</p>
+      <form className="crm-panel acc-form-grid" aria-label="Bonus run" onSubmit={async (e) => { e.preventDefault(); try { setRunPrev(await previewBonusRun(runBody())); } catch (x) { setRunPrev(null); show(errText(x, "Couldn't work out the bonus run."), "error"); } }}>
+        {[["fromMonth", "Period from", "month"], ["toMonth", "Period to", "month"], ["targetMonth", "Pay it in", "month"], ["percent", "Bonus percent", "number"], ["allocableSurplus", "Allocable surplus (optional)", "number"]].map(([k, l, t]) => <label key={k}>{l}<input type={t} step="any" required={k !== "allocableSurplus"} aria-label={l} value={run[k]} onChange={(e) => setRun({ ...run, [k]: e.target.value })} /></label>)}
+        <button className="btn" type="submit">Work out the run</button>
+      </form>
+      {runPrev && <div className="crm-panel" aria-label="Bonus run result">
+        <p><strong>Total {runPrev.total} {runPrev.currency}</strong> for {runPrev.lines.filter((l) => l.eligible).length} of {runPrev.lines.length} people.</p>
+        <p className="muted">{runPrev.limits}</p>
+        <table className="crm-table"><thead><tr><th>Employee</th><th>Wages earned</th><th>Days</th><th>Bonus</th><th>Why</th></tr></thead><tbody>{runPrev.lines.map((l) => <tr key={l.employeeId}><td>{l.employeeNumber} {l.employeeName}</td><td>{l.wageEarned}</td><td>{l.daysWorked}/{l.workingDays}</td><td>{l.eligible ? l.amount : "Not eligible"}</td><td>{l.reason}</td></tr>)}</tbody></table>
+        <button className="btn" type="button" onClick={async () => { if (!window.confirm(`Add ${runPrev.total} of bonus to ${runPrev.targetMonth}?`)) return; try { await applyBonusRun(runBody()); show("Bonus run applied. Recalculate that month to include it.", "success"); setRunPrev(null); loadRuns(); } catch (x) { show(errText(x, "Couldn't apply the bonus run."), "error"); } }}>Apply to {runPrev.targetMonth}</button>
+      </div>}
+      {runs.length > 0 && <table className="crm-table" aria-label="Bonus runs"><thead><tr><th>Period</th><th>Paid in</th><th>Percent</th><th>Total</th><th>Status</th><th /></tr></thead><tbody>{runs.map((r) => <tr key={r.id}><td>{r.fromMonth} to {r.toMonth}</td><td>{r.targetMonth}</td><td>{r.percent}</td><td>{r.total}</td><td>{r.status}</td><td>{r.status === "APPLIED" && <button className="btn" type="button" onClick={async () => { if (!window.confirm("Void this bonus run? Every bonus line it made is voided.")) return; try { await voidBonusRun(r.id); show("Bonus run voided.", "success"); loadRuns(); } catch (x) { show(errText(x, "Couldn't void it."), "error"); } }}>Void</button>}</td></tr>)}</tbody></table>}
       <h4>Monthly statutory working paper</h4>
       <div className="crm-panel"><label>Month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label> <button className="btn" type="button" onClick={async () => { try { setReport(await getStatReport(month)); } catch (x) { setReport(null); show(errText(x, "Couldn't load the report."), "error"); } }}>Show</button>
         {report && <div><p className="muted">{report.limits}</p><p>Employee totals: {Object.entries(report.employeeTotals).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}. Employer totals: {Object.entries(report.employerTotals).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.</p>

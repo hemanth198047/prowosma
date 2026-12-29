@@ -378,3 +378,10 @@ Phase: client bug fix, outside the feature rows. Module: frontend shell, Meeting
 Files: App.jsx, main.jsx, index.html, public/sw.js, vercel.json, api/client.js, utils/{safeStorage,compat,lazyWithRetry,cleanResponse,staleApp}.js, components/{PageErrorBoundary,ui/SafeSection}.jsx, pages/{AiMeetingAssistant,Dashboard,Docs,FilesPage,ProcurementPage,WorkflowsPage,ShopPage,ChatToolsPage}.jsx, plus tests. Database changes: none.
 Tests: 207 files / 2,187 passed; build OK. Defects open: KI-125; cause on the client's machine unconfirmed until the `[client-error]` log line is seen.
 Decisions: nothing pushed to main; user to answer yes/no. Immediate next task: await the log lines and the main yes/no, then continue the partial rows.
+
+## Checkpoint 2026-12-29 (35-row coding request, batch 1: payroll)
+User asked to code the 35 listed rows. 12 (PAY-001, 002, 009, 010, 011, 012, CRM-015, 017, MFG-010, AST-010, PLN-010, TIM-010) were already IMPLEMENTED_UNVERIFIED; 23 are PARTIAL. Batches: 1 payroll (PAY-013, 017, 020, 021, 024, 025, 027), 2 finance/ops (ACC-012, EXP-010, INV-001, PRC-001), 3 people/service (REC-001, PRF-010, SUP-010, DOC-010), 4 builders (FRM-010, BRD-010, DEV-010, LCD-010), 5 platform (AI-010, FLW-010, CMD-010, PERF-010).
+Batch 1 so far: PAY-025 bonus run (PayBonusRun, HrPayroll.bonusRun*, HrController /payroll/bonus-runs, StatutorySection screen); PAY-024/013 gratuity inside the settlement (PaySettlement.gratuityAmount, PayrollView gratuity select). Rows closed: none (all still PARTIAL; reasons in inventory limitations). Not started: PAY-017 (year-end lock, proof-required option), PAY-020/021/027 (official ECR, ESIC, challan formats and the EPS split are not on file).
+Database: new collection pay_bonus_runs (unique sparse index activeKey); pay_settlements gains gratuityAmount, gratuityTaxable.
+Tests: backend hr.* package 387 tests 0 failed (in-memory Mongo); frontend 207 files / 2,192 passed; vite build OK.
+Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then batch 2.

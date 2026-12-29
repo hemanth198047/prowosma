@@ -248,3 +248,5 @@ New tests: PrcPaymentsAndToleranceApiTest 4, InvStockAccountsAndReversalApiTest 
 Not run: browser, real MongoDB, live Stripe, load or security test. E-mail is mocked in every test. No new screen was viewed on a display.
 ## 2026-12-28 client resilience
 Frontend: 207 files / 2,187 tests passed; `vite build` OK. Real Chrome 158 checks with a stubbed API: Meetings loads; page file failing twice then working loads; always failing shows the update screen without a reload loop; blocked storage still renders /login. Not run: real MongoDB, live Stripe, load, security scan, the client's own machine.
+## 2026-12-29 batch 1 (bonus run, gratuity in settlement)
+Backend: all com.prowosma.backend.hr.* tests, 43 classes, 387 tests, 0 failures (in-memory Mongo). Frontend: 207 files / 2,192 tests passed; vite build OK. Not run: real MongoDB, browser display, load.
