@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getInvItems, getInvMovements, getInvOverview, getInvStock, getInvWarehouses, invAction, invMe, saveInvItem, saveInvWarehouse } from "../api/ops";
+import { getInvItems, getInvLots, getInvMovements, getInvOverview, getInvStock, getInvWarehouses, invAction, invMe, saveInvItem, saveInvWarehouse } from "../api/ops";
 import StockPosting from "../components/StockPosting";
 import PageHeader from "../components/PageHeader";
 import { useToast } from "../components/ToastContext";
@@ -12,13 +12,15 @@ const errText = (e, fallback) => e?.response?.data?.message || fallback;
 export default function InventoryPage() {
   const { show } = useToast();
   const [state, setState] = useState({ loading: true });
-  const [f, setF] = useState({ sku: "", name: "", uom: "pcs", reorderLevel: "0", reorderQuantity: "0" });
+  const [f, setF] = useState({ sku: "", name: "", uom: "pcs", reorderLevel: "0", reorderQuantity: "0", tracking: "NONE", expiryRequired: false });
+  const [lots, setLots] = useState([]);
   const [w, setW] = useState({ code: "", name: "" });
-  const [mv, setMv] = useState({ action: "receive", itemId: "", warehouseId: "", toWarehouseId: "", quantity: "", unitCost: "", reason: "" });
+  const [mv, setMv] = useState({ action: "receive", itemId: "", warehouseId: "", toWarehouseId: "", quantity: "", unitCost: "", landedCost: "", lotNo: "", expiryDate: "", serials: "", allowExpired: false, reason: "" });
   const [q, setQ] = useState("");
   const load = useCallback(async () => {
     try {
       const [me, items, warehouses, stock, overview, movements] = await Promise.all([invMe(), getInvItems(q), getInvWarehouses(), getInvStock(), getInvOverview(90), getInvMovements()]);
+      try { setLots(await getInvLots()); } catch { setLots([]); }
       setState({ me, items, warehouses, stock, overview, movements });
     } catch (e) { setState({ error: e?.response?.status === 404 ? "off" : "failed" }); }
   }, [q]);
@@ -33,7 +35,12 @@ export default function InventoryPage() {
   const wname = (id) => warehouses.find((x) => x.id === id)?.name || id;
   const body = () => {
     const b = { itemId: mv.itemId, warehouseId: mv.warehouseId, quantity: mv.quantity };
-    if (mv.action === "receive") b.unitCost = mv.unitCost;
+    const it = items.find((i) => i.id === mv.itemId);
+    if (it && it.tracking === "BATCH" && mv.lotNo) b.lotNo = mv.lotNo;
+    if (it && it.tracking === "BATCH" && mv.action === "receive" && mv.expiryDate) b.expiryDate = mv.expiryDate;
+    if (it && it.tracking === "SERIAL" && mv.serials.trim()) b.serials = mv.serials.split(/[\s,]+/).filter(Boolean);
+    if (mv.action === "issue" && mv.allowExpired) b.allowExpired = true;
+    if (mv.action === "receive") { b.unitCost = mv.unitCost; if (mv.landedCost) b.landedCost = mv.landedCost; }
     if (mv.action === "count") { delete b.quantity; b.counted = mv.quantity; b.reason = mv.reason; }
     if (mv.action === "transfer") { delete b.warehouseId; b.fromWarehouseId = mv.warehouseId; b.toWarehouseId = mv.toWarehouseId; }
     return b;
@@ -51,14 +58,23 @@ export default function InventoryPage() {
           <label>{mv.action === "transfer" ? "From" : "Warehouse"}<select required value={mv.warehouseId} onChange={(e) => setMv({ ...mv, warehouseId: e.target.value })}><option value="">Choose…</option>{warehouses.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           {mv.action === "transfer" && <label>To<select required value={mv.toWarehouseId} onChange={(e) => setMv({ ...mv, toWarehouseId: e.target.value })}><option value="">Choose…</option>{warehouses.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
           <label>{mv.action === "count" ? "Counted quantity" : "Quantity"}<input required inputMode="decimal" value={mv.quantity} onChange={(e) => setMv({ ...mv, quantity: e.target.value })} /></label>
+          {(() => { const it = items.find((i) => i.id === mv.itemId); const tr = it?.tracking; return <>
+            {tr === "BATCH" && <label>Batch number{mv.action === "issue" || mv.action === "transfer" ? " (blank = first to expire)" : ""}<input value={mv.lotNo} onChange={(e) => setMv({ ...mv, lotNo: e.target.value })} /></label>}
+            {tr === "BATCH" && mv.action === "receive" && <label>Expiry date{it.expiryRequired ? "" : " (optional)"}<input type="date" required={it.expiryRequired} value={mv.expiryDate} onChange={(e) => setMv({ ...mv, expiryDate: e.target.value })} /></label>}
+            {tr === "SERIAL" && mv.action !== "count" && mv.action !== "reserve" && mv.action !== "release" && <label>Serial numbers (separated by spaces or commas)<input value={mv.serials} onChange={(e) => setMv({ ...mv, serials: e.target.value })} /></label>}
+            {mv.action === "issue" && tr === "BATCH" && <label><input type="checkbox" checked={mv.allowExpired} onChange={(e) => setMv({ ...mv, allowExpired: e.target.checked })} /> Allow an expired batch</label>}
+          </>; })()}
+          {mv.action === "receive" && <label>Landed cost for the whole receipt (optional)<input inputMode="decimal" value={mv.landedCost} onChange={(e) => setMv({ ...mv, landedCost: e.target.value })} /></label>}
           {mv.action === "receive" && <label>Unit cost<input required inputMode="decimal" value={mv.unitCost} onChange={(e) => setMv({ ...mv, unitCost: e.target.value })} /></label>}
           {mv.action === "count" && <label>Reason<input required maxLength={300} value={mv.reason} onChange={(e) => setMv({ ...mv, reason: e.target.value })} /></label>}
           <button className="btn" type="submit">Apply</button>
         </form>
-        <form className="crm-panel acc-form-grid" aria-label="New item" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveInvItem(null, f), "Item added.")) setF({ sku: "", name: "", uom: "pcs", reorderLevel: "0", reorderQuantity: "0" }); }}>
+        <form className="crm-panel acc-form-grid" aria-label="New item" onSubmit={async (e) => { e.preventDefault(); if (await run(() => saveInvItem(null, f), "Item added.")) setF({ sku: "", name: "", uom: "pcs", reorderLevel: "0", reorderQuantity: "0", tracking: "NONE", expiryRequired: false }); }}>
           <label>SKU<input required value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} /></label>
           <label>Name<input required maxLength={150} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
           <label>Unit<input required maxLength={15} value={f.uom} onChange={(e) => setF({ ...f, uom: e.target.value })} /></label>
+          <label>Tracking<select aria-label="Tracking" value={f.tracking} onChange={(e) => setF({ ...f, tracking: e.target.value, expiryRequired: e.target.value === "BATCH" ? f.expiryRequired : false })}><option value="NONE">None</option><option value="BATCH">By batch</option><option value="SERIAL">By serial number</option></select></label>
+          {f.tracking === "BATCH" && <label><input type="checkbox" checked={f.expiryRequired} onChange={(e) => setF({ ...f, expiryRequired: e.target.checked })} /> Every batch needs an expiry date</label>}
           <label>Reorder at<input inputMode="decimal" value={f.reorderLevel} onChange={(e) => setF({ ...f, reorderLevel: e.target.value })} /></label>
           <label>Reorder quantity<input inputMode="decimal" value={f.reorderQuantity} onChange={(e) => setF({ ...f, reorderQuantity: e.target.value })} /></label>
           <button className="btn" type="submit">Add item</button>
@@ -75,6 +91,11 @@ export default function InventoryPage() {
         <table className="crm-table"><thead><tr><th>Item</th><th>Warehouse</th><th className="acc-num">On hand</th><th className="acc-num">Reserved</th><th className="acc-num">Available</th><th className="acc-num">Avg cost</th><th className="acc-num">Value</th></tr></thead>
           <tbody>{stock.map((s) => <tr key={`${s.itemId}${s.warehouseId}`}><td>{name(s.itemId)}</td><td>{wname(s.warehouseId)}</td><td className="acc-num">{s.onHand}</td><td className="acc-num">{s.reserved}</td><td className="acc-num">{s.available}</td><td className="acc-num">{s.avgCost}</td><td className="acc-num">{s.value}</td></tr>)}</tbody></table>
       </section>
+      {lots.length > 0 && <section aria-label="Batches and serial numbers">
+        <h3>Batches and serial numbers</h3>
+        <table className="crm-table"><thead><tr><th>Item</th><th>Warehouse</th><th>Batch or serial</th><th>Expiry</th><th className="acc-num">On hand</th></tr></thead>
+          <tbody>{lots.map((l) => <tr key={`${l.itemId}${l.warehouseId}${l.lotNo}`}><td>{name(l.itemId)}</td><td>{wname(l.warehouseId)}</td><td>{l.lotNo}</td><td>{l.expiryDate || ""}{l.expired ? " (expired)" : ""}</td><td className="acc-num">{l.onHand}</td></tr>)}</tbody></table>
+      </section>}
       <section>
         <h3>Recent movements</h3>
         <table className="crm-table"><thead><tr><th>When</th><th>Item</th><th>Warehouse</th><th>Type</th><th className="acc-num">Quantity</th><th>By</th></tr></thead>

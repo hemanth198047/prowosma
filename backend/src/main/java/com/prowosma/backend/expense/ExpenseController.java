@@ -36,6 +36,8 @@ public class ExpenseController {
     @PostMapping("/claims/{id}/return") public Map<String, Object> ret(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.decide(ctx(a), id, "RETURN", note(b)); }
     @PostMapping("/claims/{id}/paid") public Map<String, Object> paid(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.markPaid(ctx(a), id, b); }
     @PostMapping("/claims/{id}/post") public Map<String, Object> postToAccounting(Authentication a, @PathVariable String id) { return svc.postToAccounting(ctx(a), id); }
+    @PostMapping("/claims/{id}/unpost") public Map<String, Object> unpost(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.unpostFromAccounting(ctx(a), id, b); }
+    @GetMapping("/employee-payables") public List<Map<String, Object>> employeePayables(Authentication a) { return svc.employeePayables(ctx(a)); }
     @GetMapping(value = "/payable.csv", produces = MediaType.TEXT_PLAIN_VALUE) public String payable(Authentication a) { return svc.payableCsv(ctx(a)); }
 
     @GetMapping("/advances") public List<Map<String, Object>> advances(Authentication a, @RequestParam(defaultValue = "mine") String scope) { return svc.advances(ctx(a), scope); }

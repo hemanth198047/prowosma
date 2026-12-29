@@ -36,6 +36,7 @@ export default function ExpensePage() {
                   <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const note = window.prompt("What should be fixed?"); if (note) run(() => api.expClaimAction(r.id, "return", { note }), "Sent back."); }}>Return</button>
                 </>}
                 {me.manager && r.status === "APPROVED" && <button className="btn" type="button" disabled={busy} onClick={() => { const paymentRef = window.prompt("Payment reference (for example the bank transfer number)?"); if (paymentRef) run(() => api.expClaimAction(r.id, "paid", { paymentRef }), "Marked paid."); }}>Mark paid</button>}
+                {me.manager && r.status === "PAID" && r.entryId && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const reason = window.prompt("Why is this being taken out of the books?"); if (reason && reason.trim()) run(() => api.expUnpostClaim(r.id, reason.trim()), "Taken out of the books. You can post it again."); }}>Take out of the books</button>}
                 {me.manager && r.status === "PAID" && !r.entryId && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.expPostClaim(r.id), "Posted to accounting.")}>Post to accounting</button>}
                 {r.entryId && <span className="muted">In the books: {r.entryLabel}</span>}
               </>} />
@@ -125,6 +126,7 @@ function AccountsForm({ policy, run, busy }) {
   const cur = policy.accounts || {};
   const [accounts, setAccounts] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [catPick, setCatPick] = useState(Object.fromEntries((policy.categories || []).map((c) => [c.code, c.accountId || ""])));
   const [pick, setPick] = useState({ expenseAccountId: cur.expenseAccountId || "", paymentAccountId: cur.paymentAccountId || "", advanceAccountId: cur.advanceAccountId || "" });
   useEffect(() => { let live = true; getAccounts().then((a) => { if (live) setAccounts(a.filter((x) => !x.group)); }).catch(() => { if (live) setFailed(true); }); return () => { live = false; }; }, []);
   if (failed) return <p className="muted">Accounting accounts can't be listed (accounting may be off, or you may not have an accounting role), so claims can't be posted from here.</p>;
@@ -141,6 +143,15 @@ function AccountsForm({ policy, run, busy }) {
       <p className="muted">Used when a paid claim is posted: expenses go to the expense account, the money leaves the payment account, and an advance already given comes out of the advances account. Mileage and per diem always use the expense account.</p>
       {sel("expenseAccountId", "Expense account")}{sel("paymentAccountId", "Payment (bank or cash) account")}{sel("advanceAccountId", "Employee advances account")}
       <button className="btn" type="submit" disabled={busy}>Save accounts</button>
+      {(policy.categories || []).length > 0 && <div aria-label="Category accounts">
+        <h4>Account for each category</h4>
+        <p className="muted">A category without its own account uses the expense account above.</p>
+        {(policy.categories || []).map((c) => <label key={c.code}>{c.name}<select aria-label={`Account for ${c.name}`} value={catPick[c.code] || ""} onChange={(e) => setCatPick({ ...catPick, [c.code]: e.target.value })}>
+          <option value="">Use the expense account</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+        </select></label>)}
+        <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.expSavePolicy({ categories: (policy.categories || []).map((c) => ({ ...c, accountId: catPick[c.code] || undefined })) }), "Category accounts saved.")}>Save category accounts</button>
+      </div>}
     </form>
   );
 }

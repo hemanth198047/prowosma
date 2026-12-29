@@ -347,7 +347,7 @@ public class ExpenseService {
             if (net.signum() > 0) lines.add(new com.prowosma.backend.accounting.core.JournalRules.LineIn(bank, BigDecimal.ZERO, net, label + " paid"));
             Date paid = (Date) d.get("paidAt");
             String date = (paid == null ? LocalDate.now() : paid.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()).toString();
-            var e = journals.postSystem(ac, "EXPENSE", date, label + " · " + str(d.get("employee")), d.getString("number"), "expense:" + id, lines);
+            var e = journals.postSystem(ac, "EXPENSE", date, label + " · " + str(d.get("employee")), d.getString("number"), "expense:" + id + (d.get("postRevision") == null ? "" : ":" + d.get("postRevision")), lines);
             store.claim(c, CLAIMS, id, List.of("PAID"), new Update().set("entryId", e.getId()).set("entryLabel", e.getLabel()).set("postedDate", e.getDate()).set("postedBy", c.email()));
             store.audit(c, "expense", "claim", id, "POSTED_TO_ACCOUNTING", e.getLabel());
             updated = store.get(c, CLAIMS, id, "claim");
@@ -355,6 +355,42 @@ public class ExpenseService {
             throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage());
         }
         return OpsStore.view(updated);
+    }
+
+
+    /**
+     * Takes a posted claim back out of the books by a mirror entry (the original stays in the journal), so it can be corrected and posted again as a new entry.
+     * Needs the accounting role that may post journals, a reason, and a manager other than the claimant. The claim stays PAID.
+     */
+    public Map<String, Object> unpostFromAccounting(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireManager();
+        Document d = store.get(c, CLAIMS, id, "claim");
+        if (c.email().equals(d.getString("employee"))) throw OpsException.forbidden("You can't take your own claim out of the books.");
+        String why = text(b == null ? new Document() : b, "reason", 200, true);
+        if (d.get("entryId") == null) throw OpsException.conflict("NOT_POSTED", "This claim isn't in the books.");
+        try {
+            com.prowosma.backend.accounting.app.AccContext.Ctx ac = accCtx.of(c.email());
+            var rev = journals.reverseSystem(ac, d.getString("entryId"), LocalDate.now().toString(), "Reversal of expense claim " + d.getString("number") + ": " + why);
+            int rev2 = d.get("postRevision") == null ? 1 : ((Number) d.get("postRevision")).intValue() + 1;
+            Document h = new Document("entryId", d.getString("entryId")).append("reversedBy", rev.getId()).append("reason", why).append("by", c.email()).append("at", now());
+            Update u = new Update().unset("entryId").unset("entryLabel").unset("postedDate").unset("postedBy").set("postRevision", rev2).push("postHistory", h);
+            if (!store.claim(c, CLAIMS, id, List.of("PAID"), u)) throw OpsException.conflict("NOT_POSTED", "The claim changed meanwhile. Reload and try again.");
+            store.audit(c, "expense", "claim", id, "UNPOSTED", why);
+        } catch (com.prowosma.backend.accounting.core.AccException ex) {
+            throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage());
+        }
+        return OpsStore.view(store.get(c, CLAIMS, id, "claim"));
+    }
+
+    /** What the company owes each person on claims that are approved but not yet paid, plus advances given and not yet settled. Worked out on request; nothing is posted at approval. */
+    public List<Map<String, Object>> employeePayables(OpsContext.Ctx c) {
+        c.requireManager();
+        Map<String, Map<String, Object>> by = new TreeMap<>();
+        for (Document d : store.list(c, CLAIMS, Criteria.where("status").is("APPROVED"), Sort.by("createdAt"), 5000)) {
+            Map<String, Object> m = by.computeIfAbsent(d.getString("employee"), k -> { Map<String, Object> x = new LinkedHashMap<>(); x.put("employee", k); x.put("claims", 0); x.put("payable", BigDecimal.ZERO); x.put("currency", d.getString("currency")); return x; });
+            m.put("claims", (Integer) m.get("claims") + 1); m.put("payable", ((BigDecimal) m.get("payable")).add(bd(d.get("total")).subtract(bd(d.get("advanceApplied")))));
+        }
+        return new ArrayList<>(by.values());
     }
 
     public Map<String, Object> getClaim(OpsContext.Ctx c, String id) {

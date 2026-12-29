@@ -22,6 +22,8 @@ public class InvMovement {
     private String reference;
     private String note;
     private String groupId;
+    /** Batch number, or the serial number, this movement touched (a movement is split per batch or serial). */
+    private String lotNo;
     private String by;
     private java.time.Instant at;
 }

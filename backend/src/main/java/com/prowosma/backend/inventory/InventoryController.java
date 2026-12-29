@@ -34,10 +34,11 @@ public class InventoryController {
     @GetMapping("/movements") public List<Map<String, Object>> movements(Authentication a, @RequestParam(required = false) String itemId, @RequestParam(defaultValue = "100") int limit) { return inv.movements(ctx(a), itemId, limit); }
     @GetMapping("/overview") public Map<String, Object> overview(Authentication a, @RequestParam(defaultValue = "90") int deadDays) { return inv.overview(ctx(a), deadDays); }
 
-    @PostMapping("/receive") public Map<String, Object> receive(Authentication a, @RequestBody Map<String, Object> b) { return inv.receive(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), InventoryService.cost(b.get("unitCost"), "The unit cost"), s(b, "reference"), s(b, "note")); }
-    @PostMapping("/issue") public Map<String, Object> issue(Authentication a, @RequestBody Map<String, Object> b) { return inv.issue(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), s(b, "reference"), s(b, "note")); }
-    @PostMapping("/count") public Map<String, Object> count(Authentication a, @RequestBody Map<String, Object> b) { return inv.count(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("counted"), "The counted quantity", true), s(b, "reason")); }
-    @PostMapping("/transfer") public Map<String, Object> transfer(Authentication a, @RequestBody Map<String, Object> b) { return inv.transfer(ctx(a), s(b, "itemId"), s(b, "fromWarehouseId"), s(b, "toWarehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), s(b, "note")); }
+    @PostMapping("/receive") public Map<String, Object> receive(Authentication a, @RequestBody Map<String, Object> b) { return inv.receive(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), InventoryService.cost(b.get("unitCost"), "The unit cost"), b.get("landedCost") == null || String.valueOf(b.get("landedCost")).isBlank() ? null : InventoryService.cost(b.get("landedCost"), "The landed cost"), lots(b), s(b, "reference"), s(b, "note")); }
+    @PostMapping("/issue") public Map<String, Object> issue(Authentication a, @RequestBody Map<String, Object> b) { return inv.issue(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), lots(b), s(b, "reference"), s(b, "note")); }
+    @PostMapping("/count") public Map<String, Object> count(Authentication a, @RequestBody Map<String, Object> b) { return inv.count(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("counted"), "The counted quantity", true), b.get("lotNo") == null ? null : s(b, "lotNo"), s(b, "reason")); }
+    @PostMapping("/transfer") public Map<String, Object> transfer(Authentication a, @RequestBody Map<String, Object> b) { return inv.transfer(ctx(a), s(b, "itemId"), s(b, "fromWarehouseId"), s(b, "toWarehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), lots(b), s(b, "note")); }
+    @GetMapping("/lots") public List<Map<String, Object>> lots(Authentication a, @RequestParam(required = false) String itemId, @RequestParam(required = false) String warehouseId, @RequestParam(required = false) Integer expiringWithinDays) { return inv.lots(ctx(a), itemId, warehouseId, expiringWithinDays); }
     @PostMapping("/reserve") public Map<String, Object> reserve(Authentication a, @RequestBody Map<String, Object> b) { return inv.reserve(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), false); }
     @PostMapping("/release") public Map<String, Object> release(Authentication a, @RequestBody Map<String, Object> b) { return inv.reserve(ctx(a), s(b, "itemId"), s(b, "warehouseId"), InventoryService.qty(b.get("quantity"), "The quantity", false), true); }
 
@@ -48,4 +49,13 @@ public class InventoryController {
     @PostMapping("/posting/reverse") public Map<String, Object> reversePosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.reverse(ctx(a), s(b, "month"), s(b, "date"), s(b, "reason")); }
     @GetMapping("/posting") public List<Map<String, Object>> postingHistory(Authentication a) { return posting.history(ctx(a)); }
     @PostMapping("/posting/run") public Map<String, Object> runPosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.post(ctx(a), s(b, "month")); }
+
+    @SuppressWarnings("unchecked")
+    private static InventoryService.Lots lots(Map<String, Object> b) {
+        List<String> serials = new java.util.ArrayList<>();
+        if (b.get("serials") != null) { if (!(b.get("serials") instanceof List<?> l)) throw com.prowosma.backend.ops.OpsException.invalid("INVALID_SERIALS", "Serial numbers are a list."); for (Object o : l) serials.add(String.valueOf(o).trim()); }
+        String lot = b.get("lotNo") == null || String.valueOf(b.get("lotNo")).isBlank() ? null : String.valueOf(b.get("lotNo")).trim();
+        String exp = b.get("expiryDate") == null || String.valueOf(b.get("expiryDate")).isBlank() ? null : String.valueOf(b.get("expiryDate")).trim();
+        return new InventoryService.Lots(lot, exp, serials, Boolean.parseBoolean(String.valueOf(b.get("allowExpired"))));
+    }
 }

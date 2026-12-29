@@ -19,6 +19,7 @@ export const getInvItems = (q, includeInactive) => client.get("/inventory/items"
 export const saveInvItem = (id, body) => (id ? client.put(`/inventory/items/${id}`, body) : client.post("/inventory/items", body)).then(unwrap);
 export const getInvWarehouses = () => client.get("/inventory/warehouses").then(unwrap);
 export const saveInvWarehouse = (id, body) => (id ? client.put(`/inventory/warehouses/${id}`, body) : client.post("/inventory/warehouses", body)).then(unwrap);
+export const getInvLots = (params) => client.get("/inventory/lots", { params }).then(unwrap);
 export const getInvStock = (params) => client.get("/inventory/stock", { params }).then(unwrap);
 export const getInvMovements = (itemId) => client.get("/inventory/movements", { params: itemId ? { itemId } : {} }).then(unwrap);
 export const getInvOverview = (deadDays) => client.get("/inventory/overview", { params: { deadDays } }).then(unwrap);
@@ -161,6 +162,8 @@ export const expClaim = (id) => ex("get", `/claims/${id}`);
 export const expAddLine = (id, b) => ex("post", `/claims/${id}/lines`, b);
 export const expRemoveLine = (id, l) => client.delete(`/expense/claims/${id}/lines/${l}`).then(unwrap);
 export const expClaimAction = (id, a, b) => ex("post", `/claims/${id}/${a}`, b || {});
+export const expUnpostClaim = (id, reason) => ex("post", `/claims/${id}/unpost`, { reason });
+export const expEmployeePayables = () => ex("get", "/employee-payables");
 export const expPostClaim = (id) => ex("post", `/claims/${id}/post`, {});
 export const expPayableCsv = () => client.get("/expense/payable.csv", { responseType: "text" }).then(unwrap);
 export const expAdvances = (scope) => client.get("/expense/advances", { params: { scope } }).then(unwrap);

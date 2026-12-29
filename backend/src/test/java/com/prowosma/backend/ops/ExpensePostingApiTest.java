@@ -109,4 +109,30 @@ class ExpensePostingApiTest extends OpsApiTestBase {
         String id = paidClaim();
         assertThat(code(admin(post("/api/expense/claims/" + id + "/post"), null, 409))).isEqualTo("CURRENCY_MISMATCH");
     }
+
+    @Test void aPostedClaimCanBeTakenOutOfTheBooksWithAReasonAndPostedAgainAsANewEntry() throws Exception {
+        policy(true);
+        String id = paidClaim();
+        assertThat(admin(post("/api/expense/claims/" + id + "/unpost"), "{\"reason\":\"x\"}", 409).toString()).contains("NOT_POSTED");
+        String first = admin(post("/api/expense/claims/" + id + "/post"), null, 200).get("entryId").asText();
+        assertThat(admin(post("/api/expense/claims/" + id + "/unpost"), "{}", 400).toString()).contains("MISSING_REASON");
+        JsonNode un = admin(post("/api/expense/claims/" + id + "/unpost"), "{\"reason\":\"Wrong category\"}", 200);
+        assertThat(un.has("entryId") && !un.get("entryId").isNull()).isFalse();
+        assertThat(bal("5300")).isEqualByComparingTo("0.00"); assertThat(bal("1120")).isEqualByComparingTo("0.00");
+        String second = admin(post("/api/expense/claims/" + id + "/post"), null, 200).get("entryId").asText();
+        assertThat(second).isNotEqualTo(first);
+        assertThat(bal("5300")).isEqualByComparingTo("349.50");
+        assertThat(mongoTemplate.count(new Query(), "acc_journal_entries")).as("original, mirror, new").isEqualTo(3);
+    }
+
+    @Test void whatIsOwedToEachPersonOnApprovedClaimsIsListedForManagersOnly() throws Exception {
+        policy(true);
+        String id = member(post("/api/expense/claims"), "{\"title\":\"Visit\"}", 201).get("id").asText();
+        member(post("/api/expense/claims/" + id + "/lines"), "{\"date\":\"" + today + "\",\"amount\":\"80.00\",\"categoryCode\":\"TRAVEL\",\"merchant\":\"Rail\"}", 200);
+        member(post("/api/expense/claims/" + id + "/submit"), null, 200);
+        admin(post("/api/expense/claims/" + id + "/approve"), "{}", 200);
+        JsonNode rows = admin(get("/api/expense/employee-payables"), null, 200);
+        assertThat(rows).hasSize(1); assertThat(rows.get(0).get("payable").decimalValue()).isEqualByComparingTo("80.00");
+        member(get("/api/expense/employee-payables"), null, 403);
+    }
 }

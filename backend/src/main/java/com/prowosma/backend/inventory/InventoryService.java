@@ -53,7 +53,7 @@ public class InventoryService {
     private Map<String, Object> itemView(InvItem i) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", i.getId()); m.put("sku", i.getSku()); m.put("name", i.getName()); m.put("barcode", i.getBarcode()); m.put("category", i.getCategory()); m.put("uom", i.getUom()); m.put("kind", i.getKind());
-        m.put("reorderLevel", i.getReorderLevel()); m.put("reorderQuantity", i.getReorderQuantity()); m.put("active", i.isActive());
+        m.put("tracking", i.getTracking() == null ? "NONE" : i.getTracking()); m.put("expiryRequired", i.isExpiryRequired()); m.put("reorderLevel", i.getReorderLevel()); m.put("reorderQuantity", i.getReorderQuantity()); m.put("active", i.isActive());
         return m;
     }
 
@@ -87,6 +87,17 @@ public class InventoryService {
         if (b.containsKey("uom")) { String u = str(b.get("uom")); if (u.isEmpty() || u.length() > 15) throw OpsException.invalid("INVALID_UOM", "The unit is at most 15 characters."); i.setUom(u); }
         if (b.containsKey("reorderLevel")) i.setReorderLevel(qty(b.get("reorderLevel"), "The reorder level", true));
         if (b.containsKey("reorderQuantity")) i.setReorderQuantity(qty(b.get("reorderQuantity"), "The reorder quantity", true));
+        if (b.containsKey("tracking") || b.containsKey("expiryRequired")) {
+            String t = b.containsKey("tracking") ? str(b.get("tracking")).toUpperCase(Locale.ROOT) : (i.getTracking() == null ? "NONE" : i.getTracking());
+            boolean exp = b.containsKey("expiryRequired") ? Boolean.parseBoolean(str(b.get("expiryRequired"))) : i.isExpiryRequired();
+            if (!Set.of("NONE", "BATCH", "SERIAL").contains(t)) throw OpsException.invalid("INVALID_TRACKING", "Tracking is NONE, BATCH or SERIAL.");
+            if (exp && !t.equals("BATCH")) throw OpsException.invalid("INVALID_TRACKING", "Only batch-tracked items can require an expiry date.");
+            boolean changed = !t.equals(i.getTracking() == null ? "NONE" : i.getTracking()) || exp != i.isExpiryRequired();
+            if (changed && id != null && "GOODS".equals(i.getKind()) && (mongo.exists(Query.query(org(c).and("itemId").is(id).and("onHand").ne(BigDecimal.ZERO)), InvStock.class) || mongo.exists(Query.query(org(c).and("itemId").is(id)), InvLot.class)))
+                throw OpsException.conflict("TRACKING_LOCKED", "This item has stock or batch history. Tracking can only be changed while there is none.");
+            if (!"GOODS".equals(i.getKind()) && !t.equals("NONE")) throw OpsException.invalid("INVALID_TRACKING", "Services aren't tracked.");
+            i.setTracking(t); i.setExpiryRequired(exp);
+        }
         if (b.containsKey("active")) i.setActive(Boolean.parseBoolean(str(b.get("active"))));
         try { mongo.save(i); } catch (DuplicateKeyException d) { throw OpsException.conflict("SKU_EXISTS", "An item with that SKU already exists."); }
         return itemView(i);
@@ -139,8 +150,10 @@ public class InventoryService {
         return mongo.findOne(Query.query(Criteria.where("_id").is(stockId(c.org(), itemId, whId))), InvStock.class);
     }
 
-    private void log(OpsContext.Ctx c, String itemId, String whId, String type, BigDecimal signedQty, BigDecimal unitCost, String ref, String note, String group) {
-        InvMovement m = new InvMovement();
+    private void log(OpsContext.Ctx c, String itemId, String whId, String type, BigDecimal signedQty, BigDecimal unitCost, String ref, String note, String group) { log(c, itemId, whId, type, signedQty, unitCost, ref, note, group, null); }
+
+    private void log(OpsContext.Ctx c, String itemId, String whId, String type, BigDecimal signedQty, BigDecimal unitCost, String ref, String note, String group, String lotNo) {
+        InvMovement m = new InvMovement(); m.setLotNo(lotNo);
         m.setId(UUID.randomUUID().toString()); m.setOrganizationId(c.org()); m.setItemId(itemId); m.setWarehouseId(whId); m.setType(type); m.setQuantity(signedQty); m.setUnitCost(unitCost);
         m.setReference(ref); m.setNote(note); m.setGroupId(group); m.setBy(c.email()); m.setAt(Instant.now());
         mongo.insert(m);
@@ -173,70 +186,234 @@ public class InventoryService {
         return i;
     }
 
+    // ───────────── batches and serial numbers ─────────────
+    /** Which batch or serial numbers a movement is about. Empty for items that aren't tracked. {@code allowExpired} lets an issue take from a batch past its expiry date. */
+    public record Lots(String lotNo, String expiryDate, List<String> serials, boolean allowExpired) {
+        public static final Lots NONE = new Lots(null, null, List.of(), false);
+        boolean empty() { return lotNo == null && expiryDate == null && (serials == null || serials.isEmpty()); }
+    }
+    record Take(String lotNo, String expiry, BigDecimal qty) {}
+
+    private static String tracking(InvItem i) { return i.getTracking() == null ? "NONE" : i.getTracking(); }
+    private static String lotId(OpsContext.Ctx c, String item, String wh, String lot) { return c.org() + ":" + item + ":" + wh + ":" + lot; }
+
+    private static String lotNo(String v, String what) {
+        String s = str(v);
+        if (!CODE.matcher(s).matches()) throw OpsException.invalid("INVALID_LOT", what + " is up to 40 letters, digits or . _ / -.");
+        return s;
+    }
+    private static String isoDate(String v) {
+        try { return java.time.LocalDate.parse(str(v)).toString(); } catch (java.time.format.DateTimeParseException e) { throw OpsException.invalid("INVALID_EXPIRY", "Enter the expiry date as 2027-03-31."); }
+    }
+
+    private void putLots(OpsContext.Ctx c, String itemId, String whId, List<Take> takes) {
+        for (Take t : takes) {
+            org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update().inc("onHand", t.qty()).setOnInsert("organizationId", c.org()).setOnInsert("itemId", itemId).setOnInsert("warehouseId", whId).setOnInsert("lotNo", t.lotNo()).setOnInsert("receivedAt", Instant.now());
+            if (t.expiry() != null) u.setOnInsert("expiryDate", t.expiry());
+            mongo.upsert(Query.query(Criteria.where("_id").is(lotId(c, itemId, whId, t.lotNo()))), u, InvLot.class);
+        }
+    }
+
+    /** Takes quantity out of batches (first to expire first when none is named) or out of the named serial numbers, each guarded so it can't go below zero. Puts back what it took if one step fails. */
+    private List<Take> takeLots(OpsContext.Ctx c, InvItem item, String whId, BigDecimal qty, Lots spec) {
+        String tr = tracking(item);
+        if (tr.equals("NONE")) { if (!spec.empty()) throw OpsException.invalid("LOT_NOT_TRACKED", "This item isn't tracked by batch or serial number."); return List.of(); }
+        List<Take> plan = new ArrayList<>();
+        if (tr.equals("SERIAL")) {
+            List<String> sers = spec.serials() == null ? List.of() : spec.serials();
+            if (qty.stripTrailingZeros().scale() > 0 || new BigDecimal(sers.size()).compareTo(qty) != 0 || new HashSet<>(sers).size() != sers.size()) throw OpsException.invalid("SERIALS_REQUIRED", "Name each unit's serial number: " + qty.stripTrailingZeros().toPlainString() + " distinct serial numbers for this quantity.");
+            for (String sn : sers) plan.add(new Take(lotNo(sn, "A serial number"), null, BigDecimal.ONE));
+        } else if (spec.lotNo() != null) {
+            plan.add(new Take(lotNo(spec.lotNo(), "A batch number"), null, qty));
+        } else {
+            List<InvLot> lots = new ArrayList<>(mongo.find(Query.query(org(c).and("itemId").is(item.getId()).and("warehouseId").is(whId).and("onHand").gt(BigDecimal.ZERO)), InvLot.class));
+            String today = java.time.LocalDate.now().toString();
+            lots.sort(Comparator.comparing((InvLot l) -> l.getExpiryDate() == null ? "9999-99-99" : l.getExpiryDate()).thenComparing(l -> l.getReceivedAt() == null ? Instant.EPOCH : l.getReceivedAt()));
+            BigDecimal left = qty;
+            for (InvLot l : lots) {
+                if (left.signum() == 0) break;
+                if (!spec.allowExpired() && l.getExpiryDate() != null && l.getExpiryDate().compareTo(today) < 0) continue;
+                BigDecimal take = l.getOnHand().min(left);
+                plan.add(new Take(l.getLotNo(), l.getExpiryDate(), take)); left = left.subtract(take);
+            }
+            if (left.signum() > 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + qty.subtract(left).stripTrailingZeros().toPlainString() + " is available in batches that haven't expired.");
+        }
+        List<Take> done = new ArrayList<>();
+        String today = java.time.LocalDate.now().toString();
+        for (Take t : plan) {
+            InvLot got = mongo.findAndModify(Query.query(Criteria.where("_id").is(lotId(c, item.getId(), whId, t.lotNo())).and("onHand").gte(t.qty())), new org.springframework.data.mongodb.core.query.Update().inc("onHand", t.qty().negate()), org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(false), InvLot.class);
+            if (got == null) { putLots(c, item.getId(), whId, done); throw OpsException.conflict(tr.equals("SERIAL") ? "SERIAL_NOT_IN_STOCK" : "INSUFFICIENT_STOCK", (tr.equals("SERIAL") ? "Serial number " : "Batch ") + t.lotNo() + (tr.equals("SERIAL") ? " isn't in stock in this warehouse." : " doesn't hold that much here.")); }
+            if (!tr.equals("SERIAL") && spec.lotNo() != null && !spec.allowExpired() && got.getExpiryDate() != null && got.getExpiryDate().compareTo(today) < 0) { putLots(c, item.getId(), whId, new ArrayList<>(done) {{ add(t); }}); throw OpsException.conflict("LOT_EXPIRED", "Batch " + t.lotNo() + " expired on " + got.getExpiryDate() + "."); }
+            done.add(new Take(t.lotNo(), got.getExpiryDate(), t.qty()));
+        }
+        return done;
+    }
+
+    /** Checks and shapes what a receipt says about batch or serial numbers. */
+    private List<Take> receiptLots(OpsContext.Ctx c, InvItem item, String whId, BigDecimal qty, Lots spec) {
+        String tr = tracking(item);
+        if (tr.equals("NONE")) { if (!spec.empty()) throw OpsException.invalid("LOT_NOT_TRACKED", "This item isn't tracked by batch or serial number."); return List.of(); }
+        if (tr.equals("SERIAL")) {
+            List<String> sers = spec.serials() == null ? List.of() : spec.serials();
+            if (qty.stripTrailingZeros().scale() > 0 || new BigDecimal(sers.size()).compareTo(qty) != 0 || sers.size() > 1000 || new HashSet<>(sers).size() != sers.size()) throw OpsException.invalid("SERIALS_REQUIRED", "Give " + qty.stripTrailingZeros().toPlainString() + " distinct serial numbers (at most 1,000 at a time).");
+            List<Take> out = new ArrayList<>();
+            for (String sn : sers) {
+                String no = lotNo(sn, "A serial number");
+                if (mongo.exists(Query.query(org(c).and("itemId").is(item.getId()).and("lotNo").is(no).and("onHand").gt(BigDecimal.ZERO)), InvLot.class)) throw OpsException.conflict("SERIAL_EXISTS", "Serial number " + no + " is already in stock.");
+                out.add(new Take(no, null, BigDecimal.ONE));
+            }
+            return out;
+        }
+        if (spec.lotNo() == null) throw OpsException.invalid("LOT_REQUIRED", "This item is tracked by batch. Give the batch number.");
+        String no = lotNo(spec.lotNo(), "A batch number");
+        String exp = spec.expiryDate() == null || spec.expiryDate().isBlank() ? null : isoDate(spec.expiryDate());
+        if (item.isExpiryRequired() && exp == null) throw OpsException.invalid("EXPIRY_REQUIRED", "This item needs an expiry date on every batch.");
+        InvLot existing = mongo.findOne(Query.query(Criteria.where("_id").is(lotId(c, item.getId(), whId, no))), InvLot.class);
+        if (existing != null && existing.getOnHand().signum() > 0 && !Objects.equals(existing.getExpiryDate(), exp)) throw OpsException.conflict("LOT_EXPIRY_MISMATCH", "Batch " + no + " is already here with a different expiry date.");
+        return List.of(new Take(no, exp, qty));
+    }
+
+    private void logTakes(OpsContext.Ctx c, String itemId, String whId, String type, boolean negative, List<Take> takes, BigDecimal qty, BigDecimal unitCost, String ref, String note, String group) {
+        if (takes.isEmpty()) { log(c, itemId, whId, type, negative ? qty.negate() : qty, unitCost, ref, note, group); return; }
+        for (Take t : takes) log(c, itemId, whId, type, negative ? t.qty().negate() : t.qty(), unitCost, ref, note, group, t.lotNo());
+    }
+
     /** Adds stock at a cost and re-averages. Used by receipts, and by procurement when goods arrive. */
     public Map<String, Object> receive(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, BigDecimal unitCost, String reference, String note) {
+        return receive(c, itemId, warehouseId, quantity, unitCost, null, Lots.NONE, reference, note);
+    }
+
+    /**
+     * Receipt with batch or serial numbers and an optional landed cost (freight, duty, handling: a total for the whole receipt, spread evenly over the quantity and added to the unit cost).
+     * A tracked item needs its batch or serial numbers here; other modules that receive stock without them are refused for tracked items.
+     */
+    public Map<String, Object> receive(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, BigDecimal unitCost, BigDecimal landedCost, Lots lots, String reference, String note) {
         c.requireManager();
-        goods(c, itemId); warehouse(c, warehouseId, true);
-        InvStock s = mutate(c, itemId, warehouseId, st -> {
-            BigDecimal total = st.getOnHand().add(quantity);
-            BigDecimal value = st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(unitCost));
-            st.setAvgCost(value.divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total);
-        });
-        log(c, itemId, warehouseId, "RECEIPT", quantity, unitCost, ref(reference), note(note), null);
+        InvItem item = goods(c, itemId); warehouse(c, warehouseId, true);
+        if (landedCost != null && landedCost.signum() < 0) throw OpsException.invalid("INVALID_COST", "A landed cost is zero or more.");
+        BigDecimal cost = landedCost == null || landedCost.signum() == 0 ? unitCost : unitCost.add(landedCost.divide(quantity, COST_SCALE, RoundingMode.HALF_UP));
+        String why = landedCost == null || landedCost.signum() == 0 ? note(note) : note((str(note).isEmpty() ? "" : str(note) + " · ") + "landed cost " + landedCost.stripTrailingZeros().toPlainString() + " included");
+        List<Take> takes = receiptLots(c, item, warehouseId, quantity, lots == null ? Lots.NONE : lots);
+        putLots(c, itemId, warehouseId, takes);
+        InvStock s;
+        try {
+            s = mutate(c, itemId, warehouseId, st -> {
+                BigDecimal total = st.getOnHand().add(quantity);
+                BigDecimal value = st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(cost));
+                st.setAvgCost(value.divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total);
+            });
+        } catch (RuntimeException e) { putLots(c, itemId, warehouseId, takes.stream().map(t -> new Take(t.lotNo(), t.expiry(), t.qty().negate())).toList()); throw e; }
+        logTakes(c, itemId, warehouseId, "RECEIPT", false, takes, quantity, cost, ref(reference), why, null);
         return stockView(s);
     }
 
     /** Removes stock at the current average cost. Refuses when it would go below what is reserved, so a reservation is never broken. */
     public Map<String, Object> issue(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, String reference, String note) {
+        return issue(c, itemId, warehouseId, quantity, Lots.NONE, reference, note);
+    }
+
+    /** Issue from named batches or serial numbers. A batch-tracked item with none named is issued first-to-expire-first-out, skipping expired batches. */
+    public Map<String, Object> issue(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, Lots lots, String reference, String note) {
         c.requireManager();
-        goods(c, itemId); warehouse(c, warehouseId, false);
+        InvItem item = goods(c, itemId); warehouse(c, warehouseId, false);
+        List<Take> takes = takeLots(c, item, warehouseId, quantity, lots == null ? Lots.NONE : lots);
         BigDecimal[] cost = new BigDecimal[1];
-        InvStock s = mutate(c, itemId, warehouseId, st -> {
-            if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.").with("available", st.getOnHand().subtract(st.getReserved()));
-            cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
-        });
-        log(c, itemId, warehouseId, "ISSUE", quantity.negate(), cost[0], ref(reference), note(note), null);
+        InvStock s;
+        try {
+            s = mutate(c, itemId, warehouseId, st -> {
+                if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.").with("available", st.getOnHand().subtract(st.getReserved()));
+                cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
+            });
+        } catch (RuntimeException e) { putLots(c, itemId, warehouseId, takes); throw e; }
+        logTakes(c, itemId, warehouseId, "ISSUE", true, takes, quantity, cost[0], ref(reference), note(note), null);
         return stockView(s);
     }
 
-    /** Physical count: sets what is on the shelf. The difference is logged as an adjustment at the average cost. A reason is required. */
+    /** Physical count: sets what is on the shelf. The difference is logged as an adjustment at the average cost. A reason is required. A batch-tracked item is counted one batch at a time. */
     public Map<String, Object> count(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal counted, String reason) {
+        return count(c, itemId, warehouseId, counted, null, reason);
+    }
+
+    public Map<String, Object> count(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal counted, String lotNo, String reason) {
         c.requireManager();
-        goods(c, itemId); warehouse(c, warehouseId, false);
+        InvItem item = goods(c, itemId); warehouse(c, warehouseId, false);
         String why = str(reason);
         if (why.isEmpty() || why.length() > 300) throw OpsException.invalid("REASON_REQUIRED", "Say why, in at most 300 characters.");
+        String tr = tracking(item);
+        if (tr.equals("SERIAL")) throw OpsException.conflict("COUNT_NOT_FOR_SERIAL", "Serial-tracked items aren't counted as a number. Receive or issue the serial numbers that differ.");
+        if (tr.equals("NONE") && lotNo != null) throw OpsException.invalid("LOT_NOT_TRACKED", "This item isn't tracked by batch or serial number.");
+        if (tr.equals("BATCH") && lotNo == null) throw OpsException.invalid("LOT_REQUIRED", "This item is tracked by batch. Count one batch at a time and give its batch number.");
         BigDecimal[] delta = new BigDecimal[1], cost = new BigDecimal[1];
+        String lotKey = null; BigDecimal lotBefore = null;
+        if (tr.equals("BATCH")) {
+            lotKey = lotId(c, itemId, warehouseId, lotNo(lotNo, "A batch number"));
+            InvLot l = mongo.findOne(Query.query(Criteria.where("_id").is(lotKey)), InvLot.class);
+            if (l == null) throw OpsException.notFound("batch");
+            lotBefore = l.getOnHand();
+        }
+        final BigDecimal lb = lotBefore;
         InvStock s = mutate(c, itemId, warehouseId, st -> {
-            if (counted.compareTo(st.getReserved()) < 0) throw OpsException.conflict("BELOW_RESERVED", "That is less than the " + st.getReserved().stripTrailingZeros().toPlainString() + " reserved. Release reservations first.");
-            delta[0] = counted.subtract(st.getOnHand()); cost[0] = st.getAvgCost(); st.setOnHand(counted);
+            BigDecimal target = lb == null ? counted : st.getOnHand().add(counted.subtract(lb));
+            if (target.compareTo(st.getReserved()) < 0) throw OpsException.conflict("BELOW_RESERVED", "That is less than the " + st.getReserved().stripTrailingZeros().toPlainString() + " reserved. Release reservations first.");
+            delta[0] = target.subtract(st.getOnHand()); cost[0] = st.getAvgCost(); st.setOnHand(target);
         });
-        if (delta[0].signum() != 0) log(c, itemId, warehouseId, "ADJUSTMENT", delta[0], cost[0], "COUNT", why, null);
+        if (lotKey != null) {
+            InvLot upd = mongo.findAndModify(Query.query(Criteria.where("_id").is(lotKey).and("onHand").is(lotBefore)), new org.springframework.data.mongodb.core.query.Update().set("onHand", counted), org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true), InvLot.class);
+            if (upd == null) { mutate(c, itemId, warehouseId, st -> st.setOnHand(st.getOnHand().subtract(delta[0]))); throw OpsException.conflict("BUSY", "That batch changed while it was being counted. Count again."); }
+        }
+        if (delta[0].signum() != 0) log(c, itemId, warehouseId, "ADJUSTMENT", delta[0], cost[0], "COUNT", why, null, lotNo);
         return stockView(s);
     }
 
     /** Moves stock between warehouses at the source's average cost. The two halves are separate writes: if receiving fails, the issue is put back. */
     public Map<String, Object> transfer(OpsContext.Ctx c, String itemId, String fromId, String toId, BigDecimal quantity, String note) {
+        return transfer(c, itemId, fromId, toId, quantity, Lots.NONE, note);
+    }
+
+    public Map<String, Object> transfer(OpsContext.Ctx c, String itemId, String fromId, String toId, BigDecimal quantity, Lots lots, String note) {
         c.requireManager();
         if (fromId == null || fromId.equals(toId)) throw OpsException.invalid("SAME_WAREHOUSE", "Choose two different warehouses.");
-        goods(c, itemId); warehouse(c, fromId, false); warehouse(c, toId, true);
+        InvItem item = goods(c, itemId); warehouse(c, fromId, false); warehouse(c, toId, true);
         String group = UUID.randomUUID().toString();
+        List<Take> takes = takeLots(c, item, fromId, quantity, lots == null ? Lots.NONE : lots);
         BigDecimal[] cost = new BigDecimal[1];
-        mutate(c, itemId, fromId, st -> {
-            if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.");
-            cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
-        });
         try {
+            mutate(c, itemId, fromId, st -> {
+                if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.");
+                cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
+            });
+        } catch (RuntimeException e) { putLots(c, itemId, fromId, takes); throw e; }
+        try {
+            putLots(c, itemId, toId, takes);
             mutate(c, itemId, toId, st -> {
                 BigDecimal total = st.getOnHand().add(quantity);
                 st.setAvgCost(st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(cost[0])).divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total);
             });
         } catch (RuntimeException e) {
+            putLots(c, itemId, toId, takes.stream().map(t -> new Take(t.lotNo(), t.expiry(), t.qty().negate())).toList());
+            putLots(c, itemId, fromId, takes);
             mutate(c, itemId, fromId, st -> st.setOnHand(st.getOnHand().add(quantity)));
             throw e;
         }
-        log(c, itemId, fromId, "TRANSFER_OUT", quantity.negate(), cost[0], "TRANSFER", note(note), group);
-        log(c, itemId, toId, "TRANSFER_IN", quantity, cost[0], "TRANSFER", note(note), group);
+        logTakes(c, itemId, fromId, "TRANSFER_OUT", true, takes, quantity, cost[0], "TRANSFER", note(note), group);
+        logTakes(c, itemId, toId, "TRANSFER_IN", false, takes, quantity, cost[0], "TRANSFER", note(note), group);
         return Map.of("groupId", group, "quantity", quantity, "unitCost", cost[0]);
+    }
+
+    // ───────────── batches, serials and expiry (reading) ─────────────
+    public List<Map<String, Object>> lots(OpsContext.Ctx c, String itemId, String warehouseId, Integer expiringWithinDays) {
+        Query q = Query.query(org(c).and("onHand").gt(BigDecimal.ZERO));
+        if (itemId != null && !itemId.isBlank()) q.addCriteria(Criteria.where("itemId").is(itemId));
+        if (warehouseId != null && !warehouseId.isBlank()) q.addCriteria(Criteria.where("warehouseId").is(warehouseId));
+        String today = java.time.LocalDate.now().toString(), until = expiringWithinDays == null ? null : java.time.LocalDate.now().plusDays(Math.max(0, expiringWithinDays)).toString();
+        if (until != null) q.addCriteria(Criteria.where("expiryDate").ne(null).lte(until));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (InvLot l : mongo.find(q.with(Sort.by("expiryDate", "lotNo")).limit(2000), InvLot.class)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("itemId", l.getItemId()); m.put("warehouseId", l.getWarehouseId()); m.put("lotNo", l.getLotNo()); m.put("expiryDate", l.getExpiryDate()); m.put("onHand", l.getOnHand()); m.put("expired", l.getExpiryDate() != null && l.getExpiryDate().compareTo(today) < 0);
+            out.add(m);
+        }
+        return out;
     }
 
     /** Holds stock for an order. Reserved stock can't be issued or transferred by anyone else. */
@@ -276,7 +453,7 @@ public class InventoryService {
         List<Map<String, Object>> out = new ArrayList<>();
         for (InvMovement m : mongo.find(q.with(Sort.by(Sort.Direction.DESC, "at")).limit(Math.max(1, Math.min(500, limit))), InvMovement.class)) {
             Map<String, Object> v = new LinkedHashMap<>();
-            v.put("id", m.getId()); v.put("itemId", m.getItemId()); v.put("warehouseId", m.getWarehouseId()); v.put("type", m.getType()); v.put("quantity", m.getQuantity()); v.put("unitCost", m.getUnitCost()); v.put("reference", m.getReference()); v.put("note", m.getNote()); v.put("by", m.getBy()); v.put("at", m.getAt().toString());
+            v.put("id", m.getId()); v.put("itemId", m.getItemId()); v.put("warehouseId", m.getWarehouseId()); v.put("type", m.getType()); v.put("quantity", m.getQuantity()); v.put("unitCost", m.getUnitCost()); v.put("reference", m.getReference()); v.put("note", m.getNote()); v.put("lotNo", m.getLotNo()); v.put("by", m.getBy()); v.put("at", m.getAt().toString());
             out.add(v);
         }
         return out;

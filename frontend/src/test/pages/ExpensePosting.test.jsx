@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({
-  expMe: vi.fn(), expPolicy: vi.fn(), expClaims: vi.fn(), expAdvances: vi.fn(), expTrips: vi.fn(), expBudgets: vi.fn(), expPostClaim: vi.fn(), expSavePolicy: vi.fn(), expClaimAction: vi.fn(), expNewClaim: vi.fn(),
+  expMe: vi.fn(), expPolicy: vi.fn(), expClaims: vi.fn(), expAdvances: vi.fn(), expTrips: vi.fn(), expBudgets: vi.fn(), expPostClaim: vi.fn(), expUnpostClaim: vi.fn(), expSavePolicy: vi.fn(), expClaimAction: vi.fn(), expNewClaim: vi.fn(),
 }));
 const acc = vi.hoisted(() => ({ getAccounts: vi.fn() }));
 const show = vi.hoisted(() => vi.fn());
@@ -48,5 +48,18 @@ describe("Expense posting", () => {
     expect(expense.value).toBe("a1");
     fireEvent.click(screen.getByRole("button", { name: "Save categories" }));
     await waitFor(() => expect(api.expSavePolicy).toHaveBeenCalledWith({ categories: [expect.objectContaining({ code: "TRAVEL", accountId: "a9" })] }));
+  });
+
+  it("lets a manager take a posted claim out of the books with a reason, and set the account of one category", async () => {
+    api.expUnpostClaim.mockResolvedValue({}); api.expSavePolicy.mockResolvedValue({});
+    api.expClaims.mockResolvedValue([{ ...PAID, entryId: "e1", entryLabel: "JV-0001" }]);
+    vi.spyOn(window, "prompt").mockReturnValue("Wrong category");
+    render(<ExpensePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take out of the books" }));
+    await waitFor(() => expect(api.expUnpostClaim).toHaveBeenCalledWith("c1", "Wrong category"));
+    fireEvent.click(await screen.findByRole("tab", { name: "Policy" }));
+    fireEvent.change(await screen.findByLabelText("Account for Travel"), { target: { value: "a2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save category accounts" }));
+    await waitFor(() => expect(api.expSavePolicy).toHaveBeenCalledWith({ categories: [expect.objectContaining({ code: "TRAVEL", accountId: "a2" })] }));
   });
 });

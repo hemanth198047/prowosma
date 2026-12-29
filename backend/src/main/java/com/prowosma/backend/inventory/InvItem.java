@@ -22,6 +22,10 @@ public class InvItem {
     private String kind = "GOODS";
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal reorderLevel = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal reorderQuantity = BigDecimal.ZERO;
+    /** NONE, BATCH (lot number, optional expiry) or SERIAL (each unit has its own number). */
+    private String tracking = "NONE";
+    /** BATCH items only: a receipt must carry an expiry date. */
+    private boolean expiryRequired = false;
     private boolean active = true;
     private java.time.Instant createdAt;
 }

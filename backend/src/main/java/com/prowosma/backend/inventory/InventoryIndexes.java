@@ -25,6 +25,7 @@ public class InventoryIndexes {
             mongo.indexOps("inv_items").ensureIndex(on(true, "organizationId", "sku"));
             mongo.indexOps("inv_warehouses").ensureIndex(on(true, "organizationId", "code"));
             mongo.indexOps("inv_stock").ensureIndex(on(false, "organizationId", "itemId"));
+            mongo.indexOps("inv_lots").ensureIndex(on(false, "organizationId", "itemId", "warehouseId"));
             mongo.indexOps("inv_movements").ensureIndex(on(false, "organizationId", "itemId", "at"));
             mongo.indexOps("ops_roles").ensureIndex(on(true, "organizationId", "module", "email"));
             mongo.indexOps("prc_suppliers").ensureIndex(on(true, "organizationId", "code"));
