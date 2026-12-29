@@ -36,7 +36,7 @@ import java.util.*;
 
 /**
  * Payroll: components, pay assignments, monthly runs and payslips. See DECISIONS D-008.
- * Calculation is separate from payment: nothing here pays anyone. Statutory deductions (EPF, ESI, professional tax, TDS) are calculated only when switched on in settings, from rules held as data (see PayStatutory); gratuity and bonus are previews only; otherwise no statutory deduction is calculated,
+ * Calculation is separate from payment: nothing here pays anyone. Statutory deductions (EPF, ESI, professional tax, TDS) are calculated only when switched on in settings, from rules held as data (see PayStatutory); gratuity can be paid through final settlement and a bonus run can be applied as voidable lines, both from rules on file; otherwise no statutory deduction is calculated,
  * because no official rate has been fetched and cited; a deduction like that has to be set up by hand as an ordinary component.
  */
 @Service
@@ -1663,6 +1663,9 @@ public class HrPayroll {
         if (!target.isAfter(to)) throw HrException.invalid("INVALID_TARGET", "Pay the bonus in a month after the period it is for.");
         if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         BigDecimal pct = dec(b.get("percent"), "percent");
+        String above = b.get("aboveCeiling") == null ? "EXCLUDE" : String.valueOf(b.get("aboveCeiling")).trim().toUpperCase(Locale.ROOT);
+        if (!above.equals("EXCLUDE") && !above.equals("CAP")) throw HrException.invalid("INVALID_ABOVE_CEILING", "aboveCeiling is EXCLUDE (not eligible) or CAP (counted as if the wage were the ceiling).");
+        boolean capAbove = above.equals("CAP");
         BigDecimal surplus = b.get("allocableSurplus") == null || String.valueOf(b.get("allocableSurplus")).isBlank() ? null : dec(b.get("allocableSurplus"), "allocableSurplus");
         String cur = currency(c.org()); int d = AccMoney.digits(cur);
         List<Map<String, Object>> used = new ArrayList<>();
@@ -1676,24 +1679,33 @@ public class HrPayroll {
         Map<String, List<Payslip>> byPerson = new LinkedHashMap<>();
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").in(runIds)).with(Sort.by("month")), Payslip.class)) byPerson.computeIfAbsent(p.getEmployeeId(), k -> new ArrayList<>()).add(p);
         PayBonusRun run = new PayBonusRun(); run.setOrganizationId(c.org()); run.setFromMonth(from.toString()); run.setToMonth(to.toString()); run.setTargetMonth(target.toString());
-        run.setPercent(pct); run.setAllocableSurplus(surplus); run.setCurrency(cur); run.setRules(used);
+        run.setPercent(pct); run.setAboveCeiling(above); run.setAllocableSurplus(surplus); run.setCurrency(cur); run.setRules(used);
         BigDecimal total = BigDecimal.ZERO.setScale(d);
         try {
             for (Map.Entry<String, List<Payslip>> en : byPerson.entrySet()) {
-                BigDecimal wage = BigDecimal.ZERO, lastMonthly = BigDecimal.ZERO, payable = BigDecimal.ZERO; Map<String, Integer> dim = new LinkedHashMap<>(); String lastMonth = "";
+                Map<String, BigDecimal> wageByMonth = new TreeMap<>(), payableByMonth = new TreeMap<>(); Map<String, Integer> dim = new TreeMap<>();
                 Payslip any = en.getValue().get(0);
-                for (Payslip p : en.getValue()) {
-                    BigDecimal w = p.getStatutoryWage();                  // basic + dearness allowance when statutory deductions are on
+                for (Payslip p : en.getValue()) {             // several slips in one month (weekly or fortnightly calendars) add up; a month's length is counted once
+                    BigDecimal w = p.getStatutoryWage();      // basic + dearness allowance when statutory deductions are on
                     if (w == null) { w = BigDecimal.ZERO; for (Payslip.Line l : p.getLines()) if ("BASIC".equals(l.getSource())) w = w.add(l.getAmount()); }
-                    wage = wage.add(w); payable = payable.add(p.getPayableDays()); dim.put(p.getMonth(), p.getDaysInMonth());
-                    if (p.getMonth().compareTo(lastMonth) >= 0) { lastMonth = p.getMonth(); lastMonthly = w; }
+                    wageByMonth.merge(p.getMonth(), w, BigDecimal::add); payableByMonth.merge(p.getMonth(), p.getPayableDays(), BigDecimal::add); dim.put(p.getMonth(), p.getDaysInMonth());
                 }
-                int workingDays = dim.values().stream().mapToInt(Integer::intValue).sum();
-                StatutoryCalc.Bonus r = StatutoryCalc.bonus(lastMonthly, wage, payable.setScale(0, RoundingMode.FLOOR).intValue(), workingDays, pct, rate, ceiling, d);
+                BigDecimal wage = wageByMonth.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add), payable = payableByMonth.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+                int workingDays = dim.values().stream().mapToInt(Integer::intValue).sum(), daysWorked = payable.setScale(0, RoundingMode.FLOOR).intValue();
+                PayAssignment pa = latestAssignment(c.org(), en.getKey(), to.atEndOfMonth().toString());       // the full monthly rate in force, not a part-month payslip
+                BigDecimal monthlyRate = pa != null ? pa.getMonthlyBasic() : wage.divide(BigDecimal.valueOf(Math.max(1, wageByMonth.size())), 12, RoundingMode.HALF_UP);
+                BigDecimal base = wage; String capNote = "";
+                if (capAbove && monthlyRate.compareTo(ceiling) > 0) { base = wage.multiply(ceiling).divide(monthlyRate, 12, RoundingMode.HALF_UP); capNote = " Wages counted as if the monthly wage were the ceiling " + ceiling.toPlainString() + "."; }
+                StatutoryCalc.Bonus r = StatutoryCalc.bonus(capAbove ? monthlyRate.min(ceiling) : monthlyRate, base, daysWorked, workingDays, pct, rate, ceiling, d);
+                boolean eligible = r.eligible(); String why = r.reason() + capNote; BigDecimal amount = r.amount();
+                HrEmployee emp = mongo.findOne(Query.query(org(c.org()).and("_id").is(en.getKey())), HrEmployee.class);
+                PaySettlement st = mongo.findOne(Query.query(org(c.org()).and("_id").is(c.org() + ":" + en.getKey())), PaySettlement.class);
+                if (eligible && emp != null && emp.getExitDate() != null && YearMonth.parse(emp.getExitDate().substring(0, 7)).isBefore(target)) { eligible = false; amount = BigDecimal.ZERO.setScale(d); why = "Left on " + emp.getExitDate() + ", before the pay month. Pay any bonus through the final settlement."; }
+                else if (eligible && st != null && "APPLIED".equals(st.getStatus()) && st.getBonusAmount() != null && st.getBonusAmount().signum() > 0) { eligible = false; amount = BigDecimal.ZERO.setScale(d); why = "Already received a bonus of " + st.getBonusAmount().toPlainString() + " in the final settlement."; }
                 PayBonusRun.Line l = new PayBonusRun.Line(); l.setEmployeeId(en.getKey()); l.setEmployeeNumber(any.getEmployeeNumber()); l.setEmployeeName(any.getEmployeeName());
-                l.setMonthlyWage(lastMonthly); l.setWageEarned(wage); l.setDaysWorked(payable.setScale(0, RoundingMode.FLOOR).intValue()); l.setWorkingDays(workingDays);
-                l.setEligible(r.eligible()); l.setReason(r.reason()); l.setAmount(r.amount()); run.getLines().add(l);
-                if (r.eligible()) total = total.add(r.amount());
+                l.setMonthlyWage(monthlyRate); l.setWageEarned(wage); l.setDaysWorked(daysWorked); l.setWorkingDays(workingDays);
+                l.setEligible(eligible); l.setReason(why); l.setAmount(amount); run.getLines().add(l);
+                if (eligible) total = total.add(amount);
             }
         } catch (StatutoryCalc.Missing ex) { throw HrException.conflict(ex.code(), ex.getMessage()); }
         run.setTotal(total);
@@ -1703,7 +1715,7 @@ public class HrPayroll {
 
     private Map<String, Object> bonusRunView(PayBonusRun r) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", r.getId()); m.put("fromMonth", r.getFromMonth()); m.put("toMonth", r.getToMonth()); m.put("targetMonth", r.getTargetMonth()); m.put("percent", r.getPercent()); m.put("allocableSurplus", r.getAllocableSurplus());
+        m.put("id", r.getId()); m.put("fromMonth", r.getFromMonth()); m.put("toMonth", r.getToMonth()); m.put("targetMonth", r.getTargetMonth()); m.put("percent", r.getPercent()); m.put("aboveCeiling", r.getAboveCeiling()); m.put("allocableSurplus", r.getAllocableSurplus());
         m.put("status", r.getStatus() == null ? "PREVIEW" : r.getStatus()); m.put("currency", r.getCurrency()); m.put("total", r.getTotal()); m.put("rules", r.getRules()); m.put("createdBy", r.getCreatedBy()); m.put("createdAt", r.getCreatedAt()); m.put("voidedAt", r.getVoidedAt());
         List<Map<String, Object>> ls = new ArrayList<>();
         for (PayBonusRun.Line l : r.getLines()) {
@@ -1711,7 +1723,7 @@ public class HrPayroll {
             x.put("daysWorked", l.getDaysWorked()); x.put("workingDays", l.getWorkingDays()); x.put("eligible", l.isEligible()); x.put("reason", l.getReason()); x.put("amount", l.getAmount()); x.put("adjustmentId", l.getAdjustmentId()); ls.add(x);
         }
         m.put("lines", ls);
-        m.put("limits", "Wages are the basic and dearness allowance on approved payslips (the basic line when statutory deductions are off); the ceiling test uses the last month's wage. The percentage is chosen within the rule's range; the allocable surplus is typed in, not worked out. Nothing is paid until the target month's payroll is approved.");
+        m.put("limits", "Wages are the basic and dearness allowance on approved payslips (the basic line when statutory deductions are off); the ceiling test uses the full monthly basic in force in the last month, not a part-month payslip. Whether someone above the ceiling is left out or counted as if their wage were the ceiling is your choice (aboveCeiling): the official text has to be checked before you rely on either. The percentage is chosen within the rule's range; the allocable surplus is typed in, not worked out. Nothing is paid until the target month's payroll is approved.");
         return m;
     }
 
@@ -1732,6 +1744,13 @@ public class HrPayroll {
         }
         run.setStatus("APPLIED"); run.setActiveKey(key); run.setCreatedBy(c.email()); run.setCreatedAt(Instant.now());
         try { mongo.insert(run); } catch (org.springframework.dao.DuplicateKeyException ex) { throw HrException.conflict("BONUS_RUN_EXISTS", "A bonus run for this period is already applied. Void it first to run it again."); }
+        try {            // one claim per month: two runs can never pay the same month, even when two are applied at the same moment
+            for (YearMonth m = YearMonth.parse(run.getFromMonth()); !m.isAfter(YearMonth.parse(run.getToMonth())); m = m.plusMonths(1))
+                mongo.insert(new org.bson.Document("_id", c.org() + ":" + m).append("organizationId", c.org()).append("runId", run.getId()), "pay_bonus_claims");
+        } catch (org.springframework.dao.DuplicateKeyException ex) {
+            mongo.remove(Query.query(Criteria.where("runId").is(run.getId())), "pay_bonus_claims"); mongo.remove(Query.query(Criteria.where("_id").is(run.getId())), PayBonusRun.class);
+            throw HrException.conflict("BONUS_PERIOD_OVERLAPS", "Another applied bonus run already covers part of this period. Void it first, or choose a period that doesn't overlap.");
+        }
         boolean waits = settings(c.org()).isRequireOneOffApproval();
         List<PayAdjustment> made = new ArrayList<>();
         try {
@@ -1744,6 +1763,7 @@ public class HrPayroll {
             mongo.save(run);
         } catch (RuntimeException ex) {          // undo what was made so the period can be run again
             for (PayAdjustment a : made) mongo.remove(Query.query(Criteria.where("_id").is(a.getId())), PayAdjustment.class);
+            mongo.remove(Query.query(Criteria.where("runId").is(run.getId())), "pay_bonus_claims");
             mongo.remove(Query.query(Criteria.where("_id").is(run.getId())), PayBonusRun.class);
             throw ex;
         }
@@ -1766,6 +1786,7 @@ public class HrPayroll {
         for (PayBonusRun.Line l : r.getLines()) if (l.getAdjustmentId() != null) requireInputOpen(c, r.getTargetMonth(), l.getEmployeeId());
         Instant now = Instant.now();
         mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").regex("^bonusrun:" + java.util.regex.Pattern.quote(id) + ":").and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", now), PayAdjustment.class);
+        mongo.remove(Query.query(Criteria.where("runId").is(id)), "pay_bonus_claims");
         PayBonusRun done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("APPLIED")), new Update().set("status", "VOIDED").set("voidedBy", c.email()).set("voidedAt", now).unset("activeKey"), FindAndModifyOptions.options().returnNew(true), PayBonusRun.class);
         return bonusRunView(done != null ? done : r);
     }
@@ -2014,6 +2035,7 @@ public class HrPayroll {
         if (b.get("bonus") != null && !String.valueOf(b.get("bonus")).isBlank()) bonus = money(b.get("bonus"), "The bonus", cur, false);
         if (b.get("bonusTaxable") != null) { String t = String.valueOf(b.get("bonusTaxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); bonusTaxable = Boolean.parseBoolean(t); }
         BigDecimal gratuity = BigDecimal.ZERO; boolean gratuityTaxable = true; String gratuityNote = null;
+        if (b.get("gratuity") != null && !(b.get("gratuity") instanceof Map)) throw HrException.invalid("INVALID_GRATUITY", "Gratuity is an object with a reason.");
         if (b.get("gratuity") instanceof Map<?, ?> gm) {          // gratuity from the GRATUITY rule on file; service comes from the join and exit dates
             String reason = String.valueOf(gm.get("reason")).trim().toUpperCase(Locale.ROOT);
             if (!Set.of("RETIREMENT", "RESIGNATION", "SUPERANNUATION", "FIXED_TERM", "DEATH", "DISABLEMENT").contains(reason)) throw HrException.invalid("INVALID_REASON", "The gratuity reason is RETIREMENT, RESIGNATION, SUPERANNUATION, FIXED_TERM, DEATH or DISABLEMENT.");

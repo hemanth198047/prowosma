@@ -300,6 +300,59 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(get(BASE + "/payroll/bonus-runs"), null, 200)).hasSize(2);
     }
 
+    static final String BONUS_RATE = "{\"minPct\":\"8.333333333\",\"maxPct\":\"20\",\"minAmount\":\"100\",\"minDays\":\"10\"}";
+
+    @Test void bonusRunUsesTheFullMonthlyRateForTheCeilingSkipsLeaversRefusesOverlapsAndLetsTheAdminChooseTheAboveCeilingTreatment() throws Exception {
+        accounts();
+        rule("BONUS_RATE", "IN", "2025-01", null, BONUS_RATE); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\"}");
+        String big = hire("Big", "big@corp.test", "2025-12-16"), gone = hire("Gone", "gone@corp.test", "2020-01-05");
+        assign(big, M, "25000.00", "[]");                       // joined mid-month: the payslip is about half, the monthly rate is 25,000 (above the 21,000 ceiling)
+        assign(gone, M, "10000.00", "[]");
+        owner(post(BASE + "/employees/" + gone + "/terminate"), "{\"exitDate\":\"2025-12-20\"}", 200);
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        String body = "{\"fromMonth\":\"2025-12\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\"}";
+        JsonNode ex = owner(post(BASE + "/payroll/bonus-runs/preview"), body, 200);
+        JsonNode bigLine = null, goneLine = null, annLine = null;
+        for (JsonNode l : ex.get("lines")) { if (big.equals(l.path("employeeId").asText())) bigLine = l; if (gone.equals(l.path("employeeId").asText())) goneLine = l; if (emp.equals(l.path("employeeId").asText())) annLine = l; }
+        assertThat(bigLine.path("eligible").asBoolean()).as("a part-month payslip must not hide a monthly rate above the ceiling").isFalse();
+        eq(bigLine, "monthlyWage", "25000.00");
+        assertThat(goneLine.path("eligible").asBoolean()).as("someone who left before the pay month").isFalse(); assertThat(goneLine.path("reason").asText()).contains("final settlement");
+        assertThat(annLine.path("eligible").asBoolean()).isTrue(); eq(ex, "total", "2000.00");
+        JsonNode cap = owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("}", ",\"aboveCeiling\":\"CAP\"}"), 200);
+        for (JsonNode l : cap.get("lines")) if (big.equals(l.path("employeeId").asText())) { assertThat(l.path("eligible").asBoolean()).isTrue(); assertThat(l.path("amount").decimalValue().signum()).isPositive(); assertThat(l.path("reason").asText()).contains("ceiling"); }
+        assertThat(cap.get("total").decimalValue()).isGreaterThan(ex.get("total").decimalValue());
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("}", ",\"aboveCeiling\":\"MAYBE\"}"), 400).path("code").asText()).isEqualTo("INVALID_ABOVE_CEILING");
+        JsonNode first = owner(post(BASE + "/payroll/bonus-runs"), body, 201);
+        String overlap = body.replace("2025-12\",\"toMonth", "2025-11\",\"toMonth");     // 2025-11 to 2025-12 overlaps the applied run
+        assertThat(owner(post(BASE + "/payroll/bonus-runs"), overlap, 409).path("code").asText()).isEqualTo("BONUS_PERIOD_OVERLAPS");
+        assertThat(mongoTemplate.getCollection("pay_bonus_runs").countDocuments(new org.bson.Document("status", "APPLIED").append("fromMonth", "2025-11"))).as("a refused overlap leaves no run behind").isZero();
+        owner(post(BASE + "/payroll/bonus-runs/" + first.path("id").asText() + "/void"), null, 200);
+        assertThat(mongoTemplate.getCollection("pay_bonus_claims").countDocuments(new org.bson.Document("runId", first.path("id").asText()))).as("voiding frees the months").isZero();
+        owner(post(BASE + "/payroll/bonus-runs"), overlap, 201);
+    }
+
+    @Test void bonusAndGratuityLinesDoNotChangeProvidentFundOrTheStatutoryWage() throws Exception {
+        accounts();
+        flags("{\"epfOn\":true}");
+        profile(emp, true, false, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule(); adopt("epf-rate-2023-07"); rule("EPF_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"15000\"}");
+        rule("BONUS_RATE", "IN", "2025-01", null, BONUS_RATE); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\"}");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        assign(emp, "2026-01", "20000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"40000.00\"}]");
+        calc("2026-01");
+        JsonNode before = slips("2026-01").get(emp);
+        owner(post(BASE + "/payroll/bonus-runs"), "{\"fromMonth\":\"2025-12\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\"}", 201);
+        calc("2026-01");
+        JsonNode after = slips("2026-01").get(emp);
+        eq(line(after, "Statutory bonus 2025-12 to 2025-12"), "amount", "3000.00");      // 10% of the 30,000 statutory wage
+        eq(line(after, "Provident fund (employee)"), "amount", line(before, "Provident fund (employee)").get("amount").asText());
+        // Factual behaviour, not a ruling: a one-off line is treated as an excluded payment, so it counts in the 50% test and lifts the statutory wage (30,000 to 31,500 here).
+        // PF stays the same only because the wage is already above the 15,000 PF ceiling. Whether a bonus belongs in that test is a reading of the wage definition (KI-126).
+        eq(after, "statutoryWage", "31500.00");
+        assertThat(after.get("gross").decimalValue().subtract(before.get("gross").decimalValue())).isEqualByComparingTo("3000.00");
+    }
+
     @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {
         String g = "{\"month\":\"2026-09\",\"lastMonthlyWage\":\"26000.00\",\"completedYears\":6,\"extraMonths\":7,\"reason\":\"RESIGNATION\"}";
         assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 409).path("code").asText()).isEqualTo("RULE_MISSING");

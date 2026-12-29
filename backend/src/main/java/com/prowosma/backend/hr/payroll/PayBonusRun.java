@@ -26,6 +26,8 @@ public class PayBonusRun {
     private String toMonth;
     private String targetMonth;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal percent;
+    /** EXCLUDE: someone whose monthly basic is above the wage ceiling gets no bonus. CAP: their wages are counted as if the monthly wage were the ceiling. */
+    private String aboveCeiling = "EXCLUDE";
     /** What the employer says the allocable surplus is. Optional; when given the run refuses to exceed it. It is typed in, not worked out. */
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal allocableSurplus;
     /** APPLIED or VOIDED. */
