@@ -385,3 +385,11 @@ Batch 1 so far: PAY-025 bonus run (PayBonusRun, HrPayroll.bonusRun*, HrControlle
 Database: new collection pay_bonus_runs (unique sparse index activeKey); pay_settlements gains gratuityAmount, gratuityTaxable.
 Tests: backend hr.* package 387 tests 0 failed (in-memory Mongo); frontend 207 files / 2,192 passed; vite build OK.
 Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then batch 2.
+
+## 2026-12-29 (35-row coding request, batch 1 close-out: payroll)
+- Phase: coding-complete pass over 35 rows; Module: payroll. Commits on setup/project-memory: 0729d7b6, 7f2ef117, and the batch-1 close-out commit after it. Nothing pushed to main.
+- Built: bonus run (overlap claims, full-rate ceiling, leavers, aboveCeiling option); settlement gratuity; PAY-017 year lock, proof-required setting, reminders; PAY-027 filing register (PayFiling, /payroll/filings); FilingRegister.jsx.
+- PAY-020/021: official sources attempted (EPFO home had no spec text; ESIC unreachable). Nothing written from memory.
+- Tests (in-memory Mongo only): backend hr.* passed before the PAY-017/027 additions; HrPayrollApiTest 58/58 and StatutoryPayrollApiTest 20/20 after; frontend 208 files / 2,194 tests passed, vite build OK. Two unhandled errors in the vitest run come from OverdueImpactCard/canvas teardown, not from changed files.
+- Open: KI-126 (one-offs count in 50% test), KI-127 (above-ceiling reading), settlement PDF gratuity line unverified by test.
+- Next: Batch 2 (ACC-012, EXP-010, INV-001, PRC-001), then batches 3-5.

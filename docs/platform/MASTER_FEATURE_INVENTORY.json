@@ -1560,7 +1560,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "HrPayrollApiTest declaration tests incl. proof upload and access, Payroll.test.jsx pass; embedded in-memory database and jsdom, no browser run",
-      "limitations": "Employees submit tax declarations by year and category and can attach up to 5 proof files (PDF, image, Word, text) while the declaration waits; another payroll administrator verifies or rejects; only the person and payroll administrators open a proof. Capture only: nothing in calculation reads the declarations, because how a declaration changes tax needs official rules (section limits, regime choice) that are not adopted. No proof is required for verification, no reminders, no year-end lock. Proof files fall under KI-113."
+      "limitations": "Employees submit tax declarations by year and category and can attach up to 5 proof files (PDF, image, Word, text) while the declaration waits; another payroll administrator verifies or rejects; only the person and payroll administrators open a proof. Capture only: nothing in calculation reads the declarations, because how a declaration changes tax needs official rules (section limits, regime choice) that are not adopted. No proof is required for verification, no reminders, no year-end lock. Proof files fall under KI-113. ADDED 2026-12-29: year lock (declarationLockedYears), proof-required setting, in-app reminders (GET /payroll/declaration-reminders and /my-declaration-reminders). Declarations still do not feed tax calculation."
     },
     {
       "id": "PAY-018",
@@ -1605,7 +1605,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (EPF on the statutory wage, ceiling, frozen rules, balanced journal, rule end dates, stale-run refusal) on the embedded database (not real MongoDB, no browser); EPF employee and employer contributions on the statutory wage (add-back test), capped at a ceiling held as sourced data with end dates; catalogue entries read from labour.gov.in this session",
-      "limitations": "Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file; September 2026 ceiling change has no rule so that month refuses; ceiling raise is a coverage ceiling used as contribution cap by the adopter; off by default"
+      "limitations": "Employer 12% not split into pension/insurance/admin (not sourced); no ECR or EPFO file; September 2026 ceiling change has no rule so that month refuses; ceiling raise is a coverage ceiling used as contribution cap by the adopter; off by default 2026-12-29 source attempt: epfindia.gov.in home page held no contribution-split or ECR specification text; no catalogue entry added. Still needs the official split and file layout."
     },
     {
       "id": "PAY-021",
@@ -1620,7 +1620,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "tested: StatutoryCalcTest arithmetic and StatutoryPayrollApiTest (ESI at and one rupee above a manual ceiling) on the embedded database (not real MongoDB, no browser); ESI employee and employer contribution within a sourced wage ceiling, none above it; catalogue entries from esic.gov.in and labour.gov.in FAQ",
-      "limitations": "Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file; off by default"
+      "limitations": "Daily-wage exemption, disability ceiling and the contribution-period rule are not modelled; no ESIC return or challan file; off by default 2026-12-29 source attempt: esic.gov.in could not be read by the automated fetch (robots.txt unreachable); no catalogue entry added. Still needs the official upload format."
     },
     {
       "id": "PAY-022",
@@ -1710,7 +1710,7 @@
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": "N/A",
       "evidence": "StatutoryPayrollApiTest: report totals equal payslip EPF lines (employee and employer), admin-only, pass; embedded in-memory database, no browser run",
-      "limitations": "No returns, challans or payment files; nothing is sent to any authority"
+      "limitations": "No returns, challans or payment files; nothing is sent to any authority ADDED 2026-12-29: filing register (POST/GET /payroll/filings, /filed, proofs): return type, period, typed due date, amount, challan number, paid date, proof files. Nothing is filed or paid; no official return format is produced."
     },
     {
       "id": "REC-001",

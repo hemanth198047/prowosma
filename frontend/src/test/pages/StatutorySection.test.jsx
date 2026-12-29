@@ -55,7 +55,7 @@ describe("StatutorySection", () => {
     fireEvent.change(screen.getByLabelText("Bonus percent"), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Work out the run" }));
     expect(await screen.findByText(/Total 2000.00 INR/)).toBeInTheDocument();
-    expect(hr.previewBonusRun).toHaveBeenCalledWith({ fromMonth: "2025-12", toMonth: "2025-12", targetMonth: "2026-01", percent: "10" });
+    expect(hr.previewBonusRun).toHaveBeenCalledWith({ aboveCeiling: "EXCLUDE", fromMonth: "2025-12", toMonth: "2025-12", targetMonth: "2026-01", percent: "10" });
     fireEvent.click(screen.getByRole("button", { name: "Apply to 2026-01" }));
     await waitFor(() => expect(hr.applyBonusRun).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByRole("button", { name: "Void" }));

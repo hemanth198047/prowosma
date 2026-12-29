@@ -447,6 +447,19 @@ public class HrController {
                 .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
     }
     @GetMapping("/payroll/my-declarations") public List<Map<String, Object>> myDeclarations(Authentication a) { return pay.myDeclarations(ctx(a)); }
+    @GetMapping("/payroll/my-declaration-reminders") public List<Map<String, Object>> myDeclarationReminders(Authentication a) { return pay.declarationReminders(ctx(a), false); }
+    @GetMapping("/payroll/declaration-reminders") public List<Map<String, Object>> declarationReminders(Authentication a) { return pay.declarationReminders(ctx(a), true); }
+    @PostMapping("/payroll/filings") public ResponseEntity<Map<String, Object>> addFiling(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(pay.addFiling(ctx(a), b)); }
+    @GetMapping("/payroll/filings") public List<Map<String, Object>> filings(Authentication a, @RequestParam(required = false) String status) { return pay.filings(ctx(a), status); }
+    @PostMapping("/payroll/filings/{id}/filed") public Map<String, Object> markFiled(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.markFiled(ctx(a), id, b); }
+    @PostMapping(value = "/payroll/filings/{id}/proofs", consumes = "multipart/form-data") public Map<String, Object> filingProof(Authentication a, @PathVariable String id, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) { return pay.attachFilingProof(ctx(a), id, file); }
+    @GetMapping("/payroll/filings/{id}/proofs/{fileId}")
+    public ResponseEntity<org.springframework.core.io.InputStreamResource> filingProofDownload(Authentication a, @PathVariable String id, @PathVariable String fileId) {
+        com.prowosma.backend.hr.app.HrDocuments.Download d = pay.filingProof(ctx(a), id, fileId);
+        String safe = d.name().replaceAll("[^A-Za-z0-9._ -]", "_");
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + safe + "\"").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size()).body(new org.springframework.core.io.InputStreamResource(d.stream()));
+    }
     @PostMapping("/payroll/declarations/{id}/cancel") public Map<String, Object> cancelDeclaration(Authentication a, @PathVariable String id) { return pay.cancelDeclaration(ctx(a), id); }
     @GetMapping("/payroll/declarations") public List<Map<String, Object>> declarations(Authentication a, @RequestParam(required = false) String status) { return pay.declarations(ctx(a), status); }
     @PostMapping("/payroll/declarations/{id}/verify") public Map<String, Object> verifyDeclaration(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.decideDeclaration(ctx(a), id, true, b); }

@@ -723,6 +723,23 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(json(call(get(BASE + "/payroll/declarations"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
     }
 
+    @Test void declarationYearsCanBeLockedProofCanBeRequiredAndRemindersListWhatIsWaiting() throws Exception {
+        String body = "{\"yearLabel\":\"2031-32\",\"category\":\"Rent\",\"declaredAmount\":\"90000.00\"}";
+        owner(put(BASE + "/payroll/settings"), "{\"declarationProofRequired\":true}", 200);
+        String id = json(asMember(post(BASE + "/payroll/declarations"), body)).get("id").asText();
+        assertThat(json(asMember(get(BASE + "/payroll/my-declaration-reminders"), null)).get(0).get("kind").asText()).isEqualTo("PROOF_MISSING");
+        assertThat(owner(get(BASE + "/payroll/declaration-reminders"), null, 200).get(0).get("kind").asText()).isEqualTo("PROOF_MISSING");
+        assertThat(status(asMember(get(BASE + "/payroll/declaration-reminders"), null))).as("administrators only").isEqualTo(403);
+        assertThat(raw(call(post(BASE + "/payroll/declarations/" + id + "/verify"), ownerToken(), workspaceId, "{}"))).contains("PROOF_REQUIRED");
+        owner(put(BASE + "/payroll/settings"), "{\"declarationLockedYears\":[\"bad\"]}", 400);
+        owner(put(BASE + "/payroll/settings"), "{\"declarationLockedYears\":[\"2031-32\"]}", 200);
+        assertThat(raw(asMember(post(BASE + "/payroll/declarations"), body))).contains("YEAR_LOCKED");
+        assertThat(raw(asMember(post(BASE + "/payroll/declarations/" + id + "/cancel"), null))).contains("YEAR_LOCKED");
+        owner(put(BASE + "/payroll/settings"), "{\"declarationLockedYears\":[],\"declarationProofRequired\":false}", 200);
+        assertThat(owner(post(BASE + "/payroll/declarations/" + id + "/verify"), "{}", 200).get("status").asText()).isEqualTo("VERIFIED");
+        assertThat(owner(get(BASE + "/payroll/declaration-reminders"), null, 200)).isEmpty();
+    }
+
     String numOf(String id) {
         return mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), org.bson.Document.class, "hr_employees").getString("employeeNumber");
     }
@@ -1448,5 +1465,28 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         var late = multipart(BASE + "/payroll/declarations/" + id + "/proofs").file(new org.springframework.mock.web.MockMultipartFile("file", "again.pdf", "application/pdf", "%PDF-1.4 y".getBytes()));
         late.header("Authorization", authHeader(memberToken())).header("X-Workspace-Id", workspaceId);
         assertThat(status(mvc.perform(late).andReturn())).isEqualTo(409);
+    }
+
+    @Test void theFilingRegisterRecordsDueDatesChallansAndProofsForAdministratorsOnly() throws Exception {
+        String body = "{\"returnType\":\"EPF ECR\",\"period\":\"2025-03\",\"dueDate\":\"2025-04-15\",\"amount\":\"21600.00\"}";
+        assertThat(status(asMember(post(BASE + "/payroll/filings"), body))).isEqualTo(403);
+        assertThat(raw(call(post(BASE + "/payroll/filings"), ownerToken(), workspaceId, body.replace("2025-04-15", "15/04/2025")))).contains("INVALID_DUEDATE");
+        assertThat(raw(call(post(BASE + "/payroll/filings"), ownerToken(), workspaceId, body.replace("2025-03", "March")))).contains("INVALID_PERIOD");
+        JsonNode f = owner(post(BASE + "/payroll/filings"), body, 201);
+        assertThat(f.get("overdue").asBoolean()).isTrue(); assertThat(f.get("status").asText()).isEqualTo("PENDING");
+        String id = f.get("id").asText();
+        assertThat(owner(get(BASE + "/payroll/filings?status=PENDING"), null, 200)).hasSize(1);
+        assertThat(raw(call(post(BASE + "/payroll/filings/" + id + "/filed"), ownerToken(), workspaceId, "{\"challanNumber\":\"C1\",\"paidDate\":\"2999-01-01\"}"))).contains("INVALID_PAIDDATE");
+        var up = multipart(BASE + "/payroll/filings/" + id + "/proofs").file(new org.springframework.mock.web.MockMultipartFile("file", "challan.pdf", "application/pdf", "%PDF-1.4 c".getBytes()));
+        up.header("Authorization", authHeader(ownerToken())).header("X-Workspace-Id", workspaceId);
+        MvcResult r = mvc.perform(up).andReturn();
+        assertThat(status(r)).as(raw(r)).isEqualTo(200);
+        String fid = json(r).get("proofs").get(0).get("id").asText();
+        assertThat(raw(call(get(BASE + "/payroll/filings/" + id + "/proofs/" + fid), ownerToken(), workspaceId, null))).startsWith("%PDF");
+        assertThat(status(call(get(BASE + "/payroll/filings/" + id + "/proofs/" + fid), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
+        JsonNode done = owner(post(BASE + "/payroll/filings/" + id + "/filed"), "{\"challanNumber\":\"CH-778\",\"paidDate\":\"2025-04-10\"}", 200);
+        assertThat(done.get("status").asText()).isEqualTo("FILED"); assertThat(done.get("overdue").asBoolean()).isFalse();
+        assertThat(raw(call(post(BASE + "/payroll/filings/" + id + "/filed"), ownerToken(), workspaceId, "{\"challanNumber\":\"X\",\"paidDate\":\"2025-04-11\"}"))).contains("NOT_PENDING");
+        assertThat(json(call(get(BASE + "/payroll/filings"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
     }
 }

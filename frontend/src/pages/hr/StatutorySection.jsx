@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatKinds, getStatProfiles, listEmployees, getStatReport, previewBonus, previewGratuity, previewBonusRun, applyBonusRun, getBonusRuns, voidBonusRun, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
 import { getAccounts } from "../../api/accounting";
 import { useToast } from "../../components/ToastContext";
+import FilingRegister from "./FilingRegister";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const monthNow = () => new Date().toISOString().slice(0, 7);
@@ -20,10 +21,10 @@ export default function StatutorySection() {
   const [bonus, setBonus] = useState({ month: monthNow(), monthlyWage: "", wageEarned: "", daysWorked: "", workingDays: "", percent: "8.333333333" });
   const [grat, setGrat] = useState({ month: monthNow(), lastMonthlyWage: "", completedYears: "", extraMonths: "0", reason: "RESIGNATION" });
   const [out, setOut] = useState(null);
-  const [run, setRun] = useState({ fromMonth: "", toMonth: "", targetMonth: monthNow(), percent: "8.333333333", allocableSurplus: "" });
+  const [run, setRun] = useState({ fromMonth: "", toMonth: "", targetMonth: monthNow(), percent: "8.333333333", allocableSurplus: "", aboveCeiling: "EXCLUDE" });
   const [runPrev, setRunPrev] = useState(null);
   const [runs, setRuns] = useState([]);
-  const runBody = () => ({ fromMonth: run.fromMonth, toMonth: run.toMonth, targetMonth: run.targetMonth, percent: run.percent, ...(run.allocableSurplus ? { allocableSurplus: run.allocableSurplus } : {}) });
+  const runBody = () => ({ fromMonth: run.fromMonth, toMonth: run.toMonth, targetMonth: run.targetMonth, percent: run.percent, aboveCeiling: run.aboveCeiling, ...(run.allocableSurplus ? { allocableSurplus: run.allocableSurplus } : {}) });
   const loadRuns = useCallback(async () => { try { setRuns(await getBonusRuns()); } catch { setRuns([]); } }, []);
   useEffect(() => { loadRuns(); }, [loadRuns]);
   const [stmt, setStmt] = useState({ employeeId: "", year: String(new Date().getFullYear()) });
@@ -96,6 +97,7 @@ export default function StatutorySection() {
       <p className="muted">Works each person's bonus from their approved payslips and the bonus rules on file, then adds one bonus earning per person to the month you choose. Nothing is paid until that month's payroll is approved. A run can be voided as a whole while that month is open.</p>
       <form className="crm-panel acc-form-grid" aria-label="Bonus run" onSubmit={async (e) => { e.preventDefault(); try { setRunPrev(await previewBonusRun(runBody())); } catch (x) { setRunPrev(null); show(errText(x, "Couldn't work out the bonus run."), "error"); } }}>
         {[["fromMonth", "Period from", "month"], ["toMonth", "Period to", "month"], ["targetMonth", "Pay it in", "month"], ["percent", "Bonus percent", "number"], ["allocableSurplus", "Allocable surplus (optional)", "number"]].map(([k, l, t]) => <label key={k}>{l}<input type={t} step="any" required={k !== "allocableSurplus"} aria-label={l} value={run[k]} onChange={(e) => setRun({ ...run, [k]: e.target.value })} /></label>)}
+        <label>Above the wage ceiling<select aria-label="Above the wage ceiling" value={run.aboveCeiling} onChange={(e) => setRun({ ...run, aboveCeiling: e.target.value })}><option value="EXCLUDE">No bonus</option><option value="CAP">Counted as if the wage were the ceiling</option></select></label>
         <button className="btn" type="submit">Work out the run</button>
       </form>
       {runPrev && <div className="crm-panel" aria-label="Bonus run result">
@@ -117,6 +119,7 @@ export default function StatutorySection() {
         <button className="btn" type="button" disabled={!stmt.employeeId} onClick={async () => { try { setStatement(await getAnnualStatement(stmt.employeeId, stmt.year)); } catch (x) { setStatement(null); show(errText(x, "Couldn't build the statement."), "error"); } }}>Build</button>
         {statement && <div><h5>{statement.title}</h5><p>{statement.employee} · {statement.from} to {statement.to}: gross {statement.gross}, taxable gross {statement.taxableGross}, net {statement.net}. Statutory deductions: {Object.entries(statement.statutoryDeductions).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.</p><p className="muted">{statement.limits}</p></div>}
       </div>
+      <FilingRegister />
     </section>
   );
 }

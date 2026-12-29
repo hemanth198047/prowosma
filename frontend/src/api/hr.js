@@ -361,3 +361,8 @@ export const getPayGrades = () => client.get("/hr/payroll/grades").then(unwrap);
 export const savePayGrade = (id, body) => (id ? client.put(`/hr/payroll/grades/${id}`, body) : client.post("/hr/payroll/grades", body)).then(unwrap);
 export const getPayStructures = () => client.get("/hr/payroll/structures").then(unwrap);
 export const savePayStructure = (id, body) => (id ? client.put(`/hr/payroll/structures/${id}`, body) : client.post("/hr/payroll/structures", body)).then(unwrap);
+
+export const getFilings = (status) => client.get("/hr/payroll/filings", { params: status ? { status } : {} }).then(unwrap);
+export const addFiling = (body) => client.post("/hr/payroll/filings", body).then(unwrap);
+export const markFilingFiled = (id, body) => client.post(`/hr/payroll/filings/${encodeURIComponent(id)}/filed`, body).then(unwrap);
+export const getDeclarationReminders = () => client.get("/hr/payroll/declaration-reminders").then(unwrap);

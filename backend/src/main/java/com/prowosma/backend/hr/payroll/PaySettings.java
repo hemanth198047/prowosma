@@ -35,6 +35,10 @@ public class PaySettings {
     private String loanInterestAccountId;
     /** Payment calendar: day of the month salary is paid (0 = last day), and whether it is paid in the month after the pay month. */
     /** Statutory deductions switched on for the workspace. All default off, so payroll stays as it was until someone turns them on. */
+    /** When on, a declaration can't be verified until at least one proof is attached. */
+    private boolean declarationProofRequired = false;
+    /** Declaration years (such as 2026-27) that are closed: nothing can be submitted, changed, cancelled or decided for them. */
+    private java.util.List<String> declarationLockedYears = new java.util.ArrayList<>();
     private boolean epfOn;
     private boolean esiOn;
     private boolean ptOn;

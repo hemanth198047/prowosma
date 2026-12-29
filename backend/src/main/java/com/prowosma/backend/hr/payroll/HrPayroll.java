@@ -121,7 +121,7 @@ public class HrPayroll {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
-        m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
+        m.put("declarationProofRequired", s.isDeclarationProofRequired()); m.put("declarationLockedYears", s.getDeclarationLockedYears() == null ? List.of() : s.getDeclarationLockedYears()); m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         m.put("bankLayout", layoutView(s.getBankLayout())); m.put("bankColumns", BANK_COLUMNS); m.put("bankDateFormats", BANK_DATE_FORMATS);
         return m;
     }
@@ -201,6 +201,13 @@ public class HrPayroll {
         for (String flag : List.of("epfOn", "esiOn", "ptOn", "tdsOn")) if (b.containsKey(flag)) {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get(flag)));
             switch (flag) { case "epfOn" -> s.setEpfOn(on); case "esiOn" -> s.setEsiOn(on); case "ptOn" -> s.setPtOn(on); default -> s.setTdsOn(on); }
+        }
+        if (b.containsKey("declarationProofRequired")) s.setDeclarationProofRequired(Boolean.parseBoolean(String.valueOf(b.get("declarationProofRequired"))));
+        if (b.containsKey("declarationLockedYears")) {
+            if (!(b.get("declarationLockedYears") instanceof List<?> ly)) throw HrException.invalid("INVALID_YEAR", "Locked years are a list such as [\"2026-27\"].");
+            List<String> years = new ArrayList<>();
+            for (Object o : ly) { String y = String.valueOf(o).trim(); if (!y.matches("[0-9]{4}(-[0-9]{2,4})?")) throw HrException.invalid("INVALID_YEAR", "Enter each year as 2026 or 2026-27."); if (!years.contains(y)) years.add(y); }
+            s.setDeclarationLockedYears(years);
         }
         if (b.containsKey("bankLayout")) s.setBankLayout(parseLayout(b.get("bankLayout")));
         if (b.containsKey("requireSeparateApprover")) s.setRequireSeparateApprover(Boolean.parseBoolean(String.valueOf(b.get("requireSeparateApprover"))));
@@ -1412,12 +1419,40 @@ public class HrPayroll {
         return m;
     }
 
+    private void requireYearOpen(String org, String year) {
+        PaySettings st = settings(org);
+        if (st.getDeclarationLockedYears() != null && st.getDeclarationLockedYears().contains(year)) throw HrException.conflict("YEAR_LOCKED", "Declarations for " + year + " are closed.");
+    }
+
+    /** In-app reminders, worked out when asked (nothing is sent). Employees see their own; payroll admins see everyone's waiting items. */
+    public List<Map<String, Object>> declarationReminders(HrContext.Ctx c, boolean admin) {
+        requireOn(c);
+        if (admin) requireAdmin(c);
+        PaySettings st = settings(c.org());
+        Criteria q = org(c.org()).and("status").in("SUBMITTED", "REJECTED");
+        if (!admin) { if (c.employeeId() == null) return List.of(); q = q.and("employeeId").is(c.employeeId()); }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayDeclaration d : mongo.find(Query.query(q).with(Sort.by(Sort.Direction.ASC, "createdAt")).limit(500), PayDeclaration.class)) {
+            boolean locked = st.getDeclarationLockedYears() != null && st.getDeclarationLockedYears().contains(d.getYearLabel());
+            boolean noProof = d.getProofs() == null || d.getProofs().isEmpty();
+            String kind, text;
+            if ("REJECTED".equals(d.getStatus())) { if (admin) continue; kind = "REJECTED"; text = "Your " + d.getCategory() + " declaration for " + d.getYearLabel() + " was rejected: " + d.getDecisionNote(); }
+            else if (st.isDeclarationProofRequired() && noProof) { kind = "PROOF_MISSING"; text = admin ? "A " + d.getCategory() + " declaration for " + d.getYearLabel() + " has no proof yet." : "Attach proof to your " + d.getCategory() + " declaration for " + d.getYearLabel() + "."; }
+            else if (admin) { kind = "AWAITING_DECISION"; text = "A " + d.getCategory() + " declaration for " + d.getYearLabel() + " is waiting for a decision."; }
+            else continue;
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("declarationId", d.getId()); m.put("employeeId", d.getEmployeeId()); m.put("kind", kind); m.put("yearLabel", d.getYearLabel()); m.put("locked", locked); m.put("message", text);
+            out.add(m);
+        }
+        return out;
+    }
+
     public Map<String, Object> submitDeclaration(HrContext.Ctx c, Map<String, Object> b) {
         requireOn(c);
         if (c.employeeId() == null) throw HrException.forbidden("You don't have an employee record.");
         String cur = currency(c.org());
         String year = b.get("yearLabel") == null ? "" : String.valueOf(b.get("yearLabel")).trim(), cat = b.get("category") == null ? "" : String.valueOf(b.get("category")).trim(), note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
         if (!year.matches("[0-9]{4}(-[0-9]{2,4})?")) throw HrException.invalid("INVALID_YEAR", "Enter the year, such as 2026 or 2026-27.");
+        requireYearOpen(c.org(), year);
         if (cat.isEmpty() || cat.length() > 60) throw HrException.invalid("INVALID_CATEGORY", "Enter a category of at most 60 characters.");
         if (note.length() > 300) throw HrException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
         PayDeclaration d = new PayDeclaration(); d.setId(UUID.randomUUID().toString()); d.setOrganizationId(c.org()); d.setEmployeeId(c.employeeId()); d.setEmployeeEmail(c.email()); d.setYearLabel(year); d.setCategory(cat); d.setNote(note.isEmpty() ? null : note);
@@ -1438,6 +1473,7 @@ public class HrPayroll {
         requireOn(c);
         PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
         if (d == null || !d.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("declaration");
+        requireYearOpen(c.org(), d.getYearLabel());
         if (!"SUBMITTED".equals(d.getStatus())) throw HrException.conflict("NOT_SUBMITTED", "A proof can only be added while the declaration is waiting for a decision.");
         com.prowosma.backend.hr.app.HrDocuments.Stored st = files.storeFile(file);
         PayClaim.Receipt r = new PayClaim.Receipt();
@@ -1461,6 +1497,7 @@ public class HrPayroll {
         requireOn(c);
         PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
         if (d == null || !d.getEmployeeId().equals(c.employeeId())) throw HrException.notFound("declaration");
+        requireYearOpen(c.org(), d.getYearLabel());
         PayDeclaration done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), new Update().set("status", "CANCELLED"), FindAndModifyOptions.options().returnNew(true), PayDeclaration.class);
         if (done == null) throw HrException.conflict("NOT_SUBMITTED", "Only a declaration that hasn't been decided can be cancelled.");
         return declView(done);
@@ -1481,6 +1518,8 @@ public class HrPayroll {
         PayDeclaration d = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayDeclaration.class);
         if (d == null) throw HrException.notFound("declaration");
         if (c.email().equalsIgnoreCase(d.getEmployeeEmail())) throw HrException.forbidden("You can't decide your own declaration.");
+        requireYearOpen(c.org(), d.getYearLabel());
+        if (verify && settings(c.org()).isDeclarationProofRequired() && (d.getProofs() == null || d.getProofs().isEmpty())) throw HrException.conflict("PROOF_REQUIRED", "This organisation requires a proof before a declaration can be verified.");
         String note = b.get("note") == null ? "" : String.valueOf(b.get("note")).trim();
         if (note.length() > 300 || (!verify && note.isEmpty())) throw HrException.invalid("INVALID_NOTE", verify ? "The note can be at most 300 characters." : "Say why it is rejected, in at most 300 characters.");
         Update u = new Update().set("status", verify ? "VERIFIED" : "REJECTED").set("decidedBy", c.email()).set("decidedAt", Instant.now());
@@ -1492,6 +1531,72 @@ public class HrPayroll {
         PayDeclaration done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("status").is("SUBMITTED")), u, FindAndModifyOptions.options().returnNew(true), PayDeclaration.class);
         if (done == null) throw HrException.conflict("NOT_SUBMITTED", "This declaration has already been decided.");
         return declView(done);
+    }
+
+    // ───────────────────────── filing register (a record of what was filed and paid; nothing is sent) ─────────────────────────
+    private Map<String, Object> filingView(PayFiling f) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", f.getId()); m.put("returnType", f.getReturnType()); m.put("period", f.getPeriod()); m.put("dueDate", f.getDueDate()); m.put("amount", f.getAmount()); m.put("challanNumber", f.getChallanNumber()); m.put("paidDate", f.getPaidDate()); m.put("status", f.getStatus()); m.put("note", f.getNote());
+        m.put("overdue", "PENDING".equals(f.getStatus()) && f.getDueDate() != null && f.getDueDate().compareTo(LocalDate.now().toString()) < 0);
+        m.put("proofs", f.getProofs() == null ? List.of() : f.getProofs().stream().map(r -> Map.of("id", r.getId(), "name", r.getName(), "size", r.getSize())).toList());
+        return m;
+    }
+    private String text(Map<String, Object> b, String k, int max, boolean required) {
+        String v = b.get(k) == null ? "" : String.valueOf(b.get(k)).trim();
+        if ((required && v.isEmpty()) || v.length() > max) throw HrException.invalid("INVALID_" + k.toUpperCase(Locale.ROOT), "Enter " + k + (required ? "" : " (optional)") + " in at most " + max + " characters.");
+        return v;
+    }
+    private String isoDate(Map<String, Object> b, String k, boolean required) {
+        String v = text(b, k, 10, required);
+        if (v.isEmpty()) return null;
+        try { return LocalDate.parse(v).toString(); } catch (java.time.format.DateTimeParseException e) { throw HrException.invalid("INVALID_" + k.toUpperCase(Locale.ROOT), "Enter " + k + " as a date such as 2026-04-15."); }
+    }
+    public Map<String, Object> addFiling(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        PayFiling f = new PayFiling(); f.setId(UUID.randomUUID().toString()); f.setOrganizationId(c.org());
+        f.setReturnType(text(b, "returnType", 60, true)); f.setPeriod(text(b, "period", 10, true));
+        if (!f.getPeriod().matches("[0-9]{4}-[0-9]{2}|[0-9]{4}(-[0-9]{2,4})?")) throw HrException.invalid("INVALID_PERIOD", "Enter the period as a month (2026-03) or a year (2026-27).");
+        f.setDueDate(isoDate(b, "dueDate", true)); f.setNote(text(b, "note", 300, false).isEmpty() ? null : text(b, "note", 300, false));
+        if (b.get("amount") != null && !String.valueOf(b.get("amount")).isBlank()) f.setAmount(money(b.get("amount"), "The amount", currency(c.org()), true));
+        f.setCreatedBy(c.email()); f.setCreatedAt(Instant.now());
+        mongo.insert(f);
+        return filingView(f);
+    }
+    public List<Map<String, Object>> filings(HrContext.Ctx c, String status) {
+        requireAdmin(c);
+        Criteria q = org(c.org()); if (status != null && !status.isBlank()) q = q.and("status").is(status);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (PayFiling f : mongo.find(Query.query(q).with(Sort.by(Sort.Direction.ASC, "dueDate")).limit(500), PayFiling.class)) out.add(filingView(f));
+        return out;
+    }
+    /** Record the challan number and paid date once the return has been filed and paid outside this system. */
+    public Map<String, Object> markFiled(HrContext.Ctx c, String id, Map<String, Object> b) {
+        requireAdmin(c);
+        String challan = text(b, "challanNumber", 60, true), paid = isoDate(b, "paidDate", true);
+        if (paid.compareTo(LocalDate.now().toString()) > 0) throw HrException.invalid("INVALID_PAIDDATE", "The paid date can't be in the future.");
+        Update u = new Update().set("status", "FILED").set("challanNumber", challan).set("paidDate", paid);
+        if (b.get("amount") != null && !String.valueOf(b.get("amount")).isBlank()) u.set("amount", money(b.get("amount"), "The amount", currency(c.org()), true));
+        PayFiling done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("status").is("PENDING")), u, FindAndModifyOptions.options().returnNew(true), PayFiling.class);
+        if (done == null) throw HrException.conflict("NOT_PENDING", "This filing is already recorded as filed, or doesn't exist.");
+        return filingView(done);
+    }
+    public Map<String, Object> attachFilingProof(HrContext.Ctx c, String id, org.springframework.web.multipart.MultipartFile file) {
+        requireAdmin(c);
+        if (mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayFiling.class) == null) throw HrException.notFound("filing");
+        com.prowosma.backend.hr.app.HrDocuments.Stored st = files.storeFile(file);
+        PayClaim.Receipt r = new PayClaim.Receipt();
+        r.setId(UUID.randomUUID().toString()); r.setName(st.original()); r.setContentType(st.type()); r.setSize(file.getSize()); r.setStoredName(st.stored()); r.setBy(c.email()); r.setAt(Instant.now());
+        PayFiling done = mongo.findAndModify(Query.query(org(c.org()).and("_id").is(id).and("proofs.9").exists(false)), new Update().push("proofs", r), FindAndModifyOptions.options().returnNew(true), PayFiling.class);
+        if (done == null) { files.discard(st.stored()); throw HrException.conflict("PROOF_REFUSED", "A filing can carry at most 10 proofs."); }
+        return filingView(done);
+    }
+    public com.prowosma.backend.hr.app.HrDocuments.Download filingProof(HrContext.Ctx c, String id, String fileId) {
+        requireAdmin(c);
+        PayFiling f = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayFiling.class);
+        if (f == null) throw HrException.notFound("filing");
+        PayClaim.Receipt r = f.getProofs().stream().filter(x -> x.getId().equals(fileId)).findFirst().orElseThrow(() -> HrException.notFound("proof"));
+        try { return new com.prowosma.backend.hr.app.HrDocuments.Download(r.getName(), r.getContentType(), r.getSize(), storage.openStream(r.getStoredName())); }
+        catch (java.io.IOException ex) { throw new HrException(org.springframework.http.HttpStatus.NOT_FOUND, "FILE_MISSING", "The stored file couldn't be found."); }
     }
 
     // ───────────────────────── statutory rules held as data ─────────────────────────
