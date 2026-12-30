@@ -36,6 +36,9 @@ public class Payslip {
     /** Employer contributions (not deducted from the employee). */
     private List<Line> employerLines = new ArrayList<>();
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerTotal = BigDecimal.ZERO;
+    /** Employer-paid benefit value counted as income for tax this month (PAY-012), and the part of it that repeats every month. Never negative. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableBenefit = BigDecimal.ZERO;
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableBenefitRecurring = BigDecimal.ZERO;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal statutoryWage;
     /** Gross that counts for income tax (taxable earnings, no reimbursements) and the tax deducted on this payslip: what later months project from. */
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableGross;

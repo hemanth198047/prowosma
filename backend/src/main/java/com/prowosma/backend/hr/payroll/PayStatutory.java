@@ -69,6 +69,8 @@ class PayStatutory {
             if ("BASIC_DA".equals(cls)) basicDa = basicDa.add(l.getAmount()); else if ("EXCLUDED".equals(cls)) excluded = excluded.add(l.getAmount());
             if (tax) { taxable = taxable.add(l.getAmount()); if (!"ONEOFF".equals(l.getSource())) recurring = recurring.add(l.getAmount()); }
         }
+        // employer-paid benefit value that the dated tax rule says counts as income (PAY-012): for income tax only, not for provident fund, ESI or professional tax
+        BigDecimal benefitTax = p.getTaxableBenefit() == null ? BigDecimal.ZERO : p.getTaxableBenefit().max(BigDecimal.ZERO), benefitRecurring = p.getTaxableBenefitRecurring() == null ? BigDecimal.ZERO : p.getTaxableBenefitRecurring();
         List<Payslip.Line> add = new ArrayList<>(), employer = new ArrayList<>();
         List<Payslip.RuleUse> used = new ArrayList<>();
         try {
@@ -123,21 +125,21 @@ class PayStatutory {
                     priorGross = priorGross.add(q.getTaxableGross()); priorTds = priorTds.add(q.getTdsAmount() == null ? BigDecimal.ZERO : q.getTdsAmount());
                 }
                 if (!gaps.isEmpty()) throw HrException.conflict("TDS_HISTORY_INCOMPLETE", "Income tax needs every earlier month of the tax year for " + who + " from an approved run with statutory figures, but these are missing: " + String.join(", ", gaps) + ". Approve those runs (recalculated with statutory payroll on), or switch income tax on from April.").with("months", gaps);
-                BigDecimal projected = StatutoryCalc.projectAnnual(priorGross, taxable, recurring, monthsLeft);
+                BigDecimal projected = StatutoryCalc.projectAnnual(priorGross, taxable.add(benefitTax), recurring.add(benefitRecurring), monthsLeft);
                 BigDecimal surchargeFloor = StatutoryCalc.p(tr.getParameters(), "surchargeFloor");
                 StatutoryCalc.TaxResult t = StatutoryCalc.annualTax(projected, tr.getParameters(), digits);
                 if (t.taxableIncome().compareTo(surchargeFloor) > 0) throw HrException.conflict("TDS_SURCHARGE_UNSUPPORTED", who + "'s projected taxable income is above " + surchargeFloor.toPlainString() + ", where surcharge applies. Surcharge isn't computed; deduct their tax manually.");
                 tds = StatutoryCalc.monthlyTds(t.total(), priorTds, monthsLeft, digits);
-                String basis = "projected annual earnings " + projected.toPlainString() + " (earlier months " + priorGross.toPlainString() + " + this month " + taxable.toPlainString() + " + " + (monthsLeft - 1) + " x recurring " + recurring.toPlainString() + "), annual tax " + t.total().toPlainString() + ", less already deducted " + priorTds.toPlainString() + ", over " + monthsLeft + " month(s)";
+                String basis = "projected annual earnings " + projected.toPlainString() + " (earlier months " + priorGross.toPlainString() + " + this month " + taxable.add(benefitTax).toPlainString() + (benefitTax.signum() > 0 ? " incl. " + benefitTax.toPlainString() + " employer-paid benefit value" : "") + " + " + (monthsLeft - 1) + " x recurring " + recurring.add(benefitRecurring).toPlainString() + "), annual tax " + t.total().toPlainString() + ", less already deducted " + priorTds.toPlainString() + ", over " + monthsLeft + " month(s)";
                 if (tds.signum() > 0) add.add(line("Income tax (TDS)", "STAT_TDS", basis, tds));
                 used.add(use(tr, basis));
             }
             p.setTdsAmount(tds);
         } catch (StatutoryCalc.Missing m) { throw refuse(m); }
-        p.setTaxableGross(taxable);
+        p.setTaxableGross(taxable.add(benefitTax));
         BigDecimal ded = BigDecimal.ZERO, emp = BigDecimal.ZERO;
         for (Payslip.Line l : add) { p.getLines().add(l); ded = ded.add(l.getAmount()); }
         for (Payslip.Line l : employer) { p.getEmployerLines().add(l); emp = emp.add(l.getAmount()); }
-        p.setTotalDeductions(p.getTotalDeductions().add(ded)); p.setNet(p.getNet().subtract(ded)); p.setEmployerTotal(emp); p.setRulesUsed(used);
+        p.setTotalDeductions(p.getTotalDeductions().add(ded)); p.setNet(p.getNet().subtract(ded)); p.setEmployerTotal((p.getEmployerTotal() == null ? BigDecimal.ZERO : p.getEmployerTotal()).add(emp)); { List<Payslip.RuleUse> all = new ArrayList<>(p.getRulesUsed() == null ? List.<Payslip.RuleUse>of() : p.getRulesUsed()); all.addAll(used); p.setRulesUsed(all); }
     }
 }

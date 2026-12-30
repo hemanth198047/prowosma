@@ -36,6 +36,9 @@ public class HrBenefitPlan {
     private String enrolTo;
     private String policyStart;
     private String renewalDate;
+    /** DAYS (default): charged by the days covered and employed in the month. FULL_PERIOD or FIRST_DAY_ONLY are explicit exceptions and need prorationReason. */
+    private String prorationMode = "DAYS";
+    private String prorationReason;
     private boolean active = true;
     private Instant createdAt;
     private Instant updatedAt;

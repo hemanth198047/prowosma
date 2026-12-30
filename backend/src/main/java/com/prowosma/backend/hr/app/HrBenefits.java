@@ -38,6 +38,9 @@ public class HrBenefits {
 
     public HrBenefits(MongoTemplate mongo) { this.mongo = mongo; }
 
+    /** A change that reaches into a month payroll has already approved needs a second administrator (PAY-012). Set by Spring; absent in a bare instance. */
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private HrBenefitChanges changes;
+
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
 
     // ------------------------------------------------------------------ helpers
@@ -86,6 +89,7 @@ public class HrBenefits {
         m.put("currency", p.getCurrency()); m.put("coverageAmount", p.getCoverageAmount() == null ? null : p.getCoverageAmount().toPlainString());
         m.put("employeeMonthlyCost", p.getEmployeeMonthlyCost().toPlainString()); m.put("allowDependants", p.isAllowDependants()); m.put("maxDependants", p.getMaxDependants());
         m.put("eligibleEmploymentTypes", p.getEligibleEmploymentTypes()); m.put("minServiceMonths", p.getMinServiceMonths());
+        m.put("prorationMode", p.getProrationMode() == null ? "DAYS" : p.getProrationMode()); m.put("prorationReason", p.getProrationReason());
         m.put("enrolFrom", p.getEnrolFrom()); m.put("enrolTo", p.getEnrolTo()); m.put("policyStart", p.getPolicyStart()); m.put("renewalDate", p.getRenewalDate()); m.put("active", p.isActive());
         if (admin) { m.put("policyNumber", p.getPolicyNumber()); m.put("employerMonthlyCost", p.getEmployerMonthlyCost().toPlainString()); }
         return m;
@@ -123,6 +127,13 @@ public class HrBenefits {
             catch (NumberFormatException e) { throw HrException.invalid("INVALID_MAXDEPENDANTS", "Maximum dependants must be 0 to 20."); }
         }
         if (!p.isAllowDependants()) p.setMaxDependants(0);
+        if (b.containsKey("prorationMode") || b.containsKey("prorationReason") || id == null) {
+            String mode = b.get("prorationMode") == null ? (p.getProrationMode() == null ? "DAYS" : p.getProrationMode()) : String.valueOf(b.get("prorationMode")).trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("DAYS", "FULL_PERIOD", "FIRST_DAY_ONLY").contains(mode)) throw HrException.invalid("INVALID_PRORATIONMODE", "Charging must be DAYS (by days covered), FULL_PERIOD or FIRST_DAY_ONLY.");
+            String why = b.containsKey("prorationReason") ? text(b.get("prorationReason"), 300, "INVALID_PRORATIONREASON", "The reason is too long.", false) : p.getProrationReason();
+            if (!mode.equals("DAYS") && why == null) throw HrException.invalid("PRORATION_REASON_REQUIRED", "Charging the full month is an exception to charging by days covered. Say why (for example, the insurer bills a whole month).");
+            p.setProrationMode(mode); p.setProrationReason(mode.equals("DAYS") ? null : why);
+        }
         if (b.containsKey("enrolFrom")) p.setEnrolFrom(date(b.get("enrolFrom"), "enrolFrom", false));
         if (b.containsKey("enrolTo")) p.setEnrolTo(date(b.get("enrolTo"), "enrolTo", false));
         if (p.getEnrolFrom() != null && p.getEnrolTo() != null && p.getEnrolTo().compareTo(p.getEnrolFrom()) < 0) throw HrException.invalid("INVALID_WINDOW", "The enrolment window can't end before it starts.");
@@ -207,7 +218,19 @@ public class HrBenefits {
     }
 
     /** An employee enrols themselves (inside the window, if eligible); HR can enrol anyone eligible at any time. One active enrolment per person per plan. */
-    public Map<String, Object> enrol(HrContext.Ctx c, String planId, Map<String, Object> b) {
+    public Map<String, Object> enrol(HrContext.Ctx c, String planId, Map<String, Object> b) { return enrolInternal(c, planId, b, true); }
+
+    /** The same as {@link #enrol} for a change a second administrator has approved: the back-dating check is already done. */
+    public Map<String, Object> enrolApproved(HrContext.Ctx c, String planId, Map<String, Object> b) { return enrolInternal(c, planId, b, false); }
+
+    /** Throws when the person could not join this plan; used when a back-dated request is made. */
+    public void requireEligible(HrContext.Ctx c, String planId, String employeeId) {
+        HrBenefitPlan p = plan(c.org(), planId);
+        String why = ineligible(p, employee(c.org(), employeeId));
+        if (why != null) throw HrException.conflict("NOT_ELIGIBLE", why);
+    }
+
+    private Map<String, Object> enrolInternal(HrContext.Ctx c, String planId, Map<String, Object> b, boolean checkBackdating) {
         HrBenefitPlan p = plan(c.org(), planId);
         String target = b.get("employeeId") == null ? c.employeeId() : String.valueOf(b.get("employeeId"));
         if (target == null) throw HrException.notFound("employee record");
@@ -221,6 +244,7 @@ public class HrBenefits {
         en.setOrganizationId(c.org()); en.setPlanId(p.getId()); en.setEmployeeId(e.getId());
         en.setStartDate(date(b.get("startDate"), "startDate", false) == null ? LocalDate.now().toString() : date(b.get("startDate"), "startDate", false));
         if (!c.admin() && !en.getStartDate().equals(LocalDate.now().toString())) throw HrException.invalid("INVALID_STARTDATE", "Cover starts today when you enrol yourself. Ask HR for another date.");
+        if (checkBackdating && changes != null) changes.guard(c, e.getId(), en.getStartDate(), null);
         en.setDependants(dependants(p, b.get("dependants")));
         en.setEnrolledBy(c.email()); en.setCreatedAt(Instant.now());
         // one active cover per person per plan: a guard record whose id is the combination, so two requests at once cannot both get in
@@ -238,12 +262,19 @@ public class HrBenefits {
         return en;
     }
 
-    public Map<String, Object> end(HrContext.Ctx c, String id, Map<String, Object> b) {
+    public Map<String, Object> end(HrContext.Ctx c, String id, Map<String, Object> b) { return endInternal(c, id, b, true); }
+
+    public Map<String, Object> endApproved(HrContext.Ctx c, String id, Map<String, Object> b) { return endInternal(c, id, b, false); }
+
+    HrBenefitEnrolment enrolmentFor(String org, String id) { return mongo.findOne(Query.query(org(org).and("_id").is(id)), HrBenefitEnrolment.class); }
+
+    private Map<String, Object> endInternal(HrContext.Ctx c, String id, Map<String, Object> b, boolean checkBackdating) {
         HrBenefitEnrolment en = enrolment(c, id);
         String on = date(b == null ? null : b.get("date"), "date", false);
         if (on == null) on = LocalDate.now().toString();
         if (!c.admin() && !on.equals(LocalDate.now().toString())) throw HrException.invalid("INVALID_DATE", "Cover ends today when you end it yourself. Ask HR for another date.");
         if (on.compareTo(en.getStartDate()) < 0) throw HrException.invalid("INVALID_DATE", "Cover can't end before it starts.");
+        if (checkBackdating && changes != null && "ACTIVE".equals(en.getStatus())) changes.guard(c, en.getEmployeeId(), on, en.getPlanId());
         long n = mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("status").is("ACTIVE")),
                 new Update().set("status", "ENDED").set("endDate", on).set("endedBy", c.email()), HrBenefitEnrolment.class).getModifiedCount();
         if (n == 0) throw HrException.conflict("ALREADY_ENDED", "This cover has already ended.");
