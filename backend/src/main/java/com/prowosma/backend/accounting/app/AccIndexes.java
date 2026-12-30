@@ -55,6 +55,7 @@ public class AccIndexes {
             mongo.indexOps("acc_tax_codes").ensureIndex(on(true, "organizationId", "name"));
             mongo.indexOps("acc_cleared_lines").ensureIndex(on(true, "organizationId", "entryId", "lineIndex"));
             mongo.indexOps("acc_cleared_lines").ensureIndex(on(false, "organizationId", "accountId"));
+            mongo.indexOps("acc_period_balances").ensureIndex(on(true, "organizationId", "month"));
             mongo.indexOps("acc_reconciliations").ensureIndex(on(false, "organizationId", "accountId", "statementDate"));
             mongo.indexOps("acc_scheduled_reversals").ensureIndex(on(true, "organizationId", "entryId"));
             mongo.indexOps("acc_scheduled_reversals").ensureIndex(on(false, "status", "reverseOn"));

@@ -62,3 +62,5 @@ B28 to B31 are DONE as code only. Next: T1-T3 test batches (Part 52). Part 48 (o
 
 ## Batch 2026-12-30 (INV-001, then PRC-001 and MFG-010)
 Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/pack/dispatch, per-receipt journal, lots on goods receipts; (2) PRC-001 budgets, then supplier portal; (3) MFG-010 operators, subcontract materials and PO checks, rate snapshots. Each part committed before the next. Rows stay PARTIALLY_IMPLEMENTED; see KI-138, KI-139, KI-140.
+
+2026-12-30: PLN-010 and ACC-012 built within the limits in KNOWN_ISSUES KI-141/KI-142 (both still PARTIALLY_IMPLEMENTED). Next in the owner's order: FRM-010.

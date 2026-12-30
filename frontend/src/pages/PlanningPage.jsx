@@ -2,6 +2,7 @@ import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import PlanningBudgets from "../components/PlanningBudgets";
 
 const monthLabel = (ym) => { if (!ym) return ""; const [y, m] = ym.split("-"); return `${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][Number(m) - 1]} ${y}`; };
 const MONTH_OPTIONS = ["January","February","March","April","May","June","July","August","September","October","November","December"].map((n, i) => [String(i + 1), n]);
@@ -17,12 +18,13 @@ export default function PlanningPage() {
     <Gate state={state} name="Planning" flag="planning" onRetry={reload}>{({ me, plans }) => (
       <div className="acc-page">
         <PageHeader title="Business planning" description="Plans, scenarios, forecasts and what-if analysis. Plans are simulations and never post to your accounts. Actuals for the rolling forecast can be typed in or read from the posted ledger, and an approved plan can be published as the year's budget and compared with the ledger." />
-        <Tabs tabs={[["plans", "Plans"], ["objectives", "Objectives"], ["initiatives", "Initiatives"], ["risks", "Risks"], ["swot", "SWOT"], ["market", "Market notes"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["plans", "Plans"], ["budgets", "Budgets"], ["objectives", "Objectives"], ["initiatives", "Initiatives"], ["risks", "Risks"], ["swot", "SWOT"], ["market", "Market notes"]]} value={tab} onChange={setTab} />
         {tab === "plans" && <>
           {me.manager && <Form title="New plan" fields={[{ k: "name", label: "Name", req: true }, { k: "year", label: "Year", type: "number", req: true }, { k: "currency", label: "Currency", req: true, ph: "INR" }, { k: "startMonth", label: "Year starts in (blank: January, or the same as the earlier plan)", type: "select", options: MONTH_OPTIONS }, { k: "openingCash", label: "Cash at the start", type: "number" }, { k: "copyOf", label: "Start from an earlier plan (new version)", type: "select", options: plans.map((p) => [p.id, `${p.name} v${p.version}`]) }]} submit="Create" busy={busy} onSubmit={(b) => run(() => api.plCreate(b), "Plan created.")} />}
           <Table rows={plans} cols={[["name", "Plan"], ["year", "Year"], ["version", "Version"], ["status", "Status"], ["currency", "Currency"], ["openingCash", "Opening cash"]]} actions={(p) => <button className="btn btn-secondary" type="button" onClick={() => setOpen(p.id)}>Open</button>} />
           {open && <PlanDetail id={open} manager={me.manager} close={() => { setOpen(null); reload(); }} />}
         </>}
+        {tab === "budgets" && <PlanningBudgets manager={me.manager} />}
         {tab === "objectives" && <Items kind="OBJECTIVE" manager={me.manager} fields={[{ k: "title", label: "Objective", req: true }, { k: "targetValue", label: "Target", type: "number" }, { k: "currentValue", label: "Now", type: "number" }, { k: "unit", label: "Unit" }, { k: "owner", label: "Owner" }, { k: "dueOn", label: "Due", type: "date" }]} cols={[["title", "Objective"], ["currentValue", "Now"], ["targetValue", "Target"], ["unit", "Unit"], ["owner", "Owner"], ["dueOn", "Due"]]} />}
         {tab === "initiatives" && <Items kind="INITIATIVE" manager={me.manager} fields={[{ k: "title", label: "Initiative", req: true }, { k: "objectiveId", label: "Objective id (optional)" }, { k: "status", label: "Status", type: "select", options: [["PROPOSED", "Proposed"], ["ACTIVE", "Active"], ["ON_HOLD", "On hold"], ["DONE", "Done"], ["DROPPED", "Dropped"]] }, { k: "budget", label: "Budget", type: "number" }, { k: "owner", label: "Owner" }]} cols={[["title", "Initiative"], ["status", "Status"], ["budget", "Budget"], ["owner", "Owner"]]} />}
         {tab === "risks" && <Items kind="RISK" manager={me.manager} fields={[{ k: "title", label: "Risk", req: true }, { k: "likelihood", label: "Likelihood 1-5", type: "number", req: true }, { k: "impact", label: "Impact 1-5", type: "number", req: true }, { k: "mitigation", label: "Mitigation (needed when score is 15 or more)", type: "textarea" }, { k: "owner", label: "Owner" }, { k: "status", label: "Status", type: "select", options: [["OPEN", "Open"], ["MITIGATING", "Mitigating"], ["ACCEPTED", "Accepted"], ["CLOSED", "Closed"]] }]} cols={[["title", "Risk"], ["score", "Score"], ["status", "Status"], ["owner", "Owner"], ["mitigation", "Mitigation"]]} />}

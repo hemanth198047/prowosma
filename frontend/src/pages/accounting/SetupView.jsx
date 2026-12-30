@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { setCashFlowClasses, closeFiscalYear, createFiscalYear, getAccounts, getAccMembers, getAccSettings, getFiscalYears, setAccMember, reopenFiscalYear, setBaseCurrency, setReceivablesAccount, setPayablesAccount, setCashAccounts, setSelfApproval, setFiscalYearStatus, setLockDate } from "../../api/accounting";
+import PeriodBalances from "./PeriodBalances";
 import { useToast } from "../../components/ToastContext";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -100,6 +101,8 @@ export default function SetupView() {
           </form>
         ) : <p>{settings?.periodLockDate || "Not set"}</p>}
       </section>
+
+      <PeriodBalances manage={manage} />
 
       <section className="crm-panel" aria-label="Currency">
         <h3>Currency</h3>

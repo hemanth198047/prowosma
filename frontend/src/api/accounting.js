@@ -27,6 +27,9 @@ export const postJournal = (body, idempotencyKey) =>
 export const reverseJournal = (id, body) => client.post(`/accounting/journals/${id}/reverse`, body).then(unwrap);
 
 export const getLedger = (params) => client.get("/accounting/reports/general-ledger", { params }).then(unwrap);
+export const getPeriodBalances = () => client.get("/accounting/reports/period-balances").then(unwrap);
+export const rebuildPeriodBalances = () => client.post("/accounting/reports/period-balances/rebuild").then(unwrap);
+export const verifyPeriodBalances = () => client.post("/accounting/reports/period-balances/verify").then(unwrap);
 export const getTrialBalance = (params) => client.get("/accounting/reports/trial-balance", { params }).then(unwrap);
 /** Fetches a statement as an .xlsx or .pdf file (with the sign-in and workspace headers) and hands it to the browser as a download. */
 export async function downloadReportFile(report, format, params) {

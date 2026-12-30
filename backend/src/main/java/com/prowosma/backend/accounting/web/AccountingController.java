@@ -27,6 +27,7 @@ public class AccountingController {
     private final AccPeriods periods;
     private final AccJournals journals;
     private final AccReports reports;
+    private final AccBalances balances;
     private final AccDrafts drafts;
     private final AccReceivables receivables;
     private final AccPayables payables;
@@ -38,7 +39,7 @@ public class AccountingController {
     private final AccForeignCurrency fx;
     private final AccExport exporter;
 
-    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements, AccForeignCurrency fx, AccExport exporter) { this.statements = statements;
+    public AccountingController(AccContext context, AccFeature feature, WorkspaceContext workspace, AccChart chart, AccPeriods periods, AccJournals journals, AccReports reports, AccBalances balances, AccDrafts drafts, AccReceivables receivables, AccPayables payables, AccNotes notes, AccTax tax, AccReconciliations recs, AccScheduledReversals reversals, AccStatements statements, AccForeignCurrency fx, AccExport exporter) { this.balances = balances; this.statements = statements;
         this.fx = fx; this.exporter = exporter;
         this.context = context; this.feature = feature; this.workspace = workspace; this.chart = chart; this.periods = periods; this.journals = journals; this.reports = reports; this.drafts = drafts; this.receivables = receivables; this.payables = payables; this.notes = notes; this.tax = tax; this.recs = recs; this.reversals = reversals;
     }
@@ -255,7 +256,10 @@ public class AccountingController {
 
     // ── reports ──
     @GetMapping("/reports/general-ledger")
-    public AccReports.Ledger ledger(Authentication a, @RequestParam String accountId, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return reports.generalLedger(ctx(a), accountId, from, to); }
+    public AccReports.Ledger ledger(Authentication a, @RequestParam String accountId, @RequestParam(required = false) String from, @RequestParam(required = false) String to, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "1000") int size) { return reports.generalLedger(ctx(a), accountId, from, to, page, size); }
+    @GetMapping("/reports/period-balances") public Map<String, Object> periodBalances(Authentication a) { return balances.status(ctx(a)); }
+    @PostMapping("/reports/period-balances/rebuild") public Map<String, Object> rebuildBalances(Authentication a) { return balances.rebuild(ctx(a)); }
+    @PostMapping("/reports/period-balances/verify") public Map<String, Object> verifyBalances(Authentication a) { return balances.verify(ctx(a)); }
     @GetMapping("/reports/trial-balance")
     public AccReports.TrialBalance trial(Authentication a, @RequestParam(required = false) String asOf, @RequestParam(defaultValue = "false") boolean includeZero) { return reports.trialBalance(ctx(a), asOf, includeZero); }
 

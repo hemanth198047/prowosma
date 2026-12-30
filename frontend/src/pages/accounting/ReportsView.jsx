@@ -1,3 +1,4 @@
+import { downloadCsv } from "./csv";
 import { useEffect, useState } from "react";
 import { getAccounts, getAccSettings, getBalanceSheet, getLedger, getProfitAndLoss, getTrialBalance } from "../../api/accounting";
 import { digits, fmt, ROOT_LABEL, today } from "./accHelpers";
@@ -7,6 +8,7 @@ import { N } from "./csv";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 
+const PAGE = 500;
 export function LedgerView() {
   const [accounts, setAccounts] = useState([]);
   const [currency, setCurrency] = useState("INR");
@@ -25,11 +27,24 @@ export function LedgerView() {
     })();
   }, []);
 
-  async function run(e) {
-    e.preventDefault();
-    setError(""); setData(null);
-    try { setData(await getLedger({ accountId, from: from || undefined, to: to || undefined })); }
+  async function load(page) {
+    setError("");
+    try { setData(await getLedger({ accountId, from: from || undefined, to: to || undefined, page, size: PAGE })); }
     catch (err) { setError(errText(err, "Couldn't run the ledger.")); }
+  }
+  function run(e) { e.preventDefault(); setData(null); return load(0); }
+  /** The CSV holds every row of the range, fetched page by page, not just the page on screen. */
+  async function exportAll() {
+    setError("");
+    try {
+      const all = []; let first = null;
+      for (let p = 0; ; p++) {
+        const part = await getLedger({ accountId, from: from || undefined, to: to || undefined, page: p, size: 5000 });
+        first = first || part; all.push(...part.rows);
+        if ((p + 1) * part.size >= part.totalRows) break;
+      }
+      downloadCsv(`general-ledger-${first.account.code}.csv`, [["Date", "Entry", "Memo", "Description", "Debit", "Credit", "Balance"], ["", "", "", "Opening balance", "", "", N(first.opening)], ...all.map((r) => [r.date, r.label, r.memo, r.description, N(r.debit), N(r.credit), N(r.balance)]), ["", "", "", "Closing balance", N(first.totalDebit), N(first.totalCredit), N(first.closing)]]);
+    } catch (err) { setError(errText(err, "Couldn't export the ledger.")); }
   }
   const d = digits(currency);
   return (
@@ -42,7 +57,7 @@ export function LedgerView() {
         <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button className="btn btn-primary" type="submit" disabled={!accountId}>Run</button>
-        {data && <CsvButton filename={`general-ledger-${data.account.code}.csv`} rows={() => [["Date", "Entry", "Memo", "Description", "Debit", "Credit", "Balance"], ["", "", "", "Opening balance", "", "", N(data.opening)], ...data.rows.map((r) => [r.date, r.label, r.memo, r.description, N(r.debit), N(r.credit), N(r.balance)]), ["", "", "", "Closing balance", N(data.totalDebit), N(data.totalCredit), N(data.closing)]]} />}
+        {data && <button className="btn" type="button" onClick={exportAll}>Download CSV (all rows)</button>}
       </form>
       {error && <p role="alert" className="crm-error">{error}</p>}
       {data && (
@@ -55,8 +70,15 @@ export function LedgerView() {
               <tr key={i}><td>{r.date}</td><td>{r.label}</td><td>{r.description || r.memo}</td><td className="acc-num">{r.debit && Number(r.debit) ? fmt(r.debit, d) : ""}</td><td className="acc-num">{r.credit && Number(r.credit) ? fmt(r.credit, d) : ""}</td><td className="acc-num">{fmt(r.balance, d)}</td></tr>
             ))}
           </tbody>
-          <tfoot><tr><th colSpan={3}>Totals / closing</th><th className="acc-num">{fmt(data.totalDebit, d)}</th><th className="acc-num">{fmt(data.totalCredit, d)}</th><th className="acc-num">{fmt(data.closing, d)}</th></tr></tfoot>
+          <tfoot><tr><th colSpan={3}>Totals / closing (whole range)</th><th className="acc-num">{fmt(data.totalDebit, d)}</th><th className="acc-num">{fmt(data.totalCredit, d)}</th><th className="acc-num">{fmt(data.closing, d)}</th></tr></tfoot>
         </table>
+      )}
+      {data && data.totalRows > PAGE && (
+        <div className="crm-toolbar" aria-label="Ledger pages">
+          <button className="btn btn-secondary" type="button" disabled={data.page === 0} onClick={() => load(data.page - 1)}>Previous</button>
+          <span className="crm-muted">Rows {data.page * data.size + 1}&ndash;{Math.min((data.page + 1) * data.size, data.totalRows)} of {data.totalRows}</span>
+          <button className="btn btn-secondary" type="button" disabled={(data.page + 1) * data.size >= data.totalRows} onClick={() => load(data.page + 1)}>Next</button>
+        </div>
       )}
     </div>
   );

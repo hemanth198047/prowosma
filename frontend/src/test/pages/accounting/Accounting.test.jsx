@@ -5,7 +5,7 @@ import { ToastContext } from "../../../components/ToastContext";
 
 const api = vi.hoisted(() => ({
   accStatus: vi.fn(), accMe: vi.fn(), getAccounts: vi.fn(), getAccSettings: vi.fn(), getTaxCodes: vi.fn(), createTaxCode: vi.fn(), setTaxCodeActive: vi.fn(), getTaxSummary: vi.fn(), listJournals: vi.fn(), scheduleReversal: vi.fn(), postJournal: vi.fn(), reverseJournal: vi.fn(),
-  getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
+  getTrialBalance: vi.fn(), getProfitAndLoss: vi.fn(), getBalanceSheet: vi.fn(), getLedger: vi.fn(), getPeriodBalances: vi.fn(), rebuildPeriodBalances: vi.fn(), verifyPeriodBalances: vi.fn(), seedDefaultChart: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(),
   setCashFlowClasses: vi.fn(), getFiscalYears: vi.fn(), getCustomers: vi.fn(), saveCustomer: vi.fn(), listInvoices: vi.fn(), getInvoice: vi.fn(), saveInvoice: vi.fn(), discardInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(), recordReceipt: vi.fn(), createCreditNote: vi.fn(), createDebitNote: vi.fn(), getAgeing: vi.fn(), getReceivablesByCurrency: vi.fn(), setReceivablesAccount: vi.fn(), setCashAccounts: vi.fn(), listDrafts: vi.fn(), saveDraft: vi.fn(), discardDraft: vi.fn(), submitDraft: vi.fn(), approveDraft: vi.fn(), rejectDraft: vi.fn(), setSelfApproval: vi.fn(), closeFiscalYear: vi.fn(), reopenFiscalYear: vi.fn(), getAccMembers: vi.fn(), createFiscalYear: vi.fn(), setFiscalYearStatus: vi.fn(), setLockDate: vi.fn(), setBaseCurrency: vi.fn(), setAccMember: vi.fn(),
 }));
 vi.mock("../../../api/accounting", () => api);
@@ -50,6 +50,7 @@ function app(path = "/accounting") {
 beforeEach(() => {
   api.getReceivablesByCurrency.mockResolvedValue({ asOf: "2026-03-15", baseCurrency: "INR", rows: [], totals: [] });
   vi.clearAllMocks();
+  api.getPeriodBalances.mockResolvedValue({ months: [], coveredThrough: null, lockDate: null });
   api.accStatus.mockResolvedValue({ enabled: true, allowed: true });
   api.accMe.mockResolvedValue({ role: "ACC_ADMIN", can: ALL });
   api.getAccounts.mockResolvedValue(ACCOUNTS);
@@ -553,5 +554,34 @@ describe("receivables", () => {
     api.listInvoices.mockRejectedValue(new Error("x"));
     app("/accounting/invoices");
     expect(await screen.findByText("Couldn't load invoices.")).toBeTruthy();
+  });
+});
+
+describe("Ledger paging and stored balances (ACC-012)", () => {
+  it("pages through a long ledger and shows totals for the whole range", async () => {
+    const row = (i) => ({ date: "2026-03-01", label: `E${i}`, memo: "m", description: "", debit: "1.00", credit: "0.00", balance: String(i) });
+    api.getLedger.mockResolvedValueOnce({ account: { code: "1120", name: "Bank" }, opening: "0.00", rows: [row(1)], totalDebit: "1200.00", totalCredit: "0.00", closing: "1200.00", totalRows: 1200, page: 0, size: 500 })
+      .mockResolvedValueOnce({ account: { code: "1120", name: "Bank" }, opening: "0.00", rows: [row(501)], totalDebit: "1200.00", totalCredit: "0.00", closing: "1200.00", totalRows: 1200, page: 1, size: 500 });
+    const { LedgerView } = await import("../../../pages/accounting/ReportsView");
+    render(<LedgerView />);
+    await screen.findByText(/1120 · Bank/, {}, { timeout: 100 }).catch(() => {});
+    fireEvent.change(await screen.findByLabelText("Account"), { target: { value: "a1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(await screen.findByText(/Rows 1.500 of 1200/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/Rows 501.1000 of 1200/)).toBeTruthy();
+    expect(api.getLedger).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, size: 500 }));
+  });
+
+  it("rebuilds and checks the stored month balances", async () => {
+    api.getPeriodBalances.mockResolvedValue({ months: [{ month: "2026-01", state: "VALID", entryCount: 3 }], coveredThrough: "2026-01-31" });
+    api.rebuildPeriodBalances.mockResolvedValue({}); api.verifyPeriodBalances.mockResolvedValue({ checked: 1, ok: false, differences: ["2026-01"] });
+    const { default: PeriodBalances } = await import("../../../pages/accounting/PeriodBalances");
+    render(<PeriodBalances manage />);
+    expect(await screen.findByText("2026-01")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rebuild" }));
+    await waitFor(() => expect(api.rebuildPeriodBalances).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Check against ledger" }));
+    expect((await screen.findByRole("status")).textContent).toContain("2026-01");
   });
 });

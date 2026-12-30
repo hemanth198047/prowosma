@@ -98,3 +98,6 @@ See the chat reply of 2026-12-30 for the feature-by-feature wording; the invento
 - INV-001 remaining build: pass lots through Manufacturing, shop, POS, field service and assets; route shop/POS through pick lists. Input needed: accountant/auditor written approval of the valuation method per company and category; a real USB/HID and camera scanner test; frontend host headers (camera permission).
 - PRC-001 remaining build: portal PO acknowledgement, delivery notices, supplier invoices, e-mail of invites (needs the owner's go-ahead and a mailbox), supplier password reset. Input: portal domain and whether MFA is mandatory.
 - MFG-010 remaining build: service purchase orders from Procurement, tie subcontract charges to supplier bills, a separate approval step for work orders if wanted, a tested successful payroll rate release. Input: real scanner test, production safety workflow review.
+
+- 2026-12-30 ACC-012 (PARTIALLY_IMPLEMENTED): real-MongoDB scale/load test, P&L from stored months, automatic rebuild; see KI-141.
+- 2026-12-30 PLN-010 (PARTIALLY_IMPLEMENTED): dimension actuals, accountant-confirmed cash basis (KI-119), live module drivers, alert notifications, budget import/export; see KI-142.

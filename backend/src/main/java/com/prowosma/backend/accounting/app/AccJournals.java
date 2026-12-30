@@ -332,7 +332,7 @@ public class AccJournals {
     private AccJournalEntry insert(AccContext.Ctx c, AccJournalEntry e, String action) {
         e.setNumber(nextNumber(c));
         e.setLabel(String.format("JE-%06d", e.getNumber()));
-        try { mongo.insert(e); }
+        try { mongo.insert(e); AccBalances.touch(mongo, c.org(), e.getDate()); }
         catch (DuplicateKeyException dup) {
             AccJournalEntry won = byKey(c, e.getIdempotencyKey());
             if (won != null) return replay(won, e.getFingerprint());

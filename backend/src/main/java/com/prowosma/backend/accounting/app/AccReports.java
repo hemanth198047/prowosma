@@ -2,6 +2,7 @@ package com.prowosma.backend.accounting.app;
 
 import com.prowosma.backend.accounting.core.*;
 import com.prowosma.backend.accounting.model.AccAccount;
+import com.prowosma.backend.accounting.model.AccClearedLine;
 import com.prowosma.backend.accounting.model.AccJournalEntry;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -15,7 +16,7 @@ import java.util.*;
 
 /**
  * Reports computed straight from the posted entries (there is no separately stored balance that could drift from them).
- * The trial balance, profit and loss and balance sheet are added up by the database; the general ledger and cash flow still read entries in memory and refuse above {@link #LIMIT}. Database
+ * Every report is added up by the database or streamed one entry at a time, so no report is capped by the number of entries (LIMIT is kept only for callers that still read it). Database
  * aggregation or a read model before large ledgers are claimed. See docs/platform/DECISIONS.md.
  */
 @Component
@@ -25,10 +26,13 @@ public class AccReports {
 
     private final AccPeriods periods;
 
-    public AccReports(MongoTemplate mongo, AccPeriods periods) { this.mongo = mongo; this.periods = periods; }
+    private final AccBalances balances;
+    public AccReports(MongoTemplate mongo, AccPeriods periods, AccBalances balances) { this.mongo = mongo; this.periods = periods; this.balances = balances; }
 
     public record LedgerRow(String date, String label, String entryId, String memo, String description, BigDecimal debit, BigDecimal credit, BigDecimal balance) {}
-    public record Ledger(AccAccount account, String from, String to, BigDecimal opening, List<LedgerRow> rows, BigDecimal totalDebit, BigDecimal totalCredit, BigDecimal closing) {}
+    /** {@code rows} is one page; {@code totalRows} counts every row in the range, so {@code page * size < totalRows} means there are more. Totals and closing cover the whole range, not just the page. */
+    public record Ledger(AccAccount account, String from, String to, BigDecimal opening, List<LedgerRow> rows, BigDecimal totalDebit, BigDecimal totalCredit, BigDecimal closing, long totalRows, int page, int size) {}
+    public static final int DEFAULT_PAGE_SIZE = 1000, MAX_PAGE_SIZE = 5000;
     public record TbRow(String accountId, String code, String name, String rootType, BigDecimal debit, BigDecimal credit) {}
     public record TrialBalance(String asOf, String currency, List<TbRow> rows, BigDecimal totalDebit, BigDecimal totalCredit, boolean balanced) {}
 
@@ -40,33 +44,43 @@ public class AccReports {
 
     private static Criteria org(AccContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
 
-    public Ledger generalLedger(AccContext.Ctx c, String accountId, String from, String to) {
+    public Ledger generalLedger(AccContext.Ctx c, String accountId, String from, String to) { return generalLedger(c, accountId, from, to, 0, MAX_PAGE_SIZE); }
+
+    /**
+     * One page (0-based) of an account's ledger. The entries are streamed from the database in date order and only the rows of the requested page are kept, so the size of the ledger
+     * no longer matters; the opening balance is added up by the database. Totals and the closing balance always cover the whole range.
+     */
+    public Ledger generalLedger(AccContext.Ctx c, String accountId, String from, String to, int page, int size) {
         c.require(AccAction.READ);
         AccAccount a = accountId == null ? null : mongo.findOne(Query.query(org(c).and("_id").is(accountId)), AccAccount.class);
         if (a == null) throw AccException.notFound("account");
         String f = from == null || from.isBlank() ? "0000-01-01" : PostingGate.parse(from, "from date").toString();
         String t = to == null || to.isBlank() ? LocalDate.now().toString() : PostingGate.parse(to, "to date").toString();
         if (f.compareTo(t) > 0) throw AccException.invalid("RANGE", "The from date is after the to date.");
-        Query q = Query.query(org(c).and("lines.accountId").is(accountId).and("date").lte(t)).with(Sort.by(Sort.Order.asc("date"), Sort.Order.asc("number")));
-        if (mongo.count(Query.query(org(c).and("lines.accountId").is(accountId).and("date").lte(t)), AccJournalEntry.class) > LIMIT)
-            throw AccException.conflict("TOO_LARGE", "This account has too many entries for one report. Narrow the 'to' date.");
+        if (page < 0) throw AccException.invalid("PAGE", "The page can't be negative.");
+        int sz = size <= 0 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
         String cur = periods.settings(c).getBaseCurrency();
         boolean debitNormal = AccRootType.parse(a.getRootType()).debitNormal();
-        BigDecimal opening = BigDecimal.ZERO, running = BigDecimal.ZERO, td = BigDecimal.ZERO, tc = BigDecimal.ZERO;
+        BigDecimal rawOpening = netByAccount(org(c).and("lines.accountId").is(accountId).and("date").lt(f), null).getOrDefault(accountId, BigDecimal.ZERO);
+        BigDecimal opening = debitNormal ? rawOpening : rawOpening.negate(), running = opening, td = BigDecimal.ZERO, tc = BigDecimal.ZERO;
         List<LedgerRow> rows = new ArrayList<>();
-        for (AccJournalEntry e : mongo.find(q, AccJournalEntry.class)) {
-            for (AccJournalEntry.Line l : e.getLines()) {
-                if (!accountId.equals(l.getAccountId())) continue;
-                BigDecimal net = l.getDebit().subtract(l.getCredit());
-                BigDecimal natural = debitNormal ? net : net.negate();
-                if (e.getDate().compareTo(f) < 0) { opening = opening.add(natural); running = running.add(natural); continue; }
-                running = running.add(natural); td = td.add(l.getDebit()); tc = tc.add(l.getCredit());
-                rows.add(new LedgerRow(e.getDate(), e.getLabel(), e.getId(), e.getMemo(), l.getDescription(), AccMoney.fit(l.getDebit(), cur), AccMoney.fit(l.getCredit(), cur), AccMoney.fit(running, cur)));
+        long seen = 0, start = (long) page * sz;
+        Query q = Query.query(org(c).and("lines.accountId").is(accountId).and("date").gte(f).lte(t)).with(Sort.by(Sort.Order.asc("date"), Sort.Order.asc("number")));
+        try (java.util.stream.Stream<AccJournalEntry> stream = mongo.stream(q, AccJournalEntry.class)) {
+            java.util.Iterator<AccJournalEntry> it = stream.iterator();
+            while (it.hasNext()) {
+                AccJournalEntry e = it.next();
+                for (AccJournalEntry.Line l : e.getLines()) {
+                    if (!accountId.equals(l.getAccountId())) continue;
+                    BigDecimal net = l.getDebit().subtract(l.getCredit());
+                    running = running.add(debitNormal ? net : net.negate()); td = td.add(l.getDebit()); tc = tc.add(l.getCredit());
+                    if (seen >= start && rows.size() < sz) rows.add(new LedgerRow(e.getDate(), e.getLabel(), e.getId(), e.getMemo(), l.getDescription(), AccMoney.fit(l.getDebit(), cur), AccMoney.fit(l.getCredit(), cur), AccMoney.fit(running, cur)));
+                    seen++;
+                }
             }
         }
-        return new Ledger(a, f, t, AccMoney.fit(opening, cur), rows, AccMoney.fit(td, cur), AccMoney.fit(tc, cur), AccMoney.fit(running, cur));
+        return new Ledger(a, f, t, AccMoney.fit(opening, cur), rows, AccMoney.fit(td, cur), AccMoney.fit(tc, cur), AccMoney.fit(running, cur), seen, page, sz);
     }
-
 
     /**
      * Net (debit minus credit) per account for the entries matching {@code cr}, added up by the database instead of read into memory, so the size of the ledger no longer limits the report.
@@ -88,8 +102,7 @@ public class AccReports {
     public TrialBalance trialBalance(AccContext.Ctx c, String asOf, boolean includeZero) {
         c.require(AccAction.READ);
         String t = asOf == null || asOf.isBlank() ? LocalDate.now().toString() : PostingGate.parse(asOf, "as-of date").toString();
-        Criteria cr = org(c).and("date").lte(t);
-        Map<String, BigDecimal> net = netByAccount(cr, null);
+        Map<String, BigDecimal> net = balances.netUpTo(c, t, cr -> netByAccount(cr, null));
         String currency = periods.settings(c).getBaseCurrency();
         List<TbRow> rows = new ArrayList<>();
         BigDecimal td = BigDecimal.ZERO, tc = BigDecimal.ZERO;
@@ -111,6 +124,13 @@ public class AccReports {
         java.util.Set<String> closing = new java.util.HashSet<>();
         if (excludeClosing) for (AccJournalEntry e : mongo.find(Query.query(org(c).and("kind").is("CLOSING")), AccJournalEntry.class)) closing.add(e.getId());
         Map<String, BigDecimal> out = new HashMap<>();
+        if (from == null && !excludeClosing) {
+            for (Map.Entry<String, BigDecimal> en : balances.netUpTo(c, to, x -> netByAccount(x, null)).entrySet()) {
+                AccAccount a = accounts.get(en.getKey());
+                if (a != null) out.merge(a.getId(), AccRootType.parse(a.getRootType()).debitNormal() ? en.getValue() : en.getValue().negate(), BigDecimal::add);
+            }
+            return out;
+        }
         // A profit-and-loss report shows the year's trading, so the closing entry and its reversal are left out of it.
         for (Map.Entry<String, BigDecimal> en : netByAccount(cr, closing).entrySet()) {
             AccAccount a = accounts.get(en.getKey());
@@ -183,6 +203,42 @@ public class AccReports {
         return out;
     }
 
+    /** Natural-sign amounts per account for a period on an accrual basis (what the ledger says happened in the period). */
+    public Map<String, BigDecimal> accrualByAccount(AccContext.Ctx c, String from, String to) {
+        c.require(AccAction.READ);
+        return naturalBalances(c, from, to, accountsById(c), true);
+    }
+
+    /**
+     * Natural-sign amounts per account for a period on a cash basis: the counterpart lines of entries that touch a bank or cash account, counted only when every cash line of the entry has been reconciled
+     * against a statement. Streamed, so the number of entries doesn't matter. The method is the same one the cash flow statement uses; whether it is the right cash basis for a company is for its accountant (KI-119).
+     */
+    public Map<String, BigDecimal> cashByAccount(AccContext.Ctx c, String from, String to) {
+        c.require(AccAction.READ);
+        List<String> cashIds = periods.settings(c).getCashAccountIds() == null ? List.of() : periods.settings(c).getCashAccountIds();
+        if (cashIds.isEmpty()) throw AccException.conflict("CASH_NOT_SET", "Choose the bank and cash accounts in Setup before using a cash basis.");
+        java.util.Set<String> cash = new java.util.HashSet<>(cashIds), cleared = new java.util.HashSet<>();
+        for (AccClearedLine l : mongo.find(Query.query(org(c).and("accountId").in(cash)), AccClearedLine.class)) cleared.add(l.getEntryId() + "#" + l.getLineIndex());
+        Map<String, AccAccount> accounts = accountsById(c);
+        Map<String, BigDecimal> out = new HashMap<>();
+        try (java.util.stream.Stream<AccJournalEntry> stream = mongo.stream(Query.query(org(c).and("lines.accountId").in(cash).and("date").gte(from).lte(to)), AccJournalEntry.class)) {
+            java.util.Iterator<AccJournalEntry> it = stream.iterator();
+            while (it.hasNext()) {
+                AccJournalEntry e = it.next();
+                boolean all = true;
+                for (int i = 0; i < e.getLines().size(); i++) if (cash.contains(e.getLines().get(i).getAccountId()) && !cleared.contains(e.getId() + "#" + i)) { all = false; break; }
+                if (!all) continue;
+                for (AccJournalEntry.Line l : e.getLines()) {
+                    if (cash.contains(l.getAccountId())) continue;
+                    AccAccount a = accounts.get(l.getAccountId()); if (a == null) continue;
+                    BigDecimal net = l.getDebit().subtract(l.getCredit());
+                    out.merge(l.getAccountId(), AccRootType.parse(a.getRootType()).debitNormal() ? net : net.negate(), BigDecimal::add);
+                }
+            }
+        }
+        return out;
+    }
+
     public BalanceSheet balanceSheet(AccContext.Ctx c, String asOf) {
         c.require(AccAction.READ);
         String t = asOf == null || asOf.isBlank() ? LocalDate.now().toString() : PostingGate.parse(asOf, "as-of date").toString();
@@ -222,15 +278,19 @@ public class AccReports {
         for (com.prowosma.backend.accounting.model.AccTaxCode tc : mongo.find(Query.query(org(c)), com.prowosma.backend.accounting.model.AccTaxCode.class)) operatingControl.add(tc.getAccountId());
 
         Criteria cr = org(c).and("lines.accountId").in(cash).and("date").lte(t);
-        if (mongo.count(Query.query(cr), AccJournalEntry.class) > LIMIT) throw AccException.conflict("TOO_LARGE", "There are too many entries for one report. Choose an earlier date.");
         BigDecimal opening = BigDecimal.ZERO, closing = BigDecimal.ZERO;
         Map<String, BigDecimal> byAccount = new HashMap<>();
-        for (AccJournalEntry e : mongo.find(Query.query(cr), AccJournalEntry.class)) {
-            boolean before = e.getDate().compareTo(f) < 0;
-            for (AccJournalEntry.Line l : e.getLines()) {
-                BigDecimal net = l.getDebit().subtract(l.getCredit());
-                if (cash.contains(l.getAccountId())) { closing = closing.add(net); if (before) opening = opening.add(net); }
-                else if (!before) byAccount.merge(l.getAccountId(), net.negate(), BigDecimal::add);
+        // streamed one entry at a time: memory holds only the per-account totals, so the number of entries doesn't matter
+        try (java.util.stream.Stream<AccJournalEntry> stream = mongo.stream(Query.query(cr), AccJournalEntry.class)) {
+            java.util.Iterator<AccJournalEntry> it = stream.iterator();
+            while (it.hasNext()) {
+                AccJournalEntry e = it.next();
+                boolean before = e.getDate().compareTo(f) < 0;
+                for (AccJournalEntry.Line l : e.getLines()) {
+                    BigDecimal net = l.getDebit().subtract(l.getCredit());
+                    if (cash.contains(l.getAccountId())) { closing = closing.add(net); if (before) opening = opening.add(net); }
+                    else if (!before) byAccount.merge(l.getAccountId(), net.negate(), BigDecimal::add);
+                }
             }
         }
         Map<String, List<CashRow>> rows = new java.util.LinkedHashMap<>();
