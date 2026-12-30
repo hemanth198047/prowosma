@@ -316,7 +316,9 @@ export const mfOrder = (id) => mf("get", `/orders/${id}`);
 export const mfCreate = (b) => mf("post", "/orders", b);
 export const mfOrderAct = (id, act, b) => mf("post", `/orders/${id}/${act}`, b || {});
 export const mfTerminalQueue = (workCenterId) => client.get("/manufacturing/terminal/queue", { params: { workCenterId } }).then(unwrap);
-export const mfTerminalOp = (id, seq, act, b) => mf("post", `/terminal/orders/${id}/operations/${seq}/${act}`, b || {});
+export const mfTerminalOp = (id, seq, act, b, operatorSession) => operatorSession
+  ? client.post(`/manufacturing/terminal/orders/${id}/operations/${seq}/${act}`, b || {}, { headers: { "X-Operator-Session": operatorSession } }).then(unwrap)
+  : mf("post", `/terminal/orders/${id}/operations/${seq}/${act}`, b || {});
 export const mfAtSuppliers = () => mf("get", "/at-suppliers");
 export const mfRateHelp = (b) => mf("post", "/rate-help", b);
 export const mfOp = (id, seq, act, b) => mf("post", `/orders/${id}/operations/${seq}/${act}`, b || {});
@@ -625,3 +627,18 @@ export const getPortalUsers = (supplierId) => client.get(`/procurement/suppliers
 export const disablePortalUser = (supplierId, userId) => client.post(`/procurement/suppliers/${encodeURIComponent(supplierId)}/portal/users/${encodeURIComponent(userId)}/disable`, {}).then(unwrap);
 export const getPortalSettings = () => client.get("/procurement/portal-settings").then(unwrap);
 export const savePortalSettings = (body) => client.put("/procurement/portal-settings", body).then(unwrap);
+
+// Manufacturing: operators (badge + PIN), subcontract materials, rate snapshots
+export const mfOperators = () => mf("get", "/operators");
+export const mfAddOperator = (b) => mf("post", "/operators", b);
+export const mfOperatorAct = (id, act) => mf("post", `/operators/${encodeURIComponent(id)}/${act}`, {});
+export const mfOperatorSettings = () => mf("get", "/operator-settings");
+export const mfSaveOperatorSettings = (b) => client.put("/manufacturing/operator-settings", b).then(unwrap);
+export const mfSetPin = (b) => mf("post", "/terminal/operator-pin", b);
+export const mfOperatorSignIn = (b) => mf("post", "/terminal/operator-session", b);
+export const mfOperatorSignOut = (session) => client.post("/manufacturing/terminal/operator-session/end", {}, { headers: { "X-Operator-Session": session } }).then(unwrap);
+export const mfSubMaterial = (id, seq, type, b) => mf("post", `/orders/${encodeURIComponent(id)}/operations/${seq}/materials/${type}`, b);
+export const mfReconciliation = (id, seq) => mf("get", `/orders/${encodeURIComponent(id)}/operations/${seq}/reconciliation`);
+export const mfRateSnapshots = () => mf("get", "/rate-snapshots");
+export const mfReleaseRates = (b) => mf("post", "/rate-snapshots", b);
+export const mfApplyRates = (id) => mf("post", `/rate-snapshots/${encodeURIComponent(id)}/apply`, {});

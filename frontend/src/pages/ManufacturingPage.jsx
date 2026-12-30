@@ -2,6 +2,8 @@ import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Code39, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import ScanInput from "../components/ScanInput";
+import { OperatorsPanel, RateSnapshots, SubcontractPanel } from "../components/MfgFloorExtras";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -34,10 +36,12 @@ export default function ManufacturingPage() {
         </>}
         {tab === "mrp" && <Mrp />}
         {tab === "floor" && <ShopFloor wcs={wcs} />}
-        {tab === "suppliers" && <AtSuppliers />}
+        {tab === "suppliers" && <AtSuppliers manager={me.manager} />}
         {tab === "wcs" && <>
           {me.manager && <Form title="New work centre" fields={[{ k: "code", label: "Code", req: true }, { k: "name", label: "Name", req: true }, { k: "machines", label: "Machines", type: "number" }, { k: "hoursPerDay", label: "Hours per day", type: "number" }, { k: "laborCostPerHour", label: "Labour cost per hour", type: "number" }, { k: "machineCostPerHour", label: "Machine cost per hour", type: "number" }, { k: "overheadPercent", label: "Overhead % of labour and machine cost", type: "number" }, { k: "pmEveryDays", label: "Maintenance every (days)", type: "number" }]} submit="Add" busy={busy} onSubmit={(b) => run(() => api.mfSaveWc(null, b), "Added.")} />}
           {me.manager && <RateHelp wcs={wcs} onApplied={reload} />}
+          {me.manager && <RateSnapshots wcs={wcs} />}
+          {me.manager && <OperatorsPanel />}
           <Table rows={wcs} cols={[["code", "Code"], ["name", "Name"], ["machines", "Machines"], ["hoursPerDay", "Hours/day"], ["laborCostPerHour", "Labour/h"], ["machineCostPerHour", "Machine/h"], ["overheadPercent", "Overhead %"], ["lastPmOn", "Last maintained"]]} actions={(w) => me.manager && <button className="btn btn-secondary" type="button" onClick={() => { const cost = window.prompt("Maintenance cost (0 if none)", "0"); if (cost !== null) run(() => api.mfPm(w.id, { cost, note: window.prompt("Note (optional)") || undefined }), "Maintenance recorded."); }}>Maintenance done</button>} />
         </>}
         {tab === "capacity" && <Capacity />}
@@ -119,6 +123,21 @@ export function ShopFloor({ wcs }) {
   const [run, busy] = useRun(reload);
   const [minutes, setMinutes] = useState({});
   const [scan, setScan] = useState("");
+  const [op, setOp] = useState(null);                  // { session, operator } once someone has signed in with badge and PIN
+  const [badge, setBadge] = useState(""), [pin, setPin] = useState(""), [newPin, setNewPin] = useState(""), [opErr, setOpErr] = useState(""), [opMsg, setOpMsg] = useState("");
+  const session = op?.session;
+  async function signIn(e) {
+    e.preventDefault(); setOpErr(""); setOpMsg("");
+    try { const r = await api.mfOperatorSignIn({ badge, pin }); setOp({ session: r.session, operator: r.operator }); setPin(""); setBadge(""); }
+    catch (x) { setOpErr(x?.response?.data?.message || "Couldn't sign in."); setPin(""); }
+  }
+  async function choosePin(e) {
+    e.preventDefault(); setOpErr(""); setOpMsg("");
+    try { await api.mfSetPin({ badge, newPin, currentPin: pin }); setOpMsg("PIN saved. Now sign in with it."); setNewPin(""); setPin(""); }
+    catch (x) { setOpErr(x?.response?.data?.message || "Couldn't save the PIN."); }
+  }
+  async function signOut() { try { await api.mfOperatorSignOut(session); } catch { /* the session ends by itself when idle */ } setOp(null); }
+  const op3 = (id, seq, act, b) => (session ? api.mfTerminalOp(id, seq, act, b, session) : b === undefined ? api.mfTerminalOp(id, seq, act) : api.mfTerminalOp(id, seq, act, b));
   const key = (j) => `${j.orderId}:${j.seq}`;
   // a handheld scanner types the barcode and presses Enter, so a scan is just typing: the list narrows to that order
   const q = scan.trim().toUpperCase(), all = state.data || [];
@@ -126,6 +145,25 @@ export function ShopFloor({ wcs }) {
   const shown = !q ? all : exact.length ? exact : all.filter((j) => String(j.number).toUpperCase().includes(q));
   return (
     <div>
+      <section aria-label="Operator">
+        {op ? <p>Signed in: <strong>{op.operator}</strong> <button className="btn btn-secondary" type="button" onClick={signOut}>Sign out</button></p> : <>
+          <p className="muted">Scan your badge, then enter your own PIN. A PIN on its own opens nothing. If you have no PIN yet, scan your badge and choose one below.</p>
+          <ScanInput label="Scan your badge" onScan={(v) => setBadge(v)} />
+          <form aria-label="Operator sign-in" onSubmit={signIn}>
+            <label>Badge<input aria-label="Badge" autoComplete="off" value={badge} onChange={(e) => setBadge(e.target.value.trim())} /></label>
+            <label>PIN<input aria-label="PIN" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
+            <button className="btn" type="submit" disabled={!badge || !pin}>Sign in</button>
+          </form>
+          <details><summary>Choose or change my PIN</summary>
+            <form aria-label="Choose a PIN" onSubmit={choosePin}>
+              <label>New PIN (6 to 10 digits)<input aria-label="New PIN" type="password" inputMode="numeric" autoComplete="off" value={newPin} onChange={(e) => setNewPin(e.target.value)} /></label>
+              <p className="muted">Changing an existing PIN needs the current one in the PIN box above.</p>
+              <button className="btn" type="submit" disabled={!badge || !newPin}>Save my PIN</button>
+            </form>
+          </details>
+          {opErr && <p role="alert" className="crm-error">{opErr}</p>}{opMsg && <p role="status">{opMsg}</p>}
+        </>}
+      </section>
       <label>Work centre<select value={wc} onChange={(e) => { setWc(e.target.value); setScan(""); }}><option value="">Choose…</option>{wcs.map((w) => <option key={w.id} value={w.id}>{w.code} {w.name}</option>)}</select></label>
       {wc && <label>Scan or type an order number<input value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.select(); } }} autoComplete="off" /></label>}
       {!wc ? <p>Choose where you are working.</p> : !state.data || state.data.length === 0 ? <p>Nothing is waiting at this work centre.</p> : shown.length === 0 ? <p>No job for order "{scan.trim()}" is waiting at this work centre.</p> : (
@@ -135,10 +173,10 @@ export function ShopFloor({ wcs }) {
               <h3 style={{ margin: 0 }}>{j.number}: {j.operation}</h3>
               <p>Quantity {j.quantity}. Planned {j.standardMinutes} min.{j.scheduledStart ? ` Scheduled ${j.scheduledStart.replace("T", " ")}.` : ""}{j.status === "RUNNING" ? ` Running${j.operator ? ` (${j.operator})` : ""}.` : ""}</p>
               {j.status === "PENDING"
-                ? <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => api.mfTerminalOp(j.orderId, j.seq, "start"), "Started.")}>Start</button>
+                ? <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => op3(j.orderId, j.seq, "start"), "Started.")}>Start</button>
                 : <>
                   <label>Minutes (leave empty to use the time since start)<input type="number" min={1} value={minutes[key(j)] || ""} onChange={(e) => setMinutes({ ...minutes, [key(j)]: e.target.value })} /></label>{" "}
-                  <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => api.mfTerminalOp(j.orderId, j.seq, "finish", minutes[key(j)] ? { actualMinutes: minutes[key(j)] } : {}), "Finished.")}>Finish</button>
+                  <button className="btn btn-primary" type="button" style={{ fontSize: 20, padding: "14px 28px" }} disabled={busy} onClick={() => run(() => op3(j.orderId, j.seq, "finish", minutes[key(j)] ? { actualMinutes: minutes[key(j)] } : {}), "Finished.")}>Finish</button>
                 </>}
             </li>
           ))}
@@ -149,9 +187,15 @@ export function ShopFloor({ wcs }) {
 }
 
 /** Operations that are with a supplier, and whether they are late. */
-export function AtSuppliers() {
+export function AtSuppliers({ manager }) {
   const [state] = usePage(() => api.mfAtSuppliers(), []);
-  return <Table title="With suppliers" rows={(state.data || []).map((r) => ({ ...r, id: `${r.orderId}:${r.seq}`, lateText: r.late ? "Late" : "" }))} empty="Nothing is out with a supplier." cols={[["number", "Order"], ["operation", "Operation"], ["vendor", "Supplier"], ["poNumber", "Purchase order"], ["sentQty", "Sent"], ["expectedBack", "Expected back"], ["lateText", ""]]} />;
+  const [pick, setPick] = useState(null);
+  const rows = state.data || [];
+  return <>
+    <Table title="With suppliers" rows={(state.data || []).map((r) => ({ ...r, id: `${r.orderId}:${r.seq}`, lateText: r.late ? "Late" : "" }))} empty="Nothing is out with a supplier." cols={[["number", "Order"], ["operation", "Operation"], ["vendor", "Supplier"], ["poNumber", "Purchase order"], ["sentQty", "Sent"], ["expectedBack", "Expected back"], ["lateText", ""]]} />
+    {manager && rows.length > 0 && <label>Materials and charges for<select aria-label="Supplier job" value={pick || ""} onChange={(e) => setPick(e.target.value || null)}><option value="">Choose…</option>{rows.map((r) => <option key={`${r.orderId}:${r.seq}`} value={`${r.orderId}:${r.seq}`}>{r.number} {r.operation} at {r.vendor}</option>)}</select></label>}
+    {manager && pick && <SubcontractPanel key={pick} orderId={pick.split(":")[0]} seq={Number(pick.split(":")[1])} />}
+  </>;
 }
 
 /** Works out suggested labour, machine and overhead rates from yearly figures and shows each step. Nothing is saved. */

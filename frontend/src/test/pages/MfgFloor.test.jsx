@@ -60,3 +60,29 @@ describe("Shop floor", () => {
     await waitFor(() => expect(ops.mfSaveWc).toHaveBeenCalledWith("w1", { code: "PRESS", name: "Press line", machines: 2, hoursPerDay: "16", pmEveryDays: 90, laborCostPerHour: "50.00", machineCostPerHour: "4.00", overheadPercent: "6.43" }));
   });
 });
+
+describe("Shop floor operator sign-in", () => {
+  it("signs in with badge and PIN and sends the session with start", async () => {
+    ops.mfOperatorSignIn = vi.fn().mockResolvedValue({ session: "S".repeat(43), operator: "Asha Rao" });
+    ops.mfTerminalQueue.mockResolvedValue([{ orderId: "o1", seq: 1, number: "MO-1", operation: "Press", quantity: "10", standardMinutes: "20", status: "PENDING" }]);
+    render(<ShopFloor wcs={[{ id: "w1", code: "PRESS", name: "Press line" }]} />);
+    fireEvent.change(screen.getByLabelText("Work centre"), { target: { value: "w1" } });
+    fireEvent.change(screen.getByLabelText("Badge"), { target: { value: "BABC123" } });
+    fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "482915" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("Asha Rao");
+    expect(ops.mfOperatorSignIn).toHaveBeenCalledWith({ badge: "BABC123", pin: "482915" });
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(ops.mfTerminalOp).toHaveBeenCalledWith("o1", 1, "start", undefined, "S".repeat(43)));
+  });
+  it("shows the server's refusal and clears the PIN", async () => {
+    ops.mfOperatorSignIn = vi.fn().mockRejectedValue({ response: { data: { message: "The badge or PIN isn't right, or this operator is locked or switched off." } } });
+    ops.mfTerminalQueue.mockResolvedValue([]);
+    render(<ShopFloor wcs={[]} />);
+    fireEvent.change(screen.getByLabelText("Badge"), { target: { value: "BX" } });
+    fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "000019" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("badge or PIN");
+    expect(screen.getByLabelText("PIN").value).toBe("");
+  });
+});
