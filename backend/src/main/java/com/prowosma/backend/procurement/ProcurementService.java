@@ -32,8 +32,10 @@ public class ProcurementService {
     private final MongoTemplate mongo;
     private final InventoryService inventory;
     private final com.prowosma.backend.inventory.InvPosting posting;
+    private final org.springframework.beans.factory.ObjectProvider<PrcBudgets> budgetsProvider;
 
-    public ProcurementService(MongoTemplate mongo, InventoryService inventory, com.prowosma.backend.inventory.InvPosting posting) { this.mongo = mongo; this.inventory = inventory; this.posting = posting; }
+    public ProcurementService(MongoTemplate mongo, InventoryService inventory, com.prowosma.backend.inventory.InvPosting posting, org.springframework.beans.factory.ObjectProvider<PrcBudgets> budgets) { this.mongo = mongo; this.inventory = inventory; this.posting = posting; this.budgetsProvider = budgets; }
+    private PrcBudgets budgets() { return budgetsProvider.getObject(); }
 
     private static Criteria org(OpsContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
     private static String str(Object v) { return v == null ? "" : String.valueOf(v).trim(); }
@@ -80,7 +82,7 @@ public class ProcurementService {
     private Map<String, Object> orderView(PrcOrder o) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", o.getId()); m.put("number", o.getNumber()); m.put("supplierId", o.getSupplierId()); m.put("warehouseId", o.getWarehouseId()); m.put("currency", o.getCurrency()); m.put("expectedDate", o.getExpectedDate());
-        m.put("status", o.getStatus()); m.put("total", o.getTotal()); m.put("createdBy", o.getCreatedBy()); m.put("approvedBy", o.getApprovedBy()); m.put("decisionNote", o.getDecisionNote());
+        m.put("status", o.getStatus()); m.put("total", o.getTotal()); m.put("createdBy", o.getCreatedBy()); m.put("approvedBy", o.getApprovedBy()); m.put("decisionNote", o.getDecisionNote()); m.put("dimensions", o.getDimensions()); m.put("budgetOverrideReason", o.getBudgetOverrideReason());
         List<Map<String, Object>> ls = new ArrayList<>();
         for (PrcOrder.Line l : o.getLines()) ls.add(Map.of("itemId", l.getItemId(), "quantity", l.getQuantity(), "unitPrice", l.getUnitPrice(), "received", l.getReceived(), "remaining", l.getQuantity().subtract(l.getReceived())));
         m.put("lines", ls);
@@ -116,6 +118,7 @@ public class ProcurementService {
             BigDecimal price = InventoryService.cost(m.get("unitPrice"), "The unit price"); l.setUnitPrice(price);
             total = total.add(l.getQuantity().multiply(price)); o.getLines().add(l);
         }
+        for (String k : List.of("department", "costCentre", "project")) { String v = str(b.get(k)); if (v.length() > 100) throw OpsException.invalid("INVALID_DIMENSION", "A " + k + " is at most 100 characters."); if (!v.isEmpty()) o.getDimensions().put(k, v.toLowerCase(Locale.ROOT)); }
         o.setTotal(total.setScale(2, RoundingMode.HALF_UP)); o.setCreatedBy(c.email()); o.setCreatedAt(Instant.now()); o.setNumber(String.format("PO-%05d", nextNumber(c)));
         mongo.insert(o);
         return orderView(o);
@@ -141,7 +144,10 @@ public class ProcurementService {
     public Map<String, Object> submit(OpsContext.Ctx c, String id) { c.requireManager(); return orderView(step(c, id, Set.of("DRAFT"), "PENDING_APPROVAL", new Update())); }
 
     /** A different manager from the one who prepared it decides. */
-    public Map<String, Object> decide(OpsContext.Ctx c, String id, boolean approve, String note) {
+    public Map<String, Object> decide(OpsContext.Ctx c, String id, boolean approve, String note) { return decide(c, id, approve, note, null); }
+
+    /** {@code overBudgetReason}: approve an order that doesn't fit its budget lines. Only a finance approver may, and the reason is kept on the order and the ledger. */
+    public Map<String, Object> decide(OpsContext.Ctx c, String id, boolean approve, String note, String overBudgetReason) {
         c.requireManager();
         PrcOrder o = mongo.findOne(Query.query(org(c).and("_id").is(id)), PrcOrder.class);
         if (o == null) throw OpsException.notFound("order");
@@ -149,7 +155,12 @@ public class ProcurementService {
         String n = str(note);
         if (!approve && n.isEmpty()) throw OpsException.invalid("INVALID_NOTE", "Say why it is rejected.");
         if (n.length() > 300) throw OpsException.invalid("INVALID_NOTE", "The note can be at most 300 characters.");
-        return orderView(step(c, id, Set.of("PENDING_APPROVAL"), approve ? "APPROVED" : "REJECTED", new Update().set("approvedBy", c.email()).set("decisionNote", n.isEmpty() ? null : n)));
+        PrcOrder done = step(c, id, Set.of("PENDING_APPROVAL"), approve ? "APPROVED" : "REJECTED", new Update().set("approvedBy", c.email()).set("decisionNote", n.isEmpty() ? null : n).set("budgetOverrideReason", overBudgetReason == null || overBudgetReason.isBlank() ? null : overBudgetReason.trim()));
+        if (approve) {
+            try { budgets().reserve(c, done, overBudgetReason); }
+            catch (RuntimeException e) { mongo.updateFirst(Query.query(org(c).and("_id").is(id).and("status").is("APPROVED")), new Update().set("status", "PENDING_APPROVAL").unset("approvedBy").unset("budgetOverrideReason"), PrcOrder.class); throw e; }
+        }
+        return orderView(done);
     }
 
     public Map<String, Object> cancel(OpsContext.Ctx c, String id) {
@@ -157,7 +168,9 @@ public class ProcurementService {
         PrcOrder o = mongo.findOne(Query.query(org(c).and("_id").is(id)), PrcOrder.class);
         if (o == null) throw OpsException.notFound("order");
         if (o.getLines().stream().anyMatch(l -> l.getReceived().signum() > 0)) throw OpsException.conflict("ALREADY_RECEIVED", "Goods have already been received against this order.");
-        return orderView(step(c, id, Set.of("DRAFT", "PENDING_APPROVAL", "APPROVED"), "CANCELLED", new Update()));
+        PrcOrder done = step(c, id, Set.of("DRAFT", "PENDING_APPROVAL", "APPROVED"), "CANCELLED", new Update());
+        budgets().release(c, id, "Order cancelled");
+        return orderView(done);
     }
 
     /**
@@ -205,9 +218,21 @@ public class ProcurementService {
         for (Map.Entry<String, BigDecimal> g : got.entrySet()) { PrcReceipt.Line l = new PrcReceipt.Line(); l.setItemId(g.getKey()); l.setQuantity(g.getValue()); r.getLines().add(l); }
         mongo.insert(r);
         Map<String, Object> out = orderView(o);
+        try { if ("RECEIPT".equals(budgets().consumeOn(c))) budgets().consume(c, o, receiptId, got); }
+        catch (RuntimeException e) { out.put("budgetNote", "The goods are received but the budget could not be updated: " + e.getMessage()); }
         out.put("receiptId", receiptId);
         try { Map<String, Object> j = posting.postReceiptJournal(c, receiptId); if (j != null) out.put("receiptJournal", j); } catch (RuntimeException e) { out.put("receiptJournal", Map.of("status", "PENDING", "message", String.valueOf(e.getMessage()))); }
         return out;
+    }
+
+    /** Ends an order that will never be fully delivered: what was received stands, the rest of its budget is given back. */
+    public Map<String, Object> closeShort(OpsContext.Ctx c, String id, String reason) {
+        c.requireManager();
+        String why = str(reason);
+        if (why.length() < 5 || why.length() > 300) throw OpsException.invalid("REASON_REQUIRED", "Say why it is closed short (5 to 300 characters).");
+        PrcOrder o = step(c, id, Set.of("PARTIALLY_RECEIVED"), "CLOSED_SHORT", new Update().set("decisionNote", why));
+        budgets().release(c, id, "Closed short: " + why);
+        return orderView(o);
     }
 
     /** Batch or serial numbers a receipt line names: lotNo, expiryDate, serials. Absent for untracked items. */

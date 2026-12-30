@@ -32,8 +32,9 @@ public class PrcBilling {
     private final AccPeriods periods;
 
     private final FileStorageService files;
+    private final PrcBudgets budgets;
 
-    public PrcBilling(MongoTemplate mongo, AccContext accCtx, AccPayables payables, AccPeriods periods, FileStorageService files) { this.mongo = mongo; this.accCtx = accCtx; this.payables = payables; this.periods = periods; this.files = files; }
+    public PrcBilling(MongoTemplate mongo, AccContext accCtx, AccPayables payables, AccPeriods periods, FileStorageService files, PrcBudgets budgets) { this.budgets = budgets; this.mongo = mongo; this.accCtx = accCtx; this.payables = payables; this.periods = periods; this.files = files; }
 
     // ── matching tolerance ───────────────────────────────────────
     static final String SETTINGS = "prc_settings";
@@ -105,6 +106,7 @@ public class PrcBilling {
             String issue = r.getAt().atZone(java.time.ZoneOffset.UTC).toLocalDate().toString();
             AccBill bill = payables.createDraft(ac, vendorId, str(b.get("supplierRef")).isEmpty() ? o.getNumber() : str(b.get("supplierRef")), issue, due, "Goods received against " + o.getNumber(), lines);
             mongo.updateFirst(Query.query(org(c).and("_id").is(receiptId)), new Update().set("billId", bill.getId()), PrcReceipt.class);
+            try { if ("INVOICE".equals(budgets.consumeOn(c))) { Map<String, BigDecimal> q = new HashMap<>(); for (PrcReceipt.Line l : r.getLines()) q.merge(l.getItemId(), l.getQuantity(), BigDecimal::add); budgets.consume(c, o, "bill:" + receiptId, q); } } catch (RuntimeException ignore) { /* the bill stands; the ledger shows what was used */ }
             return Map.of("billId", bill.getId(), "created", true);
         } catch (AccException ex) {
             mongo.updateFirst(Query.query(org(c).and("_id").is(receiptId).and("billId").is("PENDING")), new Update().unset("billId"), PrcReceipt.class);

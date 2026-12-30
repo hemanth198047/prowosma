@@ -17,8 +17,9 @@ public class ProcurementController {
 
     private final PrcBilling billing;
     private final PrcSourcing sourcing;
+    private final PrcBudgets budgets;
 
-    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing, PrcSourcing sourcing) { this.context = context; this.prc = prc; this.billing = billing; this.sourcing = sourcing; }
+    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing, PrcSourcing sourcing, PrcBudgets budgets) { this.budgets = budgets; this.context = context; this.prc = prc; this.billing = billing; this.sourcing = sourcing; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.PROCUREMENT); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -30,8 +31,15 @@ public class ProcurementController {
     @GetMapping("/orders") public List<Map<String, Object>> orders(Authentication a, @RequestParam(required = false) String status) { return prc.orders(ctx(a), status); }
     @PostMapping("/orders") public ResponseEntity<Map<String, Object>> createOrder(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(prc.createOrder(ctx(a), b)); }
     @PostMapping("/orders/{id}/submit") public Map<String, Object> submit(Authentication a, @PathVariable String id) { return prc.submit(ctx(a), id); }
-    @PostMapping("/orders/{id}/approve") public Map<String, Object> approve(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return prc.decide(ctx(a), id, true, note(b)); }
+    @PostMapping("/orders/{id}/approve") public Map<String, Object> approve(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return prc.decide(ctx(a), id, true, note(b), b == null || b.get("overBudgetReason") == null ? null : String.valueOf(b.get("overBudgetReason"))); }
     @PostMapping("/orders/{id}/reject") public Map<String, Object> reject(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return prc.decide(ctx(a), id, false, note(b)); }
+    @PostMapping("/orders/{id}/close-short") public Map<String, Object> closeShort(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return prc.closeShort(ctx(a), id, b.get("reason") == null ? null : String.valueOf(b.get("reason"))); }
+    @GetMapping("/budgets") public List<Map<String, Object>> budgetLines(Authentication a) { return budgets.lines(ctx(a)); }
+    @PostMapping("/budgets") public ResponseEntity<Map<String, Object>> addBudgetLine(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(budgets.addLine(ctx(a), b)); }
+    @PostMapping("/budgets/{id}/void") public Map<String, Object> voidBudgetLine(Authentication a, @PathVariable String id) { return budgets.voidLine(ctx(a), id); }
+    @GetMapping("/budgets/ledger") public List<Map<String, Object>> budgetLedger(Authentication a, @RequestParam(required = false) String orderId, @RequestParam(required = false) String lineId) { return budgets.ledger(ctx(a), orderId, lineId); }
+    @GetMapping("/budgets/settings") public Map<String, Object> budgetSettings(Authentication a) { return Map.of("consumeOn", budgets.consumeOn(ctx(a))); }
+    @PutMapping("/budgets/settings") public Map<String, Object> saveBudgetSettings(Authentication a, @RequestBody Map<String, Object> b) { return budgets.saveSettings(ctx(a), b); }
     @PostMapping("/orders/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id) { return prc.cancel(ctx(a), id); }
     @PostMapping("/orders/{id}/receive") public Map<String, Object> receive(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return prc.receive(ctx(a), id, b); }
     @GetMapping("/orders/{id}/receipts") public List<Map<String, Object>> receipts(Authentication a, @PathVariable String id) { return billing.receipts(ctx(a), id); }

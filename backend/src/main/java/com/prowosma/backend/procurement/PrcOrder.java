@@ -28,6 +28,10 @@ public class PrcOrder {
     private String createdBy;
     private String approvedBy;
     private String decisionNote;
+    /** department, costCentre, project: what budget lines are matched on (lower case). */
+    private java.util.Map<String, String> dimensions = new java.util.HashMap<>();
+    /** Set when a finance approver approved it over budget, with their reason. */
+    private String budgetOverrideReason;
     private java.time.Instant createdAt;
     private java.time.Instant receivedAt;
     @Version private Long version;
