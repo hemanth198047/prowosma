@@ -31,6 +31,7 @@ import java.util.*;
  */
 @Service
 public class InvPosting {
+    static final String RECEIPT_JOURNALS = "inv_receipt_journals";
     static final String SETTINGS = "inv_settings", POSTINGS = "inv_postings", MFG_ORDERS = "mf_orders";
     static final List<String> KEYS = List.of("stockAccountId", "clearingAccountId", "cogsAccountId", "adjustmentAccountId", "wipAccountId", "conversionAccountId");
     private final MongoTemplate mongo;
@@ -51,16 +52,16 @@ public class InvPosting {
 
     public Map<String, Object> saveAccounts(OpsContext.Ctx c, Map<String, Object> b) {
         c.requireManager();
-        Document d = new Document("_id", c.org()).append("organizationId", c.org()).append("updatedBy", c.email()).append("updatedAt", new Date());
+        org.springframework.data.mongodb.core.query.Update d = new org.springframework.data.mongodb.core.query.Update().set("organizationId", c.org()).set("updatedBy", c.email()).set("updatedAt", new Date());
         List<String> vals = new ArrayList<>();
         for (String k : KEYS) {
             String v = str(b.get(k));
             if (v.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid.");
-            d.put(k, v.isEmpty() ? null : v);
+            d.set(k, v.isEmpty() ? null : v);
             if (!v.isEmpty()) vals.add(v);
         }
         if (new HashSet<>(vals).size() != vals.size()) throw OpsException.invalid("SAME_ACCOUNT", "Each of the four accounts must be different.");
-        mongo.save(d, SETTINGS);
+        mongo.upsert(Query.query(Criteria.where("_id").is(c.org())), d, SETTINGS);   // only these keys: stock-account overrides, valuation policy and the receipt-journal switch live in the same document
         store.audit(c, "inventory", "posting", c.org(), "ACCOUNTS_SAVED", null);
         return accounts(c);
     }
@@ -166,6 +167,11 @@ public class InvPosting {
         String stock = (String) acc.get("stockAccountId"), clearing = (String) acc.get("clearingAccountId"), cogs = (String) acc.get("cogsAccountId"), adj = (String) acc.get("adjustmentAccountId");
         if (stock == null || clearing == null || cogs == null || adj == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the stock, stock clearing, cost of goods and stock adjustment accounts first.");
         String recordId = c.org() + ":" + month;
+        Instant fromChk = month.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC), toChk = month.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        for (Document pj : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("status").is("PENDING")), Document.class, RECEIPT_JOURNALS)) {
+            Date at = pj.getDate("receivedAt");
+            if (at != null && !at.toInstant().isBefore(fromChk) && at.toInstant().isBefore(toChk)) throw OpsException.conflict("RECEIPT_JOURNALS_PENDING", "A goods receipt in " + month + " has a journal that hasn't been posted yet. Retry it (or fix the accounts) before posting the month.");
+        }
         long version = mongo.count(Query.query(Criteria.where("organizationId").is(c.org()).and("month").is(month.toString()).and("reversed").is(true)), POSTINGS);
         Document done = mongo.findOne(Query.query(Criteria.where("_id").is(recordId)), Document.class, POSTINGS);
         if (done != null) return Map.of("month", month.toString(), "posted", false, "alreadyPosted", true, "entryId", String.valueOf(done.getString("entryId")));
@@ -183,6 +189,7 @@ public class InvPosting {
         for (Document o : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())), Document.class, "prc_orders")) if (o.getString("number") != null) poNumbers.add(o.getString("number"));
         for (InvMovement m : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("at").gte(from).lt(to)), InvMovement.class)) {
             if (m.getQuantity() == null || m.getUnitCost() == null) continue;
+            if (m.getJournalKey() != null) continue;   // already posted (or waiting to be posted) by its own receipt journal
             BigDecimal v = m.getQuantity().multiply(m.getUnitCost());
             String sa = stockAccountFor(overrides, stock, m.getWarehouseId(), categoryOf.get(m.getItemId()));
             boolean production = m.getReference() != null && moNumbers.contains(m.getReference()) && m.getNote() != null && m.getNote().startsWith("Production");
@@ -238,6 +245,75 @@ public class InvPosting {
             return out;
         } catch (AccException ex) {
             throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage());
+        }
+    }
+
+    // ───────────── per-receipt journal (optional, off by default) ─────────────
+    public boolean receiptJournalOn(OpsContext.Ctx c) {
+        Document d = mongo.findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, SETTINGS);
+        return d != null && Boolean.TRUE.equals(d.getBoolean("receiptJournal"));
+    }
+
+    public Map<String, Object> setReceiptJournal(OpsContext.Ctx c, boolean on) {
+        c.requireManager();
+        if (on) { Map<String, Object> acc = accounts(c); if (acc.get("stockAccountId") == null || acc.get("clearingAccountId") == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the stock and stock clearing accounts first."); }
+        mongo.upsert(Query.query(Criteria.where("_id").is(c.org())), new org.springframework.data.mongodb.core.query.Update().set("organizationId", c.org()).set("receiptJournal", on), SETTINGS);
+        store.audit(c, "inventory", "posting", c.org(), on ? "RECEIPT_JOURNAL_ON" : "RECEIPT_JOURNAL_OFF", null);
+        return Map.of("receiptJournal", on);
+    }
+
+    /**
+     * Posts ONE journal for one goods receipt (Dr stock accounts / Cr stock clearing), when the setting is on. The receipt's movements are claimed first, so the monthly posting skips them and nothing is
+     * posted twice; the journal key is fixed per receipt, so a retry can't post a second one. If posting fails the receipt stands: the journal stays PENDING (and the month can't be posted) until it is retried.
+     * Returns null when the setting is off.
+     */
+    public Map<String, Object> postReceiptJournal(OpsContext.Ctx c, String group) {
+        if (!receiptJournalOn(c)) return null;
+        String key = "inv-receipt:" + c.org() + ":" + group;
+        Query claim = Query.query(Criteria.where("organizationId").is(c.org()).and("groupId").is(group).and("type").is("RECEIPT").and("journalKey").is(null));
+        mongo.updateMulti(claim, new org.springframework.data.mongodb.core.query.Update().set("journalKey", key), InvMovement.class);
+        if (!mongo.exists(Query.query(Criteria.where("organizationId").is(c.org()).and("journalKey").is(key)), InvMovement.class)) return Map.of("status", "NOTHING_TO_POST");
+        Document rec = mongo.findOne(Query.query(Criteria.where("_id").is(key)), Document.class, RECEIPT_JOURNALS);
+        if (rec == null) { rec = new Document("_id", key).append("organizationId", c.org()).append("group", group).append("status", "PENDING").append("receivedAt", new Date()); mongo.save(rec, RECEIPT_JOURNALS); }
+        return tryReceiptJournal(c, key, group);
+    }
+
+    public Map<String, Object> retryReceiptJournal(OpsContext.Ctx c, String group) {
+        c.requireManager();
+        String key = "inv-receipt:" + c.org() + ":" + group;
+        Document rec = mongo.findOne(Query.query(Criteria.where("_id").is(key)), Document.class, RECEIPT_JOURNALS);
+        if (rec == null) throw OpsException.notFound("receipt journal");
+        return tryReceiptJournal(c, key, group);
+    }
+
+    public List<Map<String, Object>> receiptJournals(OpsContext.Ctx c) {
+        return OpsStore.views(mongo.find(Query.query(Criteria.where("organizationId").is(c.org())).with(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "receivedAt")).limit(100), Document.class, RECEIPT_JOURNALS));
+    }
+
+    private Map<String, Object> tryReceiptJournal(OpsContext.Ctx c, String key, String group) {
+        Document rec = mongo.findOne(Query.query(Criteria.where("_id").is(key)), Document.class, RECEIPT_JOURNALS);
+        if (rec != null && "POSTED".equals(rec.getString("status"))) return Map.of("status", "POSTED", "entryId", String.valueOf(rec.getString("entryId")));
+        try {
+            Map<String, Object> acc = accounts(c);
+            String stock = (String) acc.get("stockAccountId"), clearing = (String) acc.get("clearingAccountId");
+            if (stock == null || clearing == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the stock and stock clearing accounts first.");
+            Map<String, String> categoryOf = new HashMap<>();
+            for (InvItem it : mongo.find(Query.query(Criteria.where("organizationId").is(c.org())), InvItem.class)) categoryOf.put(it.getId(), it.getCategory() == null ? "" : it.getCategory().trim());
+            Map<String, String> overrides = stockOverrides(c);
+            Map<String, BigDecimal> by = new TreeMap<>();
+            for (InvMovement m : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("journalKey").is(key)), InvMovement.class))
+                by.merge(stockAccountFor(overrides, stock, m.getWarehouseId(), categoryOf.get(m.getItemId())), m.getQuantity().multiply(m.getUnitCost()), BigDecimal::add);
+            Map<String, BigDecimal> r2 = round(by); BigDecimal total = sum(r2);
+            if (total.signum() <= 0) { mongo.updateFirst(Query.query(Criteria.where("_id").is(key)), new org.springframework.data.mongodb.core.query.Update().set("status", "POSTED").set("note", "No value to post"), RECEIPT_JOURNALS); return Map.of("status", "POSTED", "entryId", ""); }
+            List<JournalRules.LineIn> lines = new ArrayList<>(); BigDecimal z = BigDecimal.ZERO;
+            for (var e : r2.entrySet()) if (e.getValue().signum() > 0) lines.add(new JournalRules.LineIn(e.getKey(), e.getValue(), z, "Goods received"));
+            lines.add(new JournalRules.LineIn(clearing, z, total, "Goods received"));
+            var entry = journals.postSystem(accCtx.of(c.email()), "INVENTORY", LocalDate.now(ZoneOffset.UTC).toString(), "Goods receipt " + group.substring(0, Math.min(8, group.length())), group, key, lines);
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(key)), new org.springframework.data.mongodb.core.query.Update().set("status", "POSTED").set("entryId", entry.getId()).set("postedAt", new Date()).unset("error"), RECEIPT_JOURNALS);
+            return Map.of("status", "POSTED", "entryId", entry.getId());
+        } catch (AccException | OpsException ex) {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(key)), new org.springframework.data.mongodb.core.query.Update().set("status", "PENDING").set("error", String.valueOf(ex.getMessage())), RECEIPT_JOURNALS);
+            return Map.of("status", "PENDING", "message", String.valueOf(ex.getMessage()));
         }
     }
 }

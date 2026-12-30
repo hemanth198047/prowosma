@@ -24,6 +24,8 @@ public class InvMovement {
     private String groupId;
     /** Batch number, or the serial number, this movement touched (a movement is split per batch or serial). */
     private String lotNo;
+    /** Set when a per-receipt journal has taken this movement: the monthly posting then leaves it out. */
+    private String journalKey;
     private String by;
     private java.time.Instant at;
 }

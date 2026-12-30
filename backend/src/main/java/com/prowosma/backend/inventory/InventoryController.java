@@ -16,8 +16,10 @@ public class InventoryController {
     private final OpsContext context;
     private final InventoryService inv;
     private final InvPosting posting;
+    private final InvValuation valuation;
+    private final InvFulfilment fulfil;
 
-    public InventoryController(OpsContext context, InventoryService inv, InvPosting posting) { this.context = context; this.inv = inv; this.posting = posting; }
+    public InventoryController(OpsContext context, InventoryService inv, InvPosting posting, InvValuation valuation, InvFulfilment fulfil) { this.context = context; this.inv = inv; this.posting = posting; this.valuation = valuation; this.fulfil = fulfil; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.INVENTORY); }
     private static String s(Map<String, Object> b, String k) { return b.get(k) == null ? null : String.valueOf(b.get(k)); }
@@ -47,8 +49,29 @@ public class InventoryController {
     @GetMapping("/posting/stock-accounts") public Map<String, Object> stockAccounts(Authentication a) { return posting.stockAccounts(ctx(a)); }
     @PutMapping("/posting/stock-accounts") public Map<String, Object> saveStockAccounts(Authentication a, @RequestBody Map<String, Object> b) { return posting.saveStockAccounts(ctx(a), b); }
     @PostMapping("/posting/reverse") public Map<String, Object> reversePosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.reverse(ctx(a), s(b, "month"), s(b, "date"), s(b, "reason")); }
+    @GetMapping("/posting/receipt-journals") public List<Map<String, Object>> receiptJournals(Authentication a) { return posting.receiptJournals(ctx(a)); }
+    @PutMapping("/posting/receipt-journal") public Map<String, Object> receiptJournalSetting(Authentication a, @RequestBody Map<String, Object> b) { return posting.setReceiptJournal(ctx(a), Boolean.parseBoolean(String.valueOf(b.get("enabled")))); }
+    @PostMapping("/posting/receipt-journals/{group}/retry") public Map<String, Object> retryReceiptJournal(Authentication a, @PathVariable String group) { return posting.retryReceiptJournal(ctx(a), group); }
     @GetMapping("/posting") public List<Map<String, Object>> postingHistory(Authentication a) { return posting.history(ctx(a)); }
     @PostMapping("/posting/run") public Map<String, Object> runPosting(Authentication a, @RequestBody Map<String, Object> b) { return posting.post(ctx(a), s(b, "month")); }
+
+    // valuation method (INV-001)
+    @GetMapping("/valuation") public Map<String, Object> valuationPolicy(Authentication a) { return valuation.policy(ctx(a)); }
+    @PostMapping("/valuation/changes") public ResponseEntity<Map<String, Object>> proposeMethod(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(valuation.propose(ctx(a), b)); }
+    @PostMapping("/valuation/changes/{id}/approve") public Map<String, Object> approveMethod(Authentication a, @PathVariable String id) { return valuation.approve(ctx(a), id); }
+    @PostMapping("/valuation/changes/{id}/apply") public Map<String, Object> applyMethod(Authentication a, @PathVariable String id) { return valuation.apply(ctx(a), id); }
+    @PostMapping("/valuation/changes/{id}/cancel") public Map<String, Object> cancelMethod(Authentication a, @PathVariable String id) { return valuation.cancel(ctx(a), id); }
+
+    // scan, pick, pack, dispatch (INV-001)
+    @GetMapping("/scan") public Map<String, Object> scan(Authentication a, @RequestParam String code, @RequestParam(required = false) String warehouseId) { return fulfil.scan(ctx(a), code, warehouseId); }
+    @GetMapping("/picks") public List<Map<String, Object>> picks(Authentication a, @RequestParam(required = false) String status) { return fulfil.list(ctx(a), status); }
+    @GetMapping("/picks/{id}") public Map<String, Object> pickGet(Authentication a, @PathVariable String id) { return fulfil.get(ctx(a), id); }
+    @PostMapping("/picks") public ResponseEntity<Map<String, Object>> pickCreate(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(fulfil.create(ctx(a), b)); }
+    @PostMapping("/picks/{id}/release") public Map<String, Object> pickRelease(Authentication a, @PathVariable String id) { return fulfil.release(ctx(a), id); }
+    @PostMapping("/picks/{id}/scan") public Map<String, Object> pickScan(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return fulfil.pick(ctx(a), id, s(b, "code"), b.get("quantity")); }
+    @PostMapping("/picks/{id}/pack") public Map<String, Object> pickPack(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return fulfil.pack(ctx(a), id, b.get("packages"), s(b, "note")); }
+    @PostMapping("/picks/{id}/dispatch") public Map<String, Object> pickDispatch(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return fulfil.dispatch(ctx(a), id, s(b, "carrier"), s(b, "trackingRef")); }
+    @PostMapping("/picks/{id}/cancel") public Map<String, Object> pickCancel(Authentication a, @PathVariable String id) { return fulfil.cancel(ctx(a), id); }
 
     @SuppressWarnings("unchecked")
     private static InventoryService.Lots lots(Map<String, Object> b) {

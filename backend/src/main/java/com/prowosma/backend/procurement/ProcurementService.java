@@ -31,8 +31,9 @@ public class ProcurementService {
 
     private final MongoTemplate mongo;
     private final InventoryService inventory;
+    private final com.prowosma.backend.inventory.InvPosting posting;
 
-    public ProcurementService(MongoTemplate mongo, InventoryService inventory) { this.mongo = mongo; this.inventory = inventory; }
+    public ProcurementService(MongoTemplate mongo, InventoryService inventory, com.prowosma.backend.inventory.InvPosting posting) { this.mongo = mongo; this.inventory = inventory; this.posting = posting; }
 
     private static Criteria org(OpsContext.Ctx c) { return Criteria.where("organizationId").is(c.org()); }
     private static String str(Object v) { return v == null ? "" : String.valueOf(v).trim(); }
@@ -185,22 +186,37 @@ public class ProcurementService {
         }
         if (o == null) throw OpsException.conflict("BUSY", "Someone else is receiving against this order. Try again.");
         List<String> done = new ArrayList<>();
+        String receiptId = UUID.randomUUID().toString();
+        Map<String, InventoryService.Lots> lotsOf = new HashMap<>();
+        for (Object r0 : raw) { Map<String, Object> m = (Map<String, Object>) r0; lotsOf.put(str(m.get("itemId")), lotsFrom(m)); }
         try {
             for (Map.Entry<String, BigDecimal> g : got.entrySet()) {
                 BigDecimal price = o.getLines().stream().filter(x -> x.getItemId().equals(g.getKey())).findFirst().get().getUnitPrice();
-                inventory.receive(c, g.getKey(), o.getWarehouseId(), g.getValue(), price, o.getNumber(), "Goods receipt");
+                inventory.receive(c, g.getKey(), o.getWarehouseId(), g.getValue(), price, null, lotsOf.getOrDefault(g.getKey(), InventoryService.Lots.NONE), o.getNumber(), "Goods receipt", receiptId);
                 done.add(g.getKey());
             }
         } catch (RuntimeException e) {
-            // put back what was already added and undo the claim
-            for (String item : done) inventory.issue(c, item, o.getWarehouseId(), got.get(item), o.getNumber(), "Receipt undone after a failure");
+            // put back what was already added (that receipt's own cost layers and lots) and undo the claim
+            for (String item : done) inventory.reverseReceipt(c, item, o.getWarehouseId(), got.get(item), o.getNumber(), "Receipt undone after a failure", lotsOf.getOrDefault(item, InventoryService.Lots.NONE));
             undoClaim(c, id, got);
             throw e;
         }
-        PrcReceipt r = new PrcReceipt(); r.setId(UUID.randomUUID().toString()); r.setOrganizationId(c.org()); r.setOrderId(id); r.setNote(str(b.get("note")).isEmpty() ? null : str(b.get("note"))); r.setBy(c.email()); r.setAt(Instant.now());
+        PrcReceipt r = new PrcReceipt(); r.setId(receiptId); r.setOrganizationId(c.org()); r.setOrderId(id); r.setNote(str(b.get("note")).isEmpty() ? null : str(b.get("note"))); r.setBy(c.email()); r.setAt(Instant.now());
         for (Map.Entry<String, BigDecimal> g : got.entrySet()) { PrcReceipt.Line l = new PrcReceipt.Line(); l.setItemId(g.getKey()); l.setQuantity(g.getValue()); r.getLines().add(l); }
         mongo.insert(r);
-        return orderView(o);
+        Map<String, Object> out = orderView(o);
+        out.put("receiptId", receiptId);
+        try { Map<String, Object> j = posting.postReceiptJournal(c, receiptId); if (j != null) out.put("receiptJournal", j); } catch (RuntimeException e) { out.put("receiptJournal", Map.of("status", "PENDING", "message", String.valueOf(e.getMessage()))); }
+        return out;
+    }
+
+    /** Batch or serial numbers a receipt line names: lotNo, expiryDate, serials. Absent for untracked items. */
+    @SuppressWarnings("unchecked")
+    private static InventoryService.Lots lotsFrom(Map<String, Object> m) {
+        List<String> serials = new ArrayList<>();
+        if (m.get("serials") instanceof List<?> l) for (Object x : l) serials.add(str(x));
+        String lot = str(m.get("lotNo")), exp = str(m.get("expiryDate"));
+        return new InventoryService.Lots(lot.isEmpty() ? null : lot, exp.isEmpty() ? null : exp, serials, false);
     }
 
     private void undoClaim(OpsContext.Ctx c, String id, Map<String, BigDecimal> got) {

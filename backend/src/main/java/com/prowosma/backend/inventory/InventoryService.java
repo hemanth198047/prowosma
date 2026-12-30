@@ -146,7 +146,7 @@ public class InventoryService {
     // ───────────── stock movements ─────────────
     private static String stockId(String org, String item, String wh) { return org + ":" + item + ":" + wh; }
 
-    private InvStock row(OpsContext.Ctx c, String itemId, String whId) {
+    InvStock row(OpsContext.Ctx c, String itemId, String whId) {
         return mongo.findOne(Query.query(Criteria.where("_id").is(stockId(c.org(), itemId, whId))), InvStock.class);
     }
 
@@ -162,7 +162,7 @@ public class InventoryService {
     interface Change { void apply(InvStock s); }
 
     /** Applies a change to the stock row with a version check, retrying when someone else changed it first. Creates the row the first time. */
-    private InvStock mutate(OpsContext.Ctx c, String itemId, String whId, Change change) {
+    InvStock mutate(OpsContext.Ctx c, String itemId, String whId, Change change) {
         for (int attempt = 0; attempt < 8; attempt++) {
             InvStock s = row(c, itemId, whId);
             try {
@@ -273,9 +273,126 @@ public class InventoryService {
         return List.of(new Take(no, exp, qty));
     }
 
-    private void logTakes(OpsContext.Ctx c, String itemId, String whId, String type, boolean negative, List<Take> takes, BigDecimal qty, BigDecimal unitCost, String ref, String note, String group) {
-        if (takes.isEmpty()) { log(c, itemId, whId, type, negative ? qty.negate() : qty, unitCost, ref, note, group); return; }
-        for (Take t : takes) log(c, itemId, whId, type, negative ? t.qty().negate() : t.qty(), unitCost, ref, note, group, t.lotNo());
+    // ───────────── valuation: weighted average (method null), FIFO and specific identification (cost layers on the stock row) ─────────────
+    /** One slice of movement: a quantity from one lot (or none) at one unit cost. */
+    record Piece(String lotNo, BigDecimal qty, BigDecimal cost, Instant at) {}
+    static final String SETTINGS = "inv_settings";
+
+    private static boolean layered(InvStock s) { return s.getMethod() != null; }
+
+    /** The method a NEW stock row gets: the item's other rows if it has any, else the company policy for its category. Null is the weighted average. */
+    String methodForNew(OpsContext.Ctx c, InvItem item) {
+        InvStock any = mongo.findOne(Query.query(org(c).and("itemId").is(item.getId())), InvStock.class);
+        if (any != null) return any.getMethod();
+        org.bson.Document d = mongo.findOne(Query.query(Criteria.where("_id").is(c.org())), org.bson.Document.class, SETTINGS);
+        String m = null;
+        if (d != null && d.get("valuation") instanceof org.bson.Document v) {
+            m = v.getString("default");
+            if (item.getCategory() != null && v.get("byCategory") instanceof org.bson.Document bc && bc.getString(item.getCategory().trim().toLowerCase(Locale.ROOT)) != null) m = bc.getString(item.getCategory().trim().toLowerCase(Locale.ROOT));
+        }
+        if (m == null || m.equals("WEIGHTED_AVERAGE")) return null;
+        if (m.equals("SPECIFIC") && tracking(item).equals("NONE")) throw OpsException.conflict("SPECIFIC_NEEDS_TRACKING", "Item " + item.getSku() + " is valued by specific identification but isn't tracked by batch or serial number.");
+        return m;
+    }
+
+    private static void addLayer(InvStock st, String lotNo, String ref, BigDecimal qty, BigDecimal cost, Instant at) {
+        InvStock.Layer l = new InvStock.Layer(); l.setId(UUID.randomUUID().toString()); l.setLotNo(lotNo); l.setRef(ref); l.setQty(qty); l.setUnitCost(cost); l.setAt(at == null ? Instant.now() : at);
+        st.getLayers().add(l);
+    }
+
+    /** Average cost of a layered row = value of its layers / quantity. The layers must add up to the quantity on hand. */
+    private static void reavg(InvStock st) {
+        if (!layered(st)) return;
+        BigDecimal q = BigDecimal.ZERO, v = BigDecimal.ZERO;
+        for (InvStock.Layer l : st.getLayers()) { q = q.add(l.getQty()); v = v.add(l.getQty().multiply(l.getUnitCost())); }
+        if (q.compareTo(st.getOnHand()) != 0) throw OpsException.conflict("LAYERS_OUT_OF_SYNC", "The cost layers of this item don't add up to its stock. Ask a manager to check it.");
+        if (q.signum() > 0) st.setAvgCost(v.divide(q, COST_SCALE, RoundingMode.HALF_UP));
+    }
+
+    /** Takes {@code qty} out of the row's cost layers. FIFO takes the oldest; SPECIFIC takes from the layers of the named lots; {@code undoRef} takes the newest layers of one receipt. Weighted-average rows give one slice at the average. */
+    private static List<Piece> consume(InvStock st, BigDecimal qty, List<Take> takes, String undoRef) {
+        if (!layered(st)) return zip(takes, List.of(new Piece(null, qty, st.getAvgCost(), null)));
+        List<Piece> out = new ArrayList<>();
+        BigDecimal left = qty;
+        if ("SPECIFIC".equals(st.getMethod())) {
+            if (takes.isEmpty()) throw OpsException.conflict("SPECIFIC_NEEDS_LOT", "Name the batch or serial number: this item is valued by specific identification.");
+            for (Take t : takes) {
+                BigDecimal need = t.qty();
+                for (InvStock.Layer l : st.getLayers()) {
+                    if (need.signum() == 0) break;
+                    if (!Objects.equals(l.getLotNo(), t.lotNo()) || l.getQty().signum() == 0) continue;
+                    BigDecimal q = l.getQty().min(need); l.setQty(l.getQty().subtract(q)); need = need.subtract(q); out.add(new Piece(l.getLotNo(), q, l.getUnitCost(), l.getAt()));
+                }
+                if (need.signum() > 0) throw OpsException.conflict("LAYERS_OUT_OF_SYNC", "No cost is recorded for lot " + t.lotNo() + ". Ask a manager to check it.");
+            }
+            left = BigDecimal.ZERO;
+        } else {
+            List<InvStock.Layer> order = new ArrayList<>(st.getLayers());
+            if (undoRef != null) { order.removeIf(l -> !undoRef.equals(l.getRef())); order.sort(Comparator.comparing((InvStock.Layer l) -> l.getAt()).reversed()); }
+            else order.sort(Comparator.comparing(InvStock.Layer::getAt));
+            List<Piece> slices = new ArrayList<>();
+            for (InvStock.Layer l : order) {
+                if (left.signum() == 0) break;
+                if (l.getQty().signum() == 0) continue;
+                BigDecimal q = l.getQty().min(left); l.setQty(l.getQty().subtract(q)); left = left.subtract(q); slices.add(new Piece(l.getLotNo(), q, l.getUnitCost(), l.getAt()));
+            }
+            out = undoRef != null ? slices : zip(takes, slices);
+        }
+        if (left.signum() > 0) throw OpsException.conflict("LAYERS_OUT_OF_SYNC", "The cost layers of this item don't cover its stock. Ask a manager to check it.");
+        st.getLayers().removeIf(l -> l.getQty().signum() == 0);
+        return out;
+    }
+
+    /** Pairs lot takes with cost slices (both in order) into pieces that carry the lot from one and the cost from the other. With no takes the slices stand as they are. */
+    private static List<Piece> zip(List<Take> takes, List<Piece> slices) {
+        if (takes.isEmpty()) return slices;
+        List<Piece> out = new ArrayList<>();
+        int i = 0; BigDecimal sliceLeft = slices.isEmpty() ? BigDecimal.ZERO : slices.get(0).qty();
+        for (Take t : takes) {
+            BigDecimal need = t.qty();
+            while (need.signum() > 0 && i < slices.size()) {
+                BigDecimal q = need.min(sliceLeft); Piece sl = slices.get(i);
+                out.add(new Piece(t.lotNo(), q, sl.cost(), sl.at())); need = need.subtract(q); sliceLeft = sliceLeft.subtract(q);
+                if (sliceLeft.signum() == 0) { i++; if (i < slices.size()) sliceLeft = slices.get(i).qty(); }
+            }
+        }
+        return out;
+    }
+
+    /** Puts pieces back into the layers (a rollback of {@code consume}, or the receiving half of a transfer). */
+    private static void restore(InvStock st, List<Piece> pieces, String ref) {
+        for (Piece p : pieces) if (layered(st)) addLayer(st, p.lotNo(), ref, p.qty(), p.cost(), p.at());
+    }
+
+    /** Removes exactly these pieces again (newest layer with the same lot and cost first). */
+    private static void removeExact(InvStock st, List<Piece> pieces) {
+        if (!layered(st)) return;
+        for (Piece p : pieces) {
+            BigDecimal need = p.qty();
+            List<InvStock.Layer> order = new ArrayList<>(st.getLayers()); order.sort(Comparator.comparing(InvStock.Layer::getAt).reversed());
+            for (InvStock.Layer l : order) {
+                if (need.signum() == 0) break;
+                if (!Objects.equals(l.getLotNo(), p.lotNo()) || l.getUnitCost().compareTo(p.cost()) != 0) continue;
+                BigDecimal q = l.getQty().min(need); l.setQty(l.getQty().subtract(q)); need = need.subtract(q);
+            }
+            if (need.signum() > 0) throw OpsException.conflict("LAYERS_OUT_OF_SYNC", "Could not take back the cost layer. Ask a manager to check it.");
+        }
+        st.getLayers().removeIf(l -> l.getQty().signum() == 0);
+    }
+
+    private static BigDecimal blended(List<Piece> ps) {
+        BigDecimal q = BigDecimal.ZERO, v = BigDecimal.ZERO;
+        for (Piece p : ps) { q = q.add(p.qty()); v = v.add(p.qty().multiply(p.cost())); }
+        return q.signum() == 0 ? BigDecimal.ZERO : v.divide(q, COST_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private void logPieces(OpsContext.Ctx c, String itemId, String whId, String type, boolean negative, List<Piece> pieces, String ref, String note, String group) {
+        for (Piece p : pieces) log(c, itemId, whId, type, negative ? p.qty().negate() : p.qty(), p.cost(), ref, note, group, p.lotNo());
+    }
+
+    private static List<Piece> receiptPieces(List<Take> takes, BigDecimal qty, BigDecimal cost) {
+        if (takes.isEmpty()) return List.of(new Piece(null, qty, cost, null));
+        List<Piece> out = new ArrayList<>(); for (Take t : takes) out.add(new Piece(t.lotNo(), t.qty(), cost, null)); return out;
     }
 
     /** Adds stock at a cost and re-averages. Used by receipts, and by procurement when goods arrive. */
@@ -283,53 +400,81 @@ public class InventoryService {
         return receive(c, itemId, warehouseId, quantity, unitCost, null, Lots.NONE, reference, note);
     }
 
+    public Map<String, Object> receive(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, BigDecimal unitCost, BigDecimal landedCost, Lots lots, String reference, String note) {
+        return receive(c, itemId, warehouseId, quantity, unitCost, landedCost, lots, reference, note, null);
+    }
+
     /**
      * Receipt with batch or serial numbers and an optional landed cost (freight, duty, handling: a total for the whole receipt, spread evenly over the quantity and added to the unit cost).
-     * A tracked item needs its batch or serial numbers here; other modules that receive stock without them are refused for tracked items.
+     * A tracked item needs its batch or serial numbers here. {@code group} ties the movements of one receipt together (used to post a receipt journal).
      */
-    public Map<String, Object> receive(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, BigDecimal unitCost, BigDecimal landedCost, Lots lots, String reference, String note) {
+    public Map<String, Object> receive(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, BigDecimal unitCost, BigDecimal landedCost, Lots lots, String reference, String note, String group) {
         c.requireManager();
         InvItem item = goods(c, itemId); warehouse(c, warehouseId, true);
         if (landedCost != null && landedCost.signum() < 0) throw OpsException.invalid("INVALID_COST", "A landed cost is zero or more.");
         BigDecimal cost = landedCost == null || landedCost.signum() == 0 ? unitCost : unitCost.add(landedCost.divide(quantity, COST_SCALE, RoundingMode.HALF_UP));
         String why = landedCost == null || landedCost.signum() == 0 ? note(note) : note((str(note).isEmpty() ? "" : str(note) + " · ") + "landed cost " + landedCost.stripTrailingZeros().toPlainString() + " included");
+        String method = methodForNew(c, item);
         List<Take> takes = receiptLots(c, item, warehouseId, quantity, lots == null ? Lots.NONE : lots);
+        List<Piece> pieces = receiptPieces(takes, quantity, cost);
+        String rf = ref(reference);
         putLots(c, itemId, warehouseId, takes);
         InvStock s;
         try {
             s = mutate(c, itemId, warehouseId, st -> {
+                if (st.getVersion() == null) st.setMethod(method);
                 BigDecimal total = st.getOnHand().add(quantity);
                 BigDecimal value = st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(cost));
-                st.setAvgCost(value.divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total);
+                if (layered(st)) { Instant now = Instant.now(); for (Piece p : pieces) addLayer(st, p.lotNo(), rf, p.qty(), p.cost(), now); st.setOnHand(total); reavg(st); }
+                else { st.setAvgCost(value.divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total); }
             });
         } catch (RuntimeException e) { putLots(c, itemId, warehouseId, takes.stream().map(t -> new Take(t.lotNo(), t.expiry(), t.qty().negate())).toList()); throw e; }
-        logTakes(c, itemId, warehouseId, "RECEIPT", false, takes, quantity, cost, ref(reference), why, null);
+        logPieces(c, itemId, warehouseId, "RECEIPT", false, pieces, rf, why, group);
         return stockView(s);
     }
 
-    /** Removes stock at the current average cost. Refuses when it would go below what is reserved, so a reservation is never broken. */
+    /** Removes stock at its cost (the average, or the layers' cost under FIFO / specific identification). Refuses when it would go below what is reserved, so a reservation is never broken. */
     public Map<String, Object> issue(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, String reference, String note) {
         return issue(c, itemId, warehouseId, quantity, Lots.NONE, reference, note);
     }
 
     /** Issue from named batches or serial numbers. A batch-tracked item with none named is issued first-to-expire-first-out, skipping expired batches. */
     public Map<String, Object> issue(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, Lots lots, String reference, String note) {
+        return issueInternal(c, itemId, warehouseId, quantity, lots, reference, note, null, null);
+    }
+
+    /** Takes back a receipt that has just been made (it removes that receipt's own cost layers, not the oldest ones). Used when a later step of a goods receipt fails. */
+    public Map<String, Object> reverseReceipt(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, String receiptReference, String note) {
+        return reverseReceipt(c, itemId, warehouseId, quantity, receiptReference, note, Lots.NONE);
+    }
+
+    /** As above, for a receipt that named batch or serial numbers: those exact lots come out again. */
+    public Map<String, Object> reverseReceipt(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, String receiptReference, String note, Lots lots) {
+        return issueInternal(c, itemId, warehouseId, quantity, lots, receiptReference, note, receiptReference, null);
+    }
+
+    /** The one place stock leaves a row. {@code consumeReservation} releases that much reservation in the same write (dispatch), so nothing can slip in between. */
+    Map<String, Object> issueInternal(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal quantity, Lots lots, String reference, String note, String undoRef, BigDecimal consumeReservation) {
         c.requireManager();
         InvItem item = goods(c, itemId); warehouse(c, warehouseId, false);
         List<Take> takes = takeLots(c, item, warehouseId, quantity, lots == null ? Lots.NONE : lots);
-        BigDecimal[] cost = new BigDecimal[1];
+        List<List<Piece>> out = new ArrayList<>();
         InvStock s;
         try {
             s = mutate(c, itemId, warehouseId, st -> {
-                if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.").with("available", st.getOnHand().subtract(st.getReserved()));
-                cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
+                out.clear();
+                BigDecimal res = consumeReservation == null ? BigDecimal.ZERO : consumeReservation;
+                if (res.compareTo(st.getReserved()) > 0) throw OpsException.conflict("NOT_RESERVED", "Only " + st.getReserved().stripTrailingZeros().toPlainString() + " is reserved.");
+                BigDecimal avail = st.getOnHand().subtract(st.getReserved()).add(res);
+                if (avail.compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + avail.stripTrailingZeros().toPlainString() + " available.").with("available", avail);
+                out.add(consume(st, quantity, takes, undoRef)); st.setOnHand(st.getOnHand().subtract(quantity)); st.setReserved(st.getReserved().subtract(res)); reavg(st);
             });
         } catch (RuntimeException e) { putLots(c, itemId, warehouseId, takes); throw e; }
-        logTakes(c, itemId, warehouseId, "ISSUE", true, takes, quantity, cost[0], ref(reference), note(note), null);
+        logPieces(c, itemId, warehouseId, "ISSUE", true, out.get(0), ref(reference), note(note), null);
         return stockView(s);
     }
 
-    /** Physical count: sets what is on the shelf. The difference is logged as an adjustment at the average cost. A reason is required. A batch-tracked item is counted one batch at a time. */
+    /** Physical count: sets what is on the shelf. The difference is logged as an adjustment at cost (the average, or the layers' cost). A reason is required. A batch-tracked item is counted one batch at a time. */
     public Map<String, Object> count(OpsContext.Ctx c, String itemId, String warehouseId, BigDecimal counted, String reason) {
         return count(c, itemId, warehouseId, counted, null, reason);
     }
@@ -343,7 +488,8 @@ public class InventoryService {
         if (tr.equals("SERIAL")) throw OpsException.conflict("COUNT_NOT_FOR_SERIAL", "Serial-tracked items aren't counted as a number. Receive or issue the serial numbers that differ.");
         if (tr.equals("NONE") && lotNo != null) throw OpsException.invalid("LOT_NOT_TRACKED", "This item isn't tracked by batch or serial number.");
         if (tr.equals("BATCH") && lotNo == null) throw OpsException.invalid("LOT_REQUIRED", "This item is tracked by batch. Count one batch at a time and give its batch number.");
-        BigDecimal[] delta = new BigDecimal[1], cost = new BigDecimal[1];
+        String method = methodForNew(c, item);
+        List<List<Piece>> adj = new ArrayList<>(); BigDecimal[] delta = new BigDecimal[1];
         String lotKey = null; BigDecimal lotBefore = null;
         if (tr.equals("BATCH")) {
             lotKey = lotId(c, itemId, warehouseId, lotNo(lotNo, "A batch number"));
@@ -353,19 +499,29 @@ public class InventoryService {
         }
         final BigDecimal lb = lotBefore;
         InvStock s = mutate(c, itemId, warehouseId, st -> {
+            adj.clear();
+            if (st.getVersion() == null) st.setMethod(method);
             BigDecimal target = lb == null ? counted : st.getOnHand().add(counted.subtract(lb));
             if (target.compareTo(st.getReserved()) < 0) throw OpsException.conflict("BELOW_RESERVED", "That is less than the " + st.getReserved().stripTrailingZeros().toPlainString() + " reserved. Release reservations first.");
-            delta[0] = target.subtract(st.getOnHand()); cost[0] = st.getAvgCost(); st.setOnHand(target);
+            delta[0] = target.subtract(st.getOnHand());
+            if (delta[0].signum() > 0) { List<Piece> ps = List.of(new Piece(lotNo, delta[0], st.getAvgCost(), Instant.now())); if (layered(st)) addLayer(st, lotNo, "COUNT", delta[0], st.getAvgCost(), ps.get(0).at()); adj.add(ps); }
+            else if (delta[0].signum() < 0) adj.add(consume(st, delta[0].negate(), lotNo == null ? List.of() : List.of(new Take(lotNo, null, delta[0].negate())), null));
+            else adj.add(List.of());
+            st.setOnHand(target); reavg(st);
         });
         if (lotKey != null) {
             InvLot upd = mongo.findAndModify(Query.query(Criteria.where("_id").is(lotKey).and("onHand").is(lotBefore)), new org.springframework.data.mongodb.core.query.Update().set("onHand", counted), org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true), InvLot.class);
-            if (upd == null) { mutate(c, itemId, warehouseId, st -> st.setOnHand(st.getOnHand().subtract(delta[0]))); throw OpsException.conflict("BUSY", "That batch changed while it was being counted. Count again."); }
+            if (upd == null) {
+                List<Piece> ps = adj.get(0);
+                mutate(c, itemId, warehouseId, st -> { if (delta[0].signum() > 0) removeExact(st, ps); else restore(st, ps, "COUNT-UNDO"); st.setOnHand(st.getOnHand().subtract(delta[0])); reavg(st); });
+                throw OpsException.conflict("BUSY", "That batch changed while it was being counted. Count again.");
+            }
         }
-        if (delta[0].signum() != 0) log(c, itemId, warehouseId, "ADJUSTMENT", delta[0], cost[0], "COUNT", why, null, lotNo);
+        if (delta[0].signum() != 0) for (Piece p : adj.get(0)) log(c, itemId, warehouseId, "ADJUSTMENT", delta[0].signum() > 0 ? p.qty() : p.qty().negate(), p.cost(), "COUNT", why, null, lotNo);
         return stockView(s);
     }
 
-    /** Moves stock between warehouses at the source's average cost. The two halves are separate writes: if receiving fails, the issue is put back. */
+    /** Moves stock between warehouses at the cost it had (average, or layer by layer). The two halves are separate writes: if receiving fails, the issue is put back. */
     public Map<String, Object> transfer(OpsContext.Ctx c, String itemId, String fromId, String toId, BigDecimal quantity, String note) {
         return transfer(c, itemId, fromId, toId, quantity, Lots.NONE, note);
     }
@@ -375,29 +531,34 @@ public class InventoryService {
         if (fromId == null || fromId.equals(toId)) throw OpsException.invalid("SAME_WAREHOUSE", "Choose two different warehouses.");
         InvItem item = goods(c, itemId); warehouse(c, fromId, false); warehouse(c, toId, true);
         String group = UUID.randomUUID().toString();
+        String method = methodForNew(c, item);
         List<Take> takes = takeLots(c, item, fromId, quantity, lots == null ? Lots.NONE : lots);
-        BigDecimal[] cost = new BigDecimal[1];
+        List<List<Piece>> pcs = new ArrayList<>();
         try {
             mutate(c, itemId, fromId, st -> {
+                pcs.clear();
                 if (st.getOnHand().subtract(st.getReserved()).compareTo(quantity) < 0) throw OpsException.conflict("INSUFFICIENT_STOCK", "Only " + st.getOnHand().subtract(st.getReserved()).stripTrailingZeros().toPlainString() + " available.");
-                cost[0] = st.getAvgCost(); st.setOnHand(st.getOnHand().subtract(quantity));
+                pcs.add(consume(st, quantity, takes, null)); st.setOnHand(st.getOnHand().subtract(quantity)); reavg(st);
             });
         } catch (RuntimeException e) { putLots(c, itemId, fromId, takes); throw e; }
+        List<Piece> pieces = pcs.get(0);
         try {
             putLots(c, itemId, toId, takes);
             mutate(c, itemId, toId, st -> {
+                if (st.getVersion() == null) st.setMethod(method);
                 BigDecimal total = st.getOnHand().add(quantity);
-                st.setAvgCost(st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(cost[0])).divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total);
+                if (layered(st)) { restore(st, pieces, "TRANSFER"); st.setOnHand(total); reavg(st); }
+                else { BigDecimal value = st.getOnHand().multiply(st.getAvgCost()).add(quantity.multiply(blended(pieces))); st.setAvgCost(value.divide(total, COST_SCALE, RoundingMode.HALF_UP)); st.setOnHand(total); }
             });
         } catch (RuntimeException e) {
             putLots(c, itemId, toId, takes.stream().map(t -> new Take(t.lotNo(), t.expiry(), t.qty().negate())).toList());
             putLots(c, itemId, fromId, takes);
-            mutate(c, itemId, fromId, st -> st.setOnHand(st.getOnHand().add(quantity)));
+            mutate(c, itemId, fromId, st -> { restore(st, pieces, "TRANSFER-UNDO"); st.setOnHand(st.getOnHand().add(quantity)); reavg(st); });
             throw e;
         }
-        logTakes(c, itemId, fromId, "TRANSFER_OUT", true, takes, quantity, cost[0], "TRANSFER", note(note), group);
-        logTakes(c, itemId, toId, "TRANSFER_IN", false, takes, quantity, cost[0], "TRANSFER", note(note), group);
-        return Map.of("groupId", group, "quantity", quantity, "unitCost", cost[0]);
+        logPieces(c, itemId, fromId, "TRANSFER_OUT", true, pieces, "TRANSFER", note(note), group);
+        logPieces(c, itemId, toId, "TRANSFER_IN", false, pieces, "TRANSFER", note(note), group);
+        return Map.of("groupId", group, "quantity", quantity, "unitCost", blended(pieces));
     }
 
     // ───────────── batches, serials and expiry (reading) ─────────────
