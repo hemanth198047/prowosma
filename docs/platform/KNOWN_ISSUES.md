@@ -194,10 +194,12 @@ Reproduced in real Chrome 158: when the page file for /meetings fails to downloa
 ## KI-125 Pages that need plain lists (open, hardening only)
 19 newer pages (Assets, AutomationHub, BiDashboards, Board, BusinessOverview, DevQa, Expense, FieldService, Files, Forms, IntegrationHub, Inventory, LowCode, Manufacturing, Planning, Procurement, Shop, Subscriptions, Workflows) crash if a list arrives inside a `{data:[...]}` envelope. Only DevQa was checked against its controller (it returns a plain List); the other 18 were NOT individually checked, so this is excluded in the smoke test (NEEDS_PLAIN_LISTS) rather than proven safe.
 
-## KI-126 One-off lines count in the 50% add-back test (open, needs a reading of the wage definition)
+## KI-126 One-off lines count in the 50% add-back test (open for sign-off; code done 2026-12-30)
+Update 2026-12-30: per the user's decision, termination gratuity sits outside the 50% test and other one-off lines follow the decision text; the owner/CA must still sign off the reading of the Code on Wages text.
 A one-off earning (bonus run, settlement gratuity) is treated as an excluded payment, so it counts toward the 50% test and can raise the statutory wage (test: 30,000 becomes 31,500). PF/ESI on that month can change when the wage is below the ceiling. Not changed silently; the owner must decide whether bonus and gratuity belong in that test.
 
-## KI-127 Bonus above-ceiling treatment (open, needs the official text)
+## KI-127 Bonus above-ceiling treatment (open for sign-off; code done 2026-12-30)
+Update 2026-12-30: EXCLUDE vs CAP is now read from the BONUS_SURPLUS/bonus rule data instead of a hard default; which is lawful still needs the official text and CA sign-off.
 Bonus run defaults to aboveCeiling=EXCLUDE (existing behaviour). CAP counts wages as if the monthly wage were the ceiling. Which one the law requires has not been confirmed from the official text.
 
 ## KI-128 Background jobs: review by reading, no multi-instance protection (open, 2026-12-29)
@@ -224,3 +226,6 @@ Built and tested at API level only (in-memory Mongo, jsdom; never run in a brows
 
 ## KI-136 RecordMeetingPanel timing test flaky under full-suite load (open, 2026-12-30)
 The assertion `startMs` equals 0 failed once in a full run and passed twice alone. Not caused by PAY-012; not yet fixed.
+
+## KI-137 Payroll batch 2026-12-30: code gaps and open sign-offs (open)
+Not built: part-payment allocation by configured agreement (only PRINCIPAL; needs interest day-count convention) (PAY-011); signed-PDF/e-sign consent for settlement (PAY-013); batch header/trailer/control-total records and quarterly/annual periods in the file-layout engine (PAY-027). Convention needing CA acceptance: age on 31 March of the tax-year end for old-regime slab bands. Missing official data (rows blocked by RULE_MISSING/FORMAT_MISSING): EPFO ECR spec, split and September 2026 ceiling; ESIC schema, exemptions, disability ceiling, contribution period; return/challan and bank formats; income-tax slabs, section limits, gratuity and leave-encashment exemption; concessional-loan tax rule; allocable-surplus percentage.

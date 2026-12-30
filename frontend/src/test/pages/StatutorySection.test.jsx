@@ -31,8 +31,21 @@ describe("StatutorySection", () => {
     expect(await screen.findByText(/Asha Rao \(no profile\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("EPF member Asha"));
     fireEvent.click(screen.getByRole("button", { name: "Save profile Asha" }));
-    await waitFor(() => expect(hr.saveStatProfile).toHaveBeenCalledWith("e1", { epfMember: true, esiMember: false, ptJurisdiction: "", taxRegime: "NONE" }));
+    await waitFor(() => expect(hr.saveStatProfile).toHaveBeenCalledWith("e1", { epfMember: true, esiMember: false, ptJurisdiction: "", taxRegime: "NONE", esiDisability: false, esiExemptFrom: "", esiExemptTo: "", esiExemptScope: "", esiExemptReason: "", esiExemptRef: "" }));
     expect(toastShow).toHaveBeenCalledWith("Profile saved.", "success");
+  });
+
+  it("an ESI member's exemption fields are sent with scope, reason and document reference", async () => {
+    render(<StatutorySection />);
+    await screen.findByText(/Asha Rao \(no profile\)/);
+    fireEvent.click(screen.getByLabelText("ESI member Asha"));
+    fireEvent.change(screen.getByLabelText("ESI exempt from Asha"), { target: { value: "2026-04" } });
+    fireEvent.change(screen.getByLabelText("ESI exempt scope Asha"), { target: { value: "BOTH" } });
+    fireEvent.change(screen.getByLabelText("ESI exempt reason Asha"), { target: { value: "Covered elsewhere" } });
+    fireEvent.change(screen.getByLabelText("ESI exempt ref Asha"), { target: { value: "CERT-1" } });
+    fireEvent.click(screen.getByLabelText("ESI disability Asha"));
+    fireEvent.click(screen.getByRole("button", { name: "Save profile Asha" }));
+    await waitFor(() => expect(hr.saveStatProfile).toHaveBeenCalledWith("e1", expect.objectContaining({ esiMember: true, esiDisability: true, esiExemptFrom: "2026-04", esiExemptScope: "BOTH", esiExemptReason: "Covered elsewhere", esiExemptRef: "CERT-1" })));
   });
 
   it("shows the server's refusal when a profile can't be saved", async () => {
