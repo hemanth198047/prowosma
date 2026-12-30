@@ -281,3 +281,8 @@ Frontend full run 2026-12-30: 214 files, 2,253 tests; 2 failed first time (Recor
 
 - 2026-12-30 PAY-001: HrPayrollApiTest 62/62 (4 new), HrPromotionProposalApiTest 16/16, PayGrades.test.jsx 8/8 — in-memory Mongo only; full suites not rerun for this batch.
 - 2026-12-30 PAY-001 completion: backend hr.* 402/0 failed; frontend full 214 files / 2,255 tests passed; in-memory Mongo and jsdom only.
+
+## 2026-12-30 PAY-009, PAY-010, PAY-012 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend, final code: `hr.*` + `accounting.*` + `approvals.*` = 61 classes, 595 tests, 0 failures (hr 446 incl. HrCommissionApiTest 17, HrOvertimeRequestApiTest 17, HrBenefitProrationApiTest 10; accounting 124; approvals 25). The count is 594 in the full run plus the one overtime test added right after, which passed on its own (17/17); that last test was not part of the single full run.
+Frontend, final code: 217 files, 2,274 tests, 0 failures; `vite build` OK. New: Commission 7, OvertimeRequests 6, BenefitChanges 5.
+Not run: real MongoDB (transactions, index builds, concurrency), a browser, load, security testing.

@@ -1,6 +1,7 @@
 # Pending features: first-pass triage of the 80 partially implemented rows (2026-12-25)
 
 > Update 2026-12-26: this table is the 2026-12-25 snapshot and has not been regenerated. Rows closed to IMPLEMENTED_UNVERIFIED since then (still listed below): HR-008, HR-009, HR-015, HR-016, HR-021, PAY-010, PAY-002, PAY-001, PAY-009, PAY-011, PAY-012. The current status of every row is in MASTER_FEATURE_INVENTORY.json (57 rows PARTIALLY_IMPLEMENTED).
+> Update 2026-12-30: PAY-009 (commission), PAY-010 (per-day overtime) and PAY-012 (benefit proration, back-dating, benefit tax rules) are complete in code per the decision workbook but each keeps open limitations (KI-133/134/135): official tax and overtime rules, payroll or accountant sign-off and a real MongoDB run are external. Rows closed: 0.
 
 Heuristic only. Each row's `limitations` text was split into gap items, and an item that mentions credentials, a provider, an official or statutory source, certification, a real device, a load test or native review is counted as EXTERNAL; the rest as BUILDABLE. A person must review it: for example ESI (PAY-021) and gratuity (PAY-024) look buildable here but need an official rule source, so they are really external.
 
