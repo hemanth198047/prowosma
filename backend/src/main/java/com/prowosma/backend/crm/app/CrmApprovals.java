@@ -61,8 +61,16 @@ public class CrmApprovals {
         String me = CrmNormalize.email(ctx.email());
         boolean self = me != null && me.equalsIgnoreCase(step.getApproverEmail());
         boolean covering = !self && me != null && me.equalsIgnoreCase(activeCover(ctx.org(), step.getApproverEmail()));
-        if (!self && !covering) throw CrmException.forbidden("It isn't your turn to decide this approval.");
-        return apply(ctx, r, decision, comment, me, covering ? "COVER" : "SCREEN");
+        boolean escalated = !self && !covering && me != null && me.equalsIgnoreCase(step.getEscalatedTo());
+        if (!self && !covering && !escalated) throw CrmException.forbidden("It isn't your turn to decide this approval.");
+        return apply(ctx, r, decision, comment, me, covering || escalated ? "COVER" : "SCREEN");
+    }
+
+    /** The same decision for someone who may have no access to the CRM at all: being the named approver is enough, and nothing but the request itself is opened to them. */
+    public CrmApprovalRequest decideAsApprover(String org, String email, String id, String decision, String comment) {
+        String me = CrmNormalize.email(email);
+        if (me == null || !inWorkspace(org, me)) throw CrmException.forbidden("You aren't a member of this workspace.");
+        return decide(new CrmContext.Ctx(org, me, CrmRole.READ_ONLY), id, decision, comment);
     }
 
     /** One decision, whoever made it and however. A conditional write means only one decision can ever win a step. */
@@ -72,6 +80,7 @@ public class CrmApprovals {
         String id = r.getId();
         CrmApprovalRequest.Step step = r.getSteps().get(r.getCurrentStep());
         boolean approve = "APPROVE".equals(decision);
+        guard(r, step, actor, approve);
         boolean last = approve && r.getCurrentStep() == r.getSteps().size() - 1;
         String pre = "steps." + r.getCurrentStep();
         org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update()
@@ -93,6 +102,28 @@ public class CrmApprovals {
         if (last) now = runWaitingActions(ctx, now);
         else if (approve) automation.notifyApprover(r.getOrganizationId(), now);
         return now;
+    }
+
+    /** Checks made on every decision, however it is made: not your own request, not expired, and the record is still the one that was asked about. */
+    private void guard(CrmApprovalRequest r, CrmApprovalRequest.Step step, String actor, boolean approve) {
+        String req = r.getRequestedBy();
+        if (req != null && !"system".equalsIgnoreCase(req) && (req.equalsIgnoreCase(actor) || req.equalsIgnoreCase(step.getApproverEmail())))
+            throw CrmException.forbidden("You can't decide a request that you made yourself.");
+        if (r.getExpiresAt() != null && Instant.now().isAfter(r.getExpiresAt())) {
+            closeIfPending(r, "EXPIRED", "Expired before anyone decided");
+            throw CrmException.conflict("EXPIRED", "This approval has expired.");
+        }
+        if (approve && r.getRecordVersion() != null) {
+            String now = automation.currentVersion(r.getOrganizationId(), r.getRecordType(), r.getRecordId());
+            if (now != null && !now.equals(r.getRecordVersion())) {
+                closeIfPending(r, "CANCELLED", "The record changed after approval was asked for");
+                throw CrmException.conflict("RECORD_CHANGED", "The record has changed since approval was asked for, so this request is closed. It will be asked again if the rule fires again.");
+            }
+        }
+    }
+
+    private void closeIfPending(CrmApprovalRequest r, String status, String why) {
+        store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getId()).and("status").is("PENDING")), new org.springframework.data.mongodb.core.query.Update().set("status", status).set("decidedAt", Instant.now()).set("outcome", why), CrmApprovalRequest.class);
     }
 
     // ── cover while away ─────────────────────────────────────────────────────

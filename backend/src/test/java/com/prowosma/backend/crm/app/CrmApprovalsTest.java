@@ -250,7 +250,7 @@ class CrmApprovalsTest extends ProwosmaTestBase {
     @Test void theWorkspaceOwnerNeedsNoMemberRowToHaveALinkOrBeChosenAsCover() {
         teamMemberRepository.deleteAll(teamMemberRepository.findAllByEmailAndOrganizationId(ownerEmail, workspaceId));
         rule(ownerEmail);
-        CrmLead l = lead(); automation.fire(admin, "LEAD_CREATED", "LEAD", l.getId(), l);
+        CrmLead l = lead(); automation.fire(a2, "LEAD_CREATED", "LEAD", l.getId(), l);      // asked by someone else: nobody approves their own request
         String tok = lastLinkTokenTo(ownerEmail);
         assertThat(tok).isNotBlank();
         assertThat(approvals.linkView(tok).get("approver")).isEqualTo(ownerEmail);

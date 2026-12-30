@@ -179,6 +179,14 @@ public class CrmAutomation {
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(rule.getId()).and("organizationId").is(ctx.org())), new Update().set("lastRunAt", run.getAt()), CrmAutomationRule.class);
     }
 
+    /** The record's version now, or null when it can't be read (then no version check is made). */
+    String currentVersion(String org, String recordType, String recordId) {
+        Class<? extends CrmBase> cls = TARGET.get(recordType);
+        if (cls == null || recordId == null) return null;
+        CrmBase b = store.mongo().findOne(Query.query(Criteria.where("_id").is(recordId).and("organizationId").is(org)), cls);
+        return b == null || b.getVersion() == null ? null : String.valueOf(b.getVersion());
+    }
+
     private String requestApproval(CrmContext.Ctx ctx, CrmAutomationRule rule, CrmAutomationRule.Act a, List<CrmAutomationRule.Act> after, String recordType, String recordId, Map<String, Object> facts) {
         Map<String, String> p = a.getParams() == null ? Map.of() : a.getParams();
         List<String> who = RuleEngine.approvers(p.get("approvers"));
@@ -195,6 +203,8 @@ public class CrmAutomation {
         for (String e : who) { CrmApprovalRequest.Step st = new CrmApprovalRequest.Step(); st.setApproverEmail(e); st.setStatus("WAITING"); r.getSteps().add(st); }
         r.setAfterApproval(new ArrayList<>(after));
         r.setStatus("PENDING"); r.setCurrentStep(0); r.setCreatedAt(Instant.now());
+        r.setRequestedBy(ctx.email() == null ? null : ctx.email().toLowerCase(Locale.ROOT)); r.setExpiresAt(r.getCreatedAt().plus(14, java.time.temporal.ChronoUnit.DAYS));
+        r.setRecordVersion(currentVersion(ctx.org(), recordType, recordId));
         int hours = RuleEngine.days(p.get("deadlineHours")); if (hours > 0) r.setDeadlineHours(hours);
         r.getSteps().get(0).setAskedAt(r.getCreatedAt());
         store.mongo().insert(r);

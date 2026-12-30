@@ -36,13 +36,19 @@ public class CrmApprovalRequest {
     /** Who the person whose turn it is has handed their decisions to for now (worked out when the list is read). */
     @org.springframework.data.annotation.Transient private String coveredBy;
     private int currentStep;
-    /** PENDING | APPROVED | REJECTED | CANCELLED */
+    /** PENDING | APPROVED | REJECTED | CANCELLED | EXPIRED */
     private String status;
     /** What happened to the waiting actions once everyone approved. */
     private String outcome;
     private List<CrmAutomationRule.Act> afterApproval = new ArrayList<>();
     private Instant createdAt;
     private Instant decidedAt;
+    /** Who the rule ran for. The person who asked can't approve their own request. */
+    private String requestedBy;
+    /** After this the request can no longer be approved. */
+    private Instant expiresAt;
+    /** The version of the record when approval was asked for; if it has changed by the time of approval, nothing is approved. */
+    @com.fasterxml.jackson.annotation.JsonIgnore private String recordVersion;
 
     @Data
     public static class Step {
@@ -57,6 +63,8 @@ public class CrmApprovalRequest {
         private String decidedVia;
         /** When this step began to wait for its approver. */
         private Instant askedAt;
+        /** Set when the approver didn't answer in time: this person may decide too. */
+        private String escalatedTo;
         /** When the reminder went out (once). */
         private Instant remindedAt;
         /** Only a fingerprint of the one-time e-mail link is kept. */

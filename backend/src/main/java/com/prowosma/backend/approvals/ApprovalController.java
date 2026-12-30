@@ -23,6 +23,15 @@ public class ApprovalController {
     @GetMapping("/inbox") public List<Map<String, Object>> inbox(Authentication a) { return hub.inbox(org(), me(a)); }
     @GetMapping("/requested") public List<Map<String, Object>> requested(Authentication a) { return hub.requested(org(), me(a)); }
     @GetMapping("/decided") public List<Map<String, Object>> decided(Authentication a) { return hub.decidedByMe(org(), me(a)); }
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.prowosma.backend.crm.app.CrmApprovals crm;
+
+    /** A CRM approval from the inbox: the same decision, open to the named approver whatever their CRM access. */
+    @PostMapping("/crm/{id}/decision")
+    public Map<String, Object> decideCrm(Authentication a, @PathVariable String id, @RequestBody Map<String, String> b) {
+        try { var r = crm.decideAsApprover(org(), me(a), id, b.get("decision"), b.get("comment")); return Map.of("status", r.getStatus(), "id", r.getId()); }
+        catch (com.prowosma.backend.crm.core.CrmException e) { throw new ApprovalException(e.getStatus(), e.getCode(), e.getMessage()); }
+    }
+
     @GetMapping("/{id}") public ApprovalCase detail(Authentication a, @PathVariable String id) { return hub.detail(org(), me(a), id); }
 
     @PostMapping("/{id}/decision")
