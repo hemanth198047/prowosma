@@ -258,13 +258,28 @@ public class CrmSuccessPlans {
             if (pb == null || pb.isBlank()) return;
             boolean poor = csat <= (Integer) cfg.get("csatAtMost") || (nps >= 0 && nps <= (Integer) cfg.get("npsAtMost"));
             if (!poor) return;
-            boolean exists = store.mongo().exists(Query.query(Criteria.where("organizationId").is(org).and("companyId").is(companyId).and("playbook").is(pb).and("status").is("ACTIVE").and("archived").is(false)), CrmSuccessPlan.class);
-            if (exists) return;
-            create(sys, companyId, new LinkedHashMap<>(Map.of("playbook", pb, "goal", "Started automatically after a poor customer survey answer.")));
+            // Two poor answers at the same moment must start one plan, not two: whoever inserts the claim first creates it, the other finds it and adds a note to it
+            String claimId = org + "|" + companyId + "|" + pb;
+            store.mongo().remove(Query.query(Criteria.where("_id").is(claimId).and("at").lt(Instant.now().minusSeconds(120))), TRIGGER_CLAIMS);   // a claim left by a crash
+            try { store.mongo().insert(new org.bson.Document("_id", claimId).append("organizationId", org).append("at", Instant.now()), TRIGGER_CLAIMS); }
+            catch (org.springframework.dao.DuplicateKeyException dup) { noteAgain(org, companyId, pb, ticket, csat, nps); return; }
+            try {
+                CrmSuccessPlan existing = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(org).and("companyId").is(companyId).and("playbook").is(pb).and("status").is("ACTIVE").and("archived").is(false)), CrmSuccessPlan.class);
+                if (existing != null) { noteAgain(org, companyId, pb, ticket, csat, nps); return; }
+                create(sys, companyId, new LinkedHashMap<>(Map.of("playbook", pb, "goal", "Started automatically after a poor customer survey answer.")));
+            } finally { store.mongo().remove(Query.query(Criteria.where("_id").is(claimId)), TRIGGER_CLAIMS); }
         } catch (RuntimeException e) { log.warn("survey-triggered plan could not start: {}", e.toString()); }
     }
 
     static final String CUSTOM = "crm_playbooks";
+    static final String TRIGGER_CLAIMS = "crm_survey_plan_claims";
+
+    /** Another poor answer while a plan from the playbook is already active: it goes on that plan's history instead of starting a second one. */
+    private void noteAgain(String org, String companyId, String pb, com.prowosma.backend.crm.model.CrmTicket ticket, int csat, int nps) {
+        CrmSuccessPlan p = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(org).and("companyId").is(companyId).and("playbook").is(pb).and("status").is("ACTIVE").and("archived").is(false)), CrmSuccessPlan.class);
+        if (p == null) return;
+        audit.record(new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN), "UPDATE", "SUCCESS_PLAN", p.getId(), Map.of("another poor survey answer", Arrays.asList(null, "satisfaction " + csat + (nps >= 0 ? ", recommend " + nps : "") + " on ticket " + ticket.getId())), null);
+    }
 
     /** The built-in playbooks plus this workspace's own, keyed "CUSTOM:id". */
     public Map<String, List<Object[]>> playbooks(CrmContext.Ctx ctx) {
@@ -374,7 +389,14 @@ public class CrmSuccessPlans {
         CrmSuccessPlan p = load(ctx, id, CrmAction.UPDATE);
         Map<String, CrmSuccessPlan.Step> stored = new HashMap<>();
         for (CrmSuccessPlan.Step s : p.getSteps()) { CrmSuccessPlan.Step c = new CrmSuccessPlan.Step(); c.setAuto(s.getAuto()); c.setAutoArg(s.getAutoArg()); c.setAutoRanAt(s.getAutoRanAt()); c.setAutoResult(s.getAutoResult()); c.setEventAt(s.getEventAt()); stored.put(s.getId(), c); }
+        List<CrmSuccessPlan.Step> before = new ArrayList<>(p.getSteps());
         Map<String, Object> changes = store.patch(p, body, FIELDS);
+        // a step sent without its id keeps the identity (and what the system recorded for it) of the step that was in that place with the same text
+        Set<String> sent = new HashSet<>(); for (CrmSuccessPlan.Step s : p.getSteps()) if (s.getId() != null && !s.getId().isBlank()) sent.add(s.getId());
+        for (int i = 0; i < p.getSteps().size(); i++) {
+            CrmSuccessPlan.Step s = p.getSteps().get(i);
+            if ((s.getId() == null || s.getId().isBlank()) && i < before.size() && before.get(i).getId() != null && !sent.contains(before.get(i).getId()) && Objects.equals(before.get(i).getText(), s.getText())) { s.setId(before.get(i).getId()); sent.add(s.getId()); }
+        }
         for (CrmSuccessPlan.Step s : p.getSteps()) { if (s.getId() == null || s.getId().isBlank()) s.setId(UUID.randomUUID().toString().substring(0, 8)); }
         check(p);
         for (CrmSuccessPlan.Step s : p.getSteps()) {      // what the system did is the system's to say: a client can't clear it (which would run the action again) or set it

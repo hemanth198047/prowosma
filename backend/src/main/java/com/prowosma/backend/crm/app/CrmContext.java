@@ -71,13 +71,18 @@ public class CrmContext {
     }
 
     /** Same checks for a named workspace, for jobs that run outside a request. (An access profile that hides the CRM can only be judged inside a request, so a job does not apply it.) */
-    public Ctx forOrg(String org, String email) {
+    public Ctx forOrg(String org, String email) { return forOrg(org, email, true); }
+
+    /** The CRM rights this person has now, judged on their own membership and role only: the person making the current request (for example an approver with no CRM access) is not the one being checked. */
+    public Ctx forSubject(String org, String email) { return forOrg(org, email, false); }
+
+    private Ctx forOrg(String org, String email, boolean applyCallerProfile) {
         if (org == null || org.isBlank()) throw CrmException.forbidden("No workspace is selected.");
         feature.require(org);
         String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
         if (e.isEmpty()) throw CrmException.forbidden("Sign in to use the CRM.");
         boolean restricted;
-        try { restricted = visibility.isRestricted(); } catch (RuntimeException outsideRequest) { restricted = false; }
+        try { restricted = applyCallerProfile && visibility.isRestricted(); } catch (RuntimeException outsideRequest) { restricted = false; }
         if (restricted) throw CrmException.forbidden("Your access profile doesn't include the CRM.");
 
         Optional<Workspace> ws = workspaces.findById(org);

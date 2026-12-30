@@ -357,6 +357,19 @@ public class ApprovalHub {
         try { ApprovalHandler h = handlers.get(c.getModule()); if (h != null) h.onClosedWithoutDecision(c, why); } catch (RuntimeException e) { log.warn("approval handler {} failed: {}", c.getModule(), e.toString()); }
     }
 
+    /** The platform closes a request because what it was about was replaced. */
+    public ApprovalCase cancelBySystem(String org, String id, String reason) {
+        ApprovalCase c = load(org, id);
+        if (Set.of("PENDING", "NEEDS_CLARIFICATION").contains(c.getStatus())) closeWithoutDecision(org, c, "CANCELLED", reason);
+        return load(org, id);
+    }
+
+    /** Best-effort note to one person (the requester hearing how their request ended, say). */
+    public void tell(String org, String email, String subject, String text) {
+        if (mail == null || email == null) return;
+        try { mail.sendHtmlEmailForWorkspace(org, email, null, subject, "<p>" + esc(text) + "</p><p>Open Prowosma to see the details.</p>"); } catch (RuntimeException e) { log.warn("note failed: {}", e.toString()); }
+    }
+
     /** The person who asked answers a request for clarification; the request goes back to the approvers. */
     public ApprovalCase respond(String org, String me, String id, String comment) {
         ApprovalCase c = load(org, id); String m = norm(me);

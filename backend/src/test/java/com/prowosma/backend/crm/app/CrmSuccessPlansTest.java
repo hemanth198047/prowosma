@@ -329,4 +329,31 @@ class CrmSuccessPlansTest extends ProwosmaTestBase {
         plans.removeCustomPlaybook(admin, key.substring("CUSTOM:".length()));
         assertThat(plans.surveyTrigger(admin).get("playbook")).isNull();
     }
+
+    @Test void manyPoorAnswersAtTheSameMomentStartExactlyOnePlan() throws Exception {
+        plans.saveSurveyTrigger(admin, Map.of("playbook", "at_risk", "csatAtMost", 2, "npsAtMost", 6));
+        CrmTicket t = new CrmTicket(); t.setOrganizationId(workspaceId); t.setCompanyId(companyId); t.setSubject("x"); t = mongoTemplate.save(t);
+        final CrmTicket tk = t;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8); var go = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) fs.add(pool.submit(() -> { go.await(); plans.onSurveyAnswer(tk, 1, -1); return null; }));
+        go.countDown(); for (var f : fs) f.get(); pool.shutdown();
+        assertThat(plans.forCompany(admin, companyId)).hasSize(1);
+        assertThat(mongoTemplate.findAll(org.bson.Document.class, "crm_survey_plan_claims")).as("no claim left behind").isEmpty();
+    }
+
+    @Test void editsCanClearEditableFieldsAndAStepSentWithoutItsIdKeepsWhatTheSystemRecorded() {
+        String key = playbookWith(java.util.List.of(Map.of("text", "Open a ticket", "days", 0, "auto", "CREATE_TICKET", "autoArg", "LOW")));
+        CrmSuccessPlan p = plans.create(admin, companyId, Map.of("playbook", key, "goal", "Keep them", "targetDate", LocalDate.now().plusDays(30).toString()));
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now())).isEqualTo(1);
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("goal", null); body.put("targetDate", null);
+        body.put("steps", java.util.List.of(new java.util.LinkedHashMap<>(Map.of("text", "Open a ticket", "auto", "CREATE_TICKET", "autoArg", "LOW", "done", false))));   // no id, as a script might send it
+        plans.update(admin, p.getId(), body);
+        CrmSuccessPlan after = mongoTemplate.findById(p.getId(), CrmSuccessPlan.class);
+        assertThat(after.getGoal()).isNull(); assertThat(after.getTargetDate()).isNull();
+        assertThat(after.getSteps().get(0).getAutoRanAt()).isNotNull();
+        assertThat(plans.runDueSteps(workspaceId, LocalDate.now().plusDays(3))).isZero();
+        assertThat(mongoTemplate.findAll(CrmTicket.class)).hasSize(1);
+    }
 }
