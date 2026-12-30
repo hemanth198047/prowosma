@@ -599,3 +599,15 @@ export const createRfq = (body) => client.post("/procurement/rfqs", body).then(u
 export const recordRfqQuote = (id, body) => client.post(`/procurement/rfqs/${encodeURIComponent(id)}/quotes`, body).then(unwrap);
 export const getRfqComparison = (id) => client.get(`/procurement/rfqs/${encodeURIComponent(id)}/comparison`).then(unwrap);
 export const awardRfq = (id, body) => client.post(`/procurement/rfqs/${encodeURIComponent(id)}/award`, body).then(unwrap);
+
+// Valuation method, scan/pick/pack/dispatch, receipt journals (INV-001)
+export const getInvValuation = () => client.get("/inventory/valuation").then(unwrap);
+export const proposeInvMethod = (body) => client.post("/inventory/valuation/changes", body).then(unwrap);
+export const invMethodAction = (id, action) => client.post(`/inventory/valuation/changes/${id}/${action}`).then(unwrap);
+export const invScan = (code, warehouseId) => client.get("/inventory/scan", { params: { code, ...(warehouseId ? { warehouseId } : {}) } }).then(unwrap);
+export const getInvPicks = (status) => client.get("/inventory/picks", { params: status ? { status } : {} }).then(unwrap);
+export const createInvPick = (body) => client.post("/inventory/picks", body).then(unwrap);
+export const invPickAction = (id, action, body) => client.post(`/inventory/picks/${id}/${action}`, body || {}).then(unwrap);
+export const getReceiptJournals = () => client.get("/inventory/posting/receipt-journals").then(unwrap);
+export const setReceiptJournal = (enabled) => client.put("/inventory/posting/receipt-journal", { enabled }).then(unwrap);
+export const retryReceiptJournal = (group) => client.post(`/inventory/posting/receipt-journals/${encodeURIComponent(group)}/retry`).then(unwrap);
