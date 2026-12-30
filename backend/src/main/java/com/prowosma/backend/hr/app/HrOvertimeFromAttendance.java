@@ -184,7 +184,7 @@ public class HrOvertimeFromAttendance {
                 throw new DuplicateKeyException("someone replaced it");   // another approval got there first: this one's one-offs are voided below
             mongo.insert(a);
         } catch (RuntimeException ex) {
-            for (String id : made) { try { payroll().voidAdjustment(c, id); } catch (RuntimeException ignored) { } }
+            for (String id : made) { try { payroll().voidInternal(c, id); } catch (RuntimeException ignored) { } }
             if (ex instanceof DuplicateKeyException) throw HrException.conflict("ALREADY_APPROVED", "Someone approved this a moment ago. Reload.");
             throw ex;
         }

@@ -244,6 +244,8 @@ public class HrPayroll {
         return getSettings(c);
     }
 
+    public String currencyFor(String org) { return currency(org); }
+
     String currency(String org) {
         String cur = settings(org).getCurrency();
         if (cur == null || cur.isBlank()) throw HrException.conflict("CURRENCY_MISSING", "Set the payroll currency in payroll settings first.");
@@ -2445,7 +2447,7 @@ public class HrPayroll {
     private Map<String, Object> adjView(PayAdjustment a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("kind", a.getKind()); m.put("name", a.getName()); m.put("amount", a.getAmount()); m.put("note", a.getNote()); m.put("voided", a.isVoided()); m.put("createdBy", a.getCreatedBy());
-        m.put("category", a.getCategory()); m.put("taxable", a.isTaxable()); m.put("arrears", a.isArrears()); m.put("status", a.getStatus() == null ? "APPROVED" : a.getStatus()); m.put("decidedBy", a.getDecidedBy()); m.put("decisionNote", a.getDecisionNote());
+        m.put("category", a.getCategory()); m.put("taxable", a.isTaxable()); m.put("voidRequestedBy", a.getVoidRequestedBy()); m.put("voidReason", a.getVoidReason()); m.put("employerAmount", a.getEmployerAmount()); m.put("arrears", a.isArrears()); m.put("status", a.getStatus() == null ? "APPROVED" : a.getStatus()); m.put("decidedBy", a.getDecidedBy()); m.put("decisionNote", a.getDecisionNote());
         return m;
     }
 
@@ -2615,15 +2617,68 @@ public class HrPayroll {
         return decideOneOff(c, a, "REJECTED", r);
     }
 
+    /** Whether pay inputs for the month are still open for this person (not approved, and a run that pays them exists). */
+    public boolean inputMonthOpen(String org, String employeeId, YearMonth ym) { return !calendars.noInputPeriod(org, employeeId, ym) && !monthClosed(org, employeeId, ym); }
+
+    /** A one-off made by a flow with its own approval (commission, overtime, benefit catch-up). Idempotent on the key: asking twice returns the first. Never waits a second time. */
+    public PayAdjustment insertGenerated(HrContext.Ctx c, String employeeId, YearMonth ym, String kind, String name, BigDecimal amount, String key, String category, boolean taxable, String note, BigDecimal employerAmount) {
+        PayAdjustment existing = mongo.findOne(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is(key).and("voided").is(false)), PayAdjustment.class);
+        if (existing != null) return existing;
+        HrEmployee e = employee(c, employeeId);
+        if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
+        if (e.getExitDate() != null && ym.atDay(1).toString().compareTo(e.getExitDate()) > 0) throw HrException.invalid("AFTER_EXIT", "That month is after this person left.");
+        requireOpenMonth(c, ym.toString(), employeeId);
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(ym.toString()); a.setKind(kind); a.setName(name.length() > 80 ? name.substring(0, 80) : name);
+        a.setAmount(amount); a.setNote(note); a.setArrearsKey(key); a.setCategory(category); a.setTaxable(taxable); a.setEmployerAmount(employerAmount); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
+        mongo.insert(a);
+        return a;
+    }
+
+    /** Takes back what a flow with its own approval made. Used only by that flow. Returns true when something was voided. */
+    public boolean voidGenerated(HrContext.Ctx c, String key) {
+        return mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class).getModifiedCount() > 0;
+    }
+
+
     public Map<String, Object> voidAdjustment(HrContext.Ctx c, String id) {
         requireAdmin(c);
         PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("adjustment");
+        if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("commission")) throw HrException.conflict("USE_REVERSE", "This earning came from a commission statement. Reverse the statement instead: one administrator asks, another confirms.");
+        if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("otreq:")) throw HrException.conflict("USE_CANCEL", "This earning came from approved overtime requests. Cancel the settlement instead.");
+        if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("benefitcatchup:")) throw HrException.conflict("USE_CANCEL", "This line is a benefit catch-up. Reverse it from the benefit back-dating screen.");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("encash:")) throw HrException.conflict("USE_REVERSE", "This earning is a leave pay-out. Reverse the pay-out instead so the days go back to the balance.");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("bonusrun:")) throw HrException.conflict("USE_UNDO", "This line belongs to a bonus run. Void the bonus run instead so the whole period is freed.");
         if (a.getArrearsKey() != null && a.getArrearsKey().startsWith("settlement:")) throw HrException.conflict("USE_UNDO", "This line belongs to a final settlement. Undo the settlement instead so the loans and leave days come back with it.");
         requireInputOpen(c, a.getMonth(), a.getEmployeeId());
         if (settings(c.org()).isRequireOneOffApproval() && a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay while approval is on.");
+        boolean counting = !a.isVoided() && !"PENDING".equals(a.getStatus()) && !"REJECTED".equals(a.getStatus());
+        if (counting && settings(c.org()).isRequireExceptionApproval()) {
+            // an approved one-off is taken back only when a second administrator confirms
+            if (a.getEmployeeId().equals(c.employeeId())) throw HrException.forbidden("You can't void a one-off on your own pay.");
+            if (a.getVoidRequestedBy() == null) {
+                mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("voided").is(false).and("voidRequestedBy").is(null)), new Update().set("voidRequestedBy", c.email()).set("voidRequestedAt", Instant.now()), PayAdjustment.class);
+                return adjView(mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayAdjustment.class));
+            }
+            if (a.getVoidRequestedBy().equalsIgnoreCase(c.email())) throw HrException.conflict("SAME_APPROVER", "You asked for this to be voided, so another payroll administrator has to confirm it.");
+        }
+        return finishVoid(c, a, id);
+    }
+
+    /** Voids a one-off the calling flow just made itself (a rollback); no second person is needed because nothing was ever counted. */
+    public void voidInternal(HrContext.Ctx c, String id) { mongo.updateFirst(Query.query(org(c.org()).and("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class); }
+
+    /** Withdraws a request to void an approved one-off (the asker, or the second administrator declining). */
+    public Map<String, Object> cancelVoidRequest(HrContext.Ctx c, String id) {
+        requireAdmin(c);
+        PayAdjustment a = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayAdjustment.class);
+        if (a == null) throw HrException.notFound("adjustment");
+        if (a.getVoidRequestedBy() == null || a.isVoided()) throw HrException.conflict("WRONG_STATE", "Nobody has asked to void that one-off.");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().unset("voidRequestedBy").unset("voidRequestedAt").unset("voidReason"), PayAdjustment.class);
+        return adjView(mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayAdjustment.class));
+    }
+
+    private Map<String, Object> finishVoid(HrContext.Ctx c, PayAdjustment a, String id) {
         PayAdjustment done = mongo.findAndModify(Query.query(Criteria.where("_id").is(id).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayAdjustment.class);
         if (a.isArrears() && a.getArrearsKey() != null)        // taking back one line of an arrears set takes back the whole set, so it can't be left half-paid
             mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").is(a.getArrearsKey()).and("arrears").is(true).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class);

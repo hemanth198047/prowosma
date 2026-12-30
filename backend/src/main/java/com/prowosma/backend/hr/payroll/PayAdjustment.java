@@ -49,6 +49,12 @@ public class PayAdjustment {
     private Instant decidedAt;
     private String decisionNote;
     private boolean voided;
+    /** A second payroll administrator has to confirm voiding an approved one-off: who asked, when and why. */
+    private String voidRequestedBy;
+    private Instant voidRequestedAt;
+    private String voidReason;
+    /** The company's share of a benefit catch-up or refund, carried as an employer cost on the payslip (may be negative). Null for ordinary one-offs. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerAmount;
     private String voidedBy;
     private Instant voidedAt;
     private String createdBy;
