@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class HrPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"pay_claim_categories", "pay_grades", "pay_structures", "pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
+    static final String[] COLLECTIONS = {"pay_claim_categories", "pay_grades", "pay_structures", "pay_placement_rules", "pay_changes", "hr_attendance", "hr_overtime_approvals", "hr_overtime_policy", "hr_shifts", "hr_shift_assignments", "hr_attendance_lop", "hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_adjustments", "pay_loans", "pay_loan_instalments", "pay_settlements", "pay_claims", "workspace_configs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-03";
@@ -1488,5 +1488,75 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(done.get("status").asText()).isEqualTo("FILED"); assertThat(done.get("overdue").asBoolean()).isFalse();
         assertThat(raw(call(post(BASE + "/payroll/filings/" + id + "/filed"), ownerToken(), workspaceId, "{\"challanNumber\":\"X\",\"paidDate\":\"2025-04-11\"}"))).contains("NOT_PENDING");
         assertThat(json(call(get(BASE + "/payroll/filings"), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
+    }
+
+    // ───────────── PAY-001: dated bands, eligibility, placement rules, archive-or-delete ─────────────
+    @Test void aChangedBandStartsOnADatedDayNeverInThePastAndPayIsJudgedByTheBandInForceThen() throws Exception {
+        String g = grade("B1", "20000", "40000");
+        String x = hire("Bea", "bea.b@corp.test", "2020-01-05");
+        assertThat(raw(call(put(BASE + "/payroll/grades/" + g), ownerToken(), workspaceId, "{\"maxBasic\":\"50000\",\"bandEffectiveFrom\":\"2020-01-01\"}"))).contains("RETROACTIVE_BAND");
+        String start = java.time.LocalDate.now().plusMonths(2).withDayOfMonth(1).toString();
+        JsonNode v = owner(put(BASE + "/payroll/grades/" + g), "{\"maxBasic\":\"50000\",\"bandEffectiveFrom\":\"" + start + "\"}", 200);
+        assertThat(v.get("bands").size()).isEqualTo(2);
+        assertThat(v.get("maxBasic").asText()).as("today's band is still the old one").startsWith("40000");
+        // 45000 is outside the band now, inside it once the new band starts
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"45000\",\"gradeId\":\"" + g + "\",\"items\":[]}"))).contains("OUTSIDE_GRADE");
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"" + start.substring(0, 7) + "\",\"monthlyBasic\":\"45000\",\"gradeId\":\"" + g + "\",\"items\":[]}", 201);
+    }
+
+    @Test void aComponentRestrictedToGradesNeedsAReasonForAnyoneElse() throws Exception {
+        String g1 = grade("E1", "1", "99999"), g2 = grade("E2", "1", "99999");
+        String c = comp("Special allowance", "EARNING", "FIXED", null);
+        owner(put(BASE + "/payroll/components/" + c), "{\"eligibleGradeIds\":[\"" + g1 + "\"]}", 200);
+        String x = hire("Eli", "eli.e@corp.test", "2020-01-05");
+        String items = "[{\"componentId\":\"" + c + "\",\"amount\":\"500\"}]";
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g2 + "\",\"items\":" + items + "}"))).contains("NOT_ELIGIBLE");
+        JsonNode ok = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g2 + "\",\"eligibilityException\":\"Agreed in offer letter\",\"items\":" + items + "}", 201);
+        assertThat(ok.get("eligibilityException").asText()).isEqualTo("Agreed in offer letter");
+        String y = hire("Fay", "fay.e@corp.test", "2020-01-05");
+        owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + g1 + "\",\"items\":" + items + "}", 201);
+        owner(put(BASE + "/payroll/components/" + c), "{\"eligibleGradeIds\":[\"nope\"]}", 400);
+    }
+
+    @Test void placementRulesChooseTheGradeAndADifferentChoiceNeedsAReasonAndTiesAreNotGuessed() throws Exception {
+        String g1 = grade("P1", "1", "99999"), g2 = grade("P2", "1", "99999");
+        String dep = owner(post(BASE + "/departments"), "{\"name\":\"Sales P\"}", 201).get("id").asText();
+        String des = owner(post(BASE + "/designations"), "{\"title\":\"Rep P\"}", 201).get("id").asText();
+        String x = owner(post(BASE + "/employees"), "{\"firstName\":\"Pat\",\"lastName\":\"T\",\"workEmail\":\"pat.p@corp.test\",\"joinDate\":\"2020-01-05\",\"designationId\":\"" + des + "\",\"departmentId\":\"" + dep + "\"}", 201).get("id").asText();
+        String month = YearMonth.now().plusMonths(1).toString();
+        owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"none\",\"gradeId\":\"" + g1 + "\"}", 400);
+        owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"old\",\"designationId\":\"" + des + "\",\"gradeId\":\"" + g1 + "\",\"effectiveFrom\":\"2020-01\"}", 400);
+        owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"D1\",\"designationId\":\"" + des + "\",\"gradeId\":\"" + g1 + "\",\"effectiveFrom\":\"" + month + "\"}", 201);
+        owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"D1 other\",\"designationId\":\"" + des + "\",\"gradeId\":\"" + g2 + "\",\"effectiveFrom\":\"" + month + "\"}", 201);
+        assertThat(owner(get(BASE + "/payroll/placement-suggestion?employeeId=" + x + "&month=" + month), null, 200).get("result").asText()).isEqualTo("AMBIGUOUS");
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"30000\",\"items\":[]}"))).contains("PLACEMENT_AMBIGUOUS");
+        // a more specific rule (designation and department) wins over both
+        JsonNode specific = owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"D1 in dep\",\"designationId\":\"" + des + "\",\"departmentId\":\"" + dep + "\",\"gradeId\":\"" + g2 + "\",\"effectiveFrom\":\"" + month + "\"}", 201);
+        JsonNode sug = owner(get(BASE + "/payroll/placement-suggestion?employeeId=" + x + "&month=" + month), null, 200);
+        assertThat(sug.get("result").asText()).isEqualTo("MATCH"); assertThat(sug.get("rule").get("gradeId").asText()).isEqualTo(g2);
+        JsonNode placed = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"30000\",\"items\":[]}", 201);
+        assertThat(placed.get("gradeId").asText()).isEqualTo(g2);
+        // choosing a different grade against the rule needs a reason
+        String later = YearMonth.now().plusMonths(2).toString();
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"" + later + "\",\"monthlyBasic\":\"31000\",\"gradeId\":\"" + g1 + "\",\"items\":[]}"))).contains("PLACEMENT_EXCEPTION");
+        JsonNode exc = owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"" + later + "\",\"monthlyBasic\":\"31000\",\"gradeId\":\"" + g1 + "\",\"placementException\":\"Acting role\",\"items\":[]}", 201);
+        assertThat(exc.get("gradeId").asText()).isEqualTo(g1);
+        // other workspace sees no rules; a member cannot read them
+        assertThat(raw(call(get(BASE + "/payroll/placement-rules"), otherOwnerToken(), otherWorkspaceId, null))).doesNotContain("D1");
+        assertThat(status(asMember(get(BASE + "/payroll/placement-rules"), null))).isGreaterThanOrEqualTo(400);
+        // a rule that placed someone is archived, an unused one is deleted
+        assertThat(owner(delete(BASE + "/payroll/placement-rules/" + specific.get("id").asText()), null, 200).get("result").asText()).isEqualTo("ARCHIVED");
+    }
+
+    @Test void aGradeOrStructureThatHistoryUsesIsArchivedAndAnUnusedOneIsDeleted() throws Exception {
+        String used = grade("U1", "1", "99999"), unused = grade("U2", "1", "99999");
+        String x = hire("Gus", "gus.u@corp.test", "2020-01-05");
+        owner(post(BASE + "/payroll/employees/" + x + "/assignments"), "{\"effectiveMonth\":\"2025-01\",\"monthlyBasic\":\"30000\",\"gradeId\":\"" + used + "\",\"items\":[]}", 201);
+        assertThat(owner(delete(BASE + "/payroll/grades/" + used), null, 200).get("result").asText()).isEqualTo("ARCHIVED");
+        assertThat(owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200).get(0).get("gradeId").asText()).as("history keeps its grade").isEqualTo(used);
+        assertThat(owner(delete(BASE + "/payroll/grades/" + unused), null, 200).get("result").asText()).isEqualTo("DELETED");
+        owner(delete(BASE + "/payroll/grades/" + unused), null, 404);
+        assertThat(status(asMember(delete(BASE + "/payroll/grades/" + used), null))).isGreaterThanOrEqualTo(400);
+        assertThat(status(call(delete(BASE + "/payroll/grades/" + used), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo(404);
     }
 }

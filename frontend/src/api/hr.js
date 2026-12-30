@@ -359,6 +359,12 @@ export const approvePayChangeBatch = (batchId) => client.post(`/hr/payroll/pay-c
 export const rejectPayChangeBatch = (batchId, reason) => client.post(`/hr/payroll/pay-changes/batches/${batchId}/reject`, { reason }).then(unwrap);
 export const getPayGrades = () => client.get("/hr/payroll/grades").then(unwrap);
 export const savePayGrade = (id, body) => (id ? client.put(`/hr/payroll/grades/${id}`, body) : client.post("/hr/payroll/grades", body)).then(unwrap);
+export const deletePayGrade = (id) => client.delete(`/hr/payroll/grades/${id}`).then(unwrap);
+export const deletePayStructure = (id) => client.delete(`/hr/payroll/structures/${id}`).then(unwrap);
+export const getPlacementRules = () => client.get("/hr/payroll/placement-rules").then(unwrap);
+export const savePlacementRule = (id, body) => (id ? client.put(`/hr/payroll/placement-rules/${id}`, body) : client.post("/hr/payroll/placement-rules", body)).then(unwrap);
+export const deletePlacementRule = (id) => client.delete(`/hr/payroll/placement-rules/${id}`).then(unwrap);
+export const getPlacementSuggestion = (employeeId, month) => client.get("/hr/payroll/placement-suggestion", { params: { employeeId, month } }).then(unwrap);
 export const getPayStructures = () => client.get("/hr/payroll/structures").then(unwrap);
 export const savePayStructure = (id, body) => (id ? client.put(`/hr/payroll/structures/${id}`, body) : client.post("/hr/payroll/structures", body)).then(unwrap);
 

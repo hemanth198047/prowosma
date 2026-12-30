@@ -346,6 +346,13 @@ public class HrController {
     @GetMapping("/payroll/grades") public List<Map<String, Object>> payGrades(Authentication a) { return structures.grades(ctx(a)); }
     @PostMapping("/payroll/grades") public ResponseEntity<Map<String, Object>> addPayGrade(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(structures.saveGrade(ctx(a), null, b)); }
     @PutMapping("/payroll/grades/{id}") public Map<String, Object> savePayGrade(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return structures.saveGrade(ctx(a), id, b); }
+    @DeleteMapping("/payroll/grades/{id}") public Map<String, Object> deletePayGrade(Authentication a, @PathVariable String id) { return structures.deleteGrade(ctx(a), id); }
+    @DeleteMapping("/payroll/structures/{id}") public Map<String, Object> deletePayStructure(Authentication a, @PathVariable String id) { return structures.deleteStructure(ctx(a), id); }
+    @GetMapping("/payroll/placement-rules") public List<Map<String, Object>> placementRules(Authentication a) { return structures.placementRules(ctx(a)); }
+    @PostMapping("/payroll/placement-rules") public ResponseEntity<Map<String, Object>> addPlacementRule(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(structures.savePlacementRule(ctx(a), null, b)); }
+    @PutMapping("/payroll/placement-rules/{id}") public Map<String, Object> savePlacementRule(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return structures.savePlacementRule(ctx(a), id, b); }
+    @DeleteMapping("/payroll/placement-rules/{id}") public Map<String, Object> deletePlacementRule(Authentication a, @PathVariable String id) { return structures.deletePlacementRule(ctx(a), id); }
+    @GetMapping("/payroll/placement-suggestion") public Map<String, Object> placementSuggestion(Authentication a, @RequestParam String employeeId, @RequestParam(required = false) String month) { return structures.suggestPlacement(ctx(a), employeeId, month); }
     @GetMapping("/payroll/structures") public List<Map<String, Object>> payStructures(Authentication a) { return structures.structures(ctx(a)); }
     @PostMapping("/payroll/structures") public ResponseEntity<Map<String, Object>> addPayStructure(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(structures.saveStructure(ctx(a), null, b)); }
     @PutMapping("/payroll/structures/{id}") public Map<String, Object> savePayStructure(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return structures.saveStructure(ctx(a), id, b); }

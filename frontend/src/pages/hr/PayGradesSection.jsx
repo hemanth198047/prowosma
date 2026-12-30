@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getPayGrades, getPayStructures, savePayGrade, savePayStructure } from "../../api/hr";
+import { deletePayGrade, deletePayStructure, deletePlacementRule, getPayGrades, getPayStructures, getPlacementRules, savePayGrade, savePayStructure, savePlacementRule } from "../../api/hr";
 
 const say = (x, fallback) => x?.response?.data?.message || fallback;
 const list = (r) => (Array.isArray(r) ? r : []);
@@ -8,17 +8,20 @@ const list = (r) => (Array.isArray(r) ? r : []);
 export default function PayGradesSection({ components = [], onChanged }) {
   const [grades, setGrades] = useState([]);
   const [structures, setStructures] = useState([]);
-  const [g, setG] = useState({ id: null, name: "", minBasic: "", maxBasic: "" });
+  const [g, setG] = useState({ id: null, name: "", minBasic: "", maxBasic: "", bandEffectiveFrom: "" });
   const [s, setS] = useState({ id: null, name: "", gradeId: "", amounts: {} });
+  const [rules, setRules] = useState([]);
+  const [r, setR] = useState({ name: "", designationId: "", departmentId: "", gradeId: "", priority: "0", effectiveFrom: "" });
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
   const load = useCallback(async () => {
     try { setGrades(list(await getPayGrades())); } catch { setGrades([]); }
     try { setStructures(list(await getPayStructures())); } catch { setStructures([]); }
+    try { setRules(list(await getPlacementRules())); } catch { setRules([]); }
   }, []);
   useEffect(() => { load(); }, [load]);
   const usable = components.filter((c) => c.active || s.amounts[c.id] !== undefined);
-  const blankG = { id: null, name: "", minBasic: "", maxBasic: "" };
+  const blankG = { id: null, name: "", minBasic: "", maxBasic: "", bandEffectiveFrom: "" };
   const blankS = { id: null, name: "", gradeId: "", amounts: {} };
 
   async function run(fn, done) {
@@ -28,7 +31,18 @@ export default function PayGradesSection({ components = [], onChanged }) {
   }
   async function addGrade(e) {
     e.preventDefault();
-    if (await run(() => savePayGrade(g.id, { name: g.name, minBasic: g.minBasic, maxBasic: g.maxBasic }), g.id ? "Grade saved." : "Grade added.")) setG(blankG);
+    if (await run(() => savePayGrade(g.id, g.id && g.bandEffectiveFrom ? { name: g.name, minBasic: g.minBasic, maxBasic: g.maxBasic, bandEffectiveFrom: g.bandEffectiveFrom } : { name: g.name, minBasic: g.minBasic, maxBasic: g.maxBasic }), g.id ? "Grade saved." : "Grade added.")) setG(blankG);
+  }
+  async function remove(fn, id) {
+    setError(""); setOk("");
+    try { const res = await fn(id); await load(); onChanged?.(); setOk(res?.message || (res?.result === "ARCHIVED" ? "Archived because history uses it." : "Deleted.")); }
+    catch (x) { setError(say(x, "That didn't work.")); }
+  }
+  async function addRule(e) {
+    e.preventDefault();
+    const body = { name: r.name, designationId: r.designationId || null, departmentId: r.departmentId || null, gradeId: r.gradeId, priority: r.priority };
+    if (r.effectiveFrom) body.effectiveFrom = r.effectiveFrom;
+    if (await run(() => savePlacementRule(null, body), "Placement rule added.")) setR({ name: "", designationId: "", departmentId: "", gradeId: "", priority: "0", effectiveFrom: "" });
   }
   async function addStructure(e) {
     e.preventDefault();
@@ -44,11 +58,12 @@ export default function PayGradesSection({ components = [], onChanged }) {
       {ok && <p role="status">{ok}</p>}
       <table className="crm-table" aria-label="Grades"><thead><tr><th>Grade</th><th className="acc-num">Lowest basic</th><th className="acc-num">Highest basic</th><th /></tr></thead>
         <tbody>{grades.map((x) => <tr key={x.id}><td>{x.name}{!x.active && <span className="muted"> (off)</span>}</td><td className="acc-num">{x.minBasic}</td><td className="acc-num">{x.maxBasic}</td>
-          <td><button className="btn" type="button" aria-label={`Edit grade ${x.name}`} onClick={() => setG({ id: x.id, name: x.name, minBasic: x.minBasic, maxBasic: x.maxBasic })}>Edit</button>{" "}<button className="btn" type="button" onClick={() => run(() => savePayGrade(x.id, { active: !x.active }), x.active ? "Switched off." : "Switched on.")}>{x.active ? "Switch off" : "Switch on"}</button></td></tr>)}</tbody></table>
+          <td><button className="btn" type="button" aria-label={`Edit grade ${x.name}`} onClick={() => setG({ id: x.id, name: x.name, minBasic: x.minBasic, maxBasic: x.maxBasic, bandEffectiveFrom: "" })}>Edit</button>{" "}<button className="btn" type="button" aria-label={`Delete grade ${x.name}`} onClick={() => remove(deletePayGrade, x.id)}>Delete</button>{" "}<button className="btn" type="button" onClick={() => run(() => savePayGrade(x.id, { active: !x.active }), x.active ? "Switched off." : "Switched on.")}>{x.active ? "Switch off" : "Switch on"}</button></td></tr>)}</tbody></table>
       <form className="acc-form-grid" aria-label="New grade" onSubmit={addGrade}>
         <label>Grade name<input required maxLength={80} value={g.name} onChange={(e) => setG({ ...g, name: e.target.value })} /></label>
         <label>Lowest basic<input required inputMode="decimal" value={g.minBasic} onChange={(e) => setG({ ...g, minBasic: e.target.value })} /></label>
         <label>Highest basic<input required inputMode="decimal" value={g.maxBasic} onChange={(e) => setG({ ...g, maxBasic: e.target.value })} /></label>
+        {g.id && <label>New band starts on (not in the past)<input type="date" value={g.bandEffectiveFrom} onChange={(e) => setG({ ...g, bandEffectiveFrom: e.target.value })} /></label>}
         <button className="btn" type="submit">{g.id ? "Save grade" : "Add grade"}</button>{g.id && <button className="btn" type="button" onClick={() => setG(blankG)}>Cancel</button>}
       </form>
       <table className="crm-table" aria-label="Structures"><thead><tr><th>Structure</th><th>Components</th><th>Used</th><th /></tr></thead>
@@ -62,6 +77,20 @@ export default function PayGradesSection({ components = [], onChanged }) {
           ? <label key={c.id}>{c.name} (monthly)<input inputMode="decimal" value={s.amounts[c.id] || ""} onChange={(e) => setS({ ...s, amounts: { ...s.amounts, [c.id]: e.target.value } })} /></label>
           : <label key={c.id}><input type="checkbox" checked={s.amounts[c.id] === "on"} onChange={(e) => setS({ ...s, amounts: { ...s.amounts, [c.id]: e.target.checked ? "on" : "" } })} /> {c.name}</label>)}
         <button className="btn" type="submit">{s.id ? "Save structure" : "Add structure"}</button>{s.id && <button className="btn" type="button" onClick={() => setS(blankS)}>Cancel</button>}
+      </form>
+      <h4>Placement rules</h4>
+      <p className="muted">A rule puts people with a designation and/or department into a grade. The most specific rule wins, then the higher priority; two equal matches are never guessed between. Choosing a different grade for someone needs a reason that the pay-change approver sees.</p>
+      <table className="crm-table" aria-label="Placement rules"><thead><tr><th>Rule</th><th>Grade</th><th>Priority</th><th>From</th><th /></tr></thead>
+        <tbody>{rules.map((x) => <tr key={x.id}><td>{x.name}{!x.active && <span className="muted"> (off)</span>}</td><td>{grades.find((y) => y.id === x.gradeId)?.name || x.gradeId}</td><td>{x.priority}</td><td>{x.effectiveFrom}</td>
+          <td><button className="btn" type="button" aria-label={`Delete rule ${x.name}`} onClick={() => remove(deletePlacementRule, x.id)}>Delete</button></td></tr>)}</tbody></table>
+      <form className="acc-form-grid" aria-label="New placement rule" onSubmit={addRule}>
+        <label>Rule name<input required maxLength={80} value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></label>
+        <label>Designation id<input value={r.designationId} onChange={(e) => setR({ ...r, designationId: e.target.value })} /></label>
+        <label>Department id<input value={r.departmentId} onChange={(e) => setR({ ...r, departmentId: e.target.value })} /></label>
+        <label>Rule grade<select required value={r.gradeId} onChange={(e) => setR({ ...r, gradeId: e.target.value })}><option value="">Choose</option>{grades.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <label>Priority<input inputMode="numeric" value={r.priority} onChange={(e) => setR({ ...r, priority: e.target.value })} /></label>
+        <label>First month<input type="month" value={r.effectiveFrom} onChange={(e) => setR({ ...r, effectiveFrom: e.target.value })} /></label>
+        <button className="btn" type="submit">Add rule</button>
       </form>
     </section>
   );

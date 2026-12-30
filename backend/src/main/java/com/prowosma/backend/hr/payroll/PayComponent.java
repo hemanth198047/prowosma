@@ -27,5 +27,7 @@ public class PayComponent {
     private String wageClass;
     private boolean taxable = true;
     private boolean active = true;
+    /** When not empty, only people in one of these grades may be given this component, unless an exception reason is recorded on the pay version. */
+    private java.util.List<String> eligibleGradeIds = new java.util.ArrayList<>();
     private int sortOrder;
 }

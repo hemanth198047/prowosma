@@ -303,6 +303,11 @@ public class HrPayroll {
             else if (!"EARNING".equals(p.getKind())) throw HrException.invalid("INVALID_WAGE_CLASS", "Only an earning has a wage class.");
             else p.setWageClass(wc);
         }
+        if (b.containsKey("eligibleGradeIds")) {
+            List<String> ids = new ArrayList<>();
+            if (b.get("eligibleGradeIds") instanceof List<?> l) for (Object o : l) { String gid = text(o); if (gid != null && !ids.contains(gid)) { if (!mongo.exists(Query.query(org(c.org()).and("_id").is(gid)), PayGrade.class)) throw HrException.invalid("GRADE_NOT_FOUND", "A grade in the eligibility list doesn't exist."); ids.add(gid); } }
+            p.setEligibleGradeIds(ids);
+        }
         if (b.containsKey("taxable")) p.setTaxable(Boolean.parseBoolean(String.valueOf(b.get("taxable"))));
         if (b.containsKey("active")) p.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
         if (b.containsKey("sortOrder")) { try { p.setSortOrder(Integer.parseInt(String.valueOf(b.get("sortOrder")).trim())); } catch (NumberFormatException e) { throw HrException.invalid("INVALID_ORDER", "The order must be a whole number."); } }
@@ -322,7 +327,7 @@ public class HrPayroll {
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
         List<Map<String, Object>> items = new ArrayList<>();
         for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
-        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException()); m.put("gradeRemoved", a.isGradeRemoved());
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("placementRuleId", a.getPlacementRuleId()); m.put("placementException", a.getPlacementException()); m.put("eligibilityException", a.getEligibilityException()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException()); m.put("gradeRemoved", a.isGradeRemoved());
         return m;
     }
 
@@ -362,6 +367,21 @@ public class HrPayroll {
         a.setStructureId(ref);
         boolean remove = "NONE".equalsIgnoreCase(gradeId);
         PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
+        // placement rules: the rule that matches the person's designation and department chooses the grade when none is chosen and they aren't in one; choosing a different one needs a reason
+        HrEmployee emp = employee(c, employeeId);
+        com.prowosma.backend.hr.payroll.PayPlacementRule rule = PayPlacement.match(mongo, c.org(), emp.getDesignationId(), emp.getDepartmentId(), from);
+        if (rule != null && "AMBIGUOUS".equals(rule.getId())) {
+            if (gradeId == null && (inForce == null || inForce.getGradeId() == null)) throw HrException.conflict("PLACEMENT_AMBIGUOUS", "Two placement rules match this person equally well. Choose the grade yourself with a reason, or change a rule's priority.");
+            rule = null;
+        }
+        if (rule != null && !remove) {
+            if (gradeId == null && (inForce == null || inForce.getGradeId() == null)) { gradeId = rule.getGradeId(); a.setPlacementRuleId(rule.getId()); }
+            else if (gradeId != null && !gradeId.equals(rule.getGradeId()) && !(inForce != null && gradeId.equals(inForce.getGradeId()))) {
+                String why = text(b.get("placementException"));
+                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("PLACEMENT_EXCEPTION", "The placement rules put this person in a different grade. Give a reason of 3 to 300 characters to place them elsewhere; the pay-change approver sees it.");
+                a.setPlacementException(why);
+            }
+        }
         if (gradeId == null && inForce != null) gradeId = inForce.getGradeId();   // nothing chosen: the grade the person is in keeps applying, so a blank field can't pay someone outside it
         boolean carried = !remove && gradeId != null && inForce != null && gradeId.equals(inForce.getGradeId());   // a grade they are already in that was switched off later doesn't stop their pay changing
         if (remove) {
@@ -373,9 +393,10 @@ public class HrPayroll {
             if (g == null) throw HrException.invalid("GRADE_NOT_FOUND", "That salary grade doesn't exist.");
             if (!g.isActive() && !carried) throw HrException.invalid("GRADE_INACTIVE", "Grade \"" + g.getName() + "\" is switched off.");
             a.setGradeId(gradeId);
-            if (a.getMonthlyBasic().compareTo(g.getMinBasic()) < 0 || a.getMonthlyBasic().compareTo(g.getMaxBasic()) > 0) {
+            PayGrade.Band band = g.bandOn(from);
+            if (a.getMonthlyBasic().compareTo(band.getMin()) < 0 || a.getMonthlyBasic().compareTo(band.getMax()) > 0) {
                 String why = text(b.get("gradeException"));
-                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("OUTSIDE_GRADE", "The basic " + a.getMonthlyBasic().toPlainString() + " is outside grade \"" + g.getName() + "\" (" + g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString() + "). Choose another grade, take the person out of their grade, or give the reason in 3 to 300 characters.");
+                if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("OUTSIDE_GRADE", "The basic " + a.getMonthlyBasic().toPlainString() + " is outside grade \"" + g.getName() + "\" (" + band.getMin().toPlainString() + " to " + band.getMax().toPlainString() + "). Choose another grade, take the person out of their grade, or give the reason in 3 to 300 characters.");
                 a.setGradeException(why);
             }
         }
@@ -388,6 +409,11 @@ public class HrPayroll {
                 PayComponent p = mongo.findOne(Query.query(org(c.org()).and("_id").is(cid)), PayComponent.class);
                 if (p == null) throw HrException.invalid("COMPONENT_NOT_FOUND", "A component doesn't exist.");
                 if (!p.isActive()) throw HrException.invalid("COMPONENT_INACTIVE", "\"" + p.getName() + "\" is switched off.");
+                if (p.getEligibleGradeIds() != null && !p.getEligibleGradeIds().isEmpty() && (a.getGradeId() == null || !p.getEligibleGradeIds().contains(a.getGradeId()))) {
+                    String why = text(b.get("eligibilityException"));
+                    if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("NOT_ELIGIBLE", "\"" + p.getName() + "\" is only for certain grades and this person's isn't one of them. Remove it, change the grade, or give an exception reason of 3 to 300 characters.");
+                    a.setEligibilityException(why);
+                }
                 PayAssignment.Item it = new PayAssignment.Item(); it.setComponentId(cid);
                 if (p.getCalc().equals("FIXED")) it.setAmount(money(m.get("amount"), "The amount for " + p.getName(), cur, true));
                 a.getItems().add(it);

@@ -34,6 +34,11 @@ public class PayAssignment {
     private String gradeException;
     /** True when the person was taken out of their grade; gradeException then holds the reason. */
     private boolean gradeRemoved;
+    /** The placement rule that chose the grade, and the reason when a person was placed differently from the rule that matched. */
+    private String placementRuleId;
+    private String placementException;
+    /** The reason when a component was given to someone whose grade isn't eligible for it. */
+    private String eligibilityException;
     private Instant createdAt;
 
     @Data

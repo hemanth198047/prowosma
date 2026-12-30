@@ -463,3 +463,10 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Outstanding: KI-130/131/132; rows closed: 0 (all still carry limitations).
 - Next task: work through the rest of the decisions workbook in batches (order: PAY-001, PRC-001/INV-001/MFG-010, PLN-010/ACC-012, FRM-010, TIM-010, REC-001, PRF-010, DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010); statutory rows stay blocked on official documents.
 - Waiting on user (unchanged): official statutory documents/formats, accountant answers (KI-116/117, KI-119), hardware for scanner tests, mailbox for e-mail-to-ticket, Git/CI access, Hostinger/client logs, deployment approvals (invoice hotfix, Cloudflare window, reboot).
+
+## Checkpoint — PAY-001, 2026-12-30
+- Current module: Payroll (HR). Last completed feature ID: PAY-001 (still with limitations; rows closed 0). Next: PAY-009 commission plans, PAY-010 overtime, PAY-012 benefit proration, then INV-001, PRC-001, MFG-010 …
+- Built: PayGrade.bands (dated, never past), PayComponent.eligibleGradeIds + eligibilityException, PayPlacementRule (+PayPlacement matcher, auto-grade when none chosen, placementException), delete-or-archive for grades/structures/rules, endpoints under /api/hr/payroll (grades/structures DELETE, placement-rules CRUD, placement-suggestion). Frontend: PayGradesSection (band start date, delete, rules).
+- DB changes: pay_placement_rules (new); new fields on pay_grades, pay_components, pay_assignments.
+- Tests: HrPayrollApiTest 62/62, HrPromotionProposalApiTest 16/16, PayGrades.test.jsx 8/8, vite build OK (in-memory Mongo/jsdom only).
+- Outstanding: placement-rule picker for ids; no separate HR queue for exceptions (uses pay-change approval).
