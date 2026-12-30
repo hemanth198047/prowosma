@@ -453,3 +453,13 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - PERF-010: background-job review by reading (KI-128) and infrastructure-dependent items recorded (KI-129). No code change for them.
 - Tests (in-memory Mongo): FlowLinksApiTest 13/13; frontend 213 files / 2,222 tests; vite build OK.
 - Still open: remaining hand-ticked steps; PERF-010 caching/indexing/partitioning/tracing/load test (need infrastructure or real data); attendance export in memory.
+
+## Checkpoint — CRM-015 / CRM-017 / CRM-026, 2026-12-30
+- Current phase: coding batches (decisions workbook received 2026-12-30; verbatim in USER_DECISIONS_2026-12-30.md).
+- Built: central approval engine (approvals package, /api/approvals, pages /approvals and /approval/:token), CRM bridge (CrmApprovalBridge + guard in CrmApprovals), departure/role-change reroute hooks (TeamMemberService, ScimController, HrService.terminate), AI Action Policy + proposal/approval/execution/rollback (aiaction package, /api/crm/ai-actions, page /ai-actions), CRM-015 claim + step identity fix.
+- Files: backend approvals/*, aiaction/*, crm/app/CrmApprovalBridge, CrmApprovals, CrmAutomation, CrmContext.forSubject, CrmSuccessPlans, AccessGatePolicy, RoleGuardFilter, SecurityConfig, TeamMemberService, ScimController, HrService; frontend api/approvals.js, pages MyApprovalsPage / ApprovalHubLinkPage / AiActionsPage, App.jsx, navConfig.js.
+- DB changes: new collections ap_cases, ap_delegations, ap_alternates, ai_actions, ai_action_policy, crm_survey_plan_claims; new fields on crm_approval_requests (requestedBy, expiresAt, recordVersion, step.escalatedTo/addedBecause). No migration needed (all optional).
+- Tests: see TEST_STATUS (in-memory Mongo only).
+- Outstanding: KI-130/131/132; rows closed: 0 (all still carry limitations).
+- Next task: work through the rest of the decisions workbook in batches (order: PAY-001, PRC-001/INV-001/MFG-010, PLN-010/ACC-012, FRM-010, TIM-010, REC-001, PRF-010, DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010); statutory rows stay blocked on official documents.
+- Waiting on user (unchanged): official statutory documents/formats, accountant answers (KI-116/117, KI-119), hardware for scanner tests, mailbox for e-mail-to-ticket, Git/CI access, Hostinger/client logs, deployment approvals (invoice hotfix, Cloudflare window, reboot).

@@ -115,6 +115,9 @@ import NoticeBanner from "./components/NoticeBanner";
 const PlatformPage = lazyWithRetry(() => import("./pages/PlatformPage"));
 const BusinessOverviewPage = lazyWithRetry(() => import("./pages/BusinessOverviewPage"));
 const AiGovernancePage = lazyWithRetry(() => import("./pages/AiGovernancePage"));
+const MyApprovalsPage = lazyWithRetry(() => import("./pages/MyApprovalsPage"));
+const AiActionsPage = lazyWithRetry(() => import("./pages/AiActionsPage"));
+const ApprovalHubLinkPage = lazyWithRetry(() => import("./pages/ApprovalHubLinkPage"));
 const AutomationHubPage = lazyWithRetry(() => import("./pages/AutomationHubPage"));
 const SchedulePage = lazyWithRetry(() => import("./pages/SchedulePage"));
 const BookingPage = lazyWithRetry(() => import("./pages/BookingPage").then((m) => ({ default: m.BookingPage })));
@@ -414,7 +417,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/approval/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -513,6 +516,8 @@ function AppShell() {
       "/assets": "Assets and IT",
       "/expense": "Expenses",
       "/ai-governance": "AI governance",
+      "/approvals": "My approvals",
+      "/ai-actions": "AI actions",
       "/automation-hub":    "Automation hub",
       "/schedule":          "Time and scheduling",
       "/chat-tools":        "Chat tools",
@@ -578,6 +583,7 @@ function AppShell() {
         <Route path="/contract-sign/:token" element={<Suspense fallback={null}><ContractSignPage /></Suspense>} />
         <Route path="/csat/:token" element={<Suspense fallback={null}><CsatPage /></Suspense>} />
         <Route path="/approve/:token" element={<Suspense fallback={null}><ApprovalLinkPage /></Suspense>} />
+        <Route path="/approval/:token" element={<Suspense fallback={null}><ApprovalHubLinkPage /></Suspense>} />
         <Route path="/careers/:key" element={<Suspense fallback={null}><CareersPage /></Suspense>} />
         <Route path="/support/:key" element={<Suspense fallback={null}><WebTicketPage /></Suspense>} />
         <Route path="/shared-file/:token" element={<Suspense fallback={null}><SharedFilePage /></Suspense>} />
@@ -706,6 +712,8 @@ function AppShell() {
                   <Route path="/platform" element={<ProtectedRoute><PlatformPage /></ProtectedRoute>} />
                   <Route path="/business-overview" element={<ProtectedRoute><BusinessOverviewPage /></ProtectedRoute>} />
                   <Route path="/ai-governance" element={<ProtectedRoute><AiGovernancePage /></ProtectedRoute>} />
+                  <Route path="/approvals" element={<ProtectedRoute><MyApprovalsPage /></ProtectedRoute>} />
+                  <Route path="/ai-actions" element={<ProtectedRoute><AiActionsPage /></ProtectedRoute>} />
                   <Route path="/automation-hub" element={<ProtectedRoute><AutomationHubPage /></ProtectedRoute>} />
                   <Route path="/schedule" element={<ProtectedRoute><SchedulePage /></ProtectedRoute>} />
                   <Route path="/chat-tools" element={<ProtectedRoute><ChatToolsPage /></ProtectedRoute>} />

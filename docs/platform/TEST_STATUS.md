@@ -274,3 +274,7 @@ FlowLinksApiTest 10/10, CrmMarketingExportTest 1/1, backend crm.* and attendance
 
 ## Batch 9 — 2026-12-29
 FlowLinksApiTest 13/13; frontend 213 files / 2,222 tests; vite build OK. In-memory Mongo only. KI-128 is a reading of the code, not a test.
+
+## 2026-12-30 CRM-015/017/026 (in-memory Mongo only; no real MongoDB, browser or load run)
+Backend: ApprovalHubTest 25/25, CrmApprovalBridgeTest 6/6, AiActionServiceTest 23/23, CrmSuccessPlansTest 22/22; all crm.* + approvals.* + aiaction.* 329 tests, 0 failed. Frontend: MyApprovals.test.jsx (7) + smoke 748 passed; full run and vite build see RESUME.
+Frontend full run 2026-12-30: 214 files, 2,253 tests; 2 failed first time (RecordMeetingPanel = known flaky KI-099, passes alone; navConfig test needed the two new routes, fixed) both pass on re-run; `vite build` OK. In-memory Mongo only; no browser.

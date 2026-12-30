@@ -37,6 +37,8 @@ export const NAV_TOP = [
   { to: "/schedule", label: "Time and scheduling", icon: CalendarClock },
   { to: "/chat-tools", label: "Chat tools", icon: MessagesSquare },
   { to: "/files", label: "Files", icon: FolderOpen },
+  { to: "/approvals", label: "My approvals", icon: SquareCheckBig },
+  { to: "/ai-actions", label: "AI actions", icon: Bot },
   { to: "/ai-governance", label: "AI governance", icon: AiGovIcon },
   { to: "/inventory", label: "Inventory", icon: Boxes },
   { to: "/procurement", label: "Procurement", icon: ShoppingCart },

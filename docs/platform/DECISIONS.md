@@ -148,3 +148,9 @@ Rates and ceilings stay data, never code. Rules gained an end month so a superse
 - Not built (PRC-001): requisitions with budget check, bidding/RFQ, supplier portal, stock journal on goods receipt. Not built (INV-001): batches, serials, expiry, FIFO, landed costs, picking/packing/dispatch, per-movement posting.
 ## 2026-12-28 Client resilience
 Fix kept on branch `fix/client-resilience` and merged into setup/project-memory. NOT pushed to `main` (auto-deploys to the client within 2 minutes) until the user says yes. Invoice workspace-check hotfix to main still awaits the user's yes.
+
+## 2026-12-30 CRM-015 / CRM-017 / CRM-026 and the full decisions workbook
+- The user's decisions for every pending row are saved verbatim in docs/platform/USER_DECISIONS_2026-12-30.md. Where an answer says "obtain official text / accountant approval / real hardware / separate approval", the feature stays blocked or disabled until supplied; nothing statutory is guessed.
+- CRM-017: one central approval engine (approvals package) for every module; approvers need no module access; self-approval blocked by default; any role change reroutes pending approvals (literal reading of the decision).
+- CRM-026: AI actions use that same engine (module AI_ACTION). Levels 1–4 as decided; prohibited and unknown types blocked; approvals bound to exact action + record versions; AI never decides or edits policy. Level 2 (confirm your own request, or the record owner) is the only level where the requester may approve.
+- CRM-015: success plan from a poor survey answer is started under an atomic claim; later answers are noted on the existing plan.
