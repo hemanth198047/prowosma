@@ -15,7 +15,7 @@ export default function SourcingPanel({ me: meIn, items: itemsIn, suppliers: sup
   const [rfqs, setRfqs] = useState([]);
   const [form, setForm] = useState({ title: "", currency: "INR", neededBy: "", itemId: "", quantity: "", estimatedPrice: "" });
   const [cmp, setCmp] = useState(null);
-  const [quote, setQuote] = useState({ rfqId: "", supplierId: "", currency: "INR", validUntil: "", unitPrice: "" });
+  const [quote, setQuote] = useState({ rfqId: "", supplierId: "", currency: "INR", validUntil: "", unitPrice: "", prices: {} });
   const [award, setAward] = useState({ warehouseId: "", reason: "" });
   const load = useCallback(async () => {
     try { const r = await getRequisitions(); setReqs(Array.isArray(r) ? r : []); } catch { setReqs([]); }
@@ -59,14 +59,14 @@ export default function SourcingPanel({ me: meIn, items: itemsIn, suppliers: sup
         {cmp.status === "OPEN" && <>
           <label>Deliver to<select value={award.warehouseId} onChange={(e) => setAward({ ...award, warehouseId: e.target.value })}><option value="">Choose…</option>{warehouses.filter((w) => w.active).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
           <label>Why not the lowest (if it isn't)<input maxLength={300} value={award.reason} onChange={(e) => setAward({ ...award, reason: e.target.value })} /></label>
-          <form className="acc-form-grid" aria-label="Record a quote" onSubmit={async (e) => { e.preventDefault(); const rfq = rfqs.find((x) => x.id === quote.rfqId); const first = rfq?.lines?.[0]; if (!first) return; if (await run(() => recordRfqQuote(quote.rfqId, { supplierId: quote.supplierId, currency: quote.currency, validUntil: quote.validUntil, lines: rfq.lines.map((l) => ({ itemId: l.itemId, unitPrice: quote.unitPrice })) }), "Quote recorded.")) setCmp(await getRfqComparison(quote.rfqId)); }}>
+          <form className="acc-form-grid" aria-label="Record a quote" onSubmit={async (e) => { e.preventDefault(); const rfq = rfqs.find((x) => x.id === quote.rfqId); const first = rfq?.lines?.[0]; if (!first) return; if (await run(() => recordRfqQuote(quote.rfqId, { supplierId: quote.supplierId, currency: quote.currency, validUntil: quote.validUntil, lines: rfq.lines.map((l) => ({ itemId: l.itemId, unitPrice: quote.prices[l.itemId] || quote.unitPrice })) }), "Quote recorded.")) setCmp(await getRfqComparison(quote.rfqId)); }}>
             <label>Supplier<select required value={quote.supplierId} onChange={(e) => setQuote({ ...quote, supplierId: e.target.value })}><option value="">Choose…</option>{(rfqs.find((x) => x.id === quote.rfqId)?.supplierIds || []).map((id) => <option key={id} value={id}>{supName(id)}</option>)}</select></label>
             <label>Currency<input required maxLength={3} value={quote.currency} onChange={(e) => setQuote({ ...quote, currency: e.target.value })} /></label>
             <label>Valid until<input type="date" required value={quote.validUntil} onChange={(e) => setQuote({ ...quote, validUntil: e.target.value })} /></label>
-            <label>Unit price (same for every line)<input required inputMode="decimal" value={quote.unitPrice} onChange={(e) => setQuote({ ...quote, unitPrice: e.target.value })} /></label>
+            {(rfqs.find((x) => x.id === quote.rfqId)?.lines || []).map((l) => <label key={l.itemId}>Unit price: {l.name || l.itemId}<input required inputMode="decimal" value={quote.prices[l.itemId] || ""} onChange={(e) => setQuote({ ...quote, prices: { ...quote.prices, [l.itemId]: e.target.value } })} /></label>)}
             <button className="btn" type="submit">Record quote</button>
           </form>
-          <p className="muted">The form records one price for every line. For different prices per line, use the API.</p>
+          <p className="muted">Each line has its own price.</p>
         </>}
       </div>}
     </section>

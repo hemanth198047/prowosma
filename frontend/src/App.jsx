@@ -120,6 +120,7 @@ const AiActionsPage = lazyWithRetry(() => import("./pages/AiActionsPage"));
 const ApprovalHubLinkPage = lazyWithRetry(() => import("./pages/ApprovalHubLinkPage"));
 const AutomationHubPage = lazyWithRetry(() => import("./pages/AutomationHubPage"));
 const SchedulePage = lazyWithRetry(() => import("./pages/SchedulePage"));
+const SupplierPortalPage = lazyWithRetry(() => import("./pages/SupplierPortalPage"));
 const BookingPage = lazyWithRetry(() => import("./pages/BookingPage").then((m) => ({ default: m.BookingPage })));
 const CancelBookingPage = lazyWithRetry(() => import("./pages/BookingPage").then((m) => ({ default: m.CancelBookingPage })));
 const ChatToolsPage = lazyWithRetry(() => import("./pages/ChatToolsPage"));
@@ -417,7 +418,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/approval/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/supplier-portal") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/approval/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -577,6 +578,7 @@ function AppShell() {
         <Route path="/shop/:slug" element={<Suspense fallback={null}><ShopPage /></Suspense>} />
         <Route path="/sign/:token" element={<Suspense fallback={null}><CrmSign /></Suspense>} />
         <Route path="/book/:publicId" element={<Suspense fallback={null}><BookingPage /></Suspense>} />
+        <Route path="/supplier-portal" element={<Suspense fallback={null}><SupplierPortalPage /></Suspense>} />
         <Route path="/booking/cancel/:token" element={<Suspense fallback={null}><CancelBookingPage /></Suspense>} />
         <Route path="/lead-form/:key" element={<Suspense fallback={null}><LeadFormPage /></Suspense>} />
         <Route path="/unsubscribe/:token" element={<Suspense fallback={null}><UnsubscribePage /></Suspense>} />

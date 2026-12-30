@@ -611,3 +611,17 @@ export const invPickAction = (id, action, body) => client.post(`/inventory/picks
 export const getReceiptJournals = () => client.get("/inventory/posting/receipt-journals").then(unwrap);
 export const setReceiptJournal = (enabled) => client.put("/inventory/posting/receipt-journal", { enabled }).then(unwrap);
 export const retryReceiptJournal = (group) => client.post(`/inventory/posting/receipt-journals/${encodeURIComponent(group)}/retry`).then(unwrap);
+
+// Procurement budgets and the supplier portal (buyer side)
+export const getPrcBudgets = () => client.get("/procurement/budgets").then(unwrap);
+export const addPrcBudget = (body) => client.post("/procurement/budgets", body).then(unwrap);
+export const voidPrcBudget = (id) => client.post(`/procurement/budgets/${encodeURIComponent(id)}/void`, {}).then(unwrap);
+export const getPrcBudgetLedger = (params) => client.get("/procurement/budgets/ledger", { params }).then(unwrap);
+export const getPrcBudgetSettings = () => client.get("/procurement/budgets/settings").then(unwrap);
+export const savePrcBudgetSettings = (body) => client.put("/procurement/budgets/settings", body).then(unwrap);
+export const closeOrderShort = (id, reason) => client.post(`/procurement/orders/${encodeURIComponent(id)}/close-short`, { reason }).then(unwrap);
+export const invitePortalUser = (supplierId, email) => client.post(`/procurement/suppliers/${encodeURIComponent(supplierId)}/portal/invite`, { email }).then(unwrap);
+export const getPortalUsers = (supplierId) => client.get(`/procurement/suppliers/${encodeURIComponent(supplierId)}/portal/users`).then(unwrap);
+export const disablePortalUser = (supplierId, userId) => client.post(`/procurement/suppliers/${encodeURIComponent(supplierId)}/portal/users/${encodeURIComponent(userId)}/disable`, {}).then(unwrap);
+export const getPortalSettings = () => client.get("/procurement/portal-settings").then(unwrap);
+export const savePortalSettings = (body) => client.put("/procurement/portal-settings", body).then(unwrap);

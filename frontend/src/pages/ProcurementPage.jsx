@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { createPurchaseOrder, getInvItems, getInvWarehouses, getPurchaseOrders, getSupplierPerformance, getSuppliers, poAction, prcMe, saveSupplier } from "../api/ops";
+import { closeOrderShort, createPurchaseOrder, getInvItems, getInvWarehouses, getPurchaseOrders, getSupplierPerformance, getSuppliers, poAction, prcMe, saveSupplier } from "../api/ops";
 import PageHeader from "../components/PageHeader";
 import OrderBilling from "./OrderBilling";
 import SourcingPanel from "./SourcingPanel";
+import { BudgetPanel, PortalPanel } from "../components/ProcurementBudgets";
 import { useToast } from "../components/ToastContext";
 import "../styles/pages/crm.css";
 import "../styles/pages/accounting.css";
@@ -14,7 +15,7 @@ export default function ProcurementPage() {
   const { show } = useToast();
   const [state, setState] = useState({ loading: true });
   const [sup, setSup] = useState({ code: "", name: "", email: "", paymentTerms: "" });
-  const [po, setPo] = useState({ supplierId: "", warehouseId: "", currency: "INR", expectedDate: "", itemId: "", quantity: "", unitPrice: "" });
+  const [po, setPo] = useState({ supplierId: "", warehouseId: "", currency: "INR", expectedDate: "", department: "", costCentre: "", project: "", itemId: "", quantity: "", unitPrice: "" });
   const [lines, setLines] = useState([]);
   const [recv, setRecv] = useState({});
   const load = useCallback(async () => {
@@ -46,12 +47,15 @@ export default function ProcurementPage() {
         <form className="crm-panel acc-form-grid" aria-label="New purchase order" onSubmit={async (e) => {
           e.preventDefault();
           if (!lines.length) { show("Add at least one line.", "error"); return; }
-          if (await run(() => createPurchaseOrder({ supplierId: po.supplierId, warehouseId: po.warehouseId, currency: po.currency, expectedDate: po.expectedDate, lines }), "Order created as a draft.")) setLines([]);
+          if (await run(() => createPurchaseOrder({ supplierId: po.supplierId, warehouseId: po.warehouseId, currency: po.currency, expectedDate: po.expectedDate, department: po.department, costCentre: po.costCentre, project: po.project, lines }), "Order created as a draft.")) setLines([]);
         }}>
           <label>Supplier<select required value={po.supplierId} onChange={(e) => setPo({ ...po, supplierId: e.target.value })}><option value="">Choose…</option>{suppliers.filter((s) => s.status === "APPROVED").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <label>Deliver to<select required value={po.warehouseId} onChange={(e) => setPo({ ...po, warehouseId: e.target.value })}><option value="">Choose…</option>{warehouses.filter((w) => w.active).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
           <label>Currency<input required maxLength={3} value={po.currency} onChange={(e) => setPo({ ...po, currency: e.target.value })} /></label>
           <label>Expected by<input type="date" value={po.expectedDate} onChange={(e) => setPo({ ...po, expectedDate: e.target.value })} /></label>
+          <label>Department<input maxLength={100} value={po.department} onChange={(e) => setPo({ ...po, department: e.target.value })} /></label>
+          <label>Cost centre<input maxLength={100} value={po.costCentre} onChange={(e) => setPo({ ...po, costCentre: e.target.value })} /></label>
+          <label>Project<input maxLength={100} value={po.project} onChange={(e) => setPo({ ...po, project: e.target.value })} /></label>
           <label>Item<select value={po.itemId} onChange={(e) => setPo({ ...po, itemId: e.target.value })}><option value="">Choose…</option>{items.filter((i) => i.kind === "GOODS").map((i) => <option key={i.id} value={i.id}>{i.sku} {i.name}</option>)}</select></label>
           <label>Quantity<input inputMode="decimal" value={po.quantity} onChange={(e) => setPo({ ...po, quantity: e.target.value })} /></label>
           <label>Unit price<input inputMode="decimal" value={po.unitPrice} onChange={(e) => setPo({ ...po, unitPrice: e.target.value })} /></label>
@@ -77,10 +81,11 @@ export default function ProcurementPage() {
             {me.manager && <div>
               {o.status === "DRAFT" && <button className="btn" type="button" onClick={() => run(() => poAction(o.id, "submit"), "Sent for approval.")}>Submit for approval</button>}
               {o.status === "PENDING_APPROVAL" && <>
-                <button className="btn" type="button" onClick={() => run(() => poAction(o.id, "approve"), "Approved.")}>Approve</button>{" "}
+                <button className="btn" type="button" onClick={async () => { try { await poAction(o.id, "approve"); show("Approved.", "success"); load(); } catch (x) { if (x?.response?.data?.code === "OVER_BUDGET") { const overBudgetReason = window.prompt(`${errText(x, "Over budget.")}\n\nA finance approver can approve it anyway. Why?`); if (overBudgetReason) run(() => poAction(o.id, "approve", { overBudgetReason }), "Approved over budget."); } else show(errText(x, "That didn't work."), "error"); } }}>Approve</button>{" "}
                 <button className="btn" type="button" onClick={() => { const note = window.prompt("Why is it rejected?"); if (note) run(() => poAction(o.id, "reject", { note }), "Rejected."); }}>Reject</button>
               </>}
               {["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(o.status) && <> <button className="btn" type="button" onClick={() => run(() => poAction(o.id, "cancel"), "Cancelled.")}>Cancel</button></>}
+              {o.status === "PARTIALLY_RECEIVED" && <> <button className="btn btn-secondary" type="button" onClick={() => { const reason = window.prompt("Why will the rest never arrive?"); if (reason) run(() => closeOrderShort(o.id, reason), "Closed short. The unused budget is released."); }}>Close short</button></>}
               {["APPROVED", "PARTIALLY_RECEIVED"].includes(o.status) && <form aria-label={`Receive ${o.number}`} onSubmit={async (e) => {
                 e.preventDefault();
                 const got = o.lines.map((l) => ({ itemId: l.itemId, quantity: recv[`${o.id}${l.itemId}`] })).filter((l) => l.quantity);
@@ -99,6 +104,8 @@ export default function ProcurementPage() {
         <table className="crm-table"><thead><tr><th>Supplier</th><th className="acc-num">Orders</th><th className="acc-num">Received in full</th><th className="acc-num">On time</th></tr></thead>
           <tbody>{perf.map((p) => <tr key={p.supplierId}><td>{p.supplier}</td><td className="acc-num">{p.orders}</td><td className="acc-num">{p.receivedInFull}</td><td className="acc-num">{p.onTime} of {p.receiptsWithDate}</td></tr>)}</tbody></table>
       </section>
+      {me.manager && <BudgetPanel />}
+      {me.manager && <PortalPanel suppliers={suppliers} />}
       <SourcingPanel me={me} items={items} suppliers={suppliers} warehouses={warehouses} />
     </div>
   );
