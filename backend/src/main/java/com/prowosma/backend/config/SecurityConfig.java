@@ -91,6 +91,8 @@ public class SecurityConfig {
         "/api/public/forms/**",
         "/api/public/domain-lookup",
         "/api/public/shop/**",
+        // Supplier portal: authenticated by its own session token (X-Supplier-Token), never by a staff login. See PrcPortal.
+        "/api/public/supplier-portal/**",
         "/api/public/booking/**",
         // Same shape as /api/auth/**: /providers and /metadata/{id} are
         // pre-login informational endpoints (which SSO buttons to show,

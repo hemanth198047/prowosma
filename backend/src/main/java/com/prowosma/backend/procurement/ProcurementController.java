@@ -18,8 +18,9 @@ public class ProcurementController {
     private final PrcBilling billing;
     private final PrcSourcing sourcing;
     private final PrcBudgets budgets;
+    private final PrcPortal portal;
 
-    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing, PrcSourcing sourcing, PrcBudgets budgets) { this.budgets = budgets; this.context = context; this.prc = prc; this.billing = billing; this.sourcing = sourcing; }
+    public ProcurementController(OpsContext context, ProcurementService prc, PrcBilling billing, PrcSourcing sourcing, PrcBudgets budgets, PrcPortal portal) { this.portal = portal; this.budgets = budgets; this.context = context; this.prc = prc; this.billing = billing; this.sourcing = sourcing; }
 
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.PROCUREMENT); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -40,6 +41,11 @@ public class ProcurementController {
     @GetMapping("/budgets/ledger") public List<Map<String, Object>> budgetLedger(Authentication a, @RequestParam(required = false) String orderId, @RequestParam(required = false) String lineId) { return budgets.ledger(ctx(a), orderId, lineId); }
     @GetMapping("/budgets/settings") public Map<String, Object> budgetSettings(Authentication a) { return Map.of("consumeOn", budgets.consumeOn(ctx(a))); }
     @PutMapping("/budgets/settings") public Map<String, Object> saveBudgetSettings(Authentication a, @RequestBody Map<String, Object> b) { return budgets.saveSettings(ctx(a), b); }
+    @PostMapping("/suppliers/{id}/portal/invite") public ResponseEntity<Map<String, Object>> portalInvite(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(portal.invite(ctx(a), id, b)); }
+    @GetMapping("/suppliers/{id}/portal/users") public List<Map<String, Object>> portalUsers(Authentication a, @PathVariable String id) { return portal.users(ctx(a), id); }
+    @PostMapping("/suppliers/{id}/portal/users/{uid}/disable") public Map<String, Object> portalDisable(Authentication a, @PathVariable String id, @PathVariable String uid) { return portal.disable(ctx(a), id, uid); }
+    @GetMapping("/portal-settings") public Map<String, Object> portalSettings(Authentication a) { return Map.of("requireMfa", portal.requireMfa(ctx(a).org())); }
+    @PutMapping("/portal-settings") public Map<String, Object> savePortalSettings(Authentication a, @RequestBody Map<String, Object> b) { return portal.saveSettings(ctx(a), b); }
     @PostMapping("/orders/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id) { return prc.cancel(ctx(a), id); }
     @PostMapping("/orders/{id}/receive") public Map<String, Object> receive(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return prc.receive(ctx(a), id, b); }
     @GetMapping("/orders/{id}/receipts") public List<Map<String, Object>> receipts(Authentication a, @PathVariable String id) { return billing.receipts(ctx(a), id); }
