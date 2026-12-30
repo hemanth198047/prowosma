@@ -83,6 +83,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
     @BeforeEach
     void reset() throws Exception {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
+        mongoTemplate.remove(new Query(), "pay_loan_changes");
         ids.clear();
         me = hire("Me", memberEmail, "2020-01-05");
         owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
@@ -430,6 +431,129 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         String other = loan(a2, "ADVANCE", "100.00", 1, M);
         owner(post(BASE + "/payroll/loans/" + other + "/cancel"), null, 200);
         assertThat(raw(call(post(BASE + "/payroll/loans/" + other + "/payout"), ownerToken(), workspaceId, ok))).contains("CANCELLED");
+    }
+
+    // ───── PAY-011: approved loan changes ─────
+    static final String LC = BASE + "/loan-changes";
+    JsonNode asAdmin(MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
+        MvcResult r = call(b, adminToken(), workspaceId, body);
+        assertThat(status(r)).as(raw(r)).isEqualTo(expect);
+        return raw(r).isBlank() ? null : json(r);
+    }
+    JsonNode lc(String json, int expect) throws Exception { return owner(post(LC), json, expect); }
+    JsonNode approveLc(JsonNode ch) throws Exception {
+        asAdmin(post("/api/approvals/" + ch.get("approvalId").asText() + "/decision"), "{\"decision\":\"APPROVE\"}", 200);
+        for (JsonNode x : owner(get(LC), null, 200)) if (x.get("id").asText().equals(ch.get("id").asText())) return x;
+        throw new AssertionError("change not listed");
+    }
+    void applied(JsonNode x) { assertThat(x.get("status").asText()).as(x.toString()).isEqualTo("APPLIED"); }
+    String instStatus(String loanId, String month) throws Exception { for (JsonNode i : loanOf(loanId).get("instalments")) if (i.get("month").asText().equals(month)) return i.get("status").asText(); return null; }
+    String payoutRecorded(String id) throws Exception {
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        String bank = ids.get("1120") != null ? ids.get("1120") : ids.get("1100");
+        owner(post(BASE + "/payroll/loans/" + id + "/payout"), "{\"accountId\":\"" + bank + "\",\"date\":\"2025-03-01\"}", 200);
+        return bank;
+    }
+
+    @Test void movingARepaymentNeedsASecondAdministratorAndShowsTheNewScheduleFirst() throws Exception {
+        String id = loan(a2, "LOAN", "3000.00", 3, M);
+        String req = "{\"kind\":\"RESCHEDULE\",\"loanId\":\"" + id + "\",\"reason\":\"Borrower asked for a month off\",\"params\":{\"instalmentId\":\"" + id + ":2025-03\"}}";
+        JsonNode pre = owner(post(LC + "/preview"), req, 200);
+        assertThat(pre.get("plan")).hasSize(3); assertThat(pre.get("plan").get(0).get("month").asText()).isEqualTo("2025-04"); assertThat(pre.get("plan").get(2).get("month").asText()).isEqualTo("2025-06");
+        assertThat(loanOf(id).get("instalments")).as("a preview changes nothing").hasSize(3);
+        assertThat(status(asMember(post(LC), req))).isEqualTo(403);
+        JsonNode ch = lc(req, 201);
+        assertThat(ch.get("status").asText()).isEqualTo("PENDING_APPROVAL");
+        assertThat(instStatus(id, "2025-03")).isEqualTo("PENDING");
+        assertThat(lc(req, 409).path("code").asText()).isEqualTo("ALREADY_REQUESTED");
+        MvcResult own = call(post("/api/approvals/" + ch.get("approvalId").asText() + "/decision"), ownerToken(), workspaceId, "{\"decision\":\"APPROVE\"}");
+        assertThat(status(own)).as("the requester can't approve their own change").isIn(403, 409);
+        JsonNode done = approveLc(ch);
+        assertThat(done.get("status").asText()).isEqualTo("APPLIED");
+        assertThat(instStatus(id, "2025-03")).isEqualTo("DEFERRED"); assertThat(instStatus(id, "2025-06")).isEqualTo("PENDING");
+    }
+
+    @Test void interestOnADeferredMonthNeedsAnAccountantsSignOffAndThenChargesIt() throws Exception {
+        String id = owner(post(BASE + "/payroll/employees/" + a2 + "/loans"), "{\"kind\":\"LOAN\",\"principal\":\"12000.00\",\"instalments\":3,\"firstMonth\":\"" + M + "\",\"annualRatePercent\":\"12\"}", 201).get("id").asText();
+        BigDecimal before = BigDecimal.ZERO; for (JsonNode i : loanOf(id).get("instalments")) before = before.add(i.get("interest").decimalValue());
+        String req = "{\"kind\":\"RESCHEDULE\",\"loanId\":\"" + id + "\",\"reason\":\"Hardship\",\"params\":{\"instalmentId\":\"" + id + ":2025-03\",\"accrueInterest\":\"true\"}}";
+        assertThat(lc(req, 409).path("code").asText()).isEqualTo("ACCOUNTANT_SIGNOFF_MISSING");
+        MvcResult noConfirm = call(post(LC + "/interest-sign-off"), ownerToken(), workspaceId, "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"A Firm\"}");
+        assertThat(status(noConfirm)).isEqualTo(400);
+        owner(post(LC + "/interest-sign-off"), "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"A Firm\",\"confirmReviewed\":true}", 200);
+        JsonNode ch = lc(req, 201);
+        applied(approveLc(ch));
+        BigDecimal after = BigDecimal.ZERO, principal = BigDecimal.ZERO;
+        for (JsonNode i : loanOf(id).get("instalments")) if ("PENDING".equals(i.get("status").asText())) { after = after.add(i.get("interest").decimalValue()); principal = principal.add(i.get("principal").decimalValue()); }
+        assertThat(principal).as("the whole principal is still owed").isEqualByComparingTo("12000.00");
+        assertThat(after).as("the deferred month's interest is not waived and the extra month carries interest").isGreaterThan(before);
+    }
+
+    @Test void aPartRepaymentPostsABalancedEntryAndRebuildsTheScheduleOrClosesTheLoan() throws Exception {
+        String id = loan(a2, "LOAN", "6000.00", 3, M);
+        String req = "{\"kind\":\"PART_PAYMENT\",\"loanId\":\"" + id + "\",\"reason\":\"Bonus paid in\",\"params\":{\"amount\":\"3000.00\",\"date\":\"2025-03-02\",\"accountId\":\"BANKID\",\"effect\":\"REDUCE\"}}";
+        String bank = payoutRecorded(id);
+        req = req.replace("BANKID", bank);
+        assertThat(lc(req.replace("\"effect\":\"REDUCE\"", "\"effect\":\"REDUCE\",\"allocation\":\"INTEREST_FIRST\""), 400).path("code").asText()).isEqualTo("ALLOCATION_UNSUPPORTED");
+        assertThat(lc(req.replace("3000.00", "9000.00"), 409).path("code").asText()).isEqualTo("MORE_THAN_OWED");
+        JsonNode ch = lc(req, 201);
+        assertThat(ch.get("plan")).hasSize(3); assertThat(ch.get("plan").get(0).get("amount").asText()).isEqualTo("1000.00");
+        applied(approveLc(ch));
+        assertThat(loanOf(id).get("outstanding").decimalValue()).isEqualByComparingTo("3000.00");
+        JsonNode e = null;
+        for (JsonNode j : owner(get(ACC + "/journals"), null, 200)) if (j.toString().contains("Part-repayment")) e = j;
+        assertThat(e).as("the money coming in is in the books").isNotNull();
+        // paying off the rest closes the loan
+        String rest = req.replace("3000.00", "3000.00").replace("\"reason\":\"Bonus paid in\"", "\"reason\":\"Cleared\"");
+        applied(approveLc(lc(rest, 201)));
+        assertThat(loanOf(id).get("status").asText()).isEqualTo("CLOSED"); assertThat(loanOf(id).get("outstanding").decimalValue()).isEqualByComparingTo("0");
+    }
+
+    @Test void aPayoutIsUndoneWithALinkedContraEntryAndACorrectedSecondPayoutIsNotSwallowed() throws Exception {
+        String id = loan(a2, "LOAN", "5000.00", 2, M);
+        String bank = payoutRecorded(id);
+        String first = loanOf(id).path("payoutEntryId").asText();
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);   // corrections and reversals post on the day they are approved
+        String req = "{\"kind\":\"REVERSE_PAYOUT\",\"loanId\":\"" + id + "\",\"reason\":\"Wrong amount typed\"}";
+        applied(approveLc(lc(req, 201)));
+        JsonNode l = loanOf(id);
+        assertThat(l.get("payoutRecorded").asBoolean()).isFalse(); assertThat(l.get("payoutVersion").asInt()).isEqualTo(1);
+        JsonNode original = owner(get(ACC + "/journals/" + first), null, 200).get("entry");
+        assertThat(original.get("lines")).as("the original entry is untouched").hasSize(2);
+        owner(post(BASE + "/payroll/loans/" + id + "/payout"), "{\"accountId\":\"" + bank + "\",\"date\":\"2025-03-03\"}", 200);
+        assertThat(loanOf(id).path("payoutEntryId").asText()).as("a corrected payout gets a new entry").isNotEqualTo(first).isNotEmpty();
+    }
+
+    @Test void aPayoutCannotBeReversedOnceARepaymentHasBeenTaken() throws Exception {
+        String id = loan(a1, "LOAN", "2000.00", 2, M);
+        String bank = payoutRecorded(id);
+        approvedRun();
+        assertThat(instStatus(id, M)).isEqualTo("DEDUCTED");
+        String req = "{\"kind\":\"REVERSE_PAYOUT\",\"loanId\":\"" + id + "\",\"reason\":\"Wrong person\"}";
+        JsonNode done = approveLc(lc(req, 201));
+        assertThat(done.get("status").asText()).isEqualTo("APPLYING"); assertThat(done.get("applyError").asText()).contains("Repayments");
+        assertThat(loanOf(id).get("payoutRecorded").asBoolean()).isTrue();
+    }
+
+    @Test void anEarlierSettlementPostedToDeductionsPayableIsCorrectedByAnApprovedEntryNeverByEditing() throws Exception {
+        accounts(); owner(put(BASE + "/payroll/settings"), "{\"loanRecoveryAccountId\":\"" + ids.get("1110") + "\"}", 200);
+        approvedRun(); owner(post(BASE + "/payroll/runs/" + M + "/post"), null, 200);
+        assertThat(owner(get(LC + "/corrections"), null, 200)).as("a run posted after the fix is not a candidate").isEmpty();
+        mongoTemplate.getCollection("pay_runs").updateOne(new org.bson.Document("month", M), new org.bson.Document("$set", new org.bson.Document("postedAt", java.util.Date.from(java.time.Instant.parse("2026-12-01T00:00:00Z")))));
+        org.bson.Document adj = new org.bson.Document("_id", "adj-legacy-1").append("organizationId", workspaceId).append("employeeId", a1).append("month", M).append("kind", "DEDUCTION").append("name", "Loan and advance balance recovered at exit")
+            .append("amount", new org.bson.types.Decimal128(new BigDecimal("700.00"))).append("arrearsKey", "settlement:" + a1).append("voided", false).append("createdAt", new java.util.Date());
+        mongoTemplate.getCollection("pay_adjustments").insertOne(adj);
+        JsonNode cands = owner(get(LC + "/corrections"), null, 200);
+        assertThat(cands).hasSize(1); assertThat(cands.get(0).get("type").asText()).isEqualTo("LOAN");
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);   // corrections and reversals post on the day they are approved
+        String req = "{\"kind\":\"CORRECTION\",\"reason\":\"KI-116 correction\",\"params\":{\"adjustmentId\":\"adj-legacy-1\"}}";
+        JsonNode ch = lc(req, 201);
+        applied(approveLc(ch));
+        JsonNode corrected = null;
+        for (JsonNode j : owner(get(ACC + "/journals"), null, 200)) if (j.toString().contains("Correction")) corrected = j;
+        assertThat(corrected).isNotNull();
+        assertThat(owner(get(LC + "/corrections"), null, 200).get(0).get("corrected").asBoolean()).isTrue();
+        assertThat(lc(req, 409).path("code").asText()).isEqualTo("ALREADY_CORRECTED");
     }
 
     /** A settlement as it was stored before the markers and the loan-recovery flag existed. */

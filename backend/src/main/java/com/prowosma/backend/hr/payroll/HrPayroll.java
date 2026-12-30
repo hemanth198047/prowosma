@@ -968,7 +968,7 @@ public class HrPayroll {
             if ("DEDUCTED".equals(i.getStatus())) { repaid = repaid.add(pp); interestPaid = interestPaid.add(ip); }
             inst.add(Map.of("id", i.getId(), "month", i.getMonth(), "seq", i.getSeq(), "amount", i.getAmount(), "principal", i.getPrincipalPart() != null ? i.getPrincipalPart() : i.getAmount(), "interest", i.getInterestPart() != null ? i.getInterestPart() : BigDecimal.ZERO, "status", i.getStatus()));
         }
-        m.put("outstanding", outstanding); m.put("repaid", repaid); m.put("interestScheduled", interestPending); m.put("interestPaid", interestPaid); m.put("instalments", inst);
+        m.put("payoutRecorded", l.getPayoutEntryId() != null); m.put("payoutVersion", l.getPayoutVersion()); m.put("outstanding", outstanding); m.put("repaid", repaid); m.put("interestScheduled", interestPending); m.put("interestPaid", interestPaid); m.put("instalments", inst);
         return m;
     }
 
@@ -1095,7 +1095,7 @@ public class HrPayroll {
             String base = periods.settings(ac).getBaseCurrency();
             if (!base.equals(currency(c.org()))) throw HrException.conflict("CURRENCY_MISMATCH", "Payroll is in " + currency(c.org()) + " but the books are kept in " + base + ".");
             String label = (l.getKind().equals("ADVANCE") ? "Salary advance paid out" : "Loan paid out") + " " + l.getId().substring(0, 8);
-            e = journals.postSystem(ac, "PAYROLL", d.toString(), label, "loan:" + l.getId().substring(0, 8), "payroll-loan-payout:" + l.getId(),
+            e = journals.postSystem(ac, "PAYROLL", d.toString(), label, "loan:" + l.getId().substring(0, 8), "payroll-loan-payout:" + l.getId() + (l.getPayoutVersion() > 0 ? ":v" + l.getPayoutVersion() : ""),
                     List.of(new JournalRules.LineIn(s.getLoanRecoveryAccountId(), amount, BigDecimal.ZERO, label), new JournalRules.LineIn(accountId, BigDecimal.ZERO, amount, label)));
         } catch (RuntimeException ex) {
             mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId()).and("payoutEntryId").is(null)), new Update().unset("payoutClaimedAt"), PayLoan.class);
@@ -1130,6 +1130,171 @@ public class HrPayroll {
         PayLoan l = rollInstalmentOver(i);
         if (l == null) throw HrException.conflict("NOT_PENDING", "Only an instalment that hasn't been deducted yet can be deferred.");
         return loanView(mongo.findOne(Query.query(Criteria.where("_id").is(l.getId())), PayLoan.class));
+    }
+
+    // ───────────────────────── loan changes: reschedule, part-repayment, payout reversal, settlement corrections (PAY-011) ─────────────────────────
+    public record Planned(String month, BigDecimal amount, BigDecimal principal, BigDecimal interest) {}
+
+    public PayLoan loanOf(String org, String id) {
+        PayLoan l = mongo.findOne(Query.query(org(org).and("_id").is(id)), PayLoan.class);
+        if (l == null) throw HrException.notFound("loan");
+        return l;
+    }
+
+    public boolean ownPayRuleOn(String org) { return settings(org).isRequireOneOffApproval(); }
+
+    /** An accountant confirms the interest basis. Until this is recorded, changes that move interest (accrual on a deferral) are refused; interest-free loans never need it. */
+    public Map<String, Object> signOffLoanInterest(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        String role = b.get("role") == null ? "" : String.valueOf(b.get("role")).trim().toUpperCase(Locale.ROOT), name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+        if (!Set.of("CHARTERED_ACCOUNTANT", "ACCOUNTANT", "FINANCE_HEAD").contains(role)) throw HrException.invalid("INVALID_ROLE", "role is CHARTERED_ACCOUNTANT, ACCOUNTANT or FINANCE_HEAD.");
+        if (name.length() < 2 || name.length() > 120) throw HrException.invalid("INVALID_NAME", "Give the name of the accountant or firm.");
+        if (!Boolean.parseBoolean(String.valueOf(b.get("confirmReviewed")))) throw HrException.invalid("CONFIRM_REQUIRED", "Confirm the accountant reviewed the loan interest basis: reducing balance on a fixed instalment, with the treatment of deferred months and part-repayments described in the loan screen.");
+        PaySettings s = settings(c.org());
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(c.org())), new Update().set("loanInterestSignedOffBy", c.email()).set("loanInterestSignedOffName", name).set("loanInterestSignedOffRole", role).set("loanInterestSignedOffAt", Instant.now()), PaySettings.class);
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("signedOffBy", c.email()); m.put("name", name); m.put("role", role); return m;
+    }
+
+    public boolean loanInterestSignedOff(String org) { return settings(org).getLoanInterestSignedOffBy() != null; }
+
+    private List<PayLoanInstalment> pending(String loanId) { return mongo.find(Query.query(Criteria.where("loanId").is(loanId).and("status").is("PENDING")).with(Sort.by("month")), PayLoanInstalment.class); }
+    private static BigDecimal principalOf(PayLoanInstalment i) { return i.getPrincipalPart() != null ? i.getPrincipalPart() : i.getAmount(); }
+
+    private YearMonth nextFreeMonth(PayLoan l) {
+        YearMonth last = YearMonth.parse(l.getLastMonth());
+        for (PayLoanInstalment i : mongo.find(Query.query(Criteria.where("loanId").is(l.getId())), PayLoanInstalment.class)) { YearMonth m = YearMonth.parse(i.getMonth()); if (m.isAfter(last)) last = m; }
+        YearMonth next = last.plusMonths(1);
+        while (monthClosed(l.getOrganizationId(), l.getEmployeeId(), next)) next = next.plusMonths(1);
+        return next;
+    }
+
+    /** What the pending repayments would be after the change. Pure: writes nothing, so the approver sees exactly what will be applied. */
+    public List<Planned> planLoanChange(String org, PayLoan l, String kind, Map<String, String> p) {
+        if (!"ACTIVE".equals(l.getStatus())) throw HrException.conflict("NOT_ACTIVE", "This " + l.getKind().toLowerCase(Locale.ROOT) + " is " + l.getStatus() + ".");
+        int digits = AccMoney.digits(currency(org));
+        List<PayLoanInstalment> pend = pending(l.getId());
+        if (pend.isEmpty()) throw HrException.conflict("NOTHING_PENDING", "No repayment is waiting.");
+        BigDecimal rate = l.getAnnualRatePercent() == null ? BigDecimal.ZERO : l.getAnnualRatePercent();
+        BigDecimal outstanding = BigDecimal.ZERO; for (PayLoanInstalment i : pend) outstanding = outstanding.add(principalOf(i));
+        List<Planned> out = new ArrayList<>();
+        if ("RESCHEDULE".equals(kind)) {
+            PayLoanInstalment skip = pend.stream().filter(i -> i.getId().equals(p.get("instalmentId"))).findFirst().orElseThrow(() -> HrException.conflict("NOT_PENDING", "Only an instalment that hasn't been deducted yet can be rescheduled."));
+            boolean accrue = Boolean.parseBoolean(p.getOrDefault("accrueInterest", "false"));
+            YearMonth extra = nextFreeMonth(l);
+            if (!accrue || rate.signum() == 0) {
+                for (PayLoanInstalment i : pend) if (!i.getId().equals(skip.getId())) out.add(new Planned(i.getMonth(), i.getAmount(), principalOf(i), i.getInterestPart() == null ? BigDecimal.ZERO.setScale(digits) : i.getInterestPart()));
+                out.add(new Planned(extra.toString(), skip.getAmount(), principalOf(skip), skip.getInterestPart() == null ? BigDecimal.ZERO.setScale(digits) : skip.getInterestPart()));
+            } else {
+                List<String> months = new ArrayList<>(); for (PayLoanInstalment i : pend) if (!i.getId().equals(skip.getId())) months.add(i.getMonth()); months.add(extra.toString());
+                List<BigDecimal[]> plan = loanPlan(outstanding, rate, months.size(), digits);
+                BigDecimal carry = skip.getInterestPart() == null ? BigDecimal.ZERO : skip.getInterestPart();
+                for (int k = 0; k < months.size(); k++) { BigDecimal[] r = plan.get(k); BigDecimal ex = k == 0 ? carry : BigDecimal.ZERO; out.add(new Planned(months.get(k), r[0].add(ex), r[1], r[2].add(ex))); }
+            }
+        } else if ("PART_PAYMENT".equals(kind)) {
+            BigDecimal amount = money(p.get("amount"), "The part-payment", currency(org), false);
+            if (amount.compareTo(outstanding) > 0) throw HrException.conflict("MORE_THAN_OWED", "That is more than the " + outstanding.toPlainString() + " still owed.");
+            if (amount.compareTo(outstanding) == 0) return out;      // clears the loan
+            BigDecimal rest = outstanding.subtract(amount);
+            String effect = p.getOrDefault("effect", "REDUCE");
+            int n = pend.size();
+            if ("SHORTEN".equals(effect)) {
+                BigDecimal keep = pend.get(0).getAmount();
+                for (int k = 1; k <= pend.size(); k++) { List<BigDecimal[]> t = loanPlan(rest, rate, k, digits); if (t.get(0)[0].compareTo(keep) <= 0) { n = k; break; } }
+            } else if (!"REDUCE".equals(effect)) throw HrException.invalid("INVALID_EFFECT", "effect is REDUCE (smaller instalments) or SHORTEN (fewer instalments).");
+            List<BigDecimal[]> plan = loanPlan(rest, rate, n, digits);
+            for (int k = 0; k < n; k++) out.add(new Planned(pend.get(k).getMonth(), plan.get(k)[0], plan.get(k)[1], plan.get(k)[2]));
+        } else throw HrException.invalid("INVALID_KIND", "Unknown loan change.");
+        return out;
+    }
+
+    private void writeSchedule(PayLoan l, List<Planned> plan, String skipId) {
+        Map<String, PayLoanInstalment> old = new HashMap<>(); for (PayLoanInstalment i : pending(l.getId())) old.put(i.getMonth(), i);
+        Set<String> keep = new HashSet<>(); int seq = (int) mongo.count(Query.query(Criteria.where("loanId").is(l.getId()).and("status").in("DEDUCTED", "DEFERRED")), PayLoanInstalment.class);
+        for (Planned pl : plan) {
+            keep.add(pl.month()); seq++;
+            PayLoanInstalment i = old.get(pl.month());
+            if (i != null) mongo.updateFirst(Query.query(Criteria.where("_id").is(i.getId()).and("status").is("PENDING")), new Update().set("amount", pl.amount()).set("principalPart", pl.principal()).set("interestPart", pl.interest()).set("seq", seq).set("changedAt", Instant.now()), PayLoanInstalment.class);
+            else {
+                PayLoanInstalment n = new PayLoanInstalment(); n.setId(l.getId() + ":" + pl.month()); n.setOrganizationId(l.getOrganizationId()); n.setLoanId(l.getId()); n.setEmployeeId(l.getEmployeeId()); n.setMonth(pl.month()); n.setSeq(seq);
+                n.setAmount(pl.amount()); n.setPrincipalPart(pl.principal()); n.setInterestPart(pl.interest()); n.setChangedAt(Instant.now());
+                try { mongo.insert(n); } catch (DuplicateKeyException ex) { /* a retry after a crash: the row is already there */ }
+            }
+        }
+        for (PayLoanInstalment i : old.values()) if (!keep.contains(i.getMonth())) mongo.updateFirst(Query.query(Criteria.where("_id").is(i.getId()).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("changedAt", Instant.now()), PayLoanInstalment.class);
+        String last = plan.isEmpty() ? l.getLastMonth() : plan.get(plan.size() - 1).month();
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId())), new Update().set("lastMonth", last.compareTo(l.getLastMonth()) > 0 ? last : l.getLastMonth()).set("count", (int) mongo.count(Query.query(Criteria.where("loanId").is(l.getId()).and("status").ne("CANCELLED")), PayLoanInstalment.class)), PayLoan.class);
+    }
+
+    /** Applies a change that a second administrator approved, using the schedule stored with the request. Safe to run again. */
+    public void applyLoanChange(String org, String changeId, String by, PayLoan l, String kind, Map<String, String> p, List<Planned> plan) {
+        if ("RESCHEDULE".equals(kind)) {
+            PayLoanInstalment skip = mongo.findOne(Query.query(Criteria.where("_id").is(p.get("instalmentId"))), PayLoanInstalment.class);
+            if (skip != null && "PENDING".equals(skip.getStatus())) mongo.updateFirst(Query.query(Criteria.where("_id").is(skip.getId()).and("status").is("PENDING")), new Update().set("status", "DEFERRED").set("changedAt", Instant.now()), PayLoanInstalment.class);
+            writeSchedule(l, plan, p.get("instalmentId"));
+        } else if ("PART_PAYMENT".equals(kind)) {
+            PaySettings s = settings(org);
+            if (s.getLoanRecoveryAccountId() == null) throw HrException.conflict("ACCOUNTS_MISSING", "Choose the loan account in payroll settings first.");
+            if (l.getPayoutEntryId() == null) throw HrException.conflict("PAYOUT_NOT_RECORDED", "Record the payout of this loan before recording money coming back.");
+            String accountId = p.get("accountId");
+            AccAccount from = accountId == null ? null : mongo.findOne(Query.query(org(org).and("_id").is(accountId)), AccAccount.class);
+            if (from == null || from.isGroup() || !from.isActive() || !"ASSET".equals(from.getRootType()) || accountId.equals(s.getLoanRecoveryAccountId())) throw HrException.invalid("ACCOUNT_TYPE", "The receiving account must be an active bank or cash (asset) account other than the loan account.");
+            BigDecimal amount = money(p.get("amount"), "The part-payment", currency(org), false);
+            AccContext.Ctx ac = accCtx.of(by);
+            String label = "Part-repayment of " + l.getKind().toLowerCase(Locale.ROOT) + " " + l.getId().substring(0, 8);
+            journals.postSystem(ac, "PAYROLL", p.get("date"), label, "loan:" + l.getId().substring(0, 8), "payroll-loan-part:" + changeId,
+                    List.of(new JournalRules.LineIn(accountId, amount, BigDecimal.ZERO, label), new JournalRules.LineIn(s.getLoanRecoveryAccountId(), BigDecimal.ZERO, amount, label)));
+            writeSchedule(l, plan, null);
+            if (plan.isEmpty()) mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId())), new Update().set("status", "CLOSED"), PayLoan.class);
+        }
+    }
+
+    /** Undoes the recorded handing-over with a linked contra entry; the original is never touched. Refused once any repayment has been taken, because the loan then really exists. */
+    public void reverseLoanPayout(String org, String changeId, String by, String loanId, String date) {
+        PayLoan l = loanOf(org, loanId);
+        if (l.getPayoutEntryId() == null) { if (l.getLastReversalEntryId() != null) return; throw HrException.conflict("NO_PAYOUT", "No payout is recorded for this loan."); }
+        if (mongo.exists(Query.query(Criteria.where("loanId").is(loanId).and("status").is("DEDUCTED")), PayLoanInstalment.class)) throw HrException.conflict("REPAYMENTS_TAKEN", "Repayments have already been taken from pay, so the payout can't be reversed. Record the correct loan instead and recover the difference.");
+        AccJournalEntry orig = mongo.findOne(Query.query(org(org).and("_id").is(l.getPayoutEntryId())), AccJournalEntry.class);
+        if (orig == null) throw HrException.conflict("ENTRY_MISSING", "The payout entry can't be found.");
+        String bankId = null, loanAcc = null; BigDecimal amount = BigDecimal.ZERO;
+        for (AccJournalEntry.Line ln : orig.getLines()) { if (ln.getCredit() != null && ln.getCredit().signum() > 0) { bankId = ln.getAccountId(); amount = ln.getCredit(); } else if (ln.getDebit() != null && ln.getDebit().signum() > 0) loanAcc = ln.getAccountId(); }
+        if (bankId == null || loanAcc == null) throw HrException.conflict("ENTRY_UNEXPECTED", "The payout entry doesn't have the shape this system posts.");
+        String label = "Reversal of payout " + orig.getLabel();
+        AccJournalEntry e = journals.postSystem(accCtx.of(by), "PAYROLL", date, label, "loan:" + l.getId().substring(0, 8), "payroll-loan-payout-reversal:" + l.getId() + ":" + l.getPayoutVersion(),
+                List.of(new JournalRules.LineIn(bankId, amount, BigDecimal.ZERO, label), new JournalRules.LineIn(loanAcc, BigDecimal.ZERO, amount, label)));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(l.getId()).and("payoutEntryId").is(l.getPayoutEntryId())), new Update().unset("payoutEntryId").unset("payoutDate").unset("payoutBy").inc("payoutVersion", 1).set("lastReversalEntryId", e.getId()), PayLoan.class);
+    }
+
+    // KI-116 and KI-117: earlier posted settlement lines that went to deductions payable. Found by key, name and posting date; the accountant checks the preview before a second administrator approves.
+    static final Instant SETTLEMENT_FIX_DATE = Instant.parse("2026-12-26T00:00:00Z");
+
+    public List<Map<String, Object>> correctionCandidates(HrContext.Ctx c) {
+        requireAdmin(c);
+        List<Map<String, Object>> out = new ArrayList<>();
+        PaySettings s = settings(c.org());
+        for (PayAdjustment a : mongo.find(Query.query(org(c.org()).and("kind").is("DEDUCTION").and("voided").is(false).and("arrearsKey").regex("^settlement:")), PayAdjustment.class)) {
+            String type = SETTLEMENT_LOAN_LINE.equals(a.getName()) && !a.isLoanRecovery() ? "LOAN" : "Notice period recovery".equals(a.getName()) && !a.isSalaryRecovery() ? "RECOVERY" : null;
+            if (type == null) continue;
+            PayrollRun r = mongo.findOne(Query.query(org(c.org()).and("month").is(a.getMonth()).and("status").is("POSTED")), PayrollRun.class);
+            if (r == null || r.getPostedAt() == null || !r.getPostedAt().isBefore(SETTLEMENT_FIX_DATE)) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("adjustmentId", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("type", type); m.put("amount", a.getAmount()); m.put("runId", r.getId()); m.put("entryId", r.getEntryId());
+            m.put("debit", s.getDeductionsPayableAccountId()); m.put("credit", "LOAN".equals(type) ? s.getLoanRecoveryAccountId() : s.getExpenseAccountId());
+            m.put("corrected", mongo.exists(Query.query(org(c.org()).and("kind").is("CORRECTION").and("status").is("APPLIED").and("params.adjustmentId").is(a.getId())), PayLoanChange.class));
+            out.add(m);
+        }
+        return out;
+    }
+
+    public void postCorrection(String org, String changeId, String by, String adjustmentId) {
+        PayAdjustment a = mongo.findOne(Query.query(org(org).and("_id").is(adjustmentId)), PayAdjustment.class);
+        if (a == null) throw HrException.notFound("settlement line");
+        PaySettings s = settings(org);
+        boolean loan = SETTLEMENT_LOAN_LINE.equals(a.getName());
+        String credit = loan ? s.getLoanRecoveryAccountId() : s.getExpenseAccountId();
+        if (s.getDeductionsPayableAccountId() == null || credit == null) throw HrException.conflict("ACCOUNTS_MISSING", "Choose the payroll accounts in settings first.");
+        String label = "Correction: " + (loan ? "loan recovery at exit" : "notice recovery at exit") + " posted to deductions payable (" + a.getMonth() + ")";
+        journals.postSystem(accCtx.of(by), "PAYROLL", java.time.LocalDate.now().toString(), label, "settlement:" + a.getEmployeeId().substring(0, Math.min(8, a.getEmployeeId().length())), "payroll-correction:" + adjustmentId,
+                List.of(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), a.getAmount(), BigDecimal.ZERO, label), new JournalRules.LineIn(credit, BigDecimal.ZERO, a.getAmount(), label)));
     }
 
     // ───────────────────────── expense claims ─────────────────────────

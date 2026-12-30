@@ -25,6 +25,9 @@ public class PayLoan {
     /** The accounting entry that recorded handing the money over, if one was recorded. Payroll never pays anyone. */
     private String payoutEntryId;
     private String payoutDate;
+    /** Raised each time a payout is reversed, so a corrected second payout gets its own posting key and is not swallowed as a duplicate of the first. */
+    private int payoutVersion;
+    private String lastReversalEntryId;
     private String payoutBy;
     /** Set while a payout entry is being posted, so a cancel cannot slip in between and a retry after a crash can take over once it has expired. */
     private Long payoutClaimedAt;

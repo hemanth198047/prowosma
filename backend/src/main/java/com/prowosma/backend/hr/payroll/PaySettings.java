@@ -25,6 +25,11 @@ public class PaySettings {
     private boolean requireExceptionApproval = true;
     /** When on, a manual one-off earning or deduction waits until another payroll administrator approves it. */
     private boolean requireOneOffApproval = false;
+    /** An accountant has confirmed the loan interest basis (reducing balance, part-payment and deferral treatment). Interest-affecting loan changes are refused until this is recorded. */
+    private String loanInterestSignedOffBy;
+    private String loanInterestSignedOffName;
+    private String loanInterestSignedOffRole;
+    private java.time.Instant loanInterestSignedOffAt;
     /** When on, active benefit enrolments are charged on the payslip: the employee share as a deduction and the employer share as an employer cost. Off by default so existing workspaces are not changed. */
     private boolean benefitsInPayroll = false;
     /** Accounts the payroll journal posts to. All three must be set before a run can be posted. */
