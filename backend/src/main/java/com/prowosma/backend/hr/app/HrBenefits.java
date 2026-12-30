@@ -266,6 +266,15 @@ public class HrBenefits {
 
     public Map<String, Object> endApproved(HrContext.Ctx c, String id, Map<String, Object> b) { return endInternal(c, id, b, false); }
 
+    /** Takes cover back as if it never started (a second administrator approved it). The one-per-person guard is released. */
+    void cancelApproved(HrContext.Ctx c, String id) {
+        HrBenefitEnrolment en = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), HrBenefitEnrolment.class);
+        if (en == null) throw HrException.notFound("enrolment");
+        if ("CANCELLED".equals(en.getStatus())) return;
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("status").in("ACTIVE", "ENDED")), new Update().set("status", "CANCELLED").set("endedBy", c.email()), HrBenefitEnrolment.class);
+        if ("ACTIVE".equals(en.getStatus())) mongo.remove(Query.query(Criteria.where("_id").is(c.org() + ":" + en.getPlanId() + ":" + en.getEmployeeId())), "hr_benefit_active");
+    }
+
     HrBenefitEnrolment enrolmentFor(String org, String id) { return mongo.findOne(Query.query(org(org).and("_id").is(id)), HrBenefitEnrolment.class); }
 
     private Map<String, Object> endInternal(HrContext.Ctx c, String id, Map<String, Object> b, boolean checkBackdating) {

@@ -35,6 +35,17 @@ describe("Back-dated benefit changes", () => {
     expect(await screen.findByText(/employee -210.00, company -420.00/)).toBeTruthy();
     expect(api.previewBenefitChange).toHaveBeenCalledWith({ kind: "END", date: "2025-03-10", reason: "Left on the 10th", enrolmentId: "e1" });
   });
+  it("offers cancelling cover that started by mistake, without asking for a date", async () => {
+    api.previewBenefitChange.mockResolvedValue({ catchUp: [] });
+    render(<BenefitChangesSection />);
+    await screen.findByText("Sam T", { selector: "td" });
+    fireEvent.change(screen.getByLabelText("Change kind"), { target: { value: "CANCEL" } });
+    fireEvent.change(screen.getByLabelText("Cover to end"), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText("Why"), { target: { value: "Enrolled by mistake" } });
+    expect(screen.queryByLabelText("Change date")).toBeNull();
+    fireEvent.click(screen.getByText("Check"));
+    await waitFor(() => expect(api.previewBenefitChange).toHaveBeenCalledWith({ kind: "CANCEL", date: "", reason: "Enrolled by mistake", enrolmentId: "e1" }));
+  });
   it("sends the request and shows the server's refusal in words", async () => {
     api.requestBenefitChange.mockRejectedValueOnce({ response: { data: { message: "A back-dated benefit change needs a second administrator." } } }).mockResolvedValueOnce({});
     render(<BenefitChangesSection />);

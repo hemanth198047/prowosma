@@ -92,35 +92,67 @@ public class HrBenefitChanges implements ApprovalHandler {
         return out;
     }
 
-    /** Called by the direct enrol and end paths: a change that reaches an approved month has to go through a request instead. */
+    /**
+     * Called by the direct enrol and end paths. A change that reaches a month payroll has already approved always needs a request; with the exception-approval setting on (the default),
+     * so does any start or end date before today. An employee can't make that request, so they are told to ask HR.
+     */
     void guard(HrContext.Ctx c, String employeeId, String dateText, String planIdForEnd) {
         List<YearMonth> months = closedMonths(c.org(), employeeId, LocalDate.parse(dateText), planIdForEnd != null);
-        if (!months.isEmpty())
-            throw HrException.conflict("BACKDATED_NEEDS_APPROVAL", "This reaches back into " + months.get(0) + (months.size() > 1 ? " and " + (months.size() - 1) + " more approved month(s)" : "") + ", which payroll has already approved. Ask for a back-dated change instead: a second administrator approves it and the difference is added to the first open month.");
+        boolean past = LocalDate.parse(dateText).isBefore(LocalDate.now(ZoneOffset.UTC)) && pay.exceptionApprovalOn(c.org());
+        if (months.isEmpty() && !past) return;
+        String where = !months.isEmpty() ? "This reaches back into " + months.get(0) + (months.size() > 1 ? " and " + (months.size() - 1) + " more approved month(s)" : "") + ", which payroll has already approved." : "This date is in the past, and back-dated changes need a second administrator's approval.";
+        throw HrException.conflict("BACKDATED_NEEDS_APPROVAL", where + (c.admin() ? " Ask for a back-dated change instead: a second administrator approves it and any difference is added to the first open month." : " Ask HR to make a back-dated change request."));
+    }
+
+    /** What the approved payslips for a month really charged for one plan: the employee and company amounts and the monthly costs they were worked from. Old payslips have no plan id, so they are matched by the plan's name and read as full-month charges. */
+    private record Actual(BigDecimal employee, BigDecimal employer, BigDecimal unitEmployee, BigDecimal unitEmployer, boolean found) {}
+
+    private Actual actual(String org, String employeeId, HrBenefitPlan plan, YearMonth ym) {
+        Set<String> runIds = new HashSet<>();
+        List<Payslip> slips = mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("month").is(ym.toString())), Payslip.class);
+        for (Payslip p : slips) runIds.add(p.getRunId());
+        Set<String> good = new HashSet<>();
+        if (!runIds.isEmpty()) for (PayrollRun r : mongo.find(Query.query(Criteria.where("_id").in(runIds).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) if (r.getBenefitsStamp() != null && !r.getBenefitsStamp().isEmpty()) good.add(r.getId());
+        BigDecimal ee = BigDecimal.ZERO, er = BigDecimal.ZERO, ue = null, ur = null; boolean found = false;
+        for (Payslip p : slips) {
+            if (!good.contains(p.getRunId())) continue;
+            for (Payslip.Line l : p.getLines()) if ("BENEFIT".equals(l.getSource()) && "DEDUCTION".equals(l.getKind()) && (plan.getId().equals(l.getPlanId()) || (l.getPlanId() == null && ("Benefit: " + plan.getName()).equals(l.getName())))) { ee = ee.add(l.getAmount()); ue = l.getUnitCost() != null ? l.getUnitCost() : l.getAmount(); found = true; }
+            for (Payslip.Line l : p.getEmployerLines()) if ("BENEFIT".equals(l.getSource()) && (plan.getId().equals(l.getPlanId()) || (l.getPlanId() == null && ("Benefit (employer): " + plan.getName()).equals(l.getName())))) { er = er.add(l.getAmount()); ur = l.getUnitCost() != null ? l.getUnitCost() : l.getAmount(); found = true; }
+        }
+        return new Actual(ee, er, ue, ur, found);
     }
 
     private List<PayBenefitChange.Item> items(String org, PayBenefitChange ch, HrEmployee e, HrBenefitPlan plan, List<YearMonth> months) {
         String cur = pay.currencyFor(org);
         if (plan.getCurrency() != null && !plan.getCurrency().equals(cur)) throw HrException.conflict("BENEFIT_CURRENCY", "The benefit plan is priced in " + plan.getCurrency() + " but payroll is in " + cur + ".");
-        List<HrBenefitEnrolment> before = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("planId").is(plan.getId()).and("status").ne("CANCELLED")), HrBenefitEnrolment.class);
+        List<HrBenefitEnrolment> now = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("planId").is(plan.getId()).and("status").ne("CANCELLED")), HrBenefitEnrolment.class);
         List<HrBenefitEnrolment> after = new ArrayList<>();
         if ("ENROL".equals(ch.getKind())) {
-            after.addAll(before);
+            after.addAll(now);
             HrBenefitEnrolment n = new HrBenefitEnrolment(); n.setPlanId(plan.getId()); n.setEmployeeId(e.getId()); n.setStartDate(ch.getDate()); n.setStatus("ACTIVE"); after.add(n);
         } else {
-            for (HrBenefitEnrolment en : before) {
-                if (en.getId().equals(ch.getEnrolmentId())) { HrBenefitEnrolment k = new HrBenefitEnrolment(); k.setId(en.getId()); k.setPlanId(en.getPlanId()); k.setEmployeeId(en.getEmployeeId()); k.setStartDate(en.getStartDate()); k.setEndDate(ch.getDate()); k.setStatus("ENDED"); after.add(k); }
-                else after.add(en);
+            for (HrBenefitEnrolment en : now) {
+                if (!en.getId().equals(ch.getEnrolmentId())) { after.add(en); continue; }
+                if ("CANCEL".equals(ch.getKind())) continue;
+                HrBenefitEnrolment k = new HrBenefitEnrolment(); k.setId(en.getId()); k.setPlanId(en.getPlanId()); k.setEmployeeId(en.getEmployeeId()); k.setStartDate(en.getStartDate()); k.setEndDate(ch.getDate()); k.setStatus("ENDED"); after.add(k);
             }
         }
+        List<PayBenefitChange> earlier = mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("planId").is(plan.getId()).and("status").is("APPLIED")), PayBenefitChange.class);
         List<PayBenefitChange.Item> out = new ArrayList<>();
         for (YearMonth m : months) {
-            HrPayroll.BenefitCharge b = pay.benefitCharge(cur, m, e, plan, before), a = pay.benefitCharge(cur, m, e, plan, after);
-            BigDecimal de = a.employee().subtract(b.employee()), dr = a.employer().subtract(b.employer());
+            Actual a = actual(org, e.getId(), plan, m);
+            BigDecimal beforeEe = a.employee(), beforeEr = a.employer();
+            for (PayBenefitChange o : earlier) for (PayBenefitChange.Item it : o.getCatchUp()) if (m.toString().equals(it.getMonth())) { beforeEe = beforeEe.add(it.getEmployeeDelta()); beforeEr = beforeEr.add(it.getEmployerDelta()); }
+            HrBenefitPlan priced = new HrBenefitPlan();      // the month is worked out at the cost it was charged at, so a later price change doesn't leak into the correction
+            priced.setId(plan.getId()); priced.setName(plan.getName()); priced.setType(plan.getType()); priced.setCurrency(plan.getCurrency()); priced.setProrationMode(plan.getProrationMode()); priced.setProrationReason(plan.getProrationReason());
+            priced.setEmployeeMonthlyCost(a.found() && a.unitEmployee() != null ? a.unitEmployee() : plan.getEmployeeMonthlyCost()); priced.setEmployerMonthlyCost(a.found() && a.unitEmployer() != null ? a.unitEmployer() : plan.getEmployerMonthlyCost());
+            HrPayroll.BenefitCharge af = pay.benefitCharge(cur, m, e, priced, after);
+            BigDecimal de = af.employee().subtract(beforeEe), dr = af.employer().subtract(beforeEr);
             if (de.signum() == 0 && dr.signum() == 0) continue;
             PayBenefitChange.Item it = new PayBenefitChange.Item();
-            it.setMonth(m.toString()); it.setAdjustmentKey("benefitcatchup:" + ch.getId() + ":" + m); it.setEmployeeDelta(de); it.setEmployerDelta(dr);
-            it.setBasis(m + ": " + b.eligibleDays() + " of " + b.daysInMonth() + " days charged, " + a.eligibleDays() + " now covered; employee " + b.employee().toPlainString() + " to " + a.employee().toPlainString() + ", company " + b.employer().toPlainString() + " to " + a.employer().toPlainString() + " (" + a.mode().toLowerCase(Locale.ROOT).replace('_', ' ') + ")");
+            it.setMonth(m.toString()); it.setAdjustmentKey("benefitcatchup:" + ch.getId() + ":" + m); it.setEmployeeDelta(de); it.setEmployerDelta(dr); it.setEmployerBefore(beforeEr); it.setEmployerAfter(af.employer());
+            it.setTaxableDelta(pay.benefitTaxableDelta(org, plan, m, beforeEr, af.employer()));
+            it.setBasis(m + ": charged employee " + beforeEe.toPlainString() + ", company " + beforeEr.toPlainString() + "; with the change employee " + af.employee().toPlainString() + ", company " + af.employer().toPlainString() + " (" + af.eligibleDays() + " of " + af.daysInMonth() + " days covered, " + af.mode().toLowerCase(Locale.ROOT).replace('_', ' ') + ")");
             out.add(it);
         }
         return out;
@@ -129,25 +161,30 @@ public class HrBenefitChanges implements ApprovalHandler {
     private PayBenefitChange draft(HrContext.Ctx c, Map<String, Object> b, boolean forPreview) {
         c.requireAdmin();
         String kind = clean(b.get("kind")) == null ? "" : clean(b.get("kind")).toUpperCase(Locale.ROOT);
-        if (!kind.equals("ENROL") && !kind.equals("END")) throw HrException.invalid("INVALID_KIND", "Say whether this enrols someone (ENROL) or ends cover (END).");
+        if (!kind.equals("ENROL") && !kind.equals("END") && !kind.equals("CANCEL")) throw HrException.invalid("INVALID_KIND", "Say whether this starts cover (ENROL), ends it on an earlier date (END) or takes it back as if it never started (CANCEL).");
         PayBenefitChange ch = new PayBenefitChange(); ch.setId(UUID.randomUUID().toString()); ch.setOrganizationId(c.org()); ch.setKind(kind); ch.setRequestedBy(c.email()); ch.setCreatedAt(Instant.now());
-        LocalDate d = date(b.get("date"), kind.equals("ENROL") ? "the day cover starts" : "the day cover ends");
-        if (d.isAfter(LocalDate.now(ZoneOffset.UTC))) throw HrException.invalid("NOT_BACKDATED", "That date isn't in the past. Enrol or end the cover directly.");
-        ch.setDate(d.toString());
         String reason = clean(b.get("reason"));
-        if (!forPreview && (reason == null || reason.length() < 3 || reason.length() > 500)) throw HrException.invalid("REASON_REQUIRED", "Say why the cover is being back-dated (3 to 500 characters).");
+        if (!forPreview && (reason == null || reason.length() < 3 || reason.length() > 500)) throw HrException.invalid("REASON_REQUIRED", "Say why the cover is being changed after the fact (3 to 500 characters).");
         ch.setReason(reason);
         if (kind.equals("ENROL")) {
+            ch.setDate(date(b.get("date"), "the day cover starts").toString());
             ch.setEmployeeId(clean(b.get("employeeId"))); employee(c.org(), ch.getEmployeeId());
             ch.setPlanId(clean(b.get("planId"))); benefits.requireEligible(c, ch.getPlanId(), ch.getEmployeeId());
             if (mongo.exists(Query.query(org(c.org()).and("planId").is(ch.getPlanId()).and("employeeId").is(ch.getEmployeeId()).and("status").is("ACTIVE")), HrBenefitEnrolment.class))
-                throw HrException.conflict("ALREADY_ENROLLED", "This person is already enrolled in this plan. End that cover first, or ask to change its end date.");
+                throw HrException.conflict("ALREADY_ENROLLED", "This person is already enrolled in this plan. End or cancel that cover first, or ask to change its end date.");
             if (b.get("dependants") instanceof List<?> l) for (Object o : l) if (o instanceof Map<?, ?> m) { HrBenefitEnrolment.Dependant dep = new HrBenefitEnrolment.Dependant(); dep.setName(clean(m.get("name"))); dep.setRelationship(clean(m.get("relationship"))); dep.setDateOfBirth(clean(m.get("dateOfBirth"))); ch.getDependants().add(dep); }
         } else {
             HrBenefitEnrolment en = benefits.enrolmentFor(c.org(), clean(b.get("enrolmentId")));
             if (en == null) throw HrException.notFound("enrolment");
-            if (!"ACTIVE".equals(en.getStatus())) throw HrException.conflict("ALREADY_ENDED", "This cover has already ended.");
-            if (d.toString().compareTo(en.getStartDate()) < 0) throw HrException.invalid("INVALID_DATE", "Cover can't end before it starts.");
+            if (kind.equals("END")) {
+                if (!"ACTIVE".equals(en.getStatus())) throw HrException.conflict("ALREADY_ENDED", "This cover has already ended.");
+                LocalDate d = date(b.get("date"), "the day cover ends");
+                if (d.toString().compareTo(en.getStartDate()) < 0) throw HrException.invalid("INVALID_DATE", "Cover can't end before it starts. To take it back completely, cancel it instead.");
+                ch.setDate(d.toString());
+            } else {
+                if ("CANCELLED".equals(en.getStatus())) throw HrException.conflict("ALREADY_CANCELLED", "This cover was already cancelled.");
+                ch.setDate(en.getStartDate());
+            }
             ch.setEnrolmentId(en.getId()); ch.setEmployeeId(en.getEmployeeId()); ch.setPlanId(en.getPlanId());
         }
         ch.setPlanName(plan(c.org(), ch.getPlanId()).getName());
@@ -170,9 +207,16 @@ public class HrBenefitChanges implements ApprovalHandler {
     public Map<String, Object> request(HrContext.Ctx c, Map<String, Object> b) {
         PayBenefitChange ch = draft(c, b, false);
         HrEmployee e = employee(c.org(), ch.getEmployeeId());
-        if (closedMonths(c.org(), ch.getEmployeeId(), LocalDate.parse(ch.getDate()), "END".equals(ch.getKind())).isEmpty())
-            throw HrException.conflict("NOT_BACKDATED", "This doesn't reach any month payroll has already approved. " + ("ENROL".equals(ch.getKind()) ? "Enrol" : "End the cover") + " directly instead.");
+        boolean reaches = !closedMonths(c.org(), ch.getEmployeeId(), LocalDate.parse(ch.getDate()), "END".equals(ch.getKind())).isEmpty();
+        boolean past = LocalDate.parse(ch.getDate()).isBefore(LocalDate.now(ZoneOffset.UTC)) && pay.exceptionApprovalOn(c.org());
+        if (!reaches && !past && !"CANCEL".equals(ch.getKind()))
+            throw HrException.conflict("NOT_BACKDATED", "This date isn't in the past and doesn't reach any month payroll has approved. " + ("ENROL".equals(ch.getKind()) ? "Enrol" : "End the cover") + " directly instead.");
         ch.setCatchUp(reach(c.org(), ch));
+        if (!ch.getCatchUp().isEmpty() && e.getExitDate() != null) {
+            YearMonth pm = payoutMonth(c.org(), e.getId());
+            if (pm != null && pm.atDay(1).toString().compareTo(e.getExitDate()) > 0)
+                throw HrException.conflict("LEFT_COMPANY", "This person left on " + e.getExitDate() + ", so a catch-up or refund can't go on a later payslip. Settle the difference in their final settlement instead.");
+        }
         ch.setStatus("SUBMITTING"); ch.setSlotKey(c.org() + ":" + ch.getEmployeeId() + ":" + ch.getPlanId());
         ch.setVersion(versionOf(c.org(), ch));
         try { mongo.insert(ch); } catch (DuplicateKeyException ex) { throw HrException.conflict("ALREADY_REQUESTED", "There is already a live back-dated change for this person and plan. Cancel it first."); }
@@ -186,6 +230,13 @@ public class HrBenefitChanges implements ApprovalHandler {
         return view(load(c.org(), ch.getId()), e, false);
     }
 
+    /** The first month, from this one on, that is still open for the person. */
+    private YearMonth payoutMonth(String org, String employeeId) {
+        YearMonth m = YearMonth.now(ZoneOffset.UTC);
+        for (int i = 0; i < 24; i++, m = m.plusMonths(1)) if (pay.inputMonthOpen(org, employeeId, m)) return m;
+        return null;
+    }
+
     private ApprovalHub.Spec spec(HrContext.Ctx c, PayBenefitChange ch, HrEmployee e) {
         String me = c.email().toLowerCase(Locale.ROOT), self = e.getWorkEmail() == null ? "" : e.getWorkEmail().toLowerCase(Locale.ROOT);
         List<String> admins = new ArrayList<>();
@@ -193,8 +244,9 @@ public class HrBenefitChanges implements ApprovalHandler {
         if (admins.isEmpty()) throw HrException.conflict("NO_APPROVER", "A back-dated benefit change needs a second administrator, other than you and the person. Add another administrator.");
         ApprovalHub.Spec s = new ApprovalHub.Spec();
         s.org = c.org(); s.module = "BENEFIT_CHANGE"; s.type = "BENEFIT_BACKDATED"; s.sourceId = ch.getId(); s.version = ch.getVersion(); s.requestedBy = c.email();
-        s.title = ("ENROL".equals(ch.getKind()) ? "Back-dated cover from " : "Back-dated end of cover on ") + ch.getDate() + ": " + ch.getPlanName() + " for " + (e.getFirstName() + " " + e.getLastName()).trim();
+        s.title = ("ENROL".equals(ch.getKind()) ? "Back-dated cover from " : "END".equals(ch.getKind()) ? "Back-dated end of cover on " : "Cancel cover that started ") + ch.getDate() + ": " + ch.getPlanName() + " for " + (e.getFirstName() + " " + e.getLastName()).trim();
         s.summary.add(Map.of("label", "Reason", "value", ch.getReason()));
+        if (ch.getCatchUp().isEmpty()) s.summary.add(Map.of("label", "Effect on pay", "value", "No approved month changes. Only the dates of the cover change."));
         for (PayBenefitChange.Item it : ch.getCatchUp()) s.summary.add(Map.of("label", "Closed month " + it.getMonth(), "value", it.getBasis()));
         s.summary.add(Map.of("label", "How it is paid", "value", "Closed months are not changed. A visible catch-up or refund line is added to the first open month."));
         s.stages.add(new ApprovalHub.StageSpec("Second payroll administrator", "ANY", admins));
@@ -243,24 +295,30 @@ public class HrBenefitChanges implements ApprovalHandler {
             List<PayBenefitChange.Item> list = ch.getCatchUp();
             if ("ENROL".equals(ch.getKind())) {
                 if (ch.getEnrolmentId() == null) {
-                    Map<String, Object> body = new LinkedHashMap<>(); body.put("employeeId", ch.getEmployeeId()); body.put("startDate", ch.getDate());
-                    List<Map<String, Object>> deps = new ArrayList<>(); for (HrBenefitEnrolment.Dependant d : ch.getDependants()) { Map<String, Object> dm = new LinkedHashMap<>(); if (d.getName() != null) dm.put("name", d.getName()); if (d.getRelationship() != null) dm.put("relationship", d.getRelationship()); if (d.getDateOfBirth() != null) dm.put("dateOfBirth", d.getDateOfBirth()); deps.add(dm); }
-                    body.put("dependants", deps);
-                    // the days charged before are worked out from the cover as it was, so they are taken before it changes
+                    // the corrections are worked out from the cover as it was, so they are stored before it changes
                     if (list.isEmpty()) list = reach(org, ch);
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(ch.getId())), new Update().set("catchUp", list), PayBenefitChange.class);
-                    Object id = benefits.enrolApproved(sys, ch.getPlanId(), body).get("id");
+                    HrBenefitEnrolment mine = mongo.findOne(Query.query(org(org).and("planId").is(ch.getPlanId()).and("employeeId").is(ch.getEmployeeId()).and("status").is("ACTIVE").and("startDate").is(ch.getDate()).and("enrolledBy").is(ch.getRequestedBy())), HrBenefitEnrolment.class);
+                    Object id;
+                    if (mine != null) id = mine.getId();      // an earlier try made the cover but didn't get to record it
+                    else {
+                        Map<String, Object> body = new LinkedHashMap<>(); body.put("employeeId", ch.getEmployeeId()); body.put("startDate", ch.getDate());
+                        List<Map<String, Object>> deps = new ArrayList<>(); for (HrBenefitEnrolment.Dependant d : ch.getDependants()) { Map<String, Object> dm = new LinkedHashMap<>(); if (d.getName() != null) dm.put("name", d.getName()); if (d.getRelationship() != null) dm.put("relationship", d.getRelationship()); if (d.getDateOfBirth() != null) dm.put("dateOfBirth", d.getDateOfBirth()); deps.add(dm); }
+                        body.put("dependants", deps);
+                        id = benefits.enrolApproved(sys, ch.getPlanId(), body).get("id");
+                    }
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(ch.getId())), new Update().set("enrolmentId", String.valueOf(id)), PayBenefitChange.class);
                 }
-            } else {
+            } else if ("END".equals(ch.getKind())) {
                 HrBenefitEnrolment en = benefits.enrolmentFor(org, ch.getEnrolmentId());
                 if (en != null && "ACTIVE".equals(en.getStatus())) benefits.endApproved(sys, ch.getEnrolmentId(), Map.of("date", ch.getDate()));
+            } else {
+                benefits.cancelApproved(sys, ch.getEnrolmentId());
             }
             HrEmployee e = employee(org, ch.getEmployeeId());
             String cur = pay.currencyFor(org);
-            YearMonth payout = YearMonth.now(ZoneOffset.UTC);
-            for (int i = 0; i < 24 && !pay.inputMonthOpen(org, ch.getEmployeeId(), payout); i++) payout = payout.plusMonths(1);
-            if (!pay.inputMonthOpen(org, ch.getEmployeeId(), payout)) throw HrException.conflict("NO_OPEN_MONTH", "There is no open payroll month to put the catch-up in yet.");
+            YearMonth payout = list.isEmpty() ? null : payoutMonth(org, ch.getEmployeeId());
+            if (!list.isEmpty() && payout == null) throw HrException.conflict("NO_OPEN_MONTH", "There is no open payroll month to put the catch-up in yet.");
             List<PayBenefitChange.Item> done = new ArrayList<>();
             for (PayBenefitChange.Item it : list) {
                 boolean refund = it.getEmployeeDelta().signum() < 0;
@@ -314,7 +372,7 @@ public class HrBenefitChanges implements ApprovalHandler {
         m.put("date", ch.getDate()); m.put("enrolmentId", ch.getEnrolmentId()); m.put("reason", ch.getReason()); m.put("status", preview ? "PREVIEW" : ch.getStatus()); m.put("approvalId", ch.getApprovalId()); m.put("requestedBy", ch.getRequestedBy());
         m.put("decidedNote", ch.getDecidedNote()); m.put("applyError", ch.getApplyError());
         List<Map<String, Object>> its = new ArrayList<>();
-        for (PayBenefitChange.Item it : ch.getCatchUp()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("month", it.getMonth()); x.put("employeeDelta", it.getEmployeeDelta().toPlainString()); x.put("employerDelta", it.getEmployerDelta().toPlainString()); x.put("basis", it.getBasis()); x.put("payoutMonth", it.getPayoutMonth()); x.put("adjustmentId", it.getAdjustmentId()); its.add(x); }
+        for (PayBenefitChange.Item it : ch.getCatchUp()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("month", it.getMonth()); x.put("employeeDelta", it.getEmployeeDelta().toPlainString()); x.put("employerDelta", it.getEmployerDelta().toPlainString()); x.put("taxableDelta", it.getTaxableDelta() == null ? null : it.getTaxableDelta().toPlainString()); x.put("basis", it.getBasis()); x.put("payoutMonth", it.getPayoutMonth()); x.put("adjustmentId", it.getAdjustmentId()); its.add(x); }
         m.put("catchUp", its);
         m.put("note", "Closed months are not changed. Each line above is added to the first open month as a visible catch-up (positive) or refund (negative).");
         return m;

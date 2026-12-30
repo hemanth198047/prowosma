@@ -64,7 +64,7 @@ export default function BenefitChangesSection() {
         <h3>Back-dated benefit changes</h3>
         <p className="muted">Cover that starts or ends in a month payroll has already approved. A second administrator approves it. Closed months are not changed: the difference is added to the first open month as a catch-up or refund line. Charging is by days covered, unless the plan has an explained exception.</p>
         <form className="acc-form-grid" aria-label="Back-dated change" onSubmit={send}>
-          <label>What<select aria-label="Change kind" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option value="ENROL">Start cover from an earlier date</option><option value="END">End cover on an earlier date</option></select></label>
+          <label>What<select aria-label="Change kind" value={r.kind} onChange={(e) => setR({ ...r, kind: e.target.value })}><option value="ENROL">Start cover from an earlier date</option><option value="END">End cover on an earlier date</option><option value="CANCEL">Cancel cover that started by mistake</option></select></label>
           {r.kind === "ENROL" ? (
             <>
               <label>Find a person <input aria-label="Find a person" value={find} onChange={(e) => setFind(e.target.value)} /></label>
@@ -72,9 +72,9 @@ export default function BenefitChangesSection() {
               <label>Plan<select aria-label="Plan" required value={r.planId} onChange={(e) => setR({ ...r, planId: e.target.value })}><option value="">Choose</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
             </>
           ) : (
-            <label>Cover to end<select aria-label="Cover to end" required value={r.enrolmentId} onChange={(e) => setR({ ...r, enrolmentId: e.target.value })}><option value="">Choose</option>{active.map((x) => <option key={x.id} value={x.id}>{`${x.employee || x.employeeName || ""} - ${x.plan}, from ${x.startDate}`}</option>)}</select></label>
+            <label>{r.kind === "CANCEL" ? "Cover to cancel" : "Cover to end"}<select aria-label="Cover to end" required value={r.enrolmentId} onChange={(e) => setR({ ...r, enrolmentId: e.target.value })}><option value="">Choose</option>{active.map((x) => <option key={x.id} value={x.id}>{`${x.employee || x.employeeName || ""} - ${x.plan}, from ${x.startDate}`}</option>)}</select></label>
           )}
-          <label>{r.kind === "ENROL" ? "Cover starts" : "Cover ends"}<input aria-label="Change date" type="date" required value={r.date} onChange={(e) => setR({ ...r, date: e.target.value })} /></label>
+          {r.kind !== "CANCEL" && <label>{r.kind === "ENROL" ? "Cover starts" : "Cover ends"}<input aria-label="Change date" type="date" required value={r.date} onChange={(e) => setR({ ...r, date: e.target.value })} /></label>}
           <label>Why<input aria-label="Why" required minLength={3} maxLength={500} value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} /></label>
           <button className="btn" type="button" onClick={check}>Check</button>
           <button className="btn" type="submit">Send for approval</button>
@@ -88,7 +88,7 @@ export default function BenefitChangesSection() {
         <table className="crm-table"><thead><tr><th>Person</th><th>Plan</th><th>Change</th><th>Status</th><th>Catch-up</th><th /></tr></thead>
           <tbody>{rows.map((c) => (
             <tr key={c.id}>
-              <td>{c.employeeName}</td><td>{c.planName}</td><td>{c.kind === "ENROL" ? "Starts" : "Ends"} {c.date}</td>
+              <td>{c.employeeName}</td><td>{c.planName}</td><td>{c.kind === "ENROL" ? "Starts" : c.kind === "CANCEL" ? "Cancelled (started" : "Ends"} {c.date}{c.kind === "CANCEL" ? ")" : ""}</td>
               <td>{c.status}{c.applyError ? <span role="alert"> ({c.applyError})</span> : null}</td>
               <td>{list(c.catchUp).map((x) => <div key={x.month}>{x.month}: employee {money(x.employeeDelta)}, company {money(x.employerDelta)}{x.payoutMonth ? `, in ${x.payoutMonth}` : ""}</div>)}</td>
               <td>

@@ -71,5 +71,8 @@ public class Payslip {
         /** On a loan recovery line: how much of the amount is interest (the rest is principal). */
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal interest;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;
+        /** On a benefit line: the plan, and the full monthly cost it was worked from, so a later back-dated change can be set against what was really charged. Old lines have neither. */
+        private String planId;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal unitCost;
     }
 }

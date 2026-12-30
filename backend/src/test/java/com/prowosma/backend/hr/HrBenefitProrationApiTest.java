@@ -235,6 +235,141 @@ class HrBenefitProrationApiTest extends TwoWorkspaceTestBase {
         owner(post(CH), "{\"kind\":\"ENROL\",\"employeeId\":\"" + me + "\",\"planId\":\"" + p + "\",\"date\":\"2025-03-11\",\"reason\":\"Missed form\"}", 201);   // a new one can be made after
     }
 
+    String req(String kind, String who, String plan, String enrolment, String date, String reason) {
+        return "{\"kind\":\"" + kind + "\"" + (who == null ? "" : ",\"employeeId\":\"" + who + "\"") + (plan == null ? "" : ",\"planId\":\"" + plan + "\"") + (enrolment == null ? "" : ",\"enrolmentId\":\"" + enrolment + "\"") + (date == null ? "" : ",\"date\":\"" + date + "\"") + ",\"reason\":\"" + reason + "\"}";
+    }
+
+    @Test void aRefundIsSetAgainstWhatWasReallyChargedEvenAfterThePlanPriceChangedOrOnAnOldPayslip() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        String en = enrol(me, p, "2025-03-01");
+        approveRun(M);
+        owner(put(BASE + "/benefits/plans/" + p), "{\"employeeMonthlyCost\":\"400.00\",\"employerMonthlyCost\":\"800.00\"}", 200);          // the price moves after March was approved
+        JsonNode ch = owner(post(CH + "/preview"), req("END", null, null, en, "2025-03-10", "Left"), 200);
+        eqs(ch.get("catchUp").get(0), "employeeDelta", "-210.00"); eqs(ch.get("catchUp").get(0), "employerDelta", "-420.00");        // March charged 310 and 620, so that is what is corrected
+        // an old payslip has no plan id or unit cost on its lines: read by name, as a full-month charge
+        mongoTemplate.getCollection("pay_slips").updateMany(new org.bson.Document(), new org.bson.Document("$unset", new org.bson.Document("lines.$[].planId", 1).append("lines.$[].unitCost", 1).append("employerLines.$[].planId", 1).append("employerLines.$[].unitCost", 1)));
+        JsonNode old = owner(post(CH + "/preview"), req("END", null, null, en, "2025-03-10", "Left"), 200);
+        eqs(old.get("catchUp").get(0), "employeeDelta", "-210.00"); eqs(old.get("catchUp").get(0), "employerDelta", "-420.00");
+    }
+
+    @Test void aSecondCorrectionIsSetAgainstTheFirstOneToo() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        enrol(me, p, "2025-03-21");                                                              // 11 days: 110.00 and 220.00
+        approveRun(M);
+        String en = json(call(get(BASE + "/benefits/enrolments?scope=all"), ownerToken(), workspaceId, null)).get(0).get("id").asText();
+        JsonNode cancel = owner(post(CH), req("CANCEL", null, null, en, null, "Enrolled by mistake"), 201);
+        eqs(cancel.get("catchUp").get(0), "employeeDelta", "-110.00");
+        approveByAdmin(cancel);
+        assertThat(change(cancel.get("id").asText()).get("status").asText()).isEqualTo("APPLIED");
+        JsonNode again = owner(post(CH), req("ENROL", me, p, null, "2025-03-01", "Should have been the whole month"), 201);
+        eqs(again.get("catchUp").get(0), "employeeDelta", "310.00");                              // charged 110, taken back 110, now 310: the whole month is owed again
+        approveByAdmin(again);
+        calc(now);
+        JsonNode s = slips(now).get(me);
+        eq(line(s, "Benefit refund: Health " + M), "amount", "110.00"); eq(line(s, "Benefit catch-up: Health " + M), "amount", "310.00");
+        eq(s, "net", String.valueOf(new BigDecimal("10000.00").add(new BigDecimal("110.00")).subtract(new BigDecimal("310.00")).subtract(new BigDecimal("310.00"))));      // refund in, catch-up and this month's normal charge out
+    }
+
+    @Test void cancellingCoverTakesBackTheWholeChargeAndFreesThePersonToEnrolAgain() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        String en = enrol(me, p, "2025-03-11");
+        approveRun(M);
+        JsonNode ch = owner(post(CH), req("CANCEL", null, null, en, null, "Enrolled by mistake"), 201);
+        eqs(ch.get("catchUp").get(0), "employeeDelta", "-210.00"); eqs(ch.get("catchUp").get(0), "employerDelta", "-420.00");
+        approveByAdmin(ch);
+        calc(now);
+        JsonNode s = slips(now).get(me);
+        eq(line(s, "Benefit refund: Health " + M), "amount", "210.00"); eq(s, "employerTotal", "-420.00");
+        for (JsonNode l : s.get("lines")) assertThat(l.get("name").asText()).as("no normal charge for cancelled cover").isNotEqualTo("Benefit: Health");
+        assertThat(owner(get(BASE + "/benefits/enrolments?scope=all"), null, 200).get(0).get("status").asText()).isEqualTo("CANCELLED");
+        enrol(me, p, now + "-01");                                                               // the guard was released: the person can join again
+    }
+
+    @Test void aRefundWithASeparateEmployerCostAccountStillBalancesAndReconciles() throws Exception {
+        accounts();
+        owner(put(BASE + "/payroll/settings"), "{\"employerContribExpenseAccountId\":\"" + ids.get("5300") + "\"}", 200);
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        String en = enrol(me, p, "2025-03-01");
+        approveRun(M);
+        JsonNode ch = owner(post(CH), req("END", null, null, en, "2025-03-10", "Left"), 201);
+        approveByAdmin(ch);
+        calc(now);
+        eq(slips(now).get(me), "employerTotal", "-420.00");
+        owner(post(BASE + "/payroll/runs/" + now + "/approve"), null, 200);
+        assertPostedAndBalanced(now);
+    }
+
+    @Test void withApprovalOnAnyPastDateNeedsARequestEvenWhenNoApprovedMonthIsReached() throws Exception {
+        owner(put(BASE + "/payroll/settings"), "{\"requireExceptionApproval\":true}", 200);
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        assertThat(owner(post(BASE + "/benefits/plans/" + p + "/enrol"), "{\"employeeId\":\"" + me + "\",\"startDate\":\"2025-03-11\"}", 409).get("code").asText()).isEqualTo("BACKDATED_NEEDS_APPROVAL");
+        JsonNode ch = owner(post(CH), req("ENROL", me, p, null, "2025-03-11", "HR missed the form"), 201);
+        assertThat(ch.get("catchUp")).isEmpty();
+        approveByAdmin(ch);
+        assertThat(change(ch.get("id").asText()).get("status").asText()).isEqualTo("APPLIED");
+        calc(M);
+        eq(line(slips(M).get(me), "Benefit: Health"), "amount", "210.00");                       // the open month simply charges the days
+        enrol(ann, p, java.time.LocalDate.now(ZoneOffset.UTC).toString());                       // today is not back-dated
+    }
+
+    @Test void aDateLaterInAnAlreadyApprovedCurrentMonthCanStillBeRequestedAndAnEmployeeIsToldToAskHr() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        approveRun(now);                                                                         // this month is already approved
+        String later = YearMonth.parse(now).atEndOfMonth().toString();
+        assertThat(owner(post(BASE + "/benefits/plans/" + p + "/enrol"), "{\"employeeId\":\"" + me + "\",\"startDate\":\"" + later + "\"}", 409).get("code").asText()).isEqualTo("BACKDATED_NEEDS_APPROVAL");
+        JsonNode ch = owner(post(CH), req("ENROL", me, p, null, later, "Starts at month end"), 201);
+        assertThat(ch.get("status").asText()).isEqualTo("PENDING_APPROVAL");
+        MvcResult self = call(post(BASE + "/benefits/plans/" + p + "/enrol"), memberToken(), workspaceId, "{}");
+        assertThat(status(self)).isEqualTo(409);
+        assertThat(raw(self)).contains("Ask HR");
+    }
+
+    @Test void aLeaverIsToldToUseFinalSettlementNotLeftHalfApplied() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        String en = enrol(ann, p, "2025-03-01");
+        owner(post(BASE + "/employees/" + ann + "/terminate"), "{\"exitDate\":\"2025-03-20\"}", 200);
+        approveRun(M);
+        assertThat(owner(post(CH), req("END", null, null, en, "2025-03-10", "Left the scheme"), 409).get("code").asText()).isEqualTo("LEFT_COMPANY");
+        assertThat(owner(get(BASE + "/benefits/enrolments?scope=all"), null, 200).get(0).get("status").asText()).as("nothing was changed").isEqualTo("ACTIVE");
+        assertThat(json(call(get(CH), ownerToken(), workspaceId, null))).isEmpty();
+    }
+
+    @Test void anEnrolmentMadeButNotRecordedBeforeAFailureIsPickedUpOnRetry() throws Exception {
+        accounts();
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "620.00", "");
+        approveRun(M);
+        JsonNode ch = owner(post(CH), req("ENROL", me, p, null, "2025-03-11", "Missed form"), 201);
+        // the cover exists (made by the request's own apply) but the change has no record of it
+        approveByAdmin(ch);
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(ch.get("id").asText())), new org.springframework.data.mongodb.core.query.Update().set("status", "APPLYING").unset("enrolmentId").set("catchUp.0.adjustmentId", null), com.prowosma.backend.hr.payroll.PayBenefitChange.class);
+        JsonNode retried = owner(post(CH + "/" + ch.get("id").asText() + "/retry"), null, 200);
+        assertThat(retried.get("status").asText()).isEqualTo("APPLIED");
+        assertThat(owner(get(BASE + "/benefits/enrolments?scope=all"), null, 200)).as("one cover, not two").hasSize(1);
+        assertThat(retried.get("catchUp")).hasSize(1);
+    }
+
+    @Test void benefitsAreChargedOnceAMonthInTheClosingRunOfAWeeklyCalendar() throws Exception {
+        accounts();
+        JsonNode cal = owner(post(BASE + "/payroll/calendars"), "{\"name\":\"Weekly crew\",\"frequency\":\"WEEKLY\",\"anchorDate\":\"2025-03-01\",\"payDay\":3}", 201);
+        owner(put(BASE + "/payroll/employees/" + me + "/calendar"), "{\"calendarId\":\"" + cal.get("id").asText() + "\",\"effectiveFrom\":\"2025-03-01\"}", 200);
+        String p = plan("Health", "HEALTH_INSURANCE", "310.00", "0", "");
+        enrol(me, p, "2025-03-11");
+        BigDecimal total = BigDecimal.ZERO; int charged = 0;
+        for (String start : List.of("2025-03-01", "2025-03-08", "2025-03-15", "2025-03-22", "2025-03-29")) {
+            MvcResult r = call(post(BASE + "/payroll/runs/" + cal.get("code").asText() + "~" + start + "/calculate"), ownerToken(), workspaceId, null);
+            if (status(r) != 200) continue;
+            for (JsonNode s : json(call(get(BASE + "/payroll/runs/" + cal.get("code").asText() + "~" + start + "/payslips"), ownerToken(), workspaceId, null)))
+                if (s.get("employeeId").asText().equals(me)) for (JsonNode l : s.get("lines")) if ("Benefit: Health".equals(l.get("name").asText())) { total = total.add(l.get("amount").decimalValue()); charged++; }
+        }
+        assertThat(charged).as("one charge in the month, on the closing run only").isEqualTo(1);
+        assertThat(total).as("by the month's calendar days, 21 of 31").isEqualByComparingTo("210.00");
+    }
+
     // ───────────────────────── tax rules ─────────────────────────
     static final String TDS = "{\"standardDeduction\":\"75000\",\"slab1_upto\":\"400000\",\"slab1_rate\":\"0\",\"slab2_upto\":\"800000\",\"slab2_rate\":\"5\",\"slab3_rate\":\"10\",\"rebateLimit\":\"700000\",\"rebateMax\":\"25000\",\"cessPct\":\"4\",\"surchargeFloor\":\"5000000\"}";
     String taxRule(String type, String treatment, String from, String extra, int expect) throws Exception {
@@ -272,5 +407,32 @@ class HrBenefitProrationApiTest extends TwoWorkspaceTestBase {
         calc(M);
         s = slips(M).get(ben);
         eq(s, "taxableBenefit", "15000.00"); eq(line(s, "Income tax (TDS)"), "amount", "24960.00");
+    }
+
+    @Test void aCatchUpIsTaxedAsTheChangeInTaxableValueUnderTheRuleOfTheMonthItCorrects() throws Exception {
+        accounts();
+        String ben = hire("Ben", "ben@corp.test", "2025-03-01");
+        assign(ben, M, "900000.00", "[]");
+        owner(put(BASE + "/payroll/settings"), "{\"tdsOn\":true}", 200);
+        for (String e : List.of(me, ann)) owner(put(BASE + "/payroll/statutory/profiles/" + e), "{\"epfMember\":false,\"esiMember\":false,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\"}", 200);
+        owner(put(BASE + "/payroll/statutory/profiles/" + ben), "{\"epfMember\":false,\"esiMember\":false,\"ptJurisdiction\":\"\",\"taxRegime\":\"NEW\"}", 200);
+        owner(post(BASE + "/payroll/statutory-rules"), "{\"kind\":\"TDS_SLABS\",\"jurisdiction\":\"IN\",\"effectiveFrom\":\"2024-04\",\"sourceTitle\":\"test input\",\"sourceUrl\":\"https://example.gov.in/test\",\"verifiedOn\":\"2025-01-01\",\"parameters\":" + TDS + "}", 201);
+        taxRule("HEALTH_INSURANCE", "PARTLY_EXEMPT", "2025-01-01", ",\"exemptMonthlyAmount\":\"5000.00\"", 201);
+        String p = plan("Health", "HEALTH_INSURANCE", "0", "31000.00", "");
+        String en = enrol(ben, p, "2025-03-11");                                                  // 21 days: 21,000.00 charged to the company, 16,000.00 of it over the exempt amount
+        approveRun(M);
+        JsonNode cancel = owner(post(CH), req("CANCEL", null, null, en, null, "Enrolled by mistake"), 201);
+        eqs(cancel.get("catchUp").get(0), "employerDelta", "-21000.00");
+        eqs(cancel.get("catchUp").get(0), "taxableDelta", "-16000.00");                           // not -21,000: the exempt amount does not apply to the change alone
+        approveByAdmin(cancel);
+        JsonNode again = owner(post(CH), req("ENROL", ben, p, null, "2025-03-01", "Should have been the whole month"), 201);
+        eqs(again.get("catchUp").get(0), "employerDelta", "31000.00");
+        eqs(again.get("catchUp").get(0), "taxableDelta", "26000.00");
+        approveByAdmin(again);
+        owner(put(BASE + "/payroll/settings"), "{\"tdsOn\":false}", 200);                      // this month's income tax would need every earlier month of the tax year approved; the benefit figures are what is checked here
+        calc(now);
+        JsonNode s = slips(now).get(ben);
+        eq(s, "taxableBenefit", "36000.00");                                                      // -16,000 + 26,000 for March, plus this month's own 31,000 less the 5,000 exempt
+        eq(s, "employerTotal", "41000.00");                                                       // -21,000 + 31,000, plus this month's 31,000
     }
 }

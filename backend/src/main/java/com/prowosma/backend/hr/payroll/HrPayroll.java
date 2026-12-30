@@ -726,10 +726,9 @@ public class HrPayroll {
             for (PayAdjustment adj : oneOffs) if (adj.getEmployerAmount() != null && adj.getEmployerAmount().signum() != 0) {
                 BigDecimal share = round(adj.getEmployerAmount(), cur);
                 Payslip.Line el = line(null, adj.getName() + " (employer)", "EMPLOYER", "paid by the company, not deducted" + (share.signum() < 0 ? "; a refund of earlier company cost" : ""), share); el.setSource("BENEFIT"); p.getEmployerLines().add(el); erAdj = erAdj.add(share);
-                if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("benefitcatchup:")) {
+                if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("benefitcatchup:")) {      // taxed under the rule of the month it corrects, worked out when the change was asked for
                     PayBenefitChange ch = mongo.findOne(Query.query(org(org).and("_id").is(adj.getArrearsKey().split(":")[1])), PayBenefitChange.class);
-                    com.prowosma.backend.hr.model.HrBenefitPlan bp = ch == null ? null : mongo.findOne(Query.query(org(org).and("_id").is(ch.getPlanId())), com.prowosma.backend.hr.model.HrBenefitPlan.class);
-                    if (bp != null) { PayBenefitTaxRule rule = requireBenefitTax(org, stx, bp, ym); if (rule != null) p.setTaxableBenefit(p.getTaxableBenefit().add(taxableShare(rule, share, cur))); }
+                    if (ch != null) for (PayBenefitChange.Item it : ch.getCatchUp()) if (adj.getArrearsKey().equals(it.getAdjustmentKey()) && it.getTaxableDelta() != null) p.setTaxableBenefit(p.getTaxableBenefit().add(it.getTaxableDelta()));
                 }
             }
             if (erAdj.signum() != 0) p.setEmployerTotal((p.getEmployerTotal() == null ? BigDecimal.ZERO : p.getEmployerTotal()).add(erAdj)); }
@@ -751,7 +750,7 @@ public class HrPayroll {
         }
         for (PayAdjustment adj : oneOffs) if (adj.isReimbursement()) { Payslip.Line l = line(null, adj.getName(), "EARNING", "expense reimbursement, paid in full", round(adj.getAmount(), cur)); l.setSource("REIMBURSEMENT"); if (Boolean.TRUE.equals(adj.getReimbursementTaxable())) l.setTaxable(true); p.getLines().add(l); gross = gross.add(l.getAmount()); }
         p.setGross(gross); p.setTotalDeductions(ded); p.setNet(gross.subtract(ded));
-        if (extras) { PaySettings st = settings(org); if (st.isBenefitsInPayroll() && employedInMonth && inputs) addBenefits(org, ym, cur, e, p); if (p.getTaxableBenefit().signum() < 0) p.setTaxableBenefit(BigDecimal.ZERO); if (per.monthly()) stat.apply(org, ym, cur, st, e, p, comps); }
+        if (extras) { PaySettings st = settings(org); if (st.isBenefitsInPayroll() && employedInMonth && inputs) addBenefits(org, ym, cur, e, p); if (per.monthly()) stat.apply(org, ym, cur, st, e, p, comps); }
         return p;
     }
 
@@ -826,6 +825,16 @@ public class HrPayroll {
         return null;
     }
 
+    public boolean exceptionApprovalOn(String org) { return settings(org).isRequireExceptionApproval(); }
+
+    /** Change in what counts as income when a month's company share goes from before to after, under the rule in force in that month. Refuses when income tax is on and there is no rule. */
+    public BigDecimal benefitTaxableDelta(String org, com.prowosma.backend.hr.model.HrBenefitPlan plan, YearMonth ym, BigDecimal before, BigDecimal after) {
+        String cur = currency(org);
+        PayBenefitTaxRule rule = requireBenefitTax(org, settings(org), plan, ym);
+        if (rule == null) return BigDecimal.ZERO;
+        return taxableShare(rule, after, cur).subtract(taxableShare(rule, before, cur));
+    }
+
     /** The value of an employer share that counts as income for tax: all, none, or what is over the monthly exempt amount. Signed shares (a refund) give a signed result. */
     private BigDecimal taxableShare(PayBenefitTaxRule r, BigDecimal share, String cur) {
         if ("NON_TAXABLE".equals(r.getTreatment()) || share.signum() == 0) return BigDecimal.ZERO;
@@ -853,12 +862,12 @@ public class HrPayroll {
             if (plan == null) continue;
             if (plan.getCurrency() != null && !plan.getCurrency().equals(cur)) throw HrException.conflict("BENEFIT_CURRENCY", "The benefit plan \"" + plan.getName() + "\" is priced in " + plan.getCurrency() + " but payroll is in " + cur + ".");
             BenefitCharge bc = benefitCharge(cur, ym, e, plan, enrols);
-            if (bc.employee().signum() > 0) { Payslip.Line l = line(null, "Benefit: " + plan.getName(), "DEDUCTION", "monthly cost " + round(plan.getEmployeeMonthlyCost(), cur).toPlainString() + ", " + bc.basis(), bc.employee()); l.setSource("BENEFIT"); p.getLines().add(l); emp = emp.add(bc.employee()); }
+            if (bc.employee().signum() > 0) { Payslip.Line l = line(null, "Benefit: " + plan.getName(), "DEDUCTION", "monthly cost " + round(plan.getEmployeeMonthlyCost(), cur).toPlainString() + ", " + bc.basis(), bc.employee()); l.setSource("BENEFIT"); l.setPlanId(plan.getId()); l.setUnitCost(round(plan.getEmployeeMonthlyCost(), cur)); p.getLines().add(l); emp = emp.add(bc.employee()); }
             if (bc.employer().signum() > 0) {
                 PayBenefitTaxRule rule = requireBenefitTax(org, st, plan, ym);
                 BigDecimal tx = rule == null ? BigDecimal.ZERO : taxableShare(rule, bc.employer(), cur);
                 String taxNote = rule == null ? "income tax treatment not applied (income tax is off)" : "tax: " + rule.getTreatment().toLowerCase(Locale.ROOT).replace('_', ' ') + (tx.signum() > 0 ? ", " + tx.toPlainString() + " counts as income" : ", nothing counts as income") + " (rule " + rule.getId() + ")";
-                Payslip.Line l = line(null, "Benefit (employer): " + plan.getName(), "EMPLOYER", "paid by the company, not deducted; monthly cost " + round(plan.getEmployerMonthlyCost(), cur).toPlainString() + ", " + bc.basis() + "; " + taxNote, bc.employer()); l.setSource("BENEFIT"); p.getEmployerLines().add(l); er = er.add(bc.employer());
+                Payslip.Line l = line(null, "Benefit (employer): " + plan.getName(), "EMPLOYER", "paid by the company, not deducted; monthly cost " + round(plan.getEmployerMonthlyCost(), cur).toPlainString() + ", " + bc.basis() + "; " + taxNote, bc.employer()); l.setSource("BENEFIT"); l.setPlanId(plan.getId()); l.setUnitCost(round(plan.getEmployerMonthlyCost(), cur)); p.getEmployerLines().add(l); er = er.add(bc.employer());
                 perq = perq.add(tx);
                 if (rule != null) { Payslip.RuleUse u = new Payslip.RuleUse(); u.setRuleId(rule.getId()); u.setKind("BENEFIT_TAX"); u.setJurisdiction(plan.getType()); u.setEffectiveFrom(rule.getEffectiveFrom()); u.setSourceUrl(rule.getSourceUrl()); u.setVerifiedOn(rule.getVerifiedOn()); u.setVerifiedBy(rule.getSignedOffBy() + " (" + rule.getSignedOffRole() + ")"); u.setNote(taxNote); List<Payslip.RuleUse> all = new ArrayList<>(p.getRulesUsed() == null ? List.<Payslip.RuleUse>of() : p.getRulesUsed()); all.add(u); p.setRulesUsed(all); }
             }
@@ -2848,9 +2857,10 @@ public class HrPayroll {
             PayCalendars.Period per = periodOf(r);
             String label = "Payroll " + per.label();
             BigDecimal emp = r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib();
-            boolean sepEmp = emp.signum() > 0 && s.getEmployerContribExpenseAccountId() != null && !s.getEmployerContribExpenseAccountId().equals(s.getExpenseAccountId());
+            boolean sepEmp = emp.signum() != 0 && s.getEmployerContribExpenseAccountId() != null && !s.getEmployerContribExpenseAccountId().equals(s.getExpenseAccountId());
             lines.add(new JournalRules.LineIn(s.getExpenseAccountId(), sepEmp ? r.getTotalGross() : r.getTotalGross().add(emp), BigDecimal.ZERO, label + (sepEmp || emp.signum() == 0 ? " salaries" : " salaries and employer contributions")));
-            if (sepEmp) lines.add(new JournalRules.LineIn(s.getEmployerContribExpenseAccountId(), emp, BigDecimal.ZERO, label + " employer contributions"));
+            if (sepEmp && emp.signum() > 0) lines.add(new JournalRules.LineIn(s.getEmployerContribExpenseAccountId(), emp, BigDecimal.ZERO, label + " employer contributions"));
+            if (sepEmp && emp.signum() < 0) lines.add(new JournalRules.LineIn(s.getEmployerContribExpenseAccountId(), BigDecimal.ZERO, emp.negate(), label + " employer contributions refunded"));      // a refund of earlier company cost lowers the employer-cost account, not salaries
             if (r.getTotalNet().signum() > 0) lines.add(new JournalRules.LineIn(s.getNetPayableAccountId(), BigDecimal.ZERO, r.getTotalNet(), label + " net pay"));
             BigDecimal interestTotal = r.getTotalLoanInterest() == null ? BigDecimal.ZERO : r.getTotalLoanInterest();
             BigDecimal recovery = BigDecimal.ZERO, refund = BigDecimal.ZERO;
@@ -2979,8 +2989,11 @@ public class HrPayroll {
                 else if (l.getAccountId().equals(s.getLoanRecoveryAccountId()) || l.getAccountId().equals(s.getLoanInterestAccountId())) loan = loan.add(l.getCredit());
                 else { exp = exp.add(l.getDebit()); expCredit = expCredit.add(l.getCredit()); }
             }
+            BigDecimal runEmp = r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib();
+            boolean sepAcct = s.getEmployerContribExpenseAccountId() != null && !s.getEmployerContribExpenseAccountId().equals(s.getExpenseAccountId());
+            BigDecimal expEmp = (sepAcct && runEmp.signum() < 0) ? BigDecimal.ZERO : runEmp, empRefundCredit = (sepAcct && runEmp.signum() < 0) ? runEmp.negate() : BigDecimal.ZERO;
             m.put("journalExpense", exp); m.put("journalNetPayable", net); m.put("journalDeductionsPayable", ded);
-            ok = ok && e != null && exp.compareTo(slipGross.subtract(slipRefund).add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && expCredit.compareTo(slipRecovery) == 0 && dedDebit.compareTo(slipRefund) >= 0 && net.compareTo(slipNet) == 0 && ded.subtract(dedDebit.subtract(slipRefund)).add(loan).add(expCredit).compareTo(slipDed.add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && loan.compareTo(r.getTotalLoanRecovery()) == 0;
+            ok = ok && e != null && exp.compareTo(slipGross.subtract(slipRefund).add(expEmp)) == 0 && expCredit.compareTo(slipRecovery.add(empRefundCredit)) == 0 && dedDebit.compareTo(slipRefund) >= 0 && net.compareTo(slipNet) == 0 && ded.subtract(dedDebit.subtract(slipRefund)).add(loan).add(expCredit.subtract(empRefundCredit)).compareTo(slipDed.add(r.getTotalEmployerContrib() == null ? BigDecimal.ZERO : r.getTotalEmployerContrib())) == 0 && loan.compareTo(r.getTotalLoanRecovery()) == 0;
         } else m.put("journalExpense", null);
         if (r.getBankFileTotal() != null) { m.put("bankFileTotal", r.getBankFileTotal()); ok = ok && r.getBankFileTotal().compareTo(payable) == 0; }
         m.put("reconciled", ok);

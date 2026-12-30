@@ -70,7 +70,8 @@ class PayStatutory {
             if (tax) { taxable = taxable.add(l.getAmount()); if (!"ONEOFF".equals(l.getSource())) recurring = recurring.add(l.getAmount()); }
         }
         // employer-paid benefit value that the dated tax rule says counts as income (PAY-012): for income tax only, not for provident fund, ESI or professional tax
-        BigDecimal benefitTax = p.getTaxableBenefit() == null ? BigDecimal.ZERO : p.getTaxableBenefit().max(BigDecimal.ZERO), benefitRecurring = p.getTaxableBenefitRecurring() == null ? BigDecimal.ZERO : p.getTaxableBenefitRecurring();
+        BigDecimal benefitTax = p.getTaxableBenefit() == null ? BigDecimal.ZERO : p.getTaxableBenefit(), benefitRecurring = p.getTaxableBenefitRecurring() == null ? BigDecimal.ZERO : p.getTaxableBenefitRecurring();
+        if (taxable.add(benefitTax).signum() < 0) benefitTax = taxable.negate();      // a refund of earlier taxed value can lower this month to nothing, not below
         List<Payslip.Line> add = new ArrayList<>(), employer = new ArrayList<>();
         List<Payslip.RuleUse> used = new ArrayList<>();
         try {

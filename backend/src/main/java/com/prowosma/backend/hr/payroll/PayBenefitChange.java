@@ -22,7 +22,7 @@ import java.util.List;
 public class PayBenefitChange {
     @Id private String id;
     private String organizationId;
-    /** ENROL or END. */
+    /** ENROL, END (cover ended on an earlier date) or CANCEL (cover never should have started). */
     private String kind;
     private String planId;
     private String planName;
@@ -55,5 +55,10 @@ public class PayBenefitChange {
         private String basis;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal employeeDelta;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerDelta;
+        /** What the month really charged the company (payslip lines plus earlier applied changes), and what it should have charged with this change. */
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerBefore;
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal employerAfter;
+        /** The change in what counts as income for tax, worked out under the rule in force in the item's own month. */
+        @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableDelta;
     }
 }
