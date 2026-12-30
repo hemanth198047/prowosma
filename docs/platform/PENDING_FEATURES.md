@@ -88,3 +88,7 @@ Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-0
 ## 2026-12-27 (PRC-001, INV-001 still PARTIAL)
 - PRC-001: requisitions with budgets (Planning), bidding/RFQ and quote comparison, supplier portal, tolerance per supplier/item, stock journal on goods receipt.
 - INV-001: batches, serials, expiry, FIFO / specific identification, landed costs, picking/packing/dispatch, per-movement posting, reversal from the Accounting journal list.
+
+## Pending list for the owner — 2026-12-30
+Written from MASTER_FEATURE_INVENTORY.json (limitations fields) and KNOWN_ISSUES.md. "Input" = something only the owner can supply or decide. "Build" = work I can do once there is no input pending. Nothing here is complete until tested with the owner (in-memory Mongo only so far).
+See the chat reply of 2026-12-30 for the feature-by-feature wording; the inventory rows hold the exact limits.

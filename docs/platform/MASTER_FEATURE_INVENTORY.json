@@ -1836,7 +1836,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Covers every call through the central LLM client. No prompt-injection guard, response cache, model routing, per-user quotas, prompt library or evaluation sets. Masking is pattern-based and can miss things. Costs shown only from prices an admin types in."
+      "limitations": "Covers every call through the central LLM client. Per-person monthly token limit added 2026-12-29 (calls from background jobs with no signed-in user are not counted per person). No prompt-injection guard, response cache, model routing, prompt library or evaluation sets. Masking is pattern-based and can miss things. Costs shown only from prices an admin types in."
     },
     {
       "id": "SUP-010",
@@ -2088,7 +2088,7 @@
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No AI generation: not built: automatic process generation, self-repair assistant (deliberately: no code is generated or run against production), smart follow-up engine, natural-language questions; digital twin only through planning scenarios; attention feed covers the newer modules only"
+      "limitations": "No AI generation: not built: automatic process generation, self-repair assistant (deliberately: no code is generated or run against production), smart follow-up engine, natural-language questions; digital twin only through planning scenarios; attention feed covers the newer modules plus purchase approvals, pending leave and pending HR detail changes (added 2026-12-29); other older modules are not in it"
     },
     {
       "id": "FLW-010",
