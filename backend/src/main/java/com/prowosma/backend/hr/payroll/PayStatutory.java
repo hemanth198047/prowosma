@@ -32,6 +32,18 @@ class PayStatutory {
         return r;
     }
 
+    /** Payslips of approved or posted runs for one person between two months (inclusive). Drafts never count as history. */
+    private List<Payslip> approvedSlips(String org, String employeeId, String fromMonth, String toMonth) {
+        Set<String> ok = new HashSet<>();
+        for (PayrollRun r : mongo.find(Query.query(org(org).and("month").gte(fromMonth).lte(toMonth).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) ok.add(r.getId());
+        if (ok.isEmpty()) return List.of();
+        return mongo.find(Query.query(org(org).and("employeeId").is(employeeId).and("runId").in(ok)), Payslip.class);
+    }
+    private static boolean hasEsi(Payslip q) {
+        for (Payslip.Line l : q.getLines()) if ("STAT_ESI".equals(l.getSource()) && l.getAmount() != null && l.getAmount().signum() > 0) return true;
+        return false;
+    }
+
     /** A rule that is allowed to be absent: null when none is on file for the month. */
     PayStatutoryRule optionalRule(String org, String kind, String jurisdiction, YearMonth month) {
         try { return ruleFor(org, kind, jurisdiction, month); } catch (HrException ex) { if ("RULE_MISSING".equals(ex.getCode())) return null; throw ex; }
@@ -93,26 +105,33 @@ class PayStatutory {
                 }
                 if (s.isEsiOn() && pr.isEsiMember()) {
                     boolean exempt = pr.getEsiExemptFrom() != null && pr.getEsiExemptFrom().compareTo(ym.toString()) <= 0 && (pr.getEsiExemptTo() == null || pr.getEsiExemptTo().compareTo(ym.toString()) >= 0);
-                    if (exempt) { Payslip.RuleUse ex = new Payslip.RuleUse(); ex.setKind("ESI_EXEMPTION"); ex.setJurisdiction(IN); ex.setNote("No ESI for " + ym + ": " + pr.getEsiExemptReason() + " (" + pr.getEsiExemptRef() + ")"); used.add(ex); }
-                    else {
+                    boolean employeeOnly = exempt && "EMPLOYEE_ONLY".equals(pr.getEsiExemptScope());
+                    if (exempt) { Payslip.RuleUse ex = new Payslip.RuleUse(); ex.setKind("ESI_EXEMPTION"); ex.setJurisdiction(IN); ex.setNote((employeeOnly ? "No employee ESI for " : "No ESI for ") + ym + ": " + pr.getEsiExemptReason() + " (" + pr.getEsiExemptRef() + ")"); used.add(ex); }
+                    if (!exempt || employeeOnly) {
                     PayStatutoryRule rate = ruleFor(org, "ESI_RATE", IN, ym), ceil;
                     try { ceil = ruleFor(org, pr.isEsiDisability() ? "ESI_DISABILITY_CEILING" : "ESI_CEILING", IN, ym); }
                     catch (HrException ex) { if (pr.isEsiDisability()) throw HrException.conflict("RULE_MISSING", who + " is marked as having a disability, which has its own ESI wage ceiling, but no verified ESI_DISABILITY_CEILING rule is on file for " + ym + ". Add it from the official text, or correct the profile."); throw ex; }
                     BigDecimal ceilingAmt = StatutoryCalc.p(ceil.getParameters(), "wageCeiling");
                     String periodNote = "";
-                    PayStatutoryRule period = optionalRule(org, "ESI_PERIOD", IN, ym);
-                    if (period != null && wb.wage().compareTo(ceilingAmt) > 0) {         // a person who came in within the contribution period stays in until it ends, even if the wage rises above the ceiling
-                        int m1 = new BigDecimal(period.getParameters().get("firstPeriodStartMonth")).intValue(), m2 = new BigDecimal(period.getParameters().get("secondPeriodStartMonth")).intValue();
-                        int startMonth = ym.getMonthValue() >= m2 ? m2 : ym.getMonthValue() >= m1 ? m1 : m2;
-                        YearMonth periodStart = YearMonth.of(startMonth > ym.getMonthValue() ? ym.getYear() - 1 : ym.getYear(), startMonth);
-                        boolean inside = false;
-                        for (Payslip q : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(periodStart.toString()).lt(ym.toString())), Payslip.class))
-                            for (Payslip.Line ql : q.getLines()) if ("STAT_ESI".equals(ql.getSource()) && ql.getAmount() != null && ql.getAmount().signum() > 0) inside = true;
-                        if (inside) { ceilingAmt = wb.wage(); periodNote = " Continues because ESI was deducted earlier in the contribution period that began " + periodStart + "."; used.add(use(period, "contribution period from " + periodStart)); }
+                    if (wb.wage().compareTo(ceilingAmt) > 0) {
+                        // Someone who was charged ESI earlier may have to stay in until the contribution period ends. That is decided by the ESI_PERIOD rule, never assumed either way.
+                        PayStatutoryRule period = optionalRule(org, "ESI_PERIOD", IN, ym);
+                        YearMonth prev = ym.minusMonths(1); boolean chargedLastMonth = false;
+                        if (period == null) {
+                            for (Payslip q : approvedSlips(org, e.getId(), prev.toString(), prev.toString())) if (hasEsi(q)) chargedLastMonth = true;
+                            if (chargedLastMonth) throw HrException.conflict("ESI_PERIOD_RULE_MISSING", who + " had ESI deducted in " + prev + " and now earns above the ESI ceiling. Whether it continues until the end of the contribution period is set by an ESI_PERIOD rule, which isn't on file. Add it from the official text, or mark the person as no longer an ESI member.");
+                        } else {
+                            int m1 = new BigDecimal(period.getParameters().get("firstPeriodStartMonth")).intValue(), m2 = new BigDecimal(period.getParameters().get("secondPeriodStartMonth")).intValue();
+                            int startMonth = ym.getMonthValue() >= m2 ? m2 : ym.getMonthValue() >= m1 ? m1 : m2;
+                            YearMonth periodStart = YearMonth.of(startMonth > ym.getMonthValue() ? ym.getYear() - 1 : ym.getYear(), startMonth);
+                            boolean inside = false;
+                            for (Payslip q : approvedSlips(org, e.getId(), periodStart.toString(), prev.toString())) if (hasEsi(q)) inside = true;
+                            if (inside) { ceilingAmt = wb.wage(); periodNote = " Continues because ESI was deducted earlier in the contribution period that began " + periodStart + "."; used.add(use(period, "contribution period from " + periodStart)); }
+                        }
                     }
                     StatutoryCalc.Contribution c = StatutoryCalc.esi(wb.wage(), ceilingAmt, StatutoryCalc.p(rate.getParameters(), "employeeRate"), StatutoryCalc.p(rate.getParameters(), "employerRate"), digits);
                     if (c.employee().signum() > 0 || c.employer().signum() > 0) {
-                        add.add(line("ESI (employee)", "STAT_ESI", c.note() + periodNote, c.employee()));
+                        if (!employeeOnly) add.add(line("ESI (employee)", "STAT_ESI", c.note() + periodNote, c.employee()));
                         employer.add(line("ESI (employer)", "STAT_ESI", c.note() + periodNote, c.employer()));
                     }
                     used.add(use(rate, null)); used.add(use(ceil, c.note()));
@@ -127,9 +146,23 @@ class PayStatutory {
             }
             BigDecimal tds = BigDecimal.ZERO;
             if (s.isTdsOn() && pr.getTaxRegime() != null && !"NONE".equals(pr.getTaxRegime())) {
-                if (!"NEW".equals(pr.getTaxRegime())) throw HrException.conflict("TDS_REGIME_UNSUPPORTED", who + " is on the " + pr.getTaxRegime() + " regime. Only the new regime is computed; deduct their tax with a manual component.");
-                PayStatutoryRule tr = ruleFor(org, "TDS_SLABS", IN, ym);
+                String regime = pr.getTaxRegime();
                 int fyStartYear = ym.getMonthValue() >= 4 ? ym.getYear() : ym.getYear() - 1;
+                PayStatutoryRule tr;
+                if ("NEW".equals(regime)) tr = ruleFor(org, "TDS_SLABS", IN, ym);
+                else {
+                    // old regime: the slab rule for the person's age band on the last day of the tax year; none on file means the run refuses rather than borrowing the new-regime slabs
+                    if (e.getDateOfBirth() == null || e.getDateOfBirth().isBlank()) throw HrException.conflict("DOB_MISSING", who + " is on the old tax regime, whose slabs depend on age, but has no date of birth on file.");
+                    int age = java.time.Period.between(java.time.LocalDate.parse(e.getDateOfBirth().substring(0, 10)), java.time.LocalDate.of(fyStartYear + 1, 3, 31)).getYears();
+                    tr = null;
+                    for (String k : List.of("TDS_SLABS_OLD", "TDS_SLABS_OLD_B", "TDS_SLABS_OLD_C")) {
+                        PayStatutoryRule cand = optionalRule(org, k, IN, ym);
+                        if (cand == null) continue;
+                        Map<String, String> cp = cand.getParameters();
+                        if ((cp.get("minAge") == null || age >= new BigDecimal(cp.get("minAge")).intValue()) && (cp.get("maxAge") == null || age < new BigDecimal(cp.get("maxAge")).intValue())) { tr = cand; break; }
+                    }
+                    if (tr == null) throw HrException.conflict("RULE_MISSING", "No verified old-regime slab rule (TDS_SLABS_OLD) covering age " + age + " (on 31 March " + (fyStartYear + 1) + ") is on file for " + ym + " for " + who + ". Add it from the official text.");
+                }
                 YearMonth fyStart = YearMonth.of(fyStartYear, 4);
                 if (tr.getEffectiveFrom().compareTo(fyStart.atDay(1).toString()) < 0)
                     throw HrException.conflict("TDS_RULE_STALE", "The income-tax rule on file starts " + tr.getEffectiveFrom().substring(0, 7) + ", before this tax year began (" + fyStart + "). Slabs and rebates change by year: add a checked rule for the tax year starting " + fyStart + ".");
@@ -151,7 +184,7 @@ class PayStatutory {
                 if (!gaps.isEmpty()) throw HrException.conflict("TDS_HISTORY_INCOMPLETE", "Income tax needs every earlier month of the tax year for " + who + " from an approved run with statutory figures, but these are missing: " + String.join(", ", gaps) + ". Approve those runs (recalculated with statutory payroll on), or switch income tax on from April.").with("months", gaps);
                 BigDecimal projected = StatutoryCalc.projectAnnual(priorGross, taxable.add(benefitTax), recurring.add(benefitRecurring), monthsLeft);
                 BigDecimal surchargeFloor = StatutoryCalc.p(tr.getParameters(), "surchargeFloor");
-                HrDeclRules.Applied decl = HrDeclRules.applied(mongo, org, e.getId(), fyStartYear, "NEW", IN, digits);      // PAY-017: accepted rules only; zero when there are none
+                HrDeclRules.Applied decl = HrDeclRules.applied(mongo, org, e.getId(), fyStartYear, regime, IN, digits);      // PAY-017: accepted rules only; zero when there are none
                 if (decl.deduction().signum() > 0) p.setDeclarationDeduction(decl.deduction());
                 StatutoryCalc.TaxResult t = StatutoryCalc.annualTax(projected.subtract(decl.deduction()).max(BigDecimal.ZERO), tr.getParameters(), digits);
                 if (t.taxableIncome().compareTo(surchargeFloor) > 0) throw HrException.conflict("TDS_SURCHARGE_UNSUPPORTED", who + "'s projected taxable income is above " + surchargeFloor.toPlainString() + ", where surcharge applies. Surcharge isn't computed; deduct their tax manually.");

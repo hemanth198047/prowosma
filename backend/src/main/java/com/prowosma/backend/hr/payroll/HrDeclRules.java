@@ -129,7 +129,6 @@ public class HrDeclRules {
                 if (r == null) why = "NO_RULE";
                 else if (!"ACCEPTED".equals(r.getStatus())) why = "RULE_NOT_ACCEPTED";
                 else if (!r.isReducesTaxableIncome()) why = "RULE_DOES_NOT_REDUCE_TAX";
-                else if (!regime.equals("NEW")) why = "REGIME_NOT_COMPUTED";      // payroll computes the new regime only
                 else { state = "APPLIED"; why = r.isNoLimit() ? "NO_LIMIT" : "LIMIT_" + r.getLimitAmount().toPlainString(); }
             }
             m.put("state", state); m.put("reason", why); rows.add(m);
@@ -138,7 +137,7 @@ public class HrDeclRules {
         Map<String, Object> out = new LinkedHashMap<>(); out.put("employeeId", employeeId); out.put("taxYear", taxYear); out.put("regime", regime); out.put("rows", rows);
         out.put("declaredTotal", declared); out.put("verifiedTotal", verified);
         int digits = com.prowosma.backend.accounting.core.AccMoney.digits(pay.currencyOf(c.org()));
-        Applied a = applied(mongo, c.org(), employeeId, taxYear, regime.equals("OLD") ? "OLD" : "NEW", "IN", digits);
+        Applied a = regime.equals("NEW") || regime.equals("OLD") ? applied(mongo, c.org(), employeeId, taxYear, regime, "IN", digits) : new Applied(BigDecimal.ZERO.setScale(digits), List.of());
         out.put("deductionAppliedNow", a.deduction()); out.put("deductionNotes", a.notes());
         List<Map<String, Object>> used = new ArrayList<>();
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("employeeId").is(employeeId).and("month").gte(taxYear + "-04").lte((taxYear + 1) + "-03")).with(Sort.by("month")), Payslip.class))

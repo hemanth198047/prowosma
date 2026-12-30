@@ -891,6 +891,9 @@ public class HrPayroll {
         PayrollRun r = mongo.findOne(Query.query(Criteria.where("_id").is(id)), PayrollRun.class);
         if (r == null) throw HrException.notFound("payroll run");
         if (!"CALCULATED".equals(r.getStatus())) throw HrException.conflict("NOT_CALCULATED", "Only a calculated run can be approved (this one is " + r.getStatus() + ").");
+        // a settlement that waits for its own approval has already closed the person's loans: the month can't be approved without the recovery line, or the loan would be closed with nothing taken
+        if (mongo.exists(Query.query(org(c.org()).and("month").is(r.getMonth()).and("status").is("PENDING").and("voided").is(false).and("arrearsKey").regex("^settlement:")), PayAdjustment.class))
+            throw HrException.conflict("SETTLEMENT_AWAITING_APPROVAL", "A final settlement paid in this month is waiting for its second approval. Approve (or undo) it first, then calculate and approve this month.");
         if (settings(c.org()).isRequireSeparateApprover() && c.email().equalsIgnoreCase(r.getCalculatedBy()))
             throw HrException.forbidden("The person who calculated payroll can't also approve it. Ask another payroll administrator, or turn off \"separate approver\" in payroll settings.");
         PayCalendars.Period per = periodOf(r);
@@ -2011,7 +2014,7 @@ public class HrPayroll {
 
     private Map<String, Object> profileView(PayStatProfile p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("uan", p.getUan()); m.put("esiNumber", p.getEsiNumber()); m.put("esiDisability", p.isEsiDisability()); m.put("esiExemptFrom", p.getEsiExemptFrom()); m.put("esiExemptTo", p.getEsiExemptTo()); m.put("esiExemptReason", p.getEsiExemptReason()); m.put("esiExemptRef", p.getEsiExemptRef()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
+        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("uan", p.getUan()); m.put("esiNumber", p.getEsiNumber()); m.put("esiDisability", p.isEsiDisability()); m.put("esiExemptFrom", p.getEsiExemptFrom()); m.put("esiExemptTo", p.getEsiExemptTo()); m.put("esiExemptReason", p.getEsiExemptReason()); m.put("esiExemptRef", p.getEsiExemptRef()); m.put("esiExemptScope", p.getEsiExemptScope()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
         return m;
     }
 
@@ -2041,15 +2044,17 @@ public class HrPayroll {
             if (k.equals("uan")) p.setUan(v.isEmpty() ? null : v); else p.setEsiNumber(v.isEmpty() ? null : v);
         }
         if (b.containsKey("esiDisability")) p.setEsiDisability(Boolean.parseBoolean(String.valueOf(b.get("esiDisability"))));
-        if (b.containsKey("esiExemptFrom") || b.containsKey("esiExemptTo") || b.containsKey("esiExemptReason") || b.containsKey("esiExemptRef")) {
+        if (b.containsKey("esiExemptFrom") || b.containsKey("esiExemptTo") || b.containsKey("esiExemptReason") || b.containsKey("esiExemptRef") || b.containsKey("esiExemptScope")) {
             String f = b.get("esiExemptFrom") == null ? "" : String.valueOf(b.get("esiExemptFrom")).trim(), to = b.get("esiExemptTo") == null ? "" : String.valueOf(b.get("esiExemptTo")).trim();
             String why = b.get("esiExemptReason") == null ? "" : String.valueOf(b.get("esiExemptReason")).trim(), ref = b.get("esiExemptRef") == null ? "" : String.valueOf(b.get("esiExemptRef")).trim();
-            if (f.isEmpty() && to.isEmpty() && why.isEmpty() && ref.isEmpty()) { p.setEsiExemptFrom(null); p.setEsiExemptTo(null); p.setEsiExemptReason(null); p.setEsiExemptRef(null); }
+            String scope = b.get("esiExemptScope") == null ? "" : String.valueOf(b.get("esiExemptScope")).trim().toUpperCase(Locale.ROOT);
+            if (f.isEmpty() && to.isEmpty() && why.isEmpty() && ref.isEmpty() && scope.isEmpty()) { p.setEsiExemptFrom(null); p.setEsiExemptTo(null); p.setEsiExemptReason(null); p.setEsiExemptRef(null); p.setEsiExemptScope(null); }
             else {
                 if (!f.matches("\\d{4}-\\d{2}") || (!to.isEmpty() && !to.matches("\\d{4}-\\d{2}"))) throw HrException.invalid("INVALID_EXEMPTION", "Give the exemption's first month (yyyy-mm) and, if it ends, its last month.");
                 if (!to.isEmpty() && to.compareTo(f) < 0) throw HrException.invalid("INVALID_EXEMPTION", "The exemption ends before it starts.");
                 if (why.length() < 5 || why.length() > 200 || ref.length() < 3 || ref.length() > 200) throw HrException.invalid("EXEMPTION_EVIDENCE", "Say why the person is exempt and give the reference of the document that supports it (the notification, certificate or order). The system doesn't judge the reason.");
-                p.setEsiExemptFrom(f); p.setEsiExemptTo(to.isEmpty() ? null : to); p.setEsiExemptReason(why); p.setEsiExemptRef(ref);
+                if (!scope.equals("EMPLOYEE_ONLY") && !scope.equals("BOTH")) throw HrException.invalid("EXEMPTION_SCOPE", "Say whether the exemption is from the employee share only (EMPLOYEE_ONLY, the employer still contributes) or from both (BOTH), as the supporting document says.");
+                p.setEsiExemptFrom(f); p.setEsiExemptTo(to.isEmpty() ? null : to); p.setEsiExemptReason(why); p.setEsiExemptRef(ref); p.setEsiExemptScope(scope);
             }
         }
         p.setUpdatedBy(c.email()); p.setUpdatedAt(Instant.now());
@@ -2102,7 +2107,7 @@ public class HrPayroll {
         String scheduleId = b.get("surplusScheduleId") == null || String.valueOf(b.get("surplusScheduleId")).isBlank() ? null : String.valueOf(b.get("surplusScheduleId")).trim();
         if (scheduleId != null) {          // PAY-025: the surplus comes from a signed-off schedule built from the ledger, not from a typed number
             if (surplus != null) throw HrException.invalid("SURPLUS_FROM_SCHEDULE", "Either type the allocable surplus or use a signed-off surplus schedule, not both.");
-            surplus = bonusSurplus.forRun(c.org(), scheduleId, from.toString(), to.toString()).getAllocableSurplus();
+            surplus = bonusSurplus.forRun(c, scheduleId, from.toString(), to.toString()).getAllocableSurplus();
         }
         String cur = currency(c.org()); int d = AccMoney.digits(cur);
         List<Map<String, Object>> used = new ArrayList<>();
@@ -2432,7 +2437,9 @@ public class HrPayroll {
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
         m.put("contractNoticeDays", contractNoticeDays(c.org(), employeeId, e.getExitDate()));
         m.put("approvalRequired", settings(c.org()).isRequireSettlementApproval());
-        m.put("acknowledgedAt", done == null ? null : done.getAcknowledgedAt());
+        m.put("acknowledgedAt", done == null ? null : done.getAcknowledgedAt()); m.put("acknowledgedBy", done == null ? null : done.getAcknowledgedBy()); m.put("acknowledgedByEmployee", done != null && done.isAcknowledgedByEmployee());
+        m.put("acknowledgementOn", settings(c.org()).isSettlementAcknowledgement());
+        m.put("waitingForApproval", done != null && mongo.exists(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false).and("status").is("PENDING")), PayAdjustment.class));
         return m;
     }
 
@@ -2517,8 +2524,8 @@ public class HrPayroll {
         boolean waits = ps.isRequireOneOffApproval(), waitsAll = ps.isRequireSettlementApproval();      // the amounts an administrator chooses wait for a second person, like any other one-off; with settlement approval on, every line does
         boolean taxOn = ps.isTdsOn();
         // tax treatment comes from dated rules, never from a choice made here
-        BigDecimal[] gSplit = gratuity.signum() > 0 ? exemptSplit(c.org(), "GRATUITY_EXEMPTION", target, gratuity, taxOn) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
-        BigDecimal[] eSplit = encTotal.signum() > 0 ? exemptSplit(c.org(), "LEAVE_ENCASHMENT_EXEMPTION", target, encTotal, taxOn) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
+        BigDecimal[] gSplit = gratuity.signum() > 0 ? exemptSplit(c.org(), "GRATUITY_EXEMPTION", target, gratuity, taxOn, employeeId) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
+        BigDecimal[] eSplit = encTotal.signum() > 0 ? exemptSplit(c.org(), "LEAVE_ENCASHMENT_EXEMPTION", target, encTotal, taxOn, employeeId) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
         List<PayAdjustment> lines = new ArrayList<>();
         BigDecimal exemptLeft = eSplit[1];
         for (PaySettlement.Encashment en : enc) {
@@ -2600,13 +2607,33 @@ public class HrPayroll {
         return w.setScale(AccMoney.digits(currency(org)), RoundingMode.HALF_UP);
     }
 
-    /** {taxable, exempt} for an amount under a dated exemption rule (parameters exemptCap and optional exemptSharePct). With income tax on and no rule it refuses; with it off, nothing is exempted because no tax is worked out. */
-    private BigDecimal[] exemptSplit(String org, String kind, YearMonth month, BigDecimal amount, boolean taxOn) {
+    /**
+     * {taxable, exempt} for an amount under a dated exemption rule. The exempt part is the LEAST of the limits the rule states: the amount itself, exemptCap, exemptSharePct of the amount, and
+     * (when salaryMonths is given) that many months of the person's average basic+DA over the last averageMonths (default 1) approved payslips. A limit the rule doesn't state isn't applied.
+     * With income tax on and no rule it refuses; with it off, nothing is exempted because no tax is worked out.
+     */
+    private BigDecimal[] exemptSplit(String org, String kind, YearMonth month, BigDecimal amount, boolean taxOn, String employeeId) {
         if (!taxOn) return new BigDecimal[]{amount, BigDecimal.ZERO};
         PayStatutoryRule r = stat.ruleFor(org, kind, "IN", month);
         Map<String, String> p = r.getParameters();
         BigDecimal cap = StatutoryCalc.p(p, "exemptCap"), share = p.get("exemptSharePct") == null ? BigDecimal.valueOf(100) : new BigDecimal(p.get("exemptSharePct"));
-        BigDecimal exempt = amount.multiply(share).divide(BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP).min(cap).min(amount).max(BigDecimal.ZERO).setScale(amount.scale(), RoundingMode.HALF_UP);
+        BigDecimal exempt = amount.multiply(share).divide(BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP).min(cap).min(amount).max(BigDecimal.ZERO);
+        if (p.get("salaryMonths") != null) {
+            int n = p.get("averageMonths") == null ? 1 : new BigDecimal(p.get("averageMonths")).intValue();
+            // the average is over full months only (a part-month payslip would drag it down), of the basic plus dearness allowance in force in each month
+            List<BigDecimal> wages = new ArrayList<>();
+            for (PayrollRun run : mongo.find(Query.query(org(org).and("month").lte(month.toString()).and("status").in("APPROVED", "POSTED")).with(Sort.by(Sort.Direction.DESC, "month")).limit(Math.max(1, n) * 4), PayrollRun.class)) {
+                Payslip sl = mongo.findOne(Query.query(org(org).and("runId").is(run.getId()).and("employeeId").is(employeeId)), Payslip.class);
+                if (sl == null || sl.getPayableDays() == null || sl.getPayableDays().compareTo(BigDecimal.valueOf(sl.getDaysInMonth())) < 0) continue;
+                PayAssignment pa = latestAssignment(org, employeeId, YearMonth.parse(run.getMonth()).atEndOfMonth().toString());
+                if (pa != null) wages.add(qualifyingWage(org, pa));
+                if (wages.size() >= n) break;
+            }
+            if (wages.size() < n) throw HrException.conflict("WAGE_HISTORY_MISSING", "The " + kind + " rule limits the exemption to " + p.get("salaryMonths") + " months of average pay over the last " + n + " full approved months, but only " + wages.size() + " exist for this person.");
+            BigDecimal sum = BigDecimal.ZERO; for (BigDecimal w : wages) sum = sum.add(w);
+            exempt = exempt.min(sum.divide(BigDecimal.valueOf(wages.size()), 12, RoundingMode.HALF_UP).multiply(new BigDecimal(p.get("salaryMonths"))));
+        }
+        exempt = exempt.setScale(amount.scale(), RoundingMode.HALF_UP);
         return new BigDecimal[]{amount.subtract(exempt), exempt};
     }
 
@@ -2635,9 +2662,12 @@ public class HrPayroll {
         if (!employeeId.equals(c.employeeId()) && !isPayrollAdmin(c)) throw HrException.forbidden("Only the person or a payroll administrator can record this.");
         PaySettlement s = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
         if (s == null || !"APPLIED".equals(s.getStatus())) throw HrException.conflict("NOT_SETTLED", "There is no applied settlement for this person.");
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId()).and("acknowledgedAt").is(null)), new Update().set("acknowledgedAt", Instant.now()).set("acknowledgedBy", c.email()), PaySettlement.class);
+        if (mongo.exists(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false).and("status").is("PENDING")), PayAdjustment.class))
+            throw HrException.conflict("SETTLEMENT_AWAITING_APPROVAL", "The settlement is still waiting for its approval. The statement can be acknowledged once it is approved.");
+        boolean self = employeeId.equals(c.employeeId());
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId()).and("acknowledgedAt").is(null)), new Update().set("acknowledgedAt", Instant.now()).set("acknowledgedBy", c.email()).set("acknowledgedByEmployee", self), PaySettlement.class);
         PaySettlement now = mongo.findOne(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
-        Map<String, Object> m = new LinkedHashMap<>(); m.put("acknowledgedAt", now.getAcknowledgedAt()); m.put("acknowledgedBy", now.getAcknowledgedBy()); return m;
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("acknowledgedAt", now.getAcknowledgedAt()); m.put("acknowledgedBy", now.getAcknowledgedBy()); m.put("acknowledgedByEmployee", now.isAcknowledgedByEmployee()); return m;
     }
 
     /** Whole or half days for notice, zero when left out. */
@@ -2692,7 +2722,7 @@ public class HrPayroll {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("employee", (e.getFirstName() + " " + e.getLastName()).trim()); out.put("employeeNumber", e.getEmployeeNumber()); out.put("exitDate", e.getExitDate()); out.put("targetMonth", st.getTargetMonth()); out.put("currency", currency(c.org()));
         out.put("earnings", earn); out.put("deductions", ded); out.put("totalEarnings", te); out.put("totalDeductions", td); out.put("net", te.subtract(td)); out.put("waitingForApproval", waiting);
-        out.put("settledBy", st.getCreatedBy()); out.put("wording", STATEMENT_WORDING); out.put("acknowledgedAt", st.getAcknowledgedAt()); out.put("acknowledgedBy", st.getAcknowledgedBy());
+        out.put("settledBy", st.getCreatedBy()); out.put("wording", STATEMENT_WORDING); out.put("acknowledgedAt", st.getAcknowledgedAt()); out.put("acknowledgedBy", st.getAcknowledgedBy()); out.put("acknowledgedByEmployee", st.isAcknowledgedByEmployee());
         return out;
     }
 

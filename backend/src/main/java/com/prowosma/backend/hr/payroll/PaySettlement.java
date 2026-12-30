@@ -34,6 +34,8 @@ public class PaySettlement {
     private boolean gratuityTaxable = true;
     private List<Encashment> encashments = new ArrayList<>();
     private String acknowledgedBy;
+    /** True when the leaver recorded it from their own sign-in; false when an administrator recorded it for them. */
+    private boolean acknowledgedByEmployee;
     private Instant acknowledgedAt;
     private String createdBy;
     private Instant createdAt;

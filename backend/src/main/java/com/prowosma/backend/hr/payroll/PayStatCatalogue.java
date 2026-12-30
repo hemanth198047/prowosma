@@ -57,6 +57,10 @@ final class PayStatCatalogue {
         KINDS.put("ESI_RATE", List.of("employeeRate", "employerRate")); KINDS.put("ESI_CEILING", List.of("wageCeiling"));
         KINDS.put("PT", List.of("slab1_from", "slab1_amount"));
         KINDS.put("TDS_SLABS", List.of("standardDeduction", "slab1_rate", "rebateLimit", "rebateMax", "cessPct", "surchargeFloor"));
+        // old regime: slabs depend on the person's age band, so the rule says which ages it covers (minAge inclusive, maxAge exclusive; an absent bound is open). Up to three bands, checked in this order.
+        KINDS.put("TDS_SLABS_OLD", List.of("standardDeduction", "slab1_rate", "rebateLimit", "rebateMax", "cessPct", "surchargeFloor"));
+        KINDS.put("TDS_SLABS_OLD_B", List.of("standardDeduction", "slab1_rate", "rebateLimit", "rebateMax", "cessPct", "surchargeFloor"));
+        KINDS.put("TDS_SLABS_OLD_C", List.of("standardDeduction", "slab1_rate", "rebateLimit", "rebateMax", "cessPct", "surchargeFloor"));
         KINDS.put("BONUS_RATE", List.of("minPct", "maxPct", "minAmount", "minDays")); KINDS.put("BONUS_CEILING", List.of("wageCeiling"));
         KINDS.put("GRATUITY", List.of("daysPerYear", "wageDivisor", "maxAmount", "minYears", "fixedTermMinYears"));
     }

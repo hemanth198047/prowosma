@@ -1,3 +1,4 @@
+import React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { adoptStatCatalogue, getAnnualStatement, getPayComponents, getPaySettings, getStatCatalogue, getStatKinds, getStatProfiles, listEmployees, getStatReport, previewBonus, previewGratuity, previewBonusRun, applyBonusRun, getBonusRuns, voidBonusRun, savePayComponent, savePaySettings, saveStatProfile } from "../../api/hr";
 import { getAccounts } from "../../api/accounting";
@@ -70,13 +71,22 @@ export default function StatutorySection() {
       <h4>Employee statutory profiles</h4>
       <p className="muted">Every employee needs a profile once any statutory scheme is on, even if none apply: choose, then Save. Until then, a payroll run refuses.</p>
       <table className="crm-table"><thead><tr><th>Employee</th><th>EPF</th><th>ESI</th><th>Professional tax state</th><th>Tax regime</th><th></th></tr></thead>
-        <tbody>{people.map((p) => { const pr = profiles[p.id]; const d = drafts[p.id] || { epfMember: !!pr?.epfMember, esiMember: !!pr?.esiMember, ptJurisdiction: pr?.ptJurisdiction || "", taxRegime: pr?.taxRegime || "NONE" }; const set = (patch) => setDrafts({ ...drafts, [p.id]: { ...d, ...patch } });
-          return <tr key={p.id}><td>{p.firstName} {p.lastName}{pr ? "" : " (no profile)"}</td>
+        <tbody>{people.map((p) => { const pr = profiles[p.id]; const d = drafts[p.id] || { epfMember: !!pr?.epfMember, esiMember: !!pr?.esiMember, ptJurisdiction: pr?.ptJurisdiction || "", taxRegime: pr?.taxRegime || "NONE", esiDisability: !!pr?.esiDisability, esiExemptFrom: pr?.esiExemptFrom?.slice(0, 7) || "", esiExemptTo: pr?.esiExemptTo?.slice(0, 7) || "", esiExemptScope: pr?.esiExemptScope || "EMPLOYEE_ONLY", esiExemptReason: pr?.esiExemptReason || "", esiExemptRef: pr?.esiExemptRef || "" }; const set = (patch) => setDrafts({ ...drafts, [p.id]: { ...d, ...patch } });
+          return <React.Fragment key={p.id}><tr><td>{p.firstName} {p.lastName}{pr ? "" : " (no profile)"}</td>
           <td><input type="checkbox" aria-label={`EPF member ${p.firstName}`} checked={d.epfMember} onChange={(e) => set({ epfMember: e.target.checked })} /></td>
           <td><input type="checkbox" aria-label={`ESI member ${p.firstName}`} checked={d.esiMember} onChange={(e) => set({ esiMember: e.target.checked })} /></td>
           <td><input aria-label={`PT state ${p.firstName}`} placeholder="IN-MH, or empty for none" value={d.ptJurisdiction} onChange={(e) => set({ ptJurisdiction: e.target.value })} /></td>
-          <td><select aria-label={`Tax regime ${p.firstName}`} value={d.taxRegime} onChange={(e) => set({ taxRegime: e.target.value })}><option value="NONE">None</option><option value="NEW">New regime</option><option value="OLD">Old regime (not computed)</option></select></td>
-          <td><button className="btn" type="button" aria-label={`Save profile ${p.firstName}`} onClick={async () => { if (await act(() => saveStatProfile(p.id, d), "Profile saved.")) setDrafts((x) => { const n = { ...x }; delete n[p.id]; return n; }); }}>Save</button></td></tr>; })}</tbody></table>
+          <td><select aria-label={`Tax regime ${p.firstName}`} value={d.taxRegime} onChange={(e) => set({ taxRegime: e.target.value })}><option value="NONE">None</option><option value="NEW">New regime</option><option value="OLD">Old regime (needs date of birth and age-band slab rules)</option></select></td>
+          <td><button className="btn" type="button" aria-label={`Save profile ${p.firstName}`} onClick={async () => { if (await act(() => saveStatProfile(p.id, d), "Profile saved.")) setDrafts((x) => { const n = { ...x }; delete n[p.id]; return n; }); }}>Save</button></td></tr>
+          {d.esiMember && <tr><td colSpan={6}><div className="acc-form-grid" aria-label={`ESI details ${p.firstName}`}>
+            <label><input type="checkbox" aria-label={`ESI disability ${p.firstName}`} checked={d.esiDisability} onChange={(e) => set({ esiDisability: e.target.checked })} /> Person with disability (uses the disability ceiling rule)</label>
+            <label>Exempt from<input type="month" aria-label={`ESI exempt from ${p.firstName}`} value={d.esiExemptFrom} onChange={(e) => set({ esiExemptFrom: e.target.value })} /></label>
+            <label>Exempt to<input type="month" aria-label={`ESI exempt to ${p.firstName}`} value={d.esiExemptTo} onChange={(e) => set({ esiExemptTo: e.target.value })} /></label>
+            <label>Exempt share<select aria-label={`ESI exempt scope ${p.firstName}`} value={d.esiExemptScope} onChange={(e) => set({ esiExemptScope: e.target.value })}><option value="EMPLOYEE_ONLY">Employee share only</option><option value="BOTH">Employee and employer share</option></select></label>
+            <label>Reason<input aria-label={`ESI exempt reason ${p.firstName}`} value={d.esiExemptReason} onChange={(e) => set({ esiExemptReason: e.target.value })} /></label>
+            <label>Document reference<input aria-label={`ESI exempt ref ${p.firstName}`} value={d.esiExemptRef} onChange={(e) => set({ esiExemptRef: e.target.value })} /></label>
+          </div><p className="muted">An exemption needs its reason and document reference; the calculation refuses without them.</p></td></tr>}
+          </React.Fragment>; })}</tbody></table>
       <h4>Rule kinds the calculations look up</h4>
       <p className="muted">A rule saved under any other kind is never used. Add them in the rules section above (give a last month when a newer rule replaces an older one).</p>
       <ul>{kinds.map((k) => <li key={k.kind}><strong>{k.kind}</strong>: {k.required.join(", ")}{k.note ? `. ${k.note}` : ""}</li>)}</ul>

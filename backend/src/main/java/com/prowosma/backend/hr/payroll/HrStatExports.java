@@ -148,6 +148,8 @@ public class HrStatExports {
             PayFiling fl = mongo.findOne(Query.query(org(c.org()).and("_id").is(filingId)), PayFiling.class);
             if (fl == null) throw HrException.invalid("FILING_NOT_FOUND", "That filing-register entry doesn't exist.");
             if (!ym.toString().equals(fl.getPeriod())) throw HrException.conflict("FILING_PERIOD_MISMATCH", "The filing is for " + fl.getPeriod() + ", not " + ym + ".");
+            if (!key.equalsIgnoreCase(fl.getReturnType())) throw HrException.conflict("FILING_TYPE_MISMATCH", "The filing is for " + fl.getReturnType() + ", not " + key + ".");
+            if ("FILED".equals(fl.getStatus())) throw HrException.conflict("FILING_ALREADY_FILED", "That filing is already marked filed. Its record can't be pointed at another file.");
         }
         List<String> runIds = new ArrayList<>();
         for (PayrollRun r : mongo.find(Query.query(org(c.org()).and("month").is(ym.toString()).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) runIds.add(r.getId());
@@ -287,6 +289,7 @@ public class HrStatExports {
         PayExport x = load(c, id);
         if ("VOID".equals(x.getStatus())) throw HrException.conflict("ALREADY_VOID", "Already void.");
         mongo.updateFirst(Query.query(org(c.org()).and("_id").is(id)), new Update().set("status", "VOID").set("voidedBy", c.email()).set("voidReason", reason), PayExport.class);
+        if (x.getFilingId() != null) mongo.updateFirst(Query.query(org(c.org()).and("_id").is(x.getFilingId()).and("exportId").is(id)), new Update().unset("exportId").unset("exportSha256").unset("exportApprovedBy").unset("exportApprovedAt"), PayFiling.class);
         return exportView(load(c, id));
     }
 

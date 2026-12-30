@@ -6,6 +6,7 @@ import com.prowosma.backend.tenant.TwoWorkspaceTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
@@ -22,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Payroll posting, bank file and reconciliation. Original: components, pay assignments, runs, approvals and payslips through the HTTP API with an embedded database (no real MongoDB). */
 class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
     static final String BASE = "/api/hr";
-    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "pay_loans", "pay_loan_instalments", "pay_adjustments", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs"};
+    static final String[] COLLECTIONS = {"hr_departments", "hr_designations", "hr_employees", "hr_events", "hr_counters", "hr_locks", "hr_member_roles", "hr_leave_types", "hr_leave_balances", "hr_leave_requests", "hr_holidays", "pay_components", "pay_assignments", "pay_settings", "pay_admins", "pay_runs", "pay_slips", "pay_bank_accounts", "pay_loans", "pay_loan_instalments", "pay_adjustments", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "workspace_configs", "pay_bonus_surplus", "pay_decl_rules", "pay_formats", "pay_exports", "pay_filings", "pay_loan_changes", "pay_settlements", "pay_declarations", "pay_bonus_runs"};
     @Autowired ObjectMapper om;
     String me;
     static final String M = "2025-12";
@@ -210,11 +211,11 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         esiBase();
         String P = BASE + "/payroll/statutory/profiles/" + emp, base = "{\"epfMember\":false,\"esiMember\":true,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\"";
         assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptReason\":\"Exempt\"}", 400).path("code").asText()).isEqualTo("EXEMPTION_EVIDENCE");
-        assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-11\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 400).path("code").asText()).isEqualTo("INVALID_EXEMPTION");
-        owner(put(P), base + ",\"esiExemptFrom\":\"2026-01\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
+        assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-11\",\"esiExemptScope\":\"BOTH\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 400).path("code").asText()).isEqualTo("INVALID_EXEMPTION");
+        owner(put(P), base + ",\"esiExemptFrom\":\"2026-01\",\"esiExemptScope\":\"BOTH\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
         calc(M); eq(line(slips(M).get(emp), "ESI (employee)"), "amount", "225.00");            // exemption starts after this month
-        owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-12\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
-        calc(M); eq(slips(M).get(emp), "employerTotal", "0.00");
+        owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-12\",\"esiExemptScope\":\"BOTH\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
+        calc(M); eq(slips(M).get(emp), "employerTotal", "0.00");   // scope BOTH
         owner(put(P), base + ",\"esiExemptFrom\":\"\",\"esiExemptTo\":\"\",\"esiExemptReason\":\"\",\"esiExemptRef\":\"\"}", 200);
         owner(put(P), base + ",\"esiDisability\":true}", 200);
         assertThat(refuses(M, 409, "RULE_MISSING").path("message").asText()).contains("ESI_DISABILITY_CEILING");
@@ -227,12 +228,26 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         calc(M);                                                              // December: wage 30,000 is at the ceiling, ESI is taken
         eq(line(slips(M).get(emp), "ESI (employee)"), "amount", "225.00");
         rule("ESI_CEILING", "IN", "2026-01", null, "{\"wageCeiling\":\"29999\"}");      // January: wage is now above the ceiling
-        calc("2026-01");
-        assertThat(slips("2026-01").get(emp).get("lines").toString()).as("no period rule: the ceiling decides").doesNotContain("ESI (employee)");
         rule("ESI_PERIOD", "IN", "2025-01", null, "{\"firstPeriodStartMonth\":\"4\",\"secondPeriodStartMonth\":\"10\"}");
+        calc("2026-01");
+        assertThat(slips("2026-01").get(emp).get("lines").toString()).as("December is only a draft, so it is not history").doesNotContain("ESI (employee)");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
         calc("2026-01");
         JsonNode l = line(slips("2026-01").get(emp), "ESI (employee)");
         eq(l, "amount", "225.00"); assertThat(l.get("basis").asText()).contains("contribution period that began 2025-10");
+        // without the period rule, someone who had ESI last month and now earns above the ceiling stops the run instead of silently dropping out
+        mongoTemplate.remove(new Query(Criteria.where("kind").is("ESI_PERIOD")), "pay_statutory_rules");
+        assertThat(refuses("2026-01", 409, "ESI_PERIOD_RULE_MISSING").path("message").asText()).contains("Ann");
+    }
+
+    @Test void anEmployeeShareOnlyExemptionStillLeavesTheEmployersShare() throws Exception {
+        esiBase();
+        String P = BASE + "/payroll/statutory/profiles/" + emp, base = "{\"epfMember\":false,\"esiMember\":true,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\"";
+        assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 400).path("code").asText()).isEqualTo("EXEMPTION_SCOPE");
+        owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptScope\":\"EMPLOYEE_ONLY\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
+        calc(M);
+        assertThat(slips(M).get(emp).get("lines").toString()).doesNotContain("ESI (employee)");
+        eq(slips(M).get(emp), "employerTotal", "975.00");
     }
 
     @Test void professionalTaxTakesTheHighestSlabAtOrBelowTheEarnings() throws Exception {
@@ -520,15 +535,17 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
     }
 
     // ───── PAY-013 / PAY-024: settlement from records, dated tax rules, contract notice, whole-settlement approval ─────
-    String leaver() throws Exception {
+    String leaver() throws Exception { return leaverWith(null); }
+    String leaverWith(String loanJson) throws Exception {
         accounts();
         String da = comp("Dearness", "EARNING", "FIXED", null);
         owner(put(BASE + "/payroll/components/" + da), "{\"wageClass\":\"BASIC_DA\"}", 200);
         String l = hire("Leaver", "leaver@corp.test", "2018-01-01");
         assign(l, "2025-01", "20000.00", "[{\"componentId\":\"" + da + "\",\"amount\":\"5000.00\"}]");
+        if (loanJson != null) owner(post(BASE + "/payroll/employees/" + l + "/loans"), loanJson, 201);
         owner(post(BASE + "/employees/" + l + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
         flags("{\"requireSeparateApprover\":false}");
-        for (String m : java.util.List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        for (String m : loanJson == null ? java.util.List.of("2025-01", "2025-02") : java.util.List.of("2025-01")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }      // with a loan the exit month stays open: the recovery is taken from its salary
         return l;
     }
     String SET = "/payroll/employees/";
@@ -552,6 +569,85 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
     }
     JsonNode findFiling(String id) throws Exception { for (JsonNode n : owner(get(BASE + "/payroll/filings"), null, 200)) if (id.equals(n.get("id").asText())) return n; throw new AssertionError("filing missing"); }
 
+    // ───── review fixes: old regime is selected by age band and refuses without its own rule; exemptions are the least of several limits; settlement approval vs loans ─────
+    @Test void theOldRegimeUsesItsOwnAgeBandedSlabRuleAndRefusesWithoutOneInsteadOfBorrowingTheNewSlabs() throws Exception {
+        accounts();
+        flags("{\"tdsOn\":true}");
+        profile(emp, false, false, "", "NONE");
+        String ben = hire("Ben", "ben@corp.test", "2025-12-01");
+        assign(ben, M, "100000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"100000.00\"}]");
+        profile(ben, false, false, "", "OLD");
+        rule("TDS_SLABS", "IN", "2025-04", null, TDS);                                     // the new-regime rule must not be used for the old regime
+        assertThat(refuses(M, 409, "DOB_MISSING").path("message").asText()).contains("Ben");
+        mongoTemplate.getCollection("hr_employees").updateOne(new org.bson.Document("_id", ben), new org.bson.Document("$set", new org.bson.Document("dateOfBirth", "1990-05-05")));
+        assertThat(refuses(M, 409, "RULE_MISSING").path("message").asText()).contains("TDS_SLABS_OLD").contains("age 35");
+        rule("TDS_SLABS_OLD", "IN", "2025-04", null, TDS.replace("{", "{\"minAge\":\"0\",\"maxAge\":\"60\","));
+        calc(M);
+        eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");               // same numbers as the new-regime test, because the test rule has the same slabs
+        mongoTemplate.getCollection("hr_employees").updateOne(new org.bson.Document("_id", ben), new org.bson.Document("$set", new org.bson.Document("dateOfBirth", "1960-01-01")));
+        assertThat(refuses(M, 409, "RULE_MISSING").path("message").asText()).as("age 66 is outside the only band on file").contains("age 66");
+    }
+
+    @Test void anExemptionIsTheLeastOfTheLimitsTheRuleStatesIncludingMonthsOfAverageSalary() throws Exception {
+        String l = leaver();
+        flags("{\"tdsOn\":true}");
+        rule("GRATUITY", "IN", "2025-01", null, "{\"daysPerYear\":\"15\",\"wageDivisor\":\"26\",\"maxAmount\":\"2000000\",\"minYears\":\"5\",\"fixedTermMinYears\":\"1\"}");
+        rule("GRATUITY_EXEMPTION", "IN", "2025-01", null, "{\"exemptCap\":\"2000000\",\"salaryMonths\":\"2\",\"averageMonths\":\"1\"}");
+        JsonNode d = owner(post(BASE + SET + l + "/settlement/preview"), "{\"targetMonth\":\"" + M + "\",\"gratuity\":{\"reason\":\"RESIGNATION\"}}", 200);
+        eq(d.get("items").get(1), "amount", "50000.00");                                   // 2 months x (20,000 basic + 5,000 DA); the rest of 100,961.54 is taxable
+        eq(d.get("items").get(0), "amount", "50961.54");
+        rule("GRATUITY_EXEMPTION", "IN", "2025-06", null, "{\"exemptCap\":\"2000000\",\"salaryMonths\":\"2\",\"averageMonths\":\"5\"}");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), "{\"targetMonth\":\"2025-12\",\"gratuity\":{\"reason\":\"RESIGNATION\"}}", 409).path("code").asText()).isEqualTo("WAGE_HISTORY_MISSING");
+    }
+
+    @Test void aSettlementWaitingForApprovalHoldsBackTheMonthAndTheReceiptAndTheLoanIsNotClosedWithNothingTaken() throws Exception {
+        String l = leaverWith("{\"kind\":\"ADVANCE\",\"principal\":\"3000.00\",\"instalments\":3,\"firstMonth\":\"2025-03\"}");
+        flags("{\"requireSettlementApproval\":true,\"settlementAcknowledgement\":true}");
+        owner(post(BASE + SET + l + "/settlement"), "{\"targetMonth\":\"2025-02\"}", 200);
+        calc("2025-02");
+        assertThat(owner(post(BASE + "/payroll/runs/2025-02/approve"), null, 409).path("code").asText()).isEqualTo("SETTLEMENT_AWAITING_APPROVAL");
+        assertThat(asAdmin(post(BASE + SET + l + "/settlement/acknowledge"), null, 409).path("code").asText()).isEqualTo("SETTLEMENT_AWAITING_APPROVAL");
+        assertThat(status(call(post(BASE + SET + l + "/settlement/approve"), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404, 409);
+        asAdmin(post(BASE + SET + l + "/settlement/approve"), null, 200);
+        calc("2025-02");
+        owner(post(BASE + "/payroll/runs/2025-02/approve"), null, 200);
+        JsonNode ack = asAdmin(post(BASE + SET + l + "/settlement/acknowledge"), null, 200);
+        assertThat(ack.get("acknowledgedByEmployee").asBoolean()).as("an administrator recorded it, not the employee").isFalse();
+    }
+
+    @Test void voidingAnApprovedFileClearsItsFilingRecordAndALinkNeedsTheRightTypeAndAnUnfiledEntry() throws Exception {
+        epfMonth();
+        String fmt = testLayout("EPF_RETURN", "EPF", COLS);
+        asAdmin(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"PAYROLL\",\"name\":\"A Payroll\",\"confirmChecked\":true}", 200);
+        String wrongType = owner(post(BASE + "/payroll/filings"), "{\"returnType\":\"ESI_RETURN\",\"period\":\"" + M + "\",\"dueDate\":\"2026-01-15\"}", 201).get("id").asText();
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"" + wrongType + "\"}", 409).path("code").asText()).isEqualTo("FILING_TYPE_MISMATCH");
+        String filing = owner(post(BASE + "/payroll/filings"), "{\"returnType\":\"EPF_RETURN\",\"period\":\"" + M + "\",\"dueDate\":\"2026-01-15\"}", 201).get("id").asText();
+        JsonNode draft = owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"" + filing + "\"}", 201);
+        asAdmin(post(EX + "/" + draft.get("id").asText() + "/approve"), null, 200);
+        assertThat(findFiling(filing).path("exportId").isNull()).isFalse();
+        owner(post(EX + "/" + draft.get("id").asText() + "/void"), "{\"reason\":\"wrong month\"}", 200);
+        assertThat(findFiling(filing).path("exportId").isNull()).as("the void clears the record").isTrue();
+        assertThat(findFiling(filing).path("exportSha256").isNull()).isTrue();
+        asAdmin(post(BASE + "/payroll/filings/" + filing + "/filed"), "{\"challanNumber\":\"C1\",\"paidDate\":\"2026-01-10\"}", 200);
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"" + filing + "\"}", 409).path("code").asText()).isEqualTo("FILING_ALREADY_FILED");
+        // another workspace can't see or approve this file
+        assertThat(status(call(post(EX + "/" + draft.get("id").asText() + "/approve"), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404);
+    }
+
+    @Test void theSettlementStatementCarriesTheAgreedWordingAndWhoRecordedTheReceipt() throws Exception {
+        String l = leaver();
+        flags("{\"settlementAcknowledgement\":true}");
+        owner(post(BASE + SET + l + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"bonus\":\"500.00\"}", 200);
+        asAdmin(post(BASE + SET + l + "/settlement/acknowledge"), null, 200);
+        MvcResult pdf = call(get(BASE + SET + l + "/settlement/statement"), ownerToken(), workspaceId, null);
+        assertThat(status(pdf)).isEqualTo(200);
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(pdf.getResponse().getContentAsByteArray())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+            assertThat(text).contains("This statement records the final settlement components, applicable deductions and net amount payable, subject to verified records and applicable law.");
+            assertThat(text).contains("does not ask the employee to give up any right").contains("on the employee's behalf, not by the employee");
+        }
+    }
+
     // ───── PAY-025: allocable surplus from the closed-year ledger, two sign-offs, then the bonus run ─────
     void journal(String date, String debitCode, String creditCode, String amount) throws Exception {
         owner(post(ACC + "/journals"), "{\"date\":\"" + date + "\",\"memo\":\"test\",\"lines\":[{\"accountId\":\"" + ids.get(debitCode) + "\",\"debit\":" + amount + "},{\"accountId\":\"" + ids.get(creditCode) + "\",\"credit\":" + amount + "}]}", 201);
@@ -574,37 +670,61 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(post(sched + "/preview"), body.replace(ids.get("4200"), ids.get("1120")), 400).path("code").asText()).isEqualTo("ACCOUNT_TYPE");
         String id = owner(post(sched), body, 201).get("id").asText();
         assertThat(owner(post(sched), body, 409).path("code").asText()).isEqualTo("SCHEDULE_EXISTS");
-        // a run cannot use it until it is signed off, and a typed surplus cannot be mixed in
         String run = "{\"fromMonth\":\"2025-01\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\",\"surplusScheduleId\":\"" + id + "\"}";
-        String sign = "{\"role\":\"FINANCE\",\"name\":\"Fin Head\",\"confirmReviewed\":true}";
+        String sign = "{\"role\":\"FINANCE\",\"name\":\"Fin Head\",\"confirmReviewed\":true}", signCa = sign.replace("FINANCE", "CHARTERED_ACCOUNTANT");
         assertThat(asAdmin(post(sched + "/" + id + "/sign-off"), "{\"role\":\"FINANCE\",\"name\":\"Fin Head\"}", 400).path("code").asText()).isEqualTo("CONFIRM_REQUIRED");
+        assertThat(owner(post(sched + "/" + id + "/sign-off"), sign, 409).path("code").asText()).as("the preparer can't sign").isEqualTo("SECOND_PERSON");
+        assertThat(status(asMember(post(sched + "/preview"), body))).as("not a payroll administrator yet").isEqualTo(403);
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);        // a third person to be the second signer
         asAdmin(post(sched + "/" + id + "/sign-off"), sign, 200);
-        assertThat(asAdmin(post(sched + "/" + id + "/sign-off"), sign.replace("FINANCE", "CHARTERED_ACCOUNTANT"), 409).path("code").asText()).as("same person cannot give both").isEqualTo("ALREADY_SIGNED");
+        assertThat(asAdmin(post(sched + "/" + id + "/sign-off"), signCa, 409).path("code").asText()).as("same person cannot give both").isEqualTo("ALREADY_SIGNED");
         assertThat(owner(get(sched + "/" + id), null, 200).get("status").asText()).isEqualTo("DRAFT");
-        assertThat(status(asMember(post(sched + "/preview"), body))).isEqualTo(403);
         assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run, 409).path("code").asText()).isEqualTo("SURPLUS_NOT_SIGNED_OFF");
-        // the ledger moves after the sign-offs began: the second sign-off is refused
+        // the ledger moves before the second sign-off: refused, and nothing changes
         owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"OPEN\"}", 200);
         journal("2025-08-10", "1120", "4200", "10000.00");
         owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"CLOSED\"}", 200);
-        assertThat(owner(post(sched + "/" + id + "/sign-off"), sign.replace("FINANCE", "CHARTERED_ACCOUNTANT"), 409).path("code").asText()).isEqualTo("LEDGER_CHANGED");
+        assertThat(asMemberJson(post(sched + "/" + id + "/sign-off"), signCa, 409).path("code").asText()).isEqualTo("LEDGER_CHANGED");
         assertThat(owner(get(sched + "/" + id), null, 200).get("status").asText()).as("a refused sign-off changes nothing").isEqualTo("DRAFT");
         owner(post(sched + "/" + id + "/void"), null, 200);
         String id2 = owner(post(sched), body, 201).get("id").asText();
         eq(owner(get(sched + "/" + id2), null, 200), "allocableSurplus", "114000.00");
         asAdmin(post(sched + "/" + id2 + "/sign-off"), sign, 200);
-        assertThat(asAdmin(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"CA Firm\",\"confirmReviewed\":true}", 409).path("code").asText()).isEqualTo("ALREADY_SIGNED");
-        assertThat(owner(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"FINANCE\",\"name\":\"Other\",\"confirmReviewed\":true}", 409).path("code").asText()).as("finance sign-off already given").isEqualTo("ALREADY_SIGNED");
-        assertThat(owner(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"CA Firm\",\"confirmReviewed\":true}", 200).get("status").asText()).isEqualTo("SIGNED_OFF");
+        assertThat(asAdmin(post(sched + "/" + id2 + "/sign-off"), signCa, 409).path("code").asText()).isEqualTo("ALREADY_SIGNED");
+        assertThat(owner(post(sched + "/" + id2 + "/sign-off"), signCa, 409).path("code").asText()).isEqualTo("SECOND_PERSON");
+        assertThat(asMemberJson(post(sched + "/" + id2 + "/sign-off"), sign.replace("Fin Head", "Other"), 409).path("code").asText()).as("finance sign-off already given").isEqualTo("ALREADY_SIGNED");
+        assertThat(asMemberJson(post(sched + "/" + id2 + "/sign-off"), signCa, 200).get("status").asText()).isEqualTo("SIGNED_OFF");
+        // after the sign-offs the year is reopened and the ledger moves: the schedule no longer stands, line by line, even though a total could coincide
+        owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"OPEN\"}", 200);
+        journal("2025-09-10", "1120", "4200", "10000.00");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run.replace(id, id2), 409).path("code").asText()).as("year open again").isEqualTo("PERIOD_NOT_CLOSED");
+        // close it with the real closing entry this time: the closing entry itself must not count
+        owner(post(ACC + "/fiscal-years/" + fy + "/close"), "{\"closingAccountId\":\"" + ids.get("3200") + "\"}", 200);
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run.replace(id, id2), 409).path("code").asText()).isEqualTo("SURPLUS_STALE");
+        owner(post(sched + "/" + id2 + "/void"), null, 200);
+        JsonNode third = owner(post(sched + "/preview"), body, 200);
+        eq(third, "profitFromAccounts", "220000.00");                                      // 500,000 + 10,000 + 10,000 income less 300,000 salaries; the closing entry is left out
+        String id3 = owner(post(sched), body, 201).get("id").asText();
+        asAdmin(post(sched + "/" + id3 + "/sign-off"), sign, 200); asMemberJson(post(sched + "/" + id3 + "/sign-off"), signCa, 200);
         // the run now takes its surplus from the schedule and says so
         adopt("bonus-rate-2025-12"); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\"}");
         calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
-        String run2 = run.replace(id, id2);
-        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run2.replace("}", ",\"allocableSurplus\":\"5\"}"), 400).path("code").asText()).isEqualTo("SURPLUS_FROM_SCHEDULE");
-        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run2.replace("\"2025-01\"", "\"2025-02\""), 409).path("code").asText()).isEqualTo("SURPLUS_PERIOD_MISMATCH");
-        JsonNode done = owner(post(BASE + "/payroll/bonus-runs"), run2, 201);
-        eq(done, "allocableSurplus", "114000.00"); assertThat(done.get("surplusSource").asText()).isEqualTo("SIGNED_OFF_SCHEDULE");
-        assertThat(owner(post(sched + "/" + id2 + "/void"), null, 409).path("code").asText()).isEqualTo("IN_USE");
+        String run3 = run.replace(id, id3);
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run3.replace("}", ",\"allocableSurplus\":\"5\"}"), 400).path("code").asText()).isEqualTo("SURPLUS_FROM_SCHEDULE");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run3.replace("\"2025-01\"", "\"2025-02\""), 409).path("code").asText()).isEqualTo("SURPLUS_PERIOD_MISMATCH");
+        JsonNode done = owner(post(BASE + "/payroll/bonus-runs"), run3, 201);
+        eq(done, "allocableSurplus", "120000.00"); assertThat(done.get("surplusSource").asText()).isEqualTo("SIGNED_OFF_SCHEDULE");
+        assertThat(owner(post(sched + "/" + id3 + "/void"), null, 409).path("code").asText()).isEqualTo("IN_USE");
+        // another workspace sees none of it
+        assertThat(status(call(get(sched), otherOwnerToken(), otherWorkspaceId, null))).isIn(200, 403, 404);
+        assertThat(raw(call(get(sched), otherOwnerToken(), otherWorkspaceId, null))).doesNotContain(id3);
+        assertThat(status(call(get(sched + "/" + id3), otherOwnerToken(), otherWorkspaceId, null))).isIn(403, 404);
+        assertThat(status(call(post(sched + "/" + id3 + "/sign-off"), otherOwnerToken(), otherWorkspaceId, signCa))).isIn(403, 404);
+    }
+    JsonNode asMemberJson(MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
+        MvcResult r = call(b, memberToken(), workspaceId, body);
+        assertThat(status(r)).as(raw(r)).isEqualTo(expect);
+        return raw(r).isBlank() ? null : json(r);
     }
 
     // ───── PAY-017: declaration rules from official text change tax only after a second person accepts them ─────
@@ -644,6 +764,11 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(line(slips(M).get(ben), "Income tax (TDS)").get("basis").asText()).contains("verified declarations 20000.00");
         JsonNode r1 = owner(get(rec), null, 200);
         assertThat(r1.get("rows").get(0).get("state").asText()).isEqualTo("APPLIED"); eq(r1, "deductionAppliedNow", "20000.00"); assertThat(r1.get("matchesLastPayslip").asBoolean()).isTrue();
+        profile(ben, false, false, "", "NONE");
+        eq(owner(get(rec), null, 200), "deductionAppliedNow", "0.00");                      // nothing is applied for a person payroll computes no tax for
+        profile(ben, false, false, "", "NEW");
+        assertThat(status(call(post(R + "/" + id + "/accept"), otherOwnerToken(), otherWorkspaceId, acc))).isIn(403, 404);
+        assertThat(raw(call(get(R), otherOwnerToken(), otherWorkspaceId, null))).doesNotContain(id);
         owner(post(R + "/" + id + "/void"), null, 200);
         calc(M); eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");
         assertThat(owner(get(rec), null, 200).get("rows").get(0).get("reason").asText()).isEqualTo("NO_RULE");

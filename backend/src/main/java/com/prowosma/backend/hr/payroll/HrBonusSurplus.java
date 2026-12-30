@@ -45,7 +45,10 @@ public class HrBonusSurplus {
     }
 
     /** Builds (and recomputes) the schedule. Nothing is saved. */
-    private PayBonusSurplus build(HrContext.Ctx c, Map<String, Object> b) {
+    private PayBonusSurplus build(HrContext.Ctx c, Map<String, Object> b) { return build(c, b, false); }
+
+    /** verify = a re-check of figures already prepared (at sign-off, or when a run uses them): it reads the ledger as a read-only viewer, so a signer without an accounting role can still confirm nothing moved. */
+    private PayBonusSurplus build(HrContext.Ctx c, Map<String, Object> b, boolean verify) {
         pay.requireAdminAccess(c);
         YearMonth from = month(b.get("fromMonth"), "fromMonth"), to = month(b.get("toMonth"), "toMonth");
         if (to.isBefore(from)) throw HrException.invalid("INVALID_PERIOD", "The period ends before it starts.");
@@ -60,7 +63,7 @@ public class HrBonusSurplus {
         Set<String> seen = new HashSet<>();
         if (b.get("accountIds") instanceof List<?> ids) {
             AccContext.Ctx ac;
-            try { ac = accCtx.of(c.email()); } catch (AccException ex) { throw HrException.conflict("ACCOUNTING_UNAVAILABLE", ex.getMessage()); }
+            try { ac = verify ? new AccContext.Ctx(c.org(), c.email(), com.prowosma.backend.accounting.core.AccRole.VIEWER) : accCtx.of(c.email()); } catch (AccException ex) { throw HrException.conflict("ACCOUNTING_UNAVAILABLE", ex.getMessage()); }
             for (Object o : ids) {
                 String id = t(o);
                 if (!seen.add(id)) throw HrException.invalid("DUPLICATE_ACCOUNT", "An account can be mapped once.");
@@ -104,6 +107,27 @@ public class HrBonusSurplus {
         return s;
     }
 
+    private PayBonusSurplus rebuild(HrContext.Ctx c, PayBonusSurplus s) {
+        Map<String, Object> again = new LinkedHashMap<>(); again.put("fromMonth", s.getFromMonth()); again.put("toMonth", s.getToMonth());
+        List<String> ids = new ArrayList<>(); List<Map<String, Object>> adjs = new ArrayList<>();
+        for (PayBonusSurplus.Line l : s.getLines()) {
+            if ("ACCOUNT".equals(l.getKind())) ids.add(l.getAccountId());
+            else adjs.add(Map.of("label", l.getName(), "direction", l.getDirection(), "amount", l.getAmount().toPlainString(), "reason", l.getReason(), "reference", l.getReference()));
+        }
+        again.put("accountIds", ids); again.put("adjustments", adjs);
+        return build(c, again, true);
+    }
+
+    /** Line by line: a loss makes the surplus zero whatever moved, so the total alone would hide a change. */
+    private static boolean sameFigures(PayBonusSurplus a, PayBonusSurplus b) {
+        if (a.getLines().size() != b.getLines().size() || a.getAllocablePct().compareTo(b.getAllocablePct()) != 0 || a.getAllocableSurplus().compareTo(b.getAllocableSurplus()) != 0) return false;
+        for (int i = 0; i < a.getLines().size(); i++) {
+            PayBonusSurplus.Line x = a.getLines().get(i), y = b.getLines().get(i);
+            if (!Objects.equals(x.getKind(), y.getKind()) || !Objects.equals(x.getAccountId(), y.getAccountId()) || !Objects.equals(x.getDirection(), y.getDirection()) || x.getAmount().compareTo(y.getAmount()) != 0) return false;
+        }
+        return true;
+    }
+
     public Map<String, Object> preview(HrContext.Ctx c, Map<String, Object> b) { return view(build(c, b)); }
 
     public Map<String, Object> create(HrContext.Ctx c, Map<String, Object> b) {
@@ -127,21 +151,14 @@ public class HrBonusSurplus {
         PayBonusSurplus s = load(c.org(), id);
         if (!"DRAFT".equals(s.getStatus())) throw HrException.conflict("NOT_DRAFT", "Only a draft schedule can be signed off.");
         String role = t(b.get("role")).toUpperCase(Locale.ROOT), name = t(b.get("name"));
+        if (c.email().equals(s.getCreatedBy())) throw HrException.conflict("SECOND_PERSON", "The person who prepared the schedule can't sign it off.");
         if (!role.equals("FINANCE") && !role.equals("CHARTERED_ACCOUNTANT")) throw HrException.invalid("INVALID_ROLE", "role is FINANCE or CHARTERED_ACCOUNTANT.");
         if (name.length() < 2 || name.length() > 120) throw HrException.invalid("INVALID_NAME", "Give the name of the person or firm signing off.");
         if (!Boolean.parseBoolean(t(b.get("confirmReviewed")))) throw HrException.invalid("CONFIRM_REQUIRED", "Confirm the mapped accounts, the adjustments and their documents were reviewed.");
         if (c.email().equals(s.getFinanceSignedBy()) || c.email().equals(s.getCaSignedBy())) throw HrException.conflict("ALREADY_SIGNED", "You have already signed this schedule. The finance and the chartered accountant sign-offs must come from two different people.");
         if (role.equals("FINANCE") && s.getFinanceSignedBy() != null || role.equals("CHARTERED_ACCOUNTANT") && s.getCaSignedBy() != null) throw HrException.conflict("ALREADY_SIGNED", "That sign-off is already given.");
-        // sign-off applies to the figures as they stand now: they are recomputed, and any change blocks it
-        Map<String, Object> again = new LinkedHashMap<>(); again.put("fromMonth", s.getFromMonth()); again.put("toMonth", s.getToMonth());
-        List<String> ids = new ArrayList<>(); List<Map<String, Object>> adjs = new ArrayList<>();
-        for (PayBonusSurplus.Line l : s.getLines()) {
-            if ("ACCOUNT".equals(l.getKind())) ids.add(l.getAccountId());
-            else adjs.add(Map.of("label", l.getName(), "direction", l.getDirection(), "amount", l.getAmount().toPlainString(), "reason", l.getReason(), "reference", l.getReference()));
-        }
-        again.put("accountIds", ids); again.put("adjustments", adjs);
-        PayBonusSurplus now = build(c, again);
-        if (now.getAllocableSurplus().compareTo(s.getAllocableSurplus()) != 0) throw HrException.conflict("LEDGER_CHANGED", "The ledger or the rule has changed since this schedule was prepared (now " + now.getAllocableSurplus().toPlainString() + ", was " + s.getAllocableSurplus().toPlainString() + "). Void it and prepare it again.");
+        // sign-off applies to the figures as they stand now: they are recomputed, and any difference blocks it
+        if (!sameFigures(rebuild(c, s), s)) throw HrException.conflict("LEDGER_CHANGED", "The ledger or the rule has changed since this schedule was prepared. Void it and prepare it again.");
         org.springframework.data.mongodb.core.query.Update u = new org.springframework.data.mongodb.core.query.Update();
         if (role.equals("FINANCE")) u.set("financeSignedBy", c.email()).set("financeSignedName", name).set("financeSignedAt", Instant.now());
         else u.set("caSignedBy", c.email()).set("caSignedName", name).set("caSignedAt", Instant.now());
@@ -161,11 +178,14 @@ public class HrBonusSurplus {
     }
 
     /** For the bonus run: the signed-off surplus for exactly this period, or a refusal. */
-    PayBonusSurplus forRun(String org, String id, String from, String to) {
+    PayBonusSurplus forRun(HrContext.Ctx c, String id, String from, String to) {
+        String org = c.org();
         PayBonusSurplus s = mongo.findOne(Query.query(org(org).and("_id").is(id)), PayBonusSurplus.class);
         if (s == null) throw HrException.invalid("SURPLUS_NOT_FOUND", "That surplus schedule doesn't exist.");
         if (!"SIGNED_OFF".equals(s.getStatus())) throw HrException.conflict("SURPLUS_NOT_SIGNED_OFF", "The surplus schedule needs both the finance and the chartered accountant sign-off before a bonus run can use it.");
         if (!s.getFromMonth().equals(from) || !s.getToMonth().equals(to)) throw HrException.conflict("SURPLUS_PERIOD_MISMATCH", "The schedule is for " + s.getFromMonth() + " to " + s.getToMonth() + ", not the bonus period.");
+        // the sign-offs were given on figures; if the year was reopened or the ledger or rule moved since, they no longer stand
+        if (!sameFigures(rebuild(c, s), s)) throw HrException.conflict("SURPLUS_STALE", "The ledger, the fiscal year or the allocable-percentage rule has changed since this schedule was signed off, so the sign-offs no longer apply. Void it and prepare it again.");
         return s;
     }
 

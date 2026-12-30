@@ -407,3 +407,42 @@ export const previewOvertimeRequest = (body) => client.post("/hr/overtime/reques
 export const createOvertimeRequest = (body) => client.post("/hr/overtime/requests", body).then(unwrap);
 export const overtimeRequestAction = (id, action, body) => client.post(`/hr/overtime/requests/${id}/${action}`, body || {}).then(unwrap);
 export const getUnapprovedOvertime = (month) => client.get("/hr/overtime/unapproved", { params: { month } }).then(unwrap);
+
+// Final settlement: itemised preview, second-person approval, receipt (PAY-013)
+export const previewPaySettlement = (employeeId, body) => client.post(`/hr/payroll/employees/${employeeId}/settlement/preview`, body).then(unwrap);
+export const approvePaySettlement = (employeeId) => client.post(`/hr/payroll/employees/${employeeId}/settlement/approve`).then(unwrap);
+export const acknowledgePaySettlement = (employeeId) => client.post(`/hr/payroll/employees/${employeeId}/settlement/acknowledge`).then(unwrap);
+
+// Approved changes to loans, and correction of earlier settlement postings (PAY-011)
+export const getLoanChanges = () => client.get("/hr/loan-changes").then(unwrap);
+export const previewLoanChange = (body) => client.post("/hr/loan-changes/preview", body).then(unwrap);
+export const requestLoanChange = (body) => client.post("/hr/loan-changes", body).then(unwrap);
+export const cancelLoanChange = (id) => client.post(`/hr/loan-changes/${id}/cancel`).then(unwrap);
+export const retryLoanChange = (id) => client.post(`/hr/loan-changes/${id}/retry`).then(unwrap);
+export const getLoanCorrections = () => client.get("/hr/loan-changes/corrections").then(unwrap);
+export const signOffLoanInterest = (body) => client.post("/hr/loan-changes/interest-sign-off", body).then(unwrap);
+
+// Versioned file layouts and checked exports (PAY-020, PAY-021, PAY-027). Nothing is transmitted.
+export const getExportFields = () => client.get("/hr/payroll/exports/fields").then(unwrap);
+export const getExportFormats = () => client.get("/hr/payroll/exports/formats").then(unwrap);
+export const addExportFormat = (body) => client.post("/hr/payroll/exports/formats", body).then(unwrap);
+export const signOffExportFormat = (id, body) => client.post(`/hr/payroll/exports/formats/${id}/sign-off`, body).then(unwrap);
+export const getExports = () => client.get("/hr/payroll/exports").then(unwrap);
+export const prepareExport = (body) => client.post("/hr/payroll/exports/prepare", body).then(unwrap);
+export const approveExport = (id) => client.post(`/hr/payroll/exports/${id}/approve`).then(unwrap);
+export const voidExport = (id, body) => client.post(`/hr/payroll/exports/${id}/void`, body).then(unwrap);
+export const downloadExport = (id) => client.get(`/hr/payroll/exports/${id}/download`, { responseType: "blob" }).then((r) => r.data);
+
+// Allocable-surplus schedule behind a bonus run (PAY-025)
+export const getBonusSurplus = () => client.get("/hr/payroll/bonus-surplus").then(unwrap);
+export const previewBonusSurplus = (body) => client.post("/hr/payroll/bonus-surplus/preview", body).then(unwrap);
+export const createBonusSurplus = (body) => client.post("/hr/payroll/bonus-surplus", body).then(unwrap);
+export const signOffBonusSurplus = (id, body) => client.post(`/hr/payroll/bonus-surplus/${id}/sign-off`, body).then(unwrap);
+export const voidBonusSurplus = (id) => client.post(`/hr/payroll/bonus-surplus/${id}/void`).then(unwrap);
+
+// Declaration rules from official text, and the declaration-to-payroll reconciliation (PAY-017)
+export const getDeclRules = () => client.get("/hr/payroll/declaration-rules").then(unwrap);
+export const addDeclRule = (body) => client.post("/hr/payroll/declaration-rules", body).then(unwrap);
+export const acceptDeclRule = (id, body) => client.post(`/hr/payroll/declaration-rules/${id}/accept`, body).then(unwrap);
+export const voidDeclRule = (id) => client.post(`/hr/payroll/declaration-rules/${id}/void`).then(unwrap);
+export const getDeclReconciliation = (employeeId, taxYear) => client.get("/hr/payroll/declaration-rules/reconciliation", { params: { employeeId, taxYear } }).then(unwrap);

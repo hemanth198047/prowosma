@@ -79,7 +79,7 @@ public class PayslipPdf {
             p.gap(); p.line("Salary up to the last working day is on the normal payslip for that month and is not repeated here.", regular, 9);
             p.line(str(s.get("wording")), regular, 9);
             p.line("Computer-generated from the stored settlement. It is not signed and does not ask the employee to give up any right.", regular, 9);
-            if (s.get("acknowledgedAt") != null) p.line("Receipt recorded on " + str(s.get("acknowledgedAt")) + " by " + str(s.get("acknowledgedBy")) + " (a record of receipt, not an electronic signature).", regular, 9);
+            if (s.get("acknowledgedAt") != null) p.line("Receipt recorded on " + str(s.get("acknowledgedAt")) + " by " + str(s.get("acknowledgedBy")) + (Boolean.TRUE.equals(s.get("acknowledgedByEmployee")) ? " (recorded by the employee from their own sign-in" : " (recorded by a payroll administrator on the employee's behalf, not by the employee") + "; a record of receipt, not an electronic signature).", regular, 9);
             p.close();
             doc.save(out);
             return out.toByteArray();
