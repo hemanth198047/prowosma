@@ -59,3 +59,6 @@ B18 to B22 are also DONE as code only (same checks). B23 to B27 are also DONE as
 
 
 B28 to B31 are DONE as code only. Next: T1-T3 test batches (Part 52). Part 48 (open-source reuse) has no dedicated batch and is not reviewed.
+
+## Batch 2026-12-30 (INV-001, then PRC-001 and MFG-010)
+Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/pack/dispatch, per-receipt journal, lots on goods receipts; (2) PRC-001 budgets, then supplier portal; (3) MFG-010 operators, subcontract materials and PO checks, rate snapshots. Each part committed before the next. Rows stay PARTIALLY_IMPLEMENTED; see KI-138, KI-139, KI-140.

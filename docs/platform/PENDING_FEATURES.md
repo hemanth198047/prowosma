@@ -93,3 +93,8 @@ Still partial from the user's list of 29 (reasons in the report): CRM-009, CRM-0
 ## Pending list for the owner — 2026-12-30
 Written from MASTER_FEATURE_INVENTORY.json (limitations fields) and KNOWN_ISSUES.md. "Input" = something only the owner can supply or decide. "Build" = work I can do once there is no input pending. Nothing here is complete until tested with the owner (in-memory Mongo only so far).
 See the chat reply of 2026-12-30 for the feature-by-feature wording; the inventory rows hold the exact limits.
+
+## 2026-12-30 after INV-001, PRC-001, MFG-010 (all three stay PARTIALLY_IMPLEMENTED; exact limits in KI-138, KI-139, KI-140)
+- INV-001 remaining build: pass lots through Manufacturing, shop, POS, field service and assets; route shop/POS through pick lists. Input needed: accountant/auditor written approval of the valuation method per company and category; a real USB/HID and camera scanner test; frontend host headers (camera permission).
+- PRC-001 remaining build: portal PO acknowledgement, delivery notices, supplier invoices, e-mail of invites (needs the owner's go-ahead and a mailbox), supplier password reset. Input: portal domain and whether MFA is mandatory.
+- MFG-010 remaining build: service purchase orders from Procurement, tie subcontract charges to supplier bills, a separate approval step for work orders if wanted, a tested successful payroll rate release. Input: real scanner test, production safety workflow review.
