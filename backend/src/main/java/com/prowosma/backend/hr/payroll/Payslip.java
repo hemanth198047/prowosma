@@ -68,6 +68,8 @@ public class Payslip {
         private Boolean taxable;
         /** True on an earning made from approved overtime (set when the slip is built; slips from before this change are read by name). */
         private Boolean overtime;
+        /** True on a termination payment that the Code on Wages leaves outside the wage definition altogether (gratuity on termination, section 2(y)(j)); it does not count in the 50% add-back test. */
+        private Boolean terminal;
         /** On a loan recovery line: how much of the amount is interest (the rest is principal). */
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal interest;
         @Field(targetType = FieldType.DECIMAL128) private BigDecimal amount;

@@ -347,10 +347,44 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         JsonNode after = slips("2026-01").get(emp);
         eq(line(after, "Statutory bonus 2025-12 to 2025-12"), "amount", "3000.00");      // 10% of the 30,000 statutory wage
         eq(line(after, "Provident fund (employee)"), "amount", line(before, "Provident fund (employee)").get("amount").asText());
-        // Factual behaviour, not a ruling: a one-off line is treated as an excluded payment, so it counts in the 50% test and lifts the statutory wage (30,000 to 31,500 here).
-        // PF stays the same only because the wage is already above the 15,000 PF ceiling. Whether a bonus belongs in that test is a reading of the wage definition (KI-126).
+        // Code on Wages s.2(y): bonus is an excluded payment inside the 50% test, so it lifts the statutory wage (30,000 to 31,500 here). Termination gratuity is outside the test (see the next test). PF stays the same only because the wage is above the 15,000 ceiling.
         eq(after, "statutoryWage", "31500.00");
         assertThat(after.get("gross").decimalValue().subtract(before.get("gross").decimalValue())).isEqualByComparingTo("3000.00");
+    }
+
+    @Test void aTerminationGratuityStaysOutOfTheFiftyPercentTestButOtherOneOffsStayIn() throws Exception {
+        accounts();
+        flags("{\"epfOn\":true}");
+        profile(emp, true, false, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule(); adopt("epf-rate-2023-07"); rule("EPF_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"15000\"}");
+        assign(emp, "2026-01", "20000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"40000.00\"}]");
+        java.util.function.BiConsumer<String, String> oneOff = (name, key) -> {
+            org.bson.Document d = new org.bson.Document("_id", java.util.UUID.randomUUID().toString()).append("organizationId", workspaceId).append("employeeId", emp).append("month", "2026-01").append("kind", "EARNING").append("name", name)
+                .append("amount", new org.bson.types.Decimal128(new java.math.BigDecimal("3000.00"))).append("taxable", true).append("voided", false).append("category", "OTHER").append("createdAt", new java.util.Date());
+            if (key != null) d.append("arrearsKey", key);
+            mongoTemplate.getCollection("pay_adjustments").insertOne(d);
+        };
+        oneOff.accept("Gratuity", "settlement:" + emp);
+        calc("2026-01");
+        eq(slips("2026-01").get(emp), "statutoryWage", "30000.00");              // 40,000 excluded is not above half of 60,000 plus; the gratuity is not counted
+        mongoTemplate.getCollection("pay_adjustments").deleteMany(new org.bson.Document());
+        oneOff.accept("Commission payout", null);
+        calc("2026-01");
+        eq(slips("2026-01").get(emp), "statutoryWage", "31500.00");              // an ordinary one-off still counts
+    }
+
+    @Test void theBonusAboveCeilingTreatmentComesFromTheCeilingRuleAndAnOlderRuleKeepsExclude() throws Exception {
+        accounts();
+        rule("BONUS_RATE", "IN", "2025-01", null, BONUS_RATE); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\",\"aboveCeilingCap\":\"1\"}");
+        String big = hire("Big", "big@corp.test", "2020-01-05");
+        assign(big, M, "25000.00", "[]");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        String body = "{\"fromMonth\":\"2025-12\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\"}";
+        JsonNode viaRule = owner(post(BASE + "/payroll/bonus-runs/preview"), body, 200);
+        assertThat(viaRule.get("aboveCeiling").asText()).isEqualTo("CAP");
+        for (JsonNode l : viaRule.get("lines")) if (big.equals(l.path("employeeId").asText())) { assertThat(l.path("eligible").asBoolean()).isTrue(); eq(l, "amount", "2100.00"); }      // 10% of 21,000
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("}", ",\"aboveCeiling\":\"EXCLUDE\"}"), 200).get("aboveCeiling").asText()).isEqualTo("EXCLUDE");
     }
 
     @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {

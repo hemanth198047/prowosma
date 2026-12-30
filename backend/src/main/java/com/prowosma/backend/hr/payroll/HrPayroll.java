@@ -719,7 +719,7 @@ public class HrPayroll {
         }
         List<PayAdjustment> oneOffs = !(extras && inputs) ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
         BigDecimal arrearsEarn = BigDecimal.ZERO;      // arrears earnings are not in the base for percentage-of-gross deductions: the arrears tool already took those per month
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("overtime")) ol.setOvertime(true); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("overtime")) ol.setOvertime(true); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("settlement:") && "Gratuity".equals(adj.getName())) ol.setTerminal(true); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION") && !(adj.getAmount().signum() == 0 && adj.getEmployerAmount() != null)) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); else if (isSalaryRecoveryLine(adj)) dl.setSource("RECOVERY"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
         { PaySettings stx = settings(org); BigDecimal erAdj = BigDecimal.ZERO;      // PAY-012: the company's share of a one-off (a benefit catch-up or refund) is employer cost, and may count as income
@@ -1910,14 +1910,17 @@ public class HrPayroll {
         if (!target.isAfter(to)) throw HrException.invalid("INVALID_TARGET", "Pay the bonus in a month after the period it is for.");
         if (target.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         BigDecimal pct = dec(b.get("percent"), "percent");
-        String above = b.get("aboveCeiling") == null ? "EXCLUDE" : String.valueOf(b.get("aboveCeiling")).trim().toUpperCase(Locale.ROOT);
-        if (!above.equals("EXCLUDE") && !above.equals("CAP")) throw HrException.invalid("INVALID_ABOVE_CEILING", "aboveCeiling is EXCLUDE (not eligible) or CAP (counted as if the wage were the ceiling).");
-        boolean capAbove = above.equals("CAP");
+        String above = b.get("aboveCeiling") == null || String.valueOf(b.get("aboveCeiling")).isBlank() ? null : String.valueOf(b.get("aboveCeiling")).trim().toUpperCase(Locale.ROOT);
+        if (above != null && !above.equals("EXCLUDE") && !above.equals("CAP")) throw HrException.invalid("INVALID_ABOVE_CEILING", "aboveCeiling is EXCLUDE (not eligible) or CAP (counted as if the wage were the ceiling).");
         BigDecimal surplus = b.get("allocableSurplus") == null || String.valueOf(b.get("allocableSurplus")).isBlank() ? null : dec(b.get("allocableSurplus"), "allocableSurplus");
         String cur = currency(c.org()); int d = AccMoney.digits(cur);
         List<Map<String, Object>> used = new ArrayList<>();
         Map<String, String> rate = ruleParams(c.org(), "BONUS_RATE", "IN", to, used), ceil = ruleParams(c.org(), "BONUS_CEILING", "IN", to, used);
         BigDecimal ceiling = StatutoryCalc.p(ceil, "wageCeiling");
+        // KI-127: Code on Wages s.26(2) works bonus as if wages were the notified amount (or the minimum wage, if higher) when wages exceed it. The treatment is read from the ceiling rule (aboveCeilingCap 1/0, optional minimumWage); an older rule without it keeps EXCLUDE
+        if (above == null) above = ceil.get("aboveCeilingCap") != null && new BigDecimal(ceil.get("aboveCeilingCap")).signum() > 0 ? "CAP" : "EXCLUDE";
+        boolean capAbove = above.equals("CAP");
+        if (capAbove && ceil.get("minimumWage") != null) ceiling = ceiling.max(new BigDecimal(ceil.get("minimumWage")));
         List<String> months = new ArrayList<>();
         for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) months.add(m.toString());
         List<String> runIds = new ArrayList<>();

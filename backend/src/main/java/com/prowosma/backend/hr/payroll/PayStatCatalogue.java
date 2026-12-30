@@ -42,7 +42,7 @@ final class PayStatCatalogue {
         new Entry("gratuity-2025-12", "GRATUITY", "IN", "2025-12-01", null, m("daysPerYear", "15", "wageDivisor", "26", "maxAmount", "2000000", "minYears", "5", "fixedTermMinYears", "1"),
             "Code on Social Security, 2020, section 53 (Ministry of Labour & Employment text); cap and fixed-term service from the FAQ compilation as on 25.10.2026", "https://apps.labour.gov.in/cgit/sites/default/files/Social%20Security%20Code,%202020.pdf",
             "Fifteen days' wages per year of service, a monthly-rated employee's day rate is the last monthly wage divided by twenty-six (section 53, Explanation 3), five years' continuous service. The Act leaves the maximum amount to a notification; the Rs 20 lakh cap and one-year service for fixed-term employees come from the Labour Ministry FAQ compilation (" + FAQ + "), not from the notification itself."),
-        new Entry("bonus-ceiling-2026-08", "BONUS_CEILING", "IN", "2026-08-01", null, m("wageCeiling", "21000"),
+        new Entry("bonus-ceiling-2026-08", "BONUS_CEILING", "IN", "2026-08-01", null, m("wageCeiling", "21000", "aboveCeilingCap", "1"),
             "Ministry of Labour & Employment, Compilation of FAQs on Four Labour Codes (as on 25.10.2026), question 56: the Rs 21,000 ceiling continues under the notification dated 25.08.2026", FAQ,
             "The start month is the notification's month; the FAQ says the ceiling continues, so earlier months may also be covered by the previous notification, which was not read.")
     );

@@ -59,7 +59,7 @@ class PayStatutory {
             if ("REIMBURSEMENT".equals(l.getSource())) { if (Boolean.TRUE.equals(l.getTaxable())) taxable = taxable.add(l.getAmount()); continue; }     // only a reimbursement the company marked taxable counts, and only toward tax
             String cls; boolean tax = true;
             if ("BASIC".equals(l.getSource())) cls = "BASIC_DA";
-            else if ("ONEOFF".equals(l.getSource())) { cls = "EXCLUDED"; tax = !Boolean.FALSE.equals(l.getTaxable()); }
+            else if ("ONEOFF".equals(l.getSource())) { cls = Boolean.TRUE.equals(l.getTerminal()) ? "NOT_WAGE" : "EXCLUDED"; tax = !Boolean.FALSE.equals(l.getTaxable()); }       // KI-126: termination gratuity is outside the wage test (Code on Wages s.2(y)(j)); bonus, commission, overtime and the like stay in it
             else {
                 PayComponent pc = comps.get(l.getComponentId());
                 cls = pc == null ? null : pc.getWageClass(); tax = pc == null || pc.isTaxable();
