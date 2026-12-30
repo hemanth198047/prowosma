@@ -33,8 +33,9 @@ public class MfgService {
     static final String WC = "mf_workcenters", BOMS = "mf_boms", MOS = "mf_orders", INSP = "mf_inspections", SERIALS = "mf_serials", PM = "mf_pm";
     private final OpsStore store;
     private final InventoryService inventory;
+    private final MfgSubcontract sub;
 
-    public MfgService(OpsStore store, InventoryService inventory) { this.store = store; this.inventory = inventory; }
+    public MfgService(OpsStore store, InventoryService inventory, MfgSubcontract sub) { this.store = store; this.inventory = inventory; this.sub = sub; }
 
     @SuppressWarnings("unchecked") private static List<Document> docs(Object v) { return v == null ? List.of() : (List<Document>) v; }
     private static BigDecimal q3(BigDecimal b) { return b.setScale(3, RoundingMode.HALF_UP); }
@@ -430,16 +431,26 @@ public class MfgService {
         return out;
     }
 
-    public Map<String, Object> terminalStart(OpsContext.Ctx c, String id, int seq) {
+    public Map<String, Object> terminalStart(OpsContext.Ctx c, String id, int seq) { return terminalStart(c, id, seq, null); }
+
+    /** {@code who}: the operator signed in with badge and PIN, if any. Their name and id are recorded together with the terminal login. */
+    public Map<String, Object> terminalStart(OpsContext.Ctx c, String id, int seq, Document who) {
         Document w = wo(mo(c, id), seq);
         if (Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("SUBCONTRACTED", "That operation is done by a supplier. Send it out instead.");
         Map<String, Object> r = doStart(c, id, seq);
-        Document d = mo(c, id); wo(d, seq).put("operator", c.email()); saveMo(c, d);
+        Document d = mo(c, id); Document ww = wo(d, seq); stamp(ww, c, who); saveMo(c, d);
         return orderView(c, d);
     }
 
     /** The operator reports the finish; if no time is given it is the time since the start, rounded up to the minute. The operator is the person signed in. */
-    public Map<String, Object> terminalFinish(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) {
+    public Map<String, Object> terminalFinish(OpsContext.Ctx c, String id, int seq, Map<String, Object> b) { return terminalFinish(c, id, seq, b, null); }
+
+    private static void stamp(Document w, OpsContext.Ctx c, Document who) {
+        w.put("operator", who == null ? c.email() : who.getString("name")); w.put("terminalUser", c.email());
+        if (who != null) w.put("operatorId", who.getString("_id"));
+    }
+
+    public Map<String, Object> terminalFinish(OpsContext.Ctx c, String id, int seq, Map<String, Object> b, Document who) {
         Document d = mo(c, id); Document w = wo(d, seq);
         if (Boolean.TRUE.equals(w.getBoolean("subcontract"))) throw OpsException.conflict("SUBCONTRACTED", "That operation is done by a supplier. Receive it back instead.");
         Map<String, Object> in = new HashMap<>(b == null ? Map.of() : b);
@@ -448,8 +459,10 @@ public class MfgService {
             long mins = Math.max(1, (long) Math.ceil((System.currentTimeMillis() - started.getTime()) / 60000.0));
             in.put("actualMinutes", String.valueOf(mins));
         }
-        in.put("operator", c.email());
-        return doFinish(c, id, seq, in);
+        in.put("operator", who == null ? c.email() : who.getString("name"));
+        Map<String, Object> res = doFinish(c, id, seq, in);
+        Document d2 = mo(c, id); Document w2 = wo(d2, seq); stamp(w2, c, who); saveMo(c, d2);
+        return res;
     }
 
     // ───────────── subcontracting ─────────────
@@ -463,7 +476,7 @@ public class MfgService {
         if (!"PENDING".equals(w.getString("status"))) throw OpsException.conflict("WRONG_STATE", "That operation has already been sent out or finished.");
         for (Document o : docs(d.get("workOrders"))) if (o.getInteger("seq") < seq && !"DONE".equals(o.getString("status"))) throw OpsException.conflict("PREVIOUS_NOT_DONE", "Finish operation " + o.getInteger("seq") + " first.");
         String po = Optional.ofNullable(text(b, "poNumber", 40, false)).orElse("");
-        if (!po.isEmpty() && !store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("number").is(po)), "prc_orders")) throw OpsException.invalid("UNKNOWN_PO", "No purchase order with that number in Procurement.");
+        sub.checkPo(c, po, w.getString("vendor"));
         BigDecimal good = bd(d.get("quantity")).subtract(bd(d.get("scrapQty")));
         BigDecimal qty = Optional.ofNullable(num(b.get("quantity"), "Quantity sent", 3, false, false)).orElse(good);
         if (qty.compareTo(good) > 0) throw OpsException.invalid("MORE_THAN_MADE", "Only " + good.toPlainString() + " good unit(s) are on this order.");
@@ -490,6 +503,8 @@ public class MfgService {
         if (total.compareTo(sent) > 0) throw OpsException.invalid("MORE_THAN_SENT", "More came back than was sent (" + sent.toPlainString() + " sent, " + before.toPlainString() + " already back).");
         boolean closeShort = Boolean.parseBoolean(str(b.get("closeShort")));
         if (got.signum() == 0 && cost.signum() == 0 && !closeShort) throw OpsException.invalid("NOTHING_RECEIVED", "Enter what came back or the charge.");
+        if (cost.signum() > 0) sub.checkCharge(c, w, cost, str(b.get("overPoReason")));
+        if ((total.compareTo(sent) == 0 || closeShort) && sub.anyOutstanding(c, id, seq)) throw OpsException.conflict("MATERIAL_AT_SUPPLIER", "Material is still at the supplier for this operation. Return it or scrap it first.");
         w.put("receivedQty", dec(total)); w.put("subcontractCost", dec(bd(w.get("subcontractCost")).add(cost)));
         BigDecimal missing = sent.subtract(total);
         if (missing.signum() == 0 || closeShort) {
