@@ -373,3 +373,16 @@ export const addFiling = (body) => client.post("/hr/payroll/filings", body).then
 export const markFilingFiled = (id, body) => client.post(`/hr/payroll/filings/${encodeURIComponent(id)}/filed`, body).then(unwrap);
 export const getDeclarationReminders = () => client.get("/hr/payroll/declaration-reminders").then(unwrap);
 export const pfLinkGoals = (id, goalIds) => client.put(`/hr/perf/reviews/${encodeURIComponent(id)}/goals`, { goalIds }).then(unwrap);
+
+// PAY-009 commission
+export const getCommissionPlans = () => client.get("/hr/payroll/commission/plans").then(unwrap);
+export const saveCommissionPlan = (id, body) => (id ? client.put(`/hr/payroll/commission/plans/${id}`, body) : client.post("/hr/payroll/commission/plans", body)).then(unwrap);
+export const searchCommissionInvoices = (q) => client.get("/hr/payroll/commission/invoices", { params: { q } }).then(unwrap);
+export const getSalesCredits = (params) => client.get("/hr/payroll/commission/credits", { params }).then(unwrap);
+export const addSalesCredit = (body) => client.post("/hr/payroll/commission/credits", body).then(unwrap);
+export const voidSalesCredit = (id) => client.post(`/hr/payroll/commission/credits/${id}/void`).then(unwrap);
+export const getCommissionStatements = () => client.get("/hr/payroll/commission/statements").then(unwrap);
+export const getCommissionStatement = (id) => client.get(`/hr/payroll/commission/statements/${id}`).then(unwrap);
+export const calculateCommission = (body) => client.post("/hr/payroll/commission/statements", body).then(unwrap);
+export const commissionAction = (id, action, body) => client.post(`/hr/payroll/commission/statements/${id}/${action}`, body || {}).then(unwrap);
+export const cancelVoidRequest = (id) => client.post(`/hr/payroll/adjustments/${id}/void-request/cancel`).then(unwrap);
