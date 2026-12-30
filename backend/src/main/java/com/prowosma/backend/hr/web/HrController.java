@@ -400,6 +400,9 @@ public class HrController {
         return ResponseEntity.ok().header("Content-Type", "application/pdf").header("Content-Disposition", "attachment; filename=\"settlement-statement.pdf\"").body(payslipPdf.renderSettlement(pay.settlementStatement(ctx(a), id)));
     }
     @PostMapping("/payroll/employees/{id}/settlement/undo") public Map<String, Object> undoPaySettlement(Authentication a, @PathVariable String id) { return pay.undoSettlement(ctx(a), id); }
+    @PostMapping("/payroll/employees/{id}/settlement/preview") public Map<String, Object> previewPaySettlement(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settlementDryRun(ctx(a), id, b); }
+    @PostMapping("/payroll/employees/{id}/settlement/approve") public Map<String, Object> approvePaySettlement(Authentication a, @PathVariable String id) { return pay.approveSettlement(ctx(a), id); }
+    @PostMapping("/payroll/employees/{id}/settlement/acknowledge") public Map<String, Object> acknowledgePaySettlement(Authentication a, @PathVariable String id) { return pay.acknowledgeSettlement(ctx(a), id); }
     @PostMapping("/payroll/employees/{id}/settlement") public Map<String, Object> settlePay(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.settle(ctx(a), id, b); }
     @PostMapping(value = "/payroll/runs/{month}/bank-match", consumes = "multipart/form-data")
     public Map<String, Object> bankMatch(Authentication a, @PathVariable String month, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {

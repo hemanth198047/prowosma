@@ -119,7 +119,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireExceptionApproval", s.isRequireExceptionApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
+        m.put("requireSettlementApproval", s.isRequireSettlementApproval()); m.put("settlementAcknowledgement", s.isSettlementAcknowledgement()); m.put("loanInterestSignedOff", s.getLoanInterestSignedOffBy() != null); m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireExceptionApproval", s.isRequireExceptionApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("declarationProofRequired", s.isDeclarationProofRequired()); m.put("declarationLockedYears", s.getDeclarationLockedYears() == null ? List.of() : s.getDeclarationLockedYears()); m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         m.put("bankLayout", layoutView(s.getBankLayout())); m.put("bankColumns", BANK_COLUMNS); m.put("bankDateFormats", BANK_DATE_FORMATS);
@@ -193,6 +193,8 @@ public class HrPayroll {
             s.setInputCutoffDay(d);
         }
         if (b.containsKey("paidInNextMonth")) s.setPaidInNextMonth(Boolean.parseBoolean(String.valueOf(b.get("paidInNextMonth"))));
+        if (b.containsKey("requireSettlementApproval")) s.setRequireSettlementApproval(Boolean.parseBoolean(String.valueOf(b.get("requireSettlementApproval"))));
+        if (b.containsKey("settlementAcknowledgement")) s.setSettlementAcknowledgement(Boolean.parseBoolean(String.valueOf(b.get("settlementAcknowledgement"))));
         if (b.containsKey("standardMonthlyHours")) {
             String v = b.get("standardMonthlyHours") == null ? "" : String.valueOf(b.get("standardMonthlyHours")).trim();
             if (v.isEmpty() || v.equals("0")) s.setStandardMonthlyHours(null);
@@ -719,7 +721,7 @@ public class HrPayroll {
         }
         List<PayAdjustment> oneOffs = !(extras && inputs) ? List.of() : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").is(ym.toString()).and("voided").is(false).and("status").nin("PENDING", "REJECTED")).with(Sort.by("createdAt")), PayAdjustment.class);
         BigDecimal arrearsEarn = BigDecimal.ZERO;      // arrears earnings are not in the base for percentage-of-gross deductions: the arrears tool already took those per month
-        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("overtime")) ol.setOvertime(true); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("settlement:") && "Gratuity".equals(adj.getName())) ol.setTerminal(true); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
+        for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("EARNING") && !adj.isReimbursement()) { Payslip.Line ol = line(null, adj.getName(), "EARNING", adj.isDeductionRefund() ? "deductions taken too much earlier, given back" : "one-off, not prorated", round(adj.getAmount(), cur)); ol.setSource(adj.isDeductionRefund() ? "DEDREFUND" : "ONEOFF"); ol.setTaxable(adj.isTaxable()); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("overtime")) ol.setOvertime(true); if (adj.getArrearsKey() != null && adj.getArrearsKey().startsWith("settlement:") && adj.getName() != null && adj.getName().startsWith("Gratuity")) ol.setTerminal(true); p.getLines().add(ol); gross = gross.add(round(adj.getAmount(), cur)); if (adj.isArrears()) arrearsEarn = arrearsEarn.add(round(adj.getAmount(), cur)); }
         BigDecimal ded = BigDecimal.ZERO;
         for (PayAdjustment adj : oneOffs) if (adj.getKind().equals("DEDUCTION") && !(adj.getAmount().signum() == 0 && adj.getEmployerAmount() != null)) { Payslip.Line dl = line(null, adj.getName(), "DEDUCTION", "one-off", round(adj.getAmount(), cur)); if (isLoanRecoveryLine(adj)) dl.setSource("LOAN"); else if (isSalaryRecoveryLine(adj)) dl.setSource("RECOVERY"); p.getLines().add(dl); ded = ded.add(round(adj.getAmount(), cur)); }
         { PaySettings stx = settings(org); BigDecimal erAdj = BigDecimal.ZERO;      // PAY-012: the company's share of a one-off (a benefit catch-up or refund) is employer cost, and may count as income
@@ -2409,6 +2411,9 @@ public class HrPayroll {
         m.put("loanOutstanding", outstandingLoans(c.org(), employeeId));
         if (done != null) { m.put("noticePayDays", done.getNoticePayDays()); m.put("noticeRecoveryDays", done.getNoticeRecoveryDays()); m.put("noticeAmount", done.getNoticeAmount()); m.put("bonus", done.getBonusAmount()); m.put("gratuity", done.getGratuityAmount()); }
         m.put("paidLeave", leave.paidBalances(c.org(), employeeId, exit.getYear()));
+        m.put("contractNoticeDays", contractNoticeDays(c.org(), employeeId, e.getExitDate()));
+        m.put("approvalRequired", settings(c.org()).isRequireSettlementApproval());
+        m.put("acknowledgedAt", done == null ? null : done.getAcknowledgedAt());
         return m;
     }
 
@@ -2417,7 +2422,13 @@ public class HrPayroll {
      * Salary up to the exit date is paid by the normal run for the exit month, not here.
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> settle(HrContext.Ctx c, String employeeId, Map<String, Object> b) {
+    public Map<String, Object> settle(HrContext.Ctx c, String employeeId, Map<String, Object> b) { return settle(c, employeeId, b, false); }
+
+    /** The same working as {@link #settle} with nothing written: every line, its tax treatment and the net, so a person can check it before it is applied. */
+    public Map<String, Object> settlementDryRun(HrContext.Ctx c, String employeeId, Map<String, Object> b) { return settle(c, employeeId, b, true); }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> settle(HrContext.Ctx c, String employeeId, Map<String, Object> b, boolean dry) {
         requireAdmin(c);
         String cur = currency(c.org());
         HrEmployee e = employee(c, employeeId);
@@ -2449,61 +2460,91 @@ public class HrPayroll {
         }
         BigDecimal loans = outstandingLoans(c.org(), employeeId);
         BigDecimal payDays = settlementDays(b.get("noticePayDays"), "noticePayDays"), recoverDays = settlementDays(b.get("noticeRecoveryDays"), "noticeRecoveryDays");
+        Integer contractNotice = contractNoticeDays(c.org(), employeeId, e.getExitDate());
+        String fromContract = b.get("noticeFromContract") == null ? "" : String.valueOf(b.get("noticeFromContract")).trim().toUpperCase(Locale.ROOT);
+        BigDecimal servedDays = b.get("noticeGivenOn") == null || String.valueOf(b.get("noticeGivenOn")).isBlank() ? null : BigDecimal.valueOf(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(String.valueOf(b.get("noticeGivenOn")).trim()), LocalDate.parse(e.getExitDate()))).max(BigDecimal.ZERO);
+        if (!fromContract.isEmpty()) {
+            if (!fromContract.equals("PAY") && !fromContract.equals("RECOVER")) throw HrException.invalid("INVALID_NOTICE", "noticeFromContract is PAY (the company ends the notice early and pays for the days not served) or RECOVER (the person leaves without serving it).");
+            if (contractNotice == null) throw HrException.conflict("NO_CONTRACT_NOTICE", "This person has no active contract with a notice period, so the days can't be read from it. Type the days instead.");
+            if (servedDays == null) throw HrException.invalid("NOTICE_DATE_MISSING", "Give noticeGivenOn (the day notice was given, yyyy-mm-dd) so the days served can be worked out.");
+            BigDecimal short_ = BigDecimal.valueOf(contractNotice).subtract(servedDays).max(BigDecimal.ZERO);
+            if (payDays.signum() > 0 || recoverDays.signum() > 0) throw HrException.invalid("INVALID_NOTICE", "Either type the notice days or read them from the contract, not both.");
+            if (fromContract.equals("PAY")) payDays = short_; else recoverDays = short_;
+        } else if (contractNotice != null && (payDays.compareTo(BigDecimal.valueOf(contractNotice)) > 0 || recoverDays.compareTo(BigDecimal.valueOf(contractNotice)) > 0)) throw HrException.conflict("NOTICE_EXCEEDS_CONTRACT", "That is more than the " + contractNotice + " days of notice in the contract.");
         if (payDays.signum() > 0 && recoverDays.signum() > 0) throw HrException.invalid("INVALID_NOTICE", "Notice is either paid in lieu or recovered, not both.");
         BigDecimal noticeAmount = round(rate.multiply(payDays.signum() > 0 ? payDays : recoverDays), cur);
         BigDecimal bonus = BigDecimal.ZERO; boolean bonusTaxable = true;
         if (b.get("bonus") != null && !String.valueOf(b.get("bonus")).isBlank()) bonus = money(b.get("bonus"), "The bonus", cur, false);
         if (b.get("bonusTaxable") != null) { String t = String.valueOf(b.get("bonusTaxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); bonusTaxable = Boolean.parseBoolean(t); }
-        BigDecimal gratuity = BigDecimal.ZERO; boolean gratuityTaxable = true; String gratuityNote = null;
+        BigDecimal gratuity = BigDecimal.ZERO; boolean gratuityTaxable = true; String gratuityNote = null, gratuityWageNote = null;
         if (b.get("gratuity") != null && !(b.get("gratuity") instanceof Map)) throw HrException.invalid("INVALID_GRATUITY", "Gratuity is an object with a reason.");
         if (b.get("gratuity") instanceof Map<?, ?> gm) {          // gratuity from the GRATUITY rule on file; service comes from the join and exit dates
             String reason = String.valueOf(gm.get("reason")).trim().toUpperCase(Locale.ROOT);
             if (!Set.of("RETIREMENT", "RESIGNATION", "SUPERANNUATION", "FIXED_TERM", "DEATH", "DISABLEMENT").contains(reason)) throw HrException.invalid("INVALID_REASON", "The gratuity reason is RETIREMENT, RESIGNATION, SUPERANNUATION, FIXED_TERM, DEATH or DISABLEMENT.");
-            if (gm.get("taxable") != null) { String t = String.valueOf(gm.get("taxable")).trim(); if (!t.equalsIgnoreCase("true") && !t.equalsIgnoreCase("false")) throw HrException.invalid("INVALID_TAXABLE", "Taxable is true or false."); gratuityTaxable = Boolean.parseBoolean(t); }
-            BigDecimal wage = gm.get("lastMonthlyWage") == null || String.valueOf(gm.get("lastMonthlyWage")).isBlank() ? pa.getMonthlyBasic() : dec(gm.get("lastMonthlyWage"), "lastMonthlyWage");
+            if (gm.get("taxable") != null) throw HrException.invalid("TAX_FROM_RULE", "Whether gratuity is taxed is not a choice: it follows the GRATUITY_EXEMPTION rule on file (added with its official source and sign-off). Leave \"taxable\" out.");
+            if (gm.get("lastMonthlyWage") != null && !String.valueOf(gm.get("lastMonthlyWage")).isBlank()) throw HrException.invalid("WAGE_FROM_RECORDS", "The wage is worked out from the person's pay set-up (basic plus the components classed as dearness allowance). To change it, correct their pay assignment.");
+            BigDecimal wage = qualifyingWage(c.org(), pa); gratuityWageNote = "basic " + pa.getMonthlyBasic().toPlainString() + " plus dearness-allowance components, " + wage.toPlainString() + " a month";
             java.time.Period svc = java.time.Period.between(LocalDate.parse(e.getJoinDate()), LocalDate.parse(e.getExitDate()).plusDays(1));
             List<Map<String, Object>> used = new ArrayList<>();
             Map<String, String> grule = ruleParams(c.org(), "GRATUITY", "IN", exit, used);
             try {
                 StatutoryCalc.Gratuity g = StatutoryCalc.gratuity(wage, svc.getYears(), svc.getMonths(), reason, grule, AccMoney.digits(cur));
                 if (!g.eligible()) throw HrException.conflict("GRATUITY_NOT_DUE", g.reason());
-                gratuity = g.amount(); gratuityNote = svc.getYears() + " years " + svc.getMonths() + " months, last monthly wage " + wage.toPlainString() + (g.capped() ? ", capped" : "");
+                gratuity = g.amount(); gratuityNote = svc.getYears() + " years " + svc.getMonths() + " months, last monthly wage " + wage.toPlainString() + " (" + gratuityWageNote + ")" + (g.capped() ? ", capped" : "");
             } catch (StatutoryCalc.Missing ex) { throw HrException.conflict(ex.code(), ex.getMessage()); }
         }
         if (enc.isEmpty() && loans.signum() == 0 && noticeAmount.signum() == 0 && bonus.signum() == 0 && gratuity.signum() == 0) throw HrException.conflict("NOTHING_TO_SETTLE", "There is no leave to pay out, no notice pay or recovery, no bonus, no gratuity and no loan balance to recover.");
+        PaySettings ps = settings(c.org());
+        boolean waits = ps.isRequireOneOffApproval(), waitsAll = ps.isRequireSettlementApproval();      // the amounts an administrator chooses wait for a second person, like any other one-off; with settlement approval on, every line does
+        boolean taxOn = ps.isTdsOn();
+        // tax treatment comes from dated rules, never from a choice made here
+        BigDecimal[] gSplit = gratuity.signum() > 0 ? exemptSplit(c.org(), "GRATUITY_EXEMPTION", target, gratuity, taxOn) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
+        BigDecimal[] eSplit = encTotal.signum() > 0 ? exemptSplit(c.org(), "LEAVE_ENCASHMENT_EXEMPTION", target, encTotal, taxOn) : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
+        List<PayAdjustment> lines = new ArrayList<>();
+        BigDecimal exemptLeft = eSplit[1];
+        for (PaySettlement.Encashment en : enc) {
+            BigDecimal days = BigDecimal.valueOf(en.getHalves()).divide(BigDecimal.valueOf(2));
+            BigDecimal amt = round(rate.multiply(days), cur), ex = exemptLeft.min(amt); exemptLeft = exemptLeft.subtract(ex);
+            String note = days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day";
+            if (amt.subtract(ex).signum() > 0) lines.add(settlementLine(c, employeeId, target, "EARNING", "Leave pay-out: " + en.getType(), amt.subtract(ex), note, true, waitsAll));
+            if (ex.signum() > 0) lines.add(settlementLine(c, employeeId, target, "EARNING", "Leave pay-out: " + en.getType() + (amt.subtract(ex).signum() > 0 ? " (exempt part)" : ""), ex, note + ", not taxed under the LEAVE_ENCASHMENT_EXEMPTION rule", false, waitsAll));
+        }
+        if (noticeAmount.signum() > 0) {
+            boolean pay = payDays.signum() > 0; BigDecimal days = pay ? payDays : recoverDays;
+            PayAdjustment a = settlementLine(c, employeeId, target, pay ? "EARNING" : "DEDUCTION", pay ? "Notice pay in lieu" : "Notice period recovery", noticeAmount, days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day" + (contractNotice == null ? "" : "; contract notice " + contractNotice + " days"), true, waits || waitsAll);
+            a.setSalaryRecovery(!pay); lines.add(a);
+        }
+        if (bonus.signum() > 0) { PayAdjustment a = settlementLine(c, employeeId, target, "EARNING", "Bonus at exit", bonus, null, bonusTaxable, waits || waitsAll); a.setCategory("BONUS"); lines.add(a); }
+        if (gratuity.signum() > 0) {
+            if (gSplit[0].signum() > 0) { PayAdjustment a = settlementLine(c, employeeId, target, "EARNING", "Gratuity", gSplit[0], gratuityNote, true, waits || waitsAll); a.setCategory("OTHER"); lines.add(a); }
+            if (gSplit[1].signum() > 0) { PayAdjustment a = settlementLine(c, employeeId, target, "EARNING", gSplit[0].signum() > 0 ? "Gratuity (exempt part)" : "Gratuity", gSplit[1], gratuityNote + ", not taxed under the GRATUITY_EXEMPTION rule", false, waits || waitsAll); a.setCategory("OTHER"); lines.add(a); }
+        }
+        if (loans.signum() > 0) { PayAdjustment a = settlementLine(c, employeeId, target, "DEDUCTION", SETTLEMENT_LOAN_LINE, loans, null, true, waitsAll); a.setLoanRecovery(true); lines.add(a); }
+        BigDecimal earnTotal = BigDecimal.ZERO, dedTotal = BigDecimal.ZERO;
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (PayAdjustment a : lines) {
+            Map<String, Object> im = new LinkedHashMap<>(); im.put("name", a.getName()); im.put("kind", a.getKind()); im.put("amount", a.getAmount()); im.put("taxable", a.isTaxable()); im.put("basis", a.getNote()); items.add(im);
+            if ("EARNING".equals(a.getKind())) earnTotal = earnTotal.add(a.getAmount()); else dedTotal = dedTotal.add(a.getAmount());
+        }
+        if (dry) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("dryRun", true); out.put("employeeId", employeeId); out.put("targetMonth", target.toString()); out.put("currency", cur); out.put("items", items); out.put("totalEarnings", earnTotal); out.put("totalDeductions", dedTotal); out.put("net", earnTotal.subtract(dedTotal));
+            out.put("contractNoticeDays", contractNotice); out.put("noticeDaysServed", servedDays); out.put("dayRate", round(rate, cur));
+            boolean risk = earnTotal.subtract(dedTotal).signum() < 0 && !target.equals(exit);
+            out.put("negativeNetRisk", risk);
+            out.put("warnings", risk ? List.of("These lines add up to a negative amount and " + target + " is not the month the person left, so there is no salary in that month to absorb it. Payroll would refuse to calculate that month (NEGATIVE_NET). Pay the settlement with the exit month, or lower the recovery.") : List.of());
+            out.put("taxNote", taxOn ? "Tax treatment follows the dated exemption rules on file." : "Income tax is not switched on, so no tax is worked out on these lines.");
+            out.put("approvalNote", waitsAll ? "Settlement approval is on: every line waits for a second payroll administrator." : null);
+            return out;
+        }
         PaySettlement s = new PaySettlement(); s.setId(c.org() + ":" + employeeId); s.setOrganizationId(c.org()); s.setEmployeeId(employeeId); s.setTargetMonth(target.toString());
-        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setNoticePayDays(payDays); s.setNoticeRecoveryDays(recoverDays); s.setNoticeAmount(noticeAmount); s.setBonusAmount(bonus); s.setBonusTaxable(bonusTaxable); s.setGratuityAmount(gratuity); s.setGratuityTaxable(gratuityTaxable); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
+        s.setEncashments(enc); s.setEncashmentAmount(encTotal); s.setLoanRecovered(loans); s.setNoticePayDays(payDays); s.setNoticeRecoveryDays(recoverDays); s.setNoticeAmount(noticeAmount); s.setBonusAmount(bonus); s.setBonusTaxable(bonusTaxable); s.setGratuityAmount(gratuity); s.setGratuityTaxable(gSplit[0].signum() > 0); s.setCreatedBy(c.email()); s.setCreatedAt(Instant.now());
         try { mongo.insert(s); } catch (DuplicateKeyException dup) { throw HrException.conflict("ALREADY_SETTLED", "This person's settlement has already been done."); }
         List<PaySettlement.Encashment> doneEnc = new ArrayList<>();
         try {
             for (PaySettlement.Encashment en : enc) { leave.encash(c.org(), employeeId, en.getTypeId(), en.getYear(), en.getHalves(), c.email()); doneEnc.add(en); }
-            for (PaySettlement.Encashment en : enc) {
-                BigDecimal days = BigDecimal.valueOf(en.getHalves()).divide(BigDecimal.valueOf(2));
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Leave pay-out: " + en.getType());
-                a.setAmount(round(rate.multiply(days), cur)); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-                mongo.insert(a);
-            }
-            boolean waits = settings(c.org()).isRequireOneOffApproval();       // the amounts an administrator chooses wait for a second person, like any other one-off
-            if (noticeAmount.signum() > 0) {
-                boolean pay = payDays.signum() > 0; BigDecimal days = pay ? payDays : recoverDays;
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind(pay ? "EARNING" : "DEDUCTION"); a.setName(pay ? "Notice pay in lieu" : "Notice period recovery"); a.setSalaryRecovery(!pay);
-                a.setAmount(noticeAmount); a.setNote(days.stripTrailingZeros().toPlainString() + " days at " + round(rate, cur).toPlainString() + " a day"); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
-                mongo.insert(a);
-            }
-            if (bonus.signum() > 0) {
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Bonus at exit"); a.setCategory("BONUS"); a.setTaxable(bonusTaxable);
-                a.setAmount(bonus); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
-                mongo.insert(a);
-            }
-            if (gratuity.signum() > 0) {
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("EARNING"); a.setName("Gratuity"); a.setCategory("OTHER"); a.setTaxable(gratuityTaxable);
-                a.setAmount(gratuity); a.setNote(gratuityNote); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (waits) a.setStatus("PENDING");
-                mongo.insert(a);
-            }
+            for (PayAdjustment a : lines) mongo.insert(a);
             if (loans.signum() > 0) {
-                PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind("DEDUCTION"); a.setName(SETTLEMENT_LOAN_LINE);
-                a.setAmount(loans); a.setLoanRecovery(true); a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now());
-                mongo.insert(a);
                 mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("PENDING")), new Update().set("status", "CANCELLED").set("settlementId", s.getId()).set("changedAt", Instant.now()), PayLoanInstalment.class);
                 mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("status").is("ACTIVE")), new Update().set("status", "CLOSED").set("closedBySettlementId", s.getId()), PayLoan.class);
             }
@@ -2518,6 +2559,66 @@ public class HrPayroll {
         Map<String, Object> out = settlementPreview(c, employeeId);
         out.put("applied", true); out.put("encashmentAmount", encTotal); out.put("loanRecovered", loans); out.put("noticeAmount", noticeAmount); out.put("bonus", bonus); out.put("gratuity", gratuity);
         return out;
+    }
+
+    static final String STATEMENT_WORDING = "This statement records the final settlement components, applicable deductions and net amount payable, subject to verified records and applicable law.";
+
+    private PayAdjustment settlementLine(HrContext.Ctx c, String employeeId, YearMonth target, String kind, String name, BigDecimal amount, String note, boolean taxable, boolean pending) {
+        PayAdjustment a = new PayAdjustment(); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setMonth(target.toString()); a.setKind(kind); a.setName(name); a.setAmount(amount); a.setNote(note); a.setTaxable(taxable);
+        a.setArrearsKey("settlement:" + employeeId); a.setCreatedBy(c.email()); a.setCreatedAt(Instant.now()); if (pending) a.setStatus("PENDING");
+        return a;
+    }
+
+    /** Basic pay plus the components the company classed as dearness allowance (fixed amounts, or a percentage of basic), from the person's latest pay set-up. */
+    private BigDecimal qualifyingWage(String org, PayAssignment pa) {
+        BigDecimal w = pa.getMonthlyBasic();
+        for (PayAssignment.Item it : pa.getItems()) {
+            PayComponent pc = mongo.findOne(Query.query(org(org).and("_id").is(it.getComponentId())), PayComponent.class);
+            if (pc == null || !"BASIC_DA".equals(pc.getWageClass()) || !"EARNING".equals(pc.getKind())) continue;
+            if ("PERCENT_OF_BASIC".equals(pc.getCalc())) w = w.add(pa.getMonthlyBasic().multiply(pc.getPercent() == null ? BigDecimal.ZERO : pc.getPercent()).divide(BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP));
+            else if (it.getAmount() != null) w = w.add(it.getAmount());
+        }
+        return w.setScale(AccMoney.digits(currency(org)), RoundingMode.HALF_UP);
+    }
+
+    /** {taxable, exempt} for an amount under a dated exemption rule (parameters exemptCap and optional exemptSharePct). With income tax on and no rule it refuses; with it off, nothing is exempted because no tax is worked out. */
+    private BigDecimal[] exemptSplit(String org, String kind, YearMonth month, BigDecimal amount, boolean taxOn) {
+        if (!taxOn) return new BigDecimal[]{amount, BigDecimal.ZERO};
+        PayStatutoryRule r = stat.ruleFor(org, kind, "IN", month);
+        Map<String, String> p = r.getParameters();
+        BigDecimal cap = StatutoryCalc.p(p, "exemptCap"), share = p.get("exemptSharePct") == null ? BigDecimal.valueOf(100) : new BigDecimal(p.get("exemptSharePct"));
+        BigDecimal exempt = amount.multiply(share).divide(BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP).min(cap).min(amount).max(BigDecimal.ZERO).setScale(amount.scale(), RoundingMode.HALF_UP);
+        return new BigDecimal[]{amount.subtract(exempt), exempt};
+    }
+
+    private Integer contractNoticeDays(String org, String employeeId, String exitDate) {
+        com.prowosma.backend.hr.model.HrContract k = mongo.findOne(Query.query(org(org).and("employeeId").is(employeeId).and("status").is("ACTIVE").and("startDate").lte(exitDate)).with(Sort.by(Sort.Direction.DESC, "startDate")).limit(1), com.prowosma.backend.hr.model.HrContract.class);
+        return k == null || k.getNoticeDays() <= 0 ? null : k.getNoticeDays();
+    }
+
+    /** A second payroll administrator approves every waiting line of a settlement at once. The person who made it can't. */
+    public Map<String, Object> approveSettlement(HrContext.Ctx c, String employeeId) {
+        requireAdmin(c);
+        PaySettlement s = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
+        if (s == null || !"APPLIED".equals(s.getStatus())) throw HrException.conflict("NOT_SETTLED", "There is no applied settlement for this person.");
+        if (s.getCreatedBy().equalsIgnoreCase(c.email())) throw HrException.forbidden("Someone other than the person who made the settlement must approve it.");
+        if (employeeId.equals(c.employeeId())) throw HrException.forbidden("You can't approve your own settlement.");
+        requireOpenMonth(c, s.getTargetMonth(), employeeId);
+        var r = mongo.updateMulti(Query.query(org(c.org()).and("employeeId").is(employeeId).and("arrearsKey").is("settlement:" + employeeId).and("voided").is(false).and("status").is("PENDING")), new Update().set("status", "APPROVED").set("decidedBy", c.email()).set("decidedAt", Instant.now()), PayAdjustment.class);
+        if (r.getModifiedCount() == 0) throw HrException.conflict("NOTHING_WAITING", "No line of this settlement is waiting for approval.");
+        return settlementPreview(c, employeeId);
+    }
+
+    /** Records that the leaver (or HR for them) has the statement. A record of receipt only: it is not a qualified electronic signature and releases nothing. */
+    public Map<String, Object> acknowledgeSettlement(HrContext.Ctx c, String employeeId) {
+        requireOn(c);
+        if (!settings(c.org()).isSettlementAcknowledgement()) throw HrException.conflict("ACKNOWLEDGEMENT_OFF", "Acknowledgement of the settlement statement isn't switched on in payroll settings.");
+        if (!employeeId.equals(c.employeeId()) && !isPayrollAdmin(c)) throw HrException.forbidden("Only the person or a payroll administrator can record this.");
+        PaySettlement s = mongo.findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + employeeId)), PaySettlement.class);
+        if (s == null || !"APPLIED".equals(s.getStatus())) throw HrException.conflict("NOT_SETTLED", "There is no applied settlement for this person.");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId()).and("acknowledgedAt").is(null)), new Update().set("acknowledgedAt", Instant.now()).set("acknowledgedBy", c.email()), PaySettlement.class);
+        PaySettlement now = mongo.findOne(Query.query(Criteria.where("_id").is(s.getId())), PaySettlement.class);
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("acknowledgedAt", now.getAcknowledgedAt()); m.put("acknowledgedBy", now.getAcknowledgedBy()); return m;
     }
 
     /** Whole or half days for notice, zero when left out. */
@@ -2572,7 +2673,7 @@ public class HrPayroll {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("employee", (e.getFirstName() + " " + e.getLastName()).trim()); out.put("employeeNumber", e.getEmployeeNumber()); out.put("exitDate", e.getExitDate()); out.put("targetMonth", st.getTargetMonth()); out.put("currency", currency(c.org()));
         out.put("earnings", earn); out.put("deductions", ded); out.put("totalEarnings", te); out.put("totalDeductions", td); out.put("net", te.subtract(td)); out.put("waitingForApproval", waiting);
-        out.put("settledBy", st.getCreatedBy());
+        out.put("settledBy", st.getCreatedBy()); out.put("wording", STATEMENT_WORDING); out.put("acknowledgedAt", st.getAcknowledgedAt()); out.put("acknowledgedBy", st.getAcknowledgedBy());
         return out;
     }
 

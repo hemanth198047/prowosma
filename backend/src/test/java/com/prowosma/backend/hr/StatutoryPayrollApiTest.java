@@ -479,6 +479,71 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(call(get(EX + "/" + d.get("id").asText() + "/download"), adminToken(), workspaceId, null).getResponse().getContentAsString()).isEqualTo("Ann T|123456789012|TEST0001|60000.00\n");
     }
 
+    // ───── PAY-013 / PAY-024: settlement from records, dated tax rules, contract notice, whole-settlement approval ─────
+    String leaver() throws Exception {
+        accounts();
+        String da = comp("Dearness", "EARNING", "FIXED", null);
+        owner(put(BASE + "/payroll/components/" + da), "{\"wageClass\":\"BASIC_DA\"}", 200);
+        String l = hire("Leaver", "leaver@corp.test", "2018-01-01");
+        assign(l, "2025-01", "20000.00", "[{\"componentId\":\"" + da + "\",\"amount\":\"5000.00\"}]");
+        owner(post(BASE + "/employees/" + l + "/terminate"), "{\"exitDate\":\"2025-02-15\"}", 200);
+        flags("{\"requireSeparateApprover\":false}");
+        for (String m : java.util.List.of("2025-01", "2025-02")) { calc(m); owner(post(BASE + "/payroll/runs/" + m + "/approve"), null, 200); }
+        return l;
+    }
+    String SET = "/payroll/employees/";
+
+    @Test void gratuityComesFromBasicPlusDearnessAllowanceAndItsTaxTreatmentFromADatedRuleNotAChoice() throws Exception {
+        String l = leaver();
+        rule("GRATUITY", "IN", "2025-01", null, "{\"daysPerYear\":\"15\",\"wageDivisor\":\"26\",\"maxAmount\":\"2000000\",\"minYears\":\"5\",\"fixedTermMinYears\":\"1\"}");
+        flags("{\"tdsOn\":true}");
+        String body = "{\"targetMonth\":\"" + M + "\",\"gratuity\":{\"reason\":\"RESIGNATION\"}}";
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), body, 409).path("code").asText()).isEqualTo("RULE_MISSING");
+        rule("GRATUITY_EXEMPTION", "IN", "2025-01", null, "{\"exemptCap\":\"100000\"}");      // test number, not a claim about the law
+        JsonNode d = owner(post(BASE + SET + l + "/settlement/preview"), body, 200);
+        assertThat(d.get("dryRun").asBoolean()).isTrue();
+        eq(d.get("items").get(0), "amount", "961.54"); eq(d.get("items").get(1), "amount", "100000.00");      // (20,000 basic + 5,000 DA) / 26 x 15 x 7 years = 100,961.54; the test rule exempts 100,000 of it
+        assertThat(d.get("items").get(0).get("taxable").asBoolean()).isTrue(); assertThat(d.get("items").get(1).get("taxable").asBoolean()).isFalse();
+        assertThat(d.get("items").get(1).get("name").asText()).isEqualTo("Gratuity (exempt part)");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), body.replace("\"RESIGNATION\"", "\"RESIGNATION\",\"taxable\":false"), 400).path("code").asText()).isEqualTo("TAX_FROM_RULE");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), body.replace("\"RESIGNATION\"", "\"RESIGNATION\",\"lastMonthlyWage\":\"90000\""), 400).path("code").asText()).isEqualTo("WAGE_FROM_RECORDS");
+        assertThat(owner(get(BASE + SET + l + "/settlement"), null, 200).get("settled").asBoolean()).as("a preview writes nothing").isFalse();
+        owner(post(BASE + SET + l + "/settlement"), body, 200);
+        assertThat(mongoTemplate.getCollection("pay_adjustments").countDocuments(new org.bson.Document("employeeId", l).append("voided", false))).isEqualTo(2);
+    }
+
+    @Test void noticeDaysAreReadFromTheContractAndCannotExceedItAndANegativeNetIsWarnedAbout() throws Exception {
+        String l = leaver();
+        mongoTemplate.getCollection("hr_contracts").insertOne(new org.bson.Document("_id", "k1").append("organizationId", workspaceId).append("employeeId", l).append("type", "PERMANENT").append("startDate", "2018-01-01").append("noticeDays", 30).append("status", "ACTIVE"));
+        assertThat(owner(get(BASE + SET + l + "/settlement"), null, 200).get("contractNoticeDays").asInt()).isEqualTo(30);
+        String body = "{\"targetMonth\":\"" + M + "\",\"noticeFromContract\":\"RECOVER\",\"noticeGivenOn\":\"2025-01-31\"}";
+        JsonNode d = owner(post(BASE + SET + l + "/settlement/preview"), body, 200);
+        eq(d, "noticeDaysServed", "15");
+        eq(d.get("items").get(0), "amount", "10714.29");           // 15 days short x the day rate the payroll already uses (20,000 / 28 days in February)
+        assertThat(d.get("items").get(0).get("name").asText()).isEqualTo("Notice period recovery");
+        assertThat(d.get("negativeNetRisk").asBoolean()).isTrue(); assertThat(d.get("warnings").toString()).contains("NEGATIVE_NET");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), "{\"targetMonth\":\"" + M + "\",\"noticeRecoveryDays\":\"45\"}", 409).path("code").asText()).isEqualTo("NOTICE_EXCEEDS_CONTRACT");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), body.replace("2025-01-31\"", "2025-01-31\",\"noticeRecoveryDays\":\"3\""), 400).path("code").asText()).isEqualTo("INVALID_NOTICE");
+        assertThat(owner(post(BASE + SET + l + "/settlement/preview"), body.replace("RECOVER", "BOTH"), 400).path("code").asText()).isEqualTo("INVALID_NOTICE");
+    }
+
+    @Test void withSettlementApprovalOnEveryLineWaitsAndOnlyAnotherAdministratorReleasesTheWholeSettlement() throws Exception {
+        String l = leaver();
+        flags("{\"requireSettlementApproval\":true,\"settlementAcknowledgement\":true}");
+        owner(post(BASE + SET + l + "/settlement"), "{\"targetMonth\":\"" + M + "\",\"noticePayDays\":\"2\",\"bonus\":\"500.00\"}", 200);
+        assertThat(mongoTemplate.getCollection("pay_adjustments").countDocuments(new org.bson.Document("employeeId", l).append("status", "PENDING"))).isEqualTo(2);
+        JsonNode st = owner(get(BASE + SET + l + "/settlement"), null, 200);
+        assertThat(st.get("approvalRequired").asBoolean()).isTrue();
+        assertThat(status(call(get(BASE + SET + l + "/settlement/statement"), ownerToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(status(call(post(BASE + SET + l + "/settlement/approve"), ownerToken(), workspaceId, null))).as("the person who made it can't approve it").isEqualTo(403);
+        assertThat(status(asMember(post(BASE + SET + l + "/settlement/approve"), null))).isEqualTo(403);
+                asAdmin(post(BASE + SET + l + "/settlement/approve"), null, 200);
+        assertThat(mongoTemplate.getCollection("pay_adjustments").countDocuments(new org.bson.Document("employeeId", l).append("status", "PENDING"))).isZero();
+        assertThat(asAdmin(post(BASE + SET + l + "/settlement/approve"), null, 409).path("code").asText()).isEqualTo("NOTHING_WAITING");
+        asAdmin(post(BASE + SET + l + "/settlement/acknowledge"), null, 200);
+        assertThat(owner(get(BASE + SET + l + "/settlement"), null, 200).get("acknowledgedAt").isNull()).isFalse();
+    }
+
     @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {
         String g = "{\"month\":\"2026-09\",\"lastMonthlyWage\":\"26000.00\",\"completedYears\":6,\"extraMonths\":7,\"reason\":\"RESIGNATION\"}";
         assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 409).path("code").asText()).isEqualTo("RULE_MISSING");

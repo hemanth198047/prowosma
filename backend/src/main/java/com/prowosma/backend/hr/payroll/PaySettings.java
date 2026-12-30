@@ -25,6 +25,10 @@ public class PaySettings {
     private boolean requireExceptionApproval = true;
     /** When on, a manual one-off earning or deduction waits until another payroll administrator approves it. */
     private boolean requireOneOffApproval = false;
+    /** When on, every line of a final settlement (leave pay-out, notice, bonus, gratuity, loan recovery) waits for a second payroll administrator who approves or rejects the whole settlement. */
+    private boolean requireSettlementApproval = false;
+    /** When on, the leaver (or HR for them) records in the system that they have received the statement. This is a record of receipt, not a qualified electronic signature. */
+    private boolean settlementAcknowledgement = false;
     /** An accountant has confirmed the loan interest basis (reducing balance, part-payment and deferral treatment). Interest-affecting loan changes are refused until this is recorded. */
     private String loanInterestSignedOffBy;
     private String loanInterestSignedOffName;

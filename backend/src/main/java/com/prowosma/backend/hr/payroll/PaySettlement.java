@@ -33,6 +33,8 @@ public class PaySettlement {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal gratuityAmount = BigDecimal.ZERO;
     private boolean gratuityTaxable = true;
     private List<Encashment> encashments = new ArrayList<>();
+    private String acknowledgedBy;
+    private Instant acknowledgedAt;
     private String createdBy;
     private Instant createdAt;
 
