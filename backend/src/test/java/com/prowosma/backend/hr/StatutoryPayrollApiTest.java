@@ -548,6 +548,48 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(post(sched + "/" + id2 + "/void"), null, 409).path("code").asText()).isEqualTo("IN_USE");
     }
 
+    // ───── PAY-017: declaration rules from official text change tax only after a second person accepts them ─────
+    @Test void aVerifiedDeclarationChangesNoTaxUntilAnAcceptedRuleSaysSoAndThenIsCappedAtItsLimit() throws Exception {
+        accounts();
+        flags("{\"tdsOn\":true}");
+        profile(emp, false, false, "", "NONE");
+        String ben = hire("Ben", "ben@corp.test", "2025-12-01");
+        assign(ben, M, "100000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"100000.00\"}]");
+        profile(ben, false, false, "", "NEW");
+        rule("TDS_SLABS", "IN", "2025-04", null, TDS);
+        mongoTemplate.getCollection("pay_declarations").insertOne(new org.bson.Document("_id", "d1").append("organizationId", workspaceId).append("employeeId", ben).append("employeeEmail", "ben@corp.test").append("yearLabel", "2025-26").append("category", "Test category").append("declaredAmount", new org.bson.types.Decimal128(new BigDecimal("100000.00"))).append("verifiedAmount", new org.bson.types.Decimal128(new BigDecimal("100000.00"))).append("status", "VERIFIED").append("proofs", new java.util.ArrayList<>()));
+        String R = BASE + "/payroll/declaration-rules";
+        String rec = R + "/reconciliation?employeeId=" + ben + "&taxYear=2025";
+        calc(M);
+        eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");
+        JsonNode r0 = owner(get(rec), null, 200);
+        assertThat(r0.get("rows").get(0).get("state").asText()).isEqualTo("NOT_APPLIED"); assertThat(r0.get("rows").get(0).get("reason").asText()).isEqualTo("NO_RULE");
+        String body = "{\"taxYear\":2025,\"regime\":\"NEW\",\"category\":\"test category\",\"limitAmount\":\"20000\",\"reducesTaxableIncome\":true,\"provision\":\"Test provision\",\"sourceTitle\":\"Test notification\",\"sourceUrl\":\"https://example.gov.in/x\",\"verifiedOn\":\"2025-04-01\"}";
+        assertThat(owner(post(R), body.replace("\"limitAmount\":\"20000\",", ""), 400).path("code").asText()).isEqualTo("LIMIT_REQUIRED");
+        assertThat(owner(post(R), body.replace("\"limitAmount\":\"20000\",", "\"limitAmount\":\"20000\",\"noLimit\":true,"), 400).path("code").asText()).isEqualTo("LIMIT_REQUIRED");
+        assertThat(owner(post(R), body.replace("https://", "http://"), 400).path("code").asText()).isEqualTo("SOURCE_URL");
+        assertThat(owner(post(R), body.replace("2025-04-01", "2999-01-01"), 400).path("code").asText()).isEqualTo("VERIFIED_ON");
+        assertThat(status(asMember(post(R), body))).isEqualTo(403);
+        String id = owner(post(R), body, 201).get("id").asText();
+        assertThat(owner(post(R), body, 409).path("code").asText()).isEqualTo("RULE_EXISTS");
+        calc(M); eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");               // a draft rule changes nothing
+        assertThat(owner(get(rec), null, 200).get("rows").get(0).get("reason").asText()).isEqualTo("RULE_NOT_ACCEPTED");
+        String acc = "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"CA Firm\",\"acceptanceTestRef\":\"CA sheet 4\",\"confirmTested\":true}";
+        assertThat(owner(post(R + "/" + id + "/accept"), acc, 409).path("code").asText()).isEqualTo("SECOND_PERSON");
+        assertThat(asAdmin(post(R + "/" + id + "/accept"), acc.replace("\"confirmTested\":true", "\"confirmTested\":false"), 400).path("code").asText()).isEqualTo("CONFIRM_REQUIRED");
+        assertThat(asAdmin(post(R + "/" + id + "/accept"), acc.replace("CA sheet 4", ""), 400).path("code").asText()).isEqualTo("TEST_REFERENCE");
+        asAdmin(post(R + "/" + id + "/accept"), acc, 200);
+        calc(M);
+        BigDecimal tds = line(slips(M).get(ben), "Income tax (TDS)").get("amount").decimalValue();
+        assertThat(tds).as("20,000 of the 100,000 declared is allowed, so less tax than 4,225").isLessThan(new BigDecimal("4225.00"));
+        assertThat(line(slips(M).get(ben), "Income tax (TDS)").get("basis").asText()).contains("verified declarations 20000.00");
+        JsonNode r1 = owner(get(rec), null, 200);
+        assertThat(r1.get("rows").get(0).get("state").asText()).isEqualTo("APPLIED"); eq(r1, "deductionAppliedNow", "20000.00"); assertThat(r1.get("matchesLastPayslip").asBoolean()).isTrue();
+        owner(post(R + "/" + id + "/void"), null, 200);
+        calc(M); eq(line(slips(M).get(ben), "Income tax (TDS)"), "amount", "4225.00");
+        assertThat(owner(get(rec), null, 200).get("rows").get(0).get("reason").asText()).isEqualTo("NO_RULE");
+    }
+
     @Test void gratuityComesFromBasicPlusDearnessAllowanceAndItsTaxTreatmentFromADatedRuleNotAChoice() throws Exception {
         String l = leaver();
         rule("GRATUITY", "IN", "2025-01", null, "{\"daysPerYear\":\"15\",\"wageDivisor\":\"26\",\"maxAmount\":\"2000000\",\"minYears\":\"5\",\"fixedTermMinYears\":\"1\"}");

@@ -42,6 +42,8 @@ public class Payslip {
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal statutoryWage;
     /** Gross that counts for income tax (taxable earnings, no reimbursements) and the tax deducted on this payslip: what later months project from. */
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal taxableGross;
+    /** PAY-017: verified declarations that reduced the projected taxable income for this month's tax, under accepted rules only. Null when none applied. */
+    @Field(targetType = FieldType.DECIMAL128) private BigDecimal declarationDeduction;
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal tdsAmount;
     /** The rules this payslip used, frozen at calculation time. */
     private List<RuleUse> rulesUsed = new ArrayList<>();
