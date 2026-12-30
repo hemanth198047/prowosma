@@ -18,6 +18,9 @@ public class PayStatProfile {
     private String ptJurisdiction;
     /** NEW is the only regime this system computes. */
     private String taxRegime;
+    /** Member numbers the returns need: provident fund universal account number and ESI insurance number. Text as issued; not checked against the authority. */
+    private String uan;
+    private String esiNumber;
     private String updatedBy;
     private Instant updatedAt;
 }

@@ -1842,7 +1842,7 @@ public class HrPayroll {
 
     private Map<String, Object> profileView(PayStatProfile p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
+        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("uan", p.getUan()); m.put("esiNumber", p.getEsiNumber()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
         return m;
     }
 
@@ -1865,6 +1865,11 @@ public class HrPayroll {
             String r = String.valueOf(b.get("taxRegime")).trim().toUpperCase(Locale.ROOT);
             if (!Set.of("NONE", "NEW", "OLD").contains(r)) throw HrException.invalid("INVALID_REGIME", "The tax regime is NONE, NEW or OLD. Only NEW is computed.");
             p.setTaxRegime(r);
+        }
+        for (String k : List.of("uan", "esiNumber")) if (b.containsKey(k)) {
+            String v = b.get(k) == null ? "" : String.valueOf(b.get(k)).trim();
+            if (!v.isEmpty() && !v.matches("[A-Za-z0-9-]{1,20}")) throw HrException.invalid("INVALID_NUMBER", "A member number is letters, digits and dashes, up to 20 characters.");
+            if (k.equals("uan")) p.setUan(v.isEmpty() ? null : v); else p.setEsiNumber(v.isEmpty() ? null : v);
         }
         p.setUpdatedBy(c.email()); p.setUpdatedAt(Instant.now());
         mongo.save(p);

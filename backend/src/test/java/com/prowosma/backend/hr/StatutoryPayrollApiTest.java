@@ -387,6 +387,98 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), body.replace("}", ",\"aboveCeiling\":\"EXCLUDE\"}"), 200).get("aboveCeiling").asText()).isEqualTo("EXCLUDE");
     }
 
+    // ───── PAY-020 / 021 / 027: versioned file layouts and approved files. The layouts below are TEST-ONLY shapes, not any authority's real format. ─────
+    static final String EX = BASE + "/payroll/exports";
+    JsonNode asAdmin(MockHttpServletRequestBuilder b, String body, int expect) throws Exception {
+        MvcResult r = call(b, adminToken(), workspaceId, body);
+        assertThat(status(r)).as(raw(r)).isEqualTo(expect);
+        return raw(r).isBlank() ? null : json(r);
+    }
+    String testLayout(String key, String population, String columnsJson) throws Exception {
+        return owner(post(EX + "/formats"), "{\"key\":\"" + key + "\",\"name\":\"TEST ONLY layout\",\"authority\":\"Test authority\",\"sourceTitle\":\"test input\",\"sourceUrl\":\"https://example.gov.in/test-spec\",\"verifiedOn\":\"2025-01-01\",\"effectiveFrom\":\"2025-01\",\"population\":\"" + population + "\",\"delimiter\":\"|\",\"columns\":" + columnsJson + "}", 201).get("id").asText();
+    }
+    void epfMonth() throws Exception {
+        accounts();
+        flags("{\"epfOn\":true}");
+        owner(put(BASE + "/payroll/statutory/profiles/" + emp), "{\"epfMember\":true,\"esiMember\":false,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\",\"uan\":\"100200300400\"}", 200);
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule(); adopt("epf-rate-2023-07"); adopt("epf-ceiling-2014-09");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+    }
+    static final String COLS = "[{\"field\":\"uan\"},{\"field\":\"employeeName\",\"upper\":true},{\"field\":\"statutoryWage\",\"type\":\"INTEGER\"},{\"field\":\"epfEmployee\",\"type\":\"INTEGER\"}]";
+
+    @Test void noFileCanBeMadeWithoutAnImportedLayoutAndNothingIsBuiltIn() throws Exception {
+        epfMonth();
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\"}", 409).path("code").asText()).isEqualTo("FORMAT_MISSING");
+        assertThat(owner(get(EX + "/formats"), null, 200)).isEmpty();
+        assertThat(status(asMember(get(EX + "/formats"), null))).isEqualTo(403);
+        MvcResult noSource = call(post(EX + "/formats"), ownerToken(), workspaceId, "{\"key\":\"EPF_RETURN\",\"name\":\"x\",\"authority\":\"y\",\"sourceTitle\":\"z\",\"sourceUrl\":\"http://x\",\"verifiedOn\":\"2025-01-01\",\"effectiveFrom\":\"2025-01\",\"population\":\"EPF\",\"delimiter\":\"|\",\"columns\":" + COLS + "}");
+        assertThat(status(noSource)).isEqualTo(400);
+        assertThat(owner(post(EX + "/formats"), "{\"key\":\"EPF_RETURN\",\"name\":\"x\",\"authority\":\"y\",\"sourceTitle\":\"z\",\"sourceUrl\":\"https://example.gov.in/s\",\"verifiedOn\":\"2025-01-01\",\"effectiveFrom\":\"2025-01\",\"population\":\"EPF\",\"delimiter\":\"|\",\"columns\":[{\"field\":\"nonsense\"}]}", 400).path("code").asText()).isEqualTo("UNKNOWN_FIELD");
+    }
+
+    @Test void aFileIsPreparedCheckedSignedOffApprovedBySomeoneElseAndDownloadedByteForByte() throws Exception {
+        epfMonth();
+        String fmt = testLayout("EPF_RETURN", "EPF", COLS);
+        JsonNode draft = owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\"}", 201);
+        assertThat(draft.get("rows").asInt()).isEqualTo(1); assertThat(draft.get("errors")).isEmpty();
+        assertThat(draft.get("preview").asText()).isEqualTo("100200300400|ANN T|30000|1800\n");
+        assertThat(draft.get("warnings").toString()).contains("not been signed off");
+        String id = draft.get("id").asText();
+        assertThat(asAdmin(post(EX + "/" + id + "/approve"), null, 409).path("code").asText()).isEqualTo("FORMAT_NOT_SIGNED_OFF");
+        assertThat(owner(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"PAYROLL\",\"name\":\"A Payroll\",\"confirmChecked\":true}", 409).path("code").asText()).isEqualTo("SECOND_PERSON_NEEDED");
+        asAdmin(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"PAYROLL\",\"name\":\"A Payroll\",\"confirmChecked\":true}", 200);
+        assertThat(owner(post(EX + "/" + id + "/approve"), null, 409).path("code").asText()).isEqualTo("SECOND_PERSON_NEEDED");
+        assertThat(asAdmin(get(EX + "/" + id + "/download"), null, 409).path("code").asText()).isEqualTo("NOT_APPROVED");
+        JsonNode ok = asAdmin(post(EX + "/" + id + "/approve"), null, 200);
+        assertThat(ok.get("status").asText()).isEqualTo("APPROVED");
+        MvcResult dl = call(get(EX + "/" + id + "/download"), adminToken(), workspaceId, null);
+        assertThat(status(dl)).isEqualTo(200);
+        assertThat(dl.getResponse().getContentAsString()).isEqualTo("100200300400|ANN T|30000|1800\n");
+        assertThat(dl.getResponse().getHeader("X-Content-SHA256")).isEqualTo(ok.get("sha256").asText());
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        assertThat(java.util.HexFormat.of().formatHex(md.digest(dl.getResponse().getContentAsByteArray()))).isEqualTo(ok.get("sha256").asText());
+        // altering the stored bytes afterwards stops the file being given out
+        mongoTemplate.getCollection("pay_exports").updateOne(new org.bson.Document("_id", id), new org.bson.Document("$set", new org.bson.Document("content", new org.bson.types.Binary("tampered".getBytes()))));
+        assertThat(asAdmin(get(EX + "/" + id + "/download"), null, 409).path("code").asText()).isEqualTo("FILE_CHANGED");
+        // another workspace sees none of it
+        MvcResult other = call(get(EX + "/" + id), otherOwnerToken(), otherWorkspaceId, null);
+        assertThat(status(other)).isIn(403, 404);
+        assertThat(json(call(get(EX), otherOwnerToken(), otherWorkspaceId, null))).isEmpty();
+    }
+
+    @Test void missingMemberNumbersAreListedAndBlockApprovalAndTheSplitNeedsItsOwnRule() throws Exception {
+        epfMonth();
+        owner(put(BASE + "/payroll/statutory/profiles/" + emp), "{\"uan\":\"\"}", 200);
+        String fmt = testLayout("EPF_RETURN", "EPF", COLS);
+        asAdmin(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"PAYROLL\",\"name\":\"A Payroll\",\"confirmChecked\":true}", 200);
+        JsonNode draft = owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\"}", 201);
+        assertThat(draft.get("errors").toString()).contains("UAN".toLowerCase().isEmpty() ? "" : "uan");
+        assertThat(draft.get("rows").asInt()).isZero();
+        assertThat(asAdmin(post(EX + "/" + draft.get("id").asText() + "/approve"), null, 409).path("code").asText()).isEqualTo("HAS_ERRORS");
+        owner(put(BASE + "/payroll/statutory/profiles/" + emp), "{\"uan\":\"100200300400\"}", 200);
+        String splitCols = "[{\"field\":\"uan\"},{\"field\":\"epsWages\",\"type\":\"INTEGER\"},{\"field\":\"epsEmployer\"},{\"field\":\"epfEmployerShare\"},{\"field\":\"edliWages\",\"type\":\"INTEGER\"}]";
+        testLayout("EPF_SPLIT_RETURN", "EPF", splitCols);
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_SPLIT_RETURN\",\"month\":\"" + M + "\"}", 409).path("code").asText()).isEqualTo("RULE_MISSING");
+        rule("EPF_SPLIT", "IN", "2025-01", null, "{\"epsRate\":\"8.33\",\"epsWageCeiling\":\"15000\",\"edliWageCeiling\":\"15000\"}");      // test numbers, not a claim about the law
+        JsonNode d2 = owner(post(EX + "/prepare"), "{\"key\":\"EPF_SPLIT_RETURN\",\"month\":\"" + M + "\"}", 201);
+        assertThat(d2.get("preview").asText()).isEqualTo("100200300400|15000|1249.50|550.50|15000\n");      // 8.33% of 15,000; the rest of the 1,800 employer total
+        assertThat(d2.get("errors")).isEmpty();
+    }
+
+    @Test void aBankFileHoldsTheFullAccountButEveryViewMasksIt() throws Exception {
+        accounts();
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        owner(put(BASE + "/payroll/employees/" + emp + "/bank"), "{\"holderName\":\"Ann T\",\"accountNumber\":\"123456789012\",\"bankCode\":\"TEST0001\"}", 200);
+        String fmt = testLayout("BANK_PAYMENT", "ALL", "[{\"field\":\"holderName\"},{\"field\":\"bankAccount\"},{\"field\":\"bankCode\"},{\"field\":\"netPay\"}]");
+        asAdmin(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"BANK\",\"name\":\"Test bank\",\"confirmChecked\":true}", 200);
+        JsonNode d = owner(post(EX + "/prepare"), "{\"key\":\"BANK_PAYMENT\",\"month\":\"" + M + "\"}", 201);
+        assertThat(d.get("preview").asText()).isEqualTo("Ann T|********9012|TEST0001|60000.00\n");
+        assertThat(raw(call(get(EX), ownerToken(), workspaceId, null))).doesNotContain("123456789012");
+        asAdmin(post(EX + "/" + d.get("id").asText() + "/approve"), null, 200);
+        assertThat(call(get(EX + "/" + d.get("id").asText() + "/download"), adminToken(), workspaceId, null).getResponse().getContentAsString()).isEqualTo("Ann T|123456789012|TEST0001|60000.00\n");
+    }
+
     @Test void gratuityAndBonusPreviewsAreHandWorkedRefuseWithoutRulesAndPostNothing() throws Exception {
         String g = "{\"month\":\"2026-09\",\"lastMonthlyWage\":\"26000.00\",\"completedYears\":6,\"extraMonths\":7,\"reason\":\"RESIGNATION\"}";
         assertThat(owner(post(BASE + "/payroll/statutory/gratuity-preview"), g, 409).path("code").asText()).isEqualTo("RULE_MISSING");
