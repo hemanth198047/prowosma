@@ -10,6 +10,7 @@ import PayChangesSection from "./PayChangesSection";
 import PayCalendarsSection from "./PayCalendarsSection";
 import PayGradesSection from "./PayGradesSection";
 import CommissionSection from "./CommissionSection";
+import OvertimeRequestsSection from "./OvertimeRequestsSection";
 import { saveBlob } from "../crm/download";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
@@ -138,6 +139,7 @@ export function MyDeclarationsView() {
 /** Payroll administration: runs, pay components, pay setup per person, settings and who has access. */
 export default function PayrollView() {
   const [showCommission, setShowCommission] = useState(false);
+  const [showOvertime, setShowOvertime] = useState(false);
   const { payroll } = useOutletContext();
   const { show } = useToast();
   const [runs, setRuns] = useState([]);
@@ -308,6 +310,7 @@ export default function PayrollView() {
       </section>
       <PayCalendarsSection />
       <PayGradesSection components={comps} onChanged={loadSetup} />
+      <section>{showOvertime ? <OvertimeRequestsSection admin /> : <button className="btn" type="button" onClick={() => setShowOvertime(true)}>Open per-day overtime requests, policy and statutory rules</button>}</section>
       <section>{showCommission ? <CommissionSection /> : <button className="btn" type="button" onClick={() => setShowCommission(true)}>Open commission plans and statements</button>}</section>
       <section>
         <h3>Pay setup</h3>

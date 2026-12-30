@@ -386,3 +386,16 @@ export const getCommissionStatement = (id) => client.get(`/hr/payroll/commission
 export const calculateCommission = (body) => client.post("/hr/payroll/commission/statements", body).then(unwrap);
 export const commissionAction = (id, action, body) => client.post(`/hr/payroll/commission/statements/${id}/${action}`, body || {}).then(unwrap);
 export const cancelVoidRequest = (id) => client.post(`/hr/payroll/adjustments/${id}/void-request/cancel`).then(unwrap);
+
+// PAY-010 per-day overtime requests
+export const getOvertimeRequestPolicy = () => client.get("/hr/overtime/policy").then(unwrap);
+export const saveOvertimeRequestPolicy = (body) => client.put("/hr/overtime/policy", body).then(unwrap);
+export const getOvertimeRules = () => client.get("/hr/overtime/rules").then(unwrap);
+export const addOvertimeRule = (body) => client.post("/hr/overtime/rules", body).then(unwrap);
+export const endOvertimeRule = (id, body) => client.post(`/hr/overtime/rules/${id}/end`, body).then(unwrap);
+export const saveOvertimeProfile = (employeeId, body) => client.put(`/hr/overtime/profiles/${employeeId}`, body).then(unwrap);
+export const getOvertimeRequests = (params) => client.get("/hr/overtime/requests", { params }).then(unwrap);
+export const previewOvertimeRequest = (body) => client.post("/hr/overtime/requests/preview", body).then(unwrap);
+export const createOvertimeRequest = (body) => client.post("/hr/overtime/requests", body).then(unwrap);
+export const overtimeRequestAction = (id, action, body) => client.post(`/hr/overtime/requests/${id}/${action}`, body || {}).then(unwrap);
+export const getUnapprovedOvertime = (month) => client.get("/hr/overtime/unapproved", { params: { month } }).then(unwrap);

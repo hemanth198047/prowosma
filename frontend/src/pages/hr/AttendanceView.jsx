@@ -1,3 +1,4 @@
+import OvertimeRequestsSection from "./OvertimeRequestsSection";
 import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { assignShift, attendanceCheckIn, attendanceCheckOut, decideAttendanceFix, getAttendanceBoard, getAttendanceFixes, getAttendanceMonth, getAttendanceToday, getShifts, getShiftRotations, listEmployees, requestAttendanceFix, saveShift } from "../../api/hr";
@@ -16,6 +17,7 @@ const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${Str
 export default function AttendanceView() {
   const { admin, myEmployeeId } = useOutletContext();
   const { show } = useToast();
+  const [showOvertime, setShowOvertime] = useState(false);
   const [today, setToday] = useState(null);
   const [month, setMonth] = useState(thisMonth());
   const [report, setReport] = useState(null);
@@ -75,6 +77,7 @@ export default function AttendanceView() {
             <td><button className="btn" type="button" onClick={() => run(() => decideAttendanceFix(f.id, true), "Approved.")}>Approve</button>{" "}
               <button className="btn" type="button" onClick={() => { const n = window.prompt("Why is it being rejected?"); if (n) run(() => decideAttendanceFix(f.id, false, n), "Rejected."); }}>Reject</button></td></tr>)}</tbody></table>
       </section>}
+      {myEmployeeId && <section>{showOvertime ? <OvertimeRequestsSection admin={false} /> : <button className="btn" type="button" onClick={() => setShowOvertime(true)}>Ask for overtime</button>}</section>}
       <WorkPlanSection hasRecord={!!myEmployeeId} />
       <WorkPlanReportSection admin={admin} />
       {admin && <AdminAttendance />}
