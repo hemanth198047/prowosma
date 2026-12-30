@@ -18,6 +18,8 @@ public class PayExport {
     private String organizationId;
     private String formatId;
     private String formatKey;
+    /** PAY-027: the filing-register entry this file is for. Linking records the approved file against it; nothing is filed or paid. */
+    private String filingId;
     private int formatVersion;
     private String month;
     /** DRAFT, APPROVED or VOID. */

@@ -533,6 +533,25 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
     }
     String SET = "/payroll/employees/";
 
+    // ───── PAY-027: an approved file is recorded against the filing register entry; nothing is sent ─────
+    @Test void anApprovedFileIsRecordedAgainstItsFilingEntryByHashAndNothingIsTransmitted() throws Exception {
+        epfMonth();
+        String fmt = testLayout("EPF_RETURN", "EPF", COLS);
+        asAdmin(post(EX + "/formats/" + fmt + "/sign-off"), "{\"role\":\"PAYROLL\",\"name\":\"A Payroll\",\"confirmChecked\":true}", 200);
+        String filing = owner(post(BASE + "/payroll/filings"), "{\"returnType\":\"EPF_RETURN\",\"period\":\"" + M + "\",\"dueDate\":\"2026-01-15\"}", 201).get("id").asText();
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"nope\"}", 400).path("code").asText()).isEqualTo("FILING_NOT_FOUND");
+        String other = owner(post(BASE + "/payroll/filings"), "{\"returnType\":\"EPF_RETURN\",\"period\":\"2025-11\",\"dueDate\":\"2025-12-15\"}", 201).get("id").asText();
+        assertThat(owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"" + other + "\"}", 409).path("code").asText()).isEqualTo("FILING_PERIOD_MISMATCH");
+        JsonNode draft = owner(post(EX + "/prepare"), "{\"key\":\"EPF_RETURN\",\"month\":\"" + M + "\",\"filingId\":\"" + filing + "\"}", 201);
+        assertThat(draft.get("filingId").asText()).isEqualTo(filing);
+        assertThat(findFiling(filing).path("exportId").isNull()).as("a draft is not recorded").isTrue();
+        asAdmin(post(EX + "/" + draft.get("id").asText() + "/approve"), null, 200);
+        JsonNode f = findFiling(filing);
+        assertThat(f.get("exportId").asText()).isEqualTo(draft.get("id").asText()); assertThat(f.get("exportSha256").asText()).isEqualTo(draft.get("sha256").asText());
+        assertThat(f.get("status").asText()).as("approving a file files nothing").isEqualTo("PENDING");
+    }
+    JsonNode findFiling(String id) throws Exception { for (JsonNode n : owner(get(BASE + "/payroll/filings"), null, 200)) if (id.equals(n.get("id").asText())) return n; throw new AssertionError("filing missing"); }
+
     // ───── PAY-025: allocable surplus from the closed-year ledger, two sign-offs, then the bonus run ─────
     void journal(String date, String debitCode, String creditCode, String amount) throws Exception {
         owner(post(ACC + "/journals"), "{\"date\":\"" + date + "\",\"memo\":\"test\",\"lines\":[{\"accountId\":\"" + ids.get(debitCode) + "\",\"debit\":" + amount + "},{\"accountId\":\"" + ids.get(creditCode) + "\",\"credit\":" + amount + "}]}", 201);

@@ -143,6 +143,12 @@ public class HrStatExports {
         YearMonth ym;
         try { ym = YearMonth.parse(txt(b.get("month"))); } catch (RuntimeException e) { throw HrException.invalid("INVALID_MONTH", "month is yyyy-mm."); }
         PayFormat f = formatFor(c.org(), key, ym);
+        String filingId = txt(b.get("filingId")).isEmpty() ? null : txt(b.get("filingId"));
+        if (filingId != null) {
+            PayFiling fl = mongo.findOne(Query.query(org(c.org()).and("_id").is(filingId)), PayFiling.class);
+            if (fl == null) throw HrException.invalid("FILING_NOT_FOUND", "That filing-register entry doesn't exist.");
+            if (!ym.toString().equals(fl.getPeriod())) throw HrException.conflict("FILING_PERIOD_MISMATCH", "The filing is for " + fl.getPeriod() + ", not " + ym + ".");
+        }
         List<String> runIds = new ArrayList<>();
         for (PayrollRun r : mongo.find(Query.query(org(c.org()).and("month").is(ym.toString()).and("status").in("APPROVED", "POSTED")), PayrollRun.class)) runIds.add(r.getId());
         if (runIds.isEmpty()) throw HrException.conflict("NO_PAYSLIPS", "No payroll for " + ym + " is approved, so there is nothing to put in a file.");
@@ -151,7 +157,7 @@ public class HrStatExports {
         if (needSplit) { split = pay.ruleFor(c.org(), "EPF_SPLIT", "IN", ym).getParameters(); for (String k : List.of("epsRate", "epsWageCeiling", "edliWageCeiling")) if (split.get(k) == null) throw HrException.conflict("RULE_PARAMETER_MISSING", "The EPF_SPLIT rule has no \"" + k + "\" value."); }
         Map<String, Payslip> slips = new LinkedHashMap<>(); Set<String> many = new HashSet<>();
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").in(runIds)).with(Sort.by("employeeNumber")), Payslip.class)) if (slips.putIfAbsent(p.getEmployeeId(), p) != null) many.add(p.getEmployeeId());
-        PayExport x = new PayExport(); x.setId(UUID.randomUUID().toString()); x.setOrganizationId(c.org()); x.setFormatId(f.getId()); x.setFormatKey(f.getKey()); x.setFormatVersion(f.getVersion()); x.setMonth(ym.toString()); x.setStatus("DRAFT");
+        PayExport x = new PayExport(); x.setId(UUID.randomUUID().toString()); x.setOrganizationId(c.org()); x.setFormatId(f.getId()); x.setFormatKey(f.getKey()); x.setFormatVersion(f.getVersion()); x.setMonth(ym.toString()); x.setFilingId(filingId); x.setStatus("DRAFT");
         x.setPreparedBy(c.email()); x.setPreparedAt(Instant.now());
         if (f.getSignedOffBy() == null) x.getWarnings().add("This layout has not been signed off. The file can be previewed but not approved.");
         String eol = "CRLF".equals(f.getLineEnding()) ? "\r\n" : "\n";
@@ -215,7 +221,7 @@ public class HrStatExports {
 
     private Map<String, Object> exportView(PayExport x) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", x.getId()); m.put("formatKey", x.getFormatKey()); m.put("formatVersion", x.getFormatVersion()); m.put("month", x.getMonth()); m.put("status", x.getStatus()); m.put("rows", x.getRows()); m.put("errors", x.getErrors()); m.put("warnings", x.getWarnings());
+        m.put("id", x.getId()); m.put("filingId", x.getFilingId()); m.put("formatKey", x.getFormatKey()); m.put("formatVersion", x.getFormatVersion()); m.put("month", x.getMonth()); m.put("status", x.getStatus()); m.put("rows", x.getRows()); m.put("errors", x.getErrors()); m.put("warnings", x.getWarnings());
         m.put("reconciliation", x.getReconciliation()); m.put("sha256", x.getSha256()); m.put("fileName", x.getFileName()); m.put("preparedBy", x.getPreparedBy()); m.put("approvedBy", x.getApprovedBy()); m.put("downloads", x.getDownloads()); m.put("voidReason", x.getVoidReason());
         m.put("preview", previewOf(x));
         return m;
@@ -271,6 +277,7 @@ public class HrStatExports {
         if (!sha(x.getContent()).equals(x.getSha256())) throw HrException.conflict("FILE_CHANGED", "The stored file no longer matches its hash.");
         var r = mongo.updateFirst(Query.query(org(c.org()).and("_id").is(id).and("status").is("DRAFT")), new Update().set("status", "APPROVED").set("approvedBy", c.email()).set("approvedAt", Instant.now()), PayExport.class);
         if (r.getModifiedCount() == 0) throw HrException.conflict("NOT_DRAFT", "Only a draft can be approved.");
+        if (x.getFilingId() != null) mongo.updateFirst(Query.query(org(c.org()).and("_id").is(x.getFilingId())), new Update().set("exportId", id).set("exportSha256", x.getSha256()).set("exportApprovedBy", c.email()).set("exportApprovedAt", Instant.now()), PayFiling.class);
         return exportView(load(c, id));
     }
 

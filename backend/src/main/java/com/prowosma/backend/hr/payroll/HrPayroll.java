@@ -1847,7 +1847,7 @@ public class HrPayroll {
     // ───────────────────────── filing register (a record of what was filed and paid; nothing is sent) ─────────────────────────
     private Map<String, Object> filingView(PayFiling f) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", f.getId()); m.put("returnType", f.getReturnType()); m.put("period", f.getPeriod()); m.put("dueDate", f.getDueDate()); m.put("amount", f.getAmount()); m.put("challanNumber", f.getChallanNumber()); m.put("paidDate", f.getPaidDate()); m.put("status", f.getStatus()); m.put("note", f.getNote());
+        m.put("id", f.getId()); m.put("returnType", f.getReturnType()); m.put("period", f.getPeriod()); m.put("dueDate", f.getDueDate()); m.put("amount", f.getAmount()); m.put("challanNumber", f.getChallanNumber()); m.put("paidDate", f.getPaidDate()); m.put("exportId", f.getExportId()); m.put("exportSha256", f.getExportSha256()); m.put("exportApprovedBy", f.getExportApprovedBy()); m.put("exportApprovedAt", f.getExportApprovedAt()); m.put("status", f.getStatus()); m.put("note", f.getNote());
         m.put("overdue", "PENDING".equals(f.getStatus()) && f.getDueDate() != null && f.getDueDate().compareTo(LocalDate.now().toString()) < 0);
         m.put("proofs", f.getProofs() == null ? List.of() : f.getProofs().stream().map(r -> Map.of("id", r.getId(), "name", r.getName(), "size", r.getSize())).toList());
         return m;

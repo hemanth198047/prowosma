@@ -26,6 +26,9 @@ public class PayFiling {
     /** PENDING, or FILED once paid with a reference. */
     private String status = "PENDING";
     private String note;
+    /** PAY-027: the approved file prepared for this return or challan, if any (identified by its hash). Nothing is transmitted by the system. */
+    private String exportId, exportSha256, exportApprovedBy;
+    private Instant exportApprovedAt;
     private String createdBy;
     private Instant createdAt;
     private java.util.List<PayClaim.Receipt> proofs = new java.util.ArrayList<>();
