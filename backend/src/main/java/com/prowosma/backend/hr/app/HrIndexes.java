@@ -61,6 +61,8 @@ public class HrIndexes {
             mongo.indexOps("pay_assignments").ensureIndex(on(false, "organizationId", "employeeId", "effectiveFrom"));
             mongo.indexOps("pay_adjustments").ensureIndex(on(false, "organizationId", "month", "employeeId"));
             mongo.indexOps("pay_bonus_runs").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("activeKey", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse());
+            mongo.indexOps("pay_overtime_requests").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("slotKey", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse());     // one live request per person and day
+            mongo.indexOps("pay_overtime_requests").ensureIndex(on(false, "organizationId", "employeeId", "date"));
             mongo.indexOps("pay_loans").ensureIndex(on(false, "organizationId", "employeeId"));
             mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "organizationId", "month", "status"));
             mongo.indexOps("pay_loan_instalments").ensureIndex(on(false, "loanId", "status"));

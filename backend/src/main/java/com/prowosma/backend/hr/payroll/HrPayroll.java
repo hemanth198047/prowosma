@@ -1257,6 +1257,7 @@ public class HrPayroll {
         if (ym.isAfter(YearMonth.now())) throw HrException.invalid("FUTURE_MONTH", "That month hasn't started.");
         if (ym.atEndOfMonth().toString().compareTo(e.getJoinDate()) < 0) throw HrException.invalid("BEFORE_JOINING", "That month is before this person joined.");
         requireInputOpen(c, ym.toString(), e.getId());
+        if (hasLiveOvertimeRequests(c.org(), e.getId(), ym)) throw HrException.conflict("OVERTIME_REQUESTS_EXIST", "This person has per-day overtime requests that still count in that month. Overtime entered here as well would pay the same time twice. Cancel those requests first.");
         BigDecimal hours, mult;
         try { hours = new BigDecimal(String.valueOf(b.get("hours")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_HOURS", "Hours must be a number."); }
         try { mult = new BigDecimal(String.valueOf(b.get("multiplier")).trim()); } catch (RuntimeException ex) { throw HrException.invalid("INVALID_MULTIPLIER", "Enter the pay multiplier, such as 1.5."); }
@@ -2635,6 +2636,24 @@ public class HrPayroll {
     }
 
     /** Takes back what a flow with its own approval made. Used only by that flow. Returns true when something was voided. */
+    /** Pay for overtime minutes: the hourly rate comes from the pay that applied on the day it was worked (monthly basic over the standard monthly hours), times the multiplier. */
+    public BigDecimal overtimeAmount(String org, String employeeId, java.time.LocalDate workDate, long minutes, BigDecimal multiplier) {
+        PaySettings s = settings(org);
+        if (s.getStandardMonthlyHours() == null) throw HrException.conflict("OVERTIME_NOT_SET_UP", "Set the standard monthly hours in payroll settings before paying overtime.");
+        PayAssignment pa = latestAssignment(org, employeeId, workDate.toString());
+        if (pa == null) throw HrException.conflict("NO_PAY_ASSIGNMENT", "This person had no pay set up on the day the overtime was worked.");
+        String cur = currency(org);
+        BigDecimal hourly = pa.getMonthlyBasic().divide(s.getStandardMonthlyHours(), cur.length() + 10, RoundingMode.HALF_UP);
+        BigDecimal amount = round(hourly.multiply(BigDecimal.valueOf(minutes)).divide(BigDecimal.valueOf(60), cur.length() + 10, RoundingMode.HALF_UP).multiply(multiplier), cur);
+        if (amount.signum() <= 0) throw HrException.invalid("INVALID_AMOUNT", "That works out to nothing.");
+        return amount;
+    }
+
+    /** True when per-day overtime requests that still count exist for the person in that month: hand-entered or monthly overtime would pay the same time twice. */
+    public boolean hasLiveOvertimeRequests(String org, String employeeId, YearMonth ym) {
+        return mongo.exists(Query.query(org(org).and("employeeId").is(employeeId).and("date").gte(ym.atDay(1).toString()).lte(ym.atEndOfMonth().toString()).and("status").in("PENDING_APPROVAL", "APPROVED", "SETTLING", "SETTLED")), PayOvertimeRequest.class);
+    }
+
     public boolean voidGenerated(HrContext.Ctx c, String key) {
         return mongo.updateMulti(Query.query(org(c.org()).and("arrearsKey").is(key).and("voided").is(false)), new Update().set("voided", true).set("voidedBy", c.email()).set("voidedAt", Instant.now()), PayAdjustment.class).getModifiedCount() > 0;
     }

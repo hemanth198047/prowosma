@@ -27,6 +27,7 @@ public class HrOvertimeFromAttendance {
     private final MongoTemplate mongo;
     private final HrAttendanceService att;
     private final org.springframework.beans.factory.ObjectProvider<HrPayroll> payrollProvider;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private HrOvertimeRequests requests;
     private HrPayroll payroll() { return payrollProvider.getObject(); }
 
     public HrOvertimeFromAttendance(MongoTemplate mongo, HrAttendanceService att, org.springframework.beans.factory.ObjectProvider<HrPayroll> payroll) { this.mongo = mongo; this.att = att; this.payrollProvider = payroll; }
@@ -89,7 +90,7 @@ public class HrOvertimeFromAttendance {
     /** People whose live approved overtime is now more than attendance shows (a correction, or a higher daily minimum). Payroll won't approve the month while any exist. */
     public List<String> staleApprovals(String org, YearMonth m) {
         List<HrOvertimeApproval> docs = mongo.find(Query.query(org(org).and("month").is(m.toString())), HrOvertimeApproval.class);
-        List<String> out = new ArrayList<>();
+        List<String> out = new ArrayList<>(requests == null ? List.of() : requests.staleRequests(org, m));
         if (docs.isEmpty()) return out;
         org.bson.Document pd = mongo.findOne(Query.query(Criteria.where("_id").is(org)), org.bson.Document.class, POLICY);
         int minDaily = pd == null || pd.get("minDailyMinutes") == null ? 0 : pd.getInteger("minDailyMinutes");
@@ -105,6 +106,15 @@ public class HrOvertimeFromAttendance {
         }
         return out;
     }
+
+    /** True when a monthly approval for the person and month still counts (one of its one-offs is live). */
+    public boolean hasLiveMonthlyApproval(String org, String emp, YearMonth m) {
+        HrOvertimeApproval a = mongo.findOne(Query.query(Criteria.where("_id").is(id(org, emp, m))), HrOvertimeApproval.class);
+        return a != null && live(a);
+    }
+
+    /** Count of hand-entered overtime one-offs still counting for the person and month. */
+    public long manualEntries(String org, String emp, YearMonth m) { return manualOvertime(org, emp, m, null); }
 
     private static YearMonth month(String raw) {
         try { return YearMonth.parse(raw == null ? "" : raw.trim()); } catch (RuntimeException e) { throw HrException.invalid("INVALID_MONTH", "Enter a month such as 2026-03."); }
@@ -169,6 +179,7 @@ public class HrOvertimeFromAttendance {
         if (mins[0] + mins[1] == 0) throw HrException.conflict("NO_OVERTIME_IN_ATTENDANCE", "Attendance shows no overtime for this person in that month.");
         if (wh.compareTo(quarterHours(mins[0])) > 0 || rh.compareTo(quarterHours(mins[1])) > 0)
             throw HrException.invalid("EXCEEDS_ATTENDANCE", "Attendance shows " + quarterHours(mins[0]).toPlainString() + " hours of working-day overtime and " + quarterHours(mins[1]).toPlainString() + " on holidays and days off. You can approve those or fewer.");
+        if (payroll().hasLiveOvertimeRequests(c.org(), empId, m)) throw HrException.conflict("OVERTIME_REQUESTS_EXIST", "This person has per-day overtime requests that still count in that month, so approving the month from attendance would pay the same time twice. Cancel those requests first.");
         String docId = id(c.org(), empId, m);
         HrOvertimeApproval old = mongo.findOne(Query.query(Criteria.where("_id").is(docId)), HrOvertimeApproval.class);
         if (old != null && live(old)) throw HrException.conflict("ALREADY_APPROVED", "Overtime for this person and month is already approved and at least one of those one-offs still counts. Void all of them first to approve again.");
