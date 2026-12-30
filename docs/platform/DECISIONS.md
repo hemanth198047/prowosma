@@ -156,6 +156,6 @@ Fix kept on branch `fix/client-resilience` and merged into setup/project-memory.
 - CRM-015: success plan from a poor survey answer is started under an atomic claim; later answers are noted on the existing plan.
 
 ## 2026-12-30 PAY-001 completion
-- Exceptions (outside grade band, placed against placement rule, component outside its grades, pay dated before the current month) are never applied directly: they become a pay-change proposal that another payroll administrator approves. Workspace setting requireExceptionApproval (default on for new settings; only a workspace administrator can change it). Back-dated pay needs retroReason.
+- Exceptions (outside grade band, placed against placement rule, component outside its grades, pay dated before the current month) are never applied directly: they become a pay-change proposal that another payroll administrator approves. Workspace setting requireExceptionApproval (default ON, including for existing workspaces whose settings document lacks the field; only a workspace administrator can change it). Back-dated pay needs retroReason.
 - Placement rules: most specific then priority; same match+priority with different grades refused at save; a rule that placed someone is immutable (switch off and add new from later month).
 - Grade band changes are dated and never start in the past; pay judged by the band in force for its month.

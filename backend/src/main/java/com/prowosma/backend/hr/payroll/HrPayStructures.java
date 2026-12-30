@@ -64,7 +64,8 @@ public class HrPayStructures {
         if (id == null) {
             g.setMinBasic(newMin); g.setMaxBasic(newMax);
             PayGrade.Band first = new PayGrade.Band(); first.setFrom("0000-01-01"); first.setMin(newMin); first.setMax(newMax); first.setChangedBy(c.email()); first.setChangedAt(Instant.now()); g.getBands().add(first);
-        } else if (newMin.compareTo(g.latestBand().getMin()) != 0 || newMax.compareTo(g.latestBand().getMax()) != 0) {
+        } else if (!(newMin.compareTo(g.latestBand().getMin()) == 0 && newMax.compareTo(g.latestBand().getMax()) == 0)
+                && !(HrPayroll.text(b.get("bandEffectiveFrom")) == null && newMin.compareTo(g.bandOn(java.time.LocalDate.now().toString()).getMin()) == 0 && newMax.compareTo(g.bandOn(java.time.LocalDate.now().toString()).getMax()) == 0)) {   // a rename that repeats today's band must not overwrite a scheduled one
             // a different band is a dated change: never from a day that has passed, so pay already set is not quietly judged by a new band
             String from = HrPayroll.text(b.get("bandEffectiveFrom"));
             String today = java.time.LocalDate.now().toString();

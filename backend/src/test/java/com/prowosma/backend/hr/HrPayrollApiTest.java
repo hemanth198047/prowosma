@@ -1592,4 +1592,33 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(raw(call(post(BASE + "/payroll/structures"), ownerToken(), workspaceId, "{\"name\":\"Wrong\",\"gradeId\":\"" + g2 + "\",\"items\":[{\"componentId\":\"" + c + "\",\"amount\":\"100\"}]}"))).contains("NOT_ELIGIBLE");
         owner(post(BASE + "/payroll/structures"), "{\"name\":\"Right\",\"gradeId\":\"" + g1 + "\",\"items\":[{\"componentId\":\"" + c + "\",\"amount\":\"100\"}]}", 201);
     }
+
+    @Test void withExceptionApprovalOnImportsRulesAndBandRenamesStillWork() throws Exception {
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireExceptionApproval\":true}", 200);
+        // a back-dated file row carries its own reason and waits for approval
+        String x = hire("Ivy", "ivy.i@corp.test", "2020-01-05");
+        String number = owner(get(BASE + "/employees/" + x), null, 200).get("employeeNumber").asText();
+        String file = "employeeNumber,effectiveMonth,monthlyBasic,retroReason\n" + number + ",2025-02,30000,Missed in the February file";
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/import"), ownerToken(), workspaceId, om.writeValueAsString(Map.of("csv", number + ",2025-02,30000"))))).contains("dated in the past");
+        JsonNode imp = owner(post(BASE + "/payroll/pay-changes/import"), om.writeValueAsString(Map.of("csv", file)), 200);
+        assertThat(imp.get("proposed").asInt()).isEqualTo(1);
+        // a grade rename that repeats today's band does not erase a scheduled band
+        String g = grade("R1", "20000", "40000");
+        String start = java.time.LocalDate.now().plusMonths(1).withDayOfMonth(1).toString();
+        owner(put(BASE + "/payroll/grades/" + g), "{\"maxBasic\":\"60000\",\"bandEffectiveFrom\":\"" + start + "\"}", 200);
+        JsonNode renamed = owner(put(BASE + "/payroll/grades/" + g), "{\"name\":\"R1 renamed\",\"minBasic\":\"20000\",\"maxBasic\":\"40000\"}", 200);
+        assertThat(renamed.get("bands").size()).isEqualTo(2);
+        assertThat(renamed.get("bands").get(1).get("max").asText()).startsWith("60000");
+        // a rule's own structure comes with its grade, and a proposal placed by the rule keeps the rule recorded after approval
+        String dep = owner(post(BASE + "/departments"), "{\"name\":\"Ops R\"}", 201).get("id").asText();
+        String c = comp("Rule bonus", "EARNING", "FIXED", null);
+        String st = owner(post(BASE + "/payroll/structures"), "{\"name\":\"Ops pack\",\"gradeId\":\"" + g + "\",\"items\":[{\"componentId\":\"" + c + "\",\"amount\":\"250\"}]}", 201).get("id").asText();
+        String month = YearMonth.now().plusMonths(1).toString();
+        JsonNode rule = owner(post(BASE + "/payroll/placement-rules"), "{\"name\":\"Ops\",\"departmentId\":\"" + dep + "\",\"gradeId\":\"" + g + "\",\"structureId\":\"" + st + "\",\"effectiveFrom\":\"" + month + "\"}", 201);
+        String y = owner(post(BASE + "/employees"), "{\"firstName\":\"Jo\",\"lastName\":\"T\",\"workEmail\":\"jo.r@corp.test\",\"joinDate\":\"2020-01-05\",\"departmentId\":\"" + dep + "\"}", 201).get("id").asText();
+        JsonNode v = owner(post(BASE + "/payroll/employees/" + y + "/assignments"), "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"30000\"}", 201);
+        assertThat(v.get("gradeId").asText()).isEqualTo(g); assertThat(v.get("structureId").asText()).isEqualTo(st); assertThat(v.get("items").size()).isEqualTo(1);
+        assertThat(v.get("placementRuleId").asText()).isEqualTo(rule.get("id").asText());
+    }
 }

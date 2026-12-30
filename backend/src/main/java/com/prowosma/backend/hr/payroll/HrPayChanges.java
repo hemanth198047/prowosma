@@ -52,7 +52,7 @@ public class HrPayChanges {
         m.put("monthlyBasic", p.getMonthlyBasic() == null ? null : p.getMonthlyBasic().toPlainString()); m.put("items", itemsView(p.getOrganizationId(), cache, p.getItems())); m.put("note", p.getNote());
         m.put("gradeId", p.getGradeId()); m.put("gradeException", p.getGradeException()); m.put("placementException", p.getPlacementException()); m.put("eligibilityException", p.getEligibilityException()); m.put("retroReason", p.getRetroReason()); m.put("gradeRemoved", p.isGradeRemoved());
         PayGrade g = p.getGradeId() == null ? null : mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getGradeId())), PayGrade.class);
-        m.put("gradeName", g == null ? null : g.getName()); m.put("gradeRange", g == null ? null : g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString());
+        m.put("gradeName", g == null ? null : g.getName()); m.put("gradeRange", g == null ? null : g.bandOn(p.getEffectiveMonth() + "-01").getMin().toPlainString() + " to " + g.bandOn(p.getEffectiveMonth() + "-01").getMax().toPlainString());
         m.put("structureName", p.getStructureId() == null ? null : Optional.ofNullable(mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getStructureId())), PayStructure.class)).map(PayStructure::getName).orElse(null));
         m.put("status", p.getStatus()); m.put("source", p.getSource()); m.put("batchId", p.getBatchId());
         m.put("proposedBy", p.getProposedBy()); m.put("decidedBy", p.getDecidedBy()); m.put("decisionNote", p.getDecisionNote());
@@ -82,7 +82,7 @@ public class HrPayChanges {
     }
 
     private static Map<String, Object> withExceptions(Map<String, Object> b, PayChange p) {
-        b.put("placementException", p.getPlacementException()); b.put("eligibilityException", p.getEligibilityException()); b.put("retroReason", p.getRetroReason());
+        b.put("placementException", p.getPlacementException()); b.put("eligibilityException", p.getEligibilityException()); b.put("retroReason", p.getRetroReason()); b.put("approvedChange", true);
         return b;
     }
 
@@ -285,7 +285,7 @@ public class HrPayChanges {
         String batch = UUID.randomUUID().toString();
         List<String> errors = new ArrayList<>(); Set<String> seen = new HashSet<>();
         List<Object[]> ready = new ArrayList<>();   // employeeId, PayAssignment
-        int headerSize = 0, noteCol = -1, gradeCol = -1, structCol = -1, exCol = -1; Set<String> seenPerson = new HashSet<>(); List<PayComponent> cols = new ArrayList<>(); boolean explicit = false;
+        int headerSize = 0, noteCol = -1, gradeCol = -1, structCol = -1, exCol = -1, retroCol = -1, placeCol = -1, eligCol = -1; Set<String> seenPerson = new HashSet<>(); List<PayComponent> cols = new ArrayList<>(); boolean explicit = false;
         int rowNo = 0, data = 0; boolean headerSeen = false;
         for (String raw : csv.split("\\r?\\n")) {
             rowNo++;
@@ -299,6 +299,9 @@ public class HrPayChanges {
                     if (h.equalsIgnoreCase("grade")) { gradeCol = i; continue; }
                     if (h.equalsIgnoreCase("structure")) { structCol = i; continue; }
                     if (h.equalsIgnoreCase("gradeException")) { exCol = i; continue; }
+                    if (h.equalsIgnoreCase("retroReason")) { retroCol = i; continue; }
+                    if (h.equalsIgnoreCase("placementException")) { placeCol = i; continue; }
+                    if (h.equalsIgnoreCase("eligibilityException")) { eligCol = i; continue; }
                     PayComponent pc = mongo.find(Query.query(org(c.org())), PayComponent.class).stream().filter(x -> x.getName().equalsIgnoreCase(h)).findFirst().orElse(null);
                     if (pc == null) throw HrException.invalid("IMPORT_REJECTED", "Nothing was saved. Column '" + h + "' is not a payroll component or 'note'.");
                     if (cols.stream().anyMatch(x -> x != null && x.getId().equals(pc.getId()))) throw HrException.invalid("IMPORT_REJECTED", "Nothing was saved. Column '" + h + "' appears twice.");
@@ -342,6 +345,7 @@ public class HrPayChanges {
                 if (structId != null && !items.isEmpty() && explicit) throw HrException.invalid("INVALID_ROW", "Use either a structure or component cells in a row, not both.");
                 Map<String, Object> body = bodyOf(f.get(1), f.get(2), structId != null ? new ArrayList<>() : items, note, gradeId, cell(f, exCol), structId != null ? null : carryRef);
                 if (structId != null) body.put("structureId", structId);
+                body.put("retroReason", cell(f, retroCol)); body.put("placementException", cell(f, placeCol)); body.put("eligibilityException", cell(f, eligCol));
                 PayAssignment a = pay.prepareVersion(c, e.getId(), body);
                 if (approval) refuseIfPending(c.org(), e.getId(), a.getEffectiveFrom().substring(0, 7));
                 ready.add(new Object[]{e.getId(), a});

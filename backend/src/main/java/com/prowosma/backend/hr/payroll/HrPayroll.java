@@ -352,11 +352,11 @@ public class HrPayroll {
         String from = ym.atDay(1).toString();
         PayAssignment a = new PayAssignment();
         String retro = null;
-        if (exceptionApprovalRequired(c.org()) && ym.isBefore(YearMonth.now())) {
+        if (exceptionApprovalRequired(c.org()) && ym.isBefore(YearMonth.now()) && !Boolean.TRUE.equals(b.get("approvedChange"))) {   // judged when proposed; a change approved in a later month stays valid
             retro = text(b.get("retroReason"));
             if (retro == null || retro.length() < 3 || retro.length() > 300) throw HrException.invalid("RETRO_REASON", "Pay from " + ym + " is dated in the past. Give the reason (3 to 300 characters); another payroll administrator must approve it, and it is recorded as a visible back-dated change.");
             a.setRetroReason(retro);
-        }
+        } else if (Boolean.TRUE.equals(b.get("approvedChange"))) a.setRetroReason(text(b.get("retroReason")));
         a.setId(c.org() + ":" + employeeId + ":" + ym); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setEffectiveFrom(from);
         a.setMonthlyBasic(money(b.get("monthlyBasic"), "Basic salary", cur, false));
         String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
@@ -365,6 +365,11 @@ public class HrPayroll {
         Set<String> seen = new HashSet<>();
         String structureId = text(b.get("structureId")), gradeId = text(b.get("gradeId")), ref = text(b.get("structureRef"));
         Object rawItems = b.get("items");
+        PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
+        HrEmployee emp = employee(c, employeeId);
+        com.prowosma.backend.hr.payroll.PayPlacementRule rule = PayPlacement.match(mongo, c.org(), emp.getDesignationId(), emp.getDepartmentId(), from);
+        if (rule != null && !"AMBIGUOUS".equals(rule.getId()) && rule.getStructureId() != null && structureId == null && gradeId == null && !(rawItems instanceof List<?> given0 && !given0.isEmpty()) && (inForce == null || inForce.getGradeId() == null)
+                && mongo.exists(Query.query(org(c.org()).and("_id").is(rule.getStructureId()).and("active").is(true)), PayStructure.class)) structureId = rule.getStructureId();   // the rule's salary structure comes with its grade
         if (structureId != null) {
             PayStructure st = mongo.findOne(Query.query(org(c.org()).and("_id").is(structureId)), PayStructure.class);
             if (st == null) throw HrException.invalid("STRUCTURE_NOT_FOUND", "That salary structure doesn't exist.");
@@ -377,16 +382,13 @@ public class HrPayroll {
         } else if (ref != null && !mongo.exists(Query.query(org(c.org()).and("_id").is(ref)), PayStructure.class)) ref = null;
         a.setStructureId(ref);
         boolean remove = "NONE".equalsIgnoreCase(gradeId);
-        PayAssignment inForce = latestAssignment(c.org(), employeeId, ym.atEndOfMonth().toString());
         // placement rules: the rule that matches the person's designation and department chooses the grade when none is chosen and they aren't in one; choosing a different one needs a reason
-        HrEmployee emp = employee(c, employeeId);
-        com.prowosma.backend.hr.payroll.PayPlacementRule rule = PayPlacement.match(mongo, c.org(), emp.getDesignationId(), emp.getDepartmentId(), from);
         if (rule != null && "AMBIGUOUS".equals(rule.getId())) {
             if (gradeId == null && (inForce == null || inForce.getGradeId() == null)) throw HrException.conflict("PLACEMENT_AMBIGUOUS", "Two placement rules match this person equally well. Choose the grade yourself with a reason, or change a rule's priority.");
             rule = null;
         }
         if (rule != null && !remove) {
-            if (gradeId == null && (inForce == null || inForce.getGradeId() == null)) { gradeId = rule.getGradeId(); a.setPlacementRuleId(rule.getId()); }
+            if (gradeId == null && (inForce == null || inForce.getGradeId() == null)) { gradeId = rule.getGradeId(); }
             else if (gradeId != null && !gradeId.equals(rule.getGradeId()) && !(inForce != null && gradeId.equals(inForce.getGradeId()))) {
                 String why = text(b.get("placementException"));
                 if (why == null || why.length() < 3 || why.length() > 300) throw HrException.invalid("PLACEMENT_EXCEPTION", "The placement rules put this person in a different grade. Give a reason of 3 to 300 characters to place them elsewhere; the pay-change approver sees it.");
@@ -394,6 +396,7 @@ public class HrPayroll {
             }
         }
         if (gradeId == null && inForce != null) gradeId = inForce.getGradeId();   // nothing chosen: the grade the person is in keeps applying, so a blank field can't pay someone outside it
+        if (rule != null && !remove && gradeId != null && gradeId.equals(rule.getGradeId())) a.setPlacementRuleId(rule.getId());   // recorded however the grade was chosen, so a rule that placed anyone can't be rewritten
         boolean carried = !remove && gradeId != null && inForce != null && gradeId.equals(inForce.getGradeId());   // a grade they are already in that was switched off later doesn't stop their pay changing
         if (remove) {
             String why = text(b.get("gradeException"));
@@ -491,6 +494,8 @@ public class HrPayroll {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("effectiveMonth", ym.toString()); body.put("monthlyBasic", String.valueOf(newBasic)); body.put("items", items); body.put("note", note);
         body.put("gradeId", gradeId); body.put("gradeException", gradeException); body.put("structureRef", latest.getStructureId());
+        String why = note == null ? "Promotion pay revision" : note;   // the promotion decision is the recorded reason; the change still waits for another payroll administrator
+        body.put("retroReason", why); body.put("placementException", why); body.put("eligibilityException", why);
         return body;
     }
 
