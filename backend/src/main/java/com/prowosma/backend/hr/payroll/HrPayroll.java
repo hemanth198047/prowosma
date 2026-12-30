@@ -2011,7 +2011,7 @@ public class HrPayroll {
 
     private Map<String, Object> profileView(PayStatProfile p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("uan", p.getUan()); m.put("esiNumber", p.getEsiNumber()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
+        m.put("employeeId", p.getEmployeeId()); m.put("epfMember", p.isEpfMember()); m.put("esiMember", p.isEsiMember()); m.put("ptJurisdiction", p.getPtJurisdiction()); m.put("taxRegime", p.getTaxRegime()); m.put("uan", p.getUan()); m.put("esiNumber", p.getEsiNumber()); m.put("esiDisability", p.isEsiDisability()); m.put("esiExemptFrom", p.getEsiExemptFrom()); m.put("esiExemptTo", p.getEsiExemptTo()); m.put("esiExemptReason", p.getEsiExemptReason()); m.put("esiExemptRef", p.getEsiExemptRef()); m.put("updatedBy", p.getUpdatedBy()); m.put("updatedAt", p.getUpdatedAt());
         return m;
     }
 
@@ -2039,6 +2039,18 @@ public class HrPayroll {
             String v = b.get(k) == null ? "" : String.valueOf(b.get(k)).trim();
             if (!v.isEmpty() && !v.matches("[A-Za-z0-9-]{1,20}")) throw HrException.invalid("INVALID_NUMBER", "A member number is letters, digits and dashes, up to 20 characters.");
             if (k.equals("uan")) p.setUan(v.isEmpty() ? null : v); else p.setEsiNumber(v.isEmpty() ? null : v);
+        }
+        if (b.containsKey("esiDisability")) p.setEsiDisability(Boolean.parseBoolean(String.valueOf(b.get("esiDisability"))));
+        if (b.containsKey("esiExemptFrom") || b.containsKey("esiExemptTo") || b.containsKey("esiExemptReason") || b.containsKey("esiExemptRef")) {
+            String f = b.get("esiExemptFrom") == null ? "" : String.valueOf(b.get("esiExemptFrom")).trim(), to = b.get("esiExemptTo") == null ? "" : String.valueOf(b.get("esiExemptTo")).trim();
+            String why = b.get("esiExemptReason") == null ? "" : String.valueOf(b.get("esiExemptReason")).trim(), ref = b.get("esiExemptRef") == null ? "" : String.valueOf(b.get("esiExemptRef")).trim();
+            if (f.isEmpty() && to.isEmpty() && why.isEmpty() && ref.isEmpty()) { p.setEsiExemptFrom(null); p.setEsiExemptTo(null); p.setEsiExemptReason(null); p.setEsiExemptRef(null); }
+            else {
+                if (!f.matches("\\d{4}-\\d{2}") || (!to.isEmpty() && !to.matches("\\d{4}-\\d{2}"))) throw HrException.invalid("INVALID_EXEMPTION", "Give the exemption's first month (yyyy-mm) and, if it ends, its last month.");
+                if (!to.isEmpty() && to.compareTo(f) < 0) throw HrException.invalid("INVALID_EXEMPTION", "The exemption ends before it starts.");
+                if (why.length() < 5 || why.length() > 200 || ref.length() < 3 || ref.length() > 200) throw HrException.invalid("EXEMPTION_EVIDENCE", "Say why the person is exempt and give the reference of the document that supports it (the notification, certificate or order). The system doesn't judge the reason.");
+                p.setEsiExemptFrom(f); p.setEsiExemptTo(to.isEmpty() ? null : to); p.setEsiExemptReason(why); p.setEsiExemptRef(ref);
+            }
         }
         p.setUpdatedBy(c.email()); p.setUpdatedAt(Instant.now());
         mongo.save(p);

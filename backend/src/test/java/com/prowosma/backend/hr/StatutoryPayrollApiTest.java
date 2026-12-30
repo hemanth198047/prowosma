@@ -195,6 +195,46 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         eq(s, "totalDeductions", "0.00"); eq(s, "employerTotal", "0.00"); eq(s, "net", "60000.00");
     }
 
+    // ───── PAY-021: ESI exemptions, disability ceiling and contribution period are dated data, never shipped numbers ─────
+    void esiBase() throws Exception {
+        accounts();
+        flags("{\"esiOn\":true}");
+        profile(emp, false, true, "", "NONE");
+        owner(put(BASE + "/payroll/components/" + allowance), "{\"wageClass\":\"EXCLUDED\"}", 200);
+        wageRule();
+        rule("ESI_RATE", "IN", "2025-01", null, "{\"employeeRate\":\"0.75\",\"employerRate\":\"3.25\"}");
+        rule("ESI_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"30000\"}");
+    }
+
+    @Test void anEsiExemptionNeedsItsEvidenceAndIsDatedAndTheDisabilityCeilingComesFromItsOwnRule() throws Exception {
+        esiBase();
+        String P = BASE + "/payroll/statutory/profiles/" + emp, base = "{\"epfMember\":false,\"esiMember\":true,\"ptJurisdiction\":\"\",\"taxRegime\":\"NONE\"";
+        assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptReason\":\"Exempt\"}", 400).path("code").asText()).isEqualTo("EXEMPTION_EVIDENCE");
+        assertThat(owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-11\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 400).path("code").asText()).isEqualTo("INVALID_EXEMPTION");
+        owner(put(P), base + ",\"esiExemptFrom\":\"2026-01\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
+        calc(M); eq(line(slips(M).get(emp), "ESI (employee)"), "amount", "225.00");            // exemption starts after this month
+        owner(put(P), base + ",\"esiExemptFrom\":\"2025-12\",\"esiExemptTo\":\"2025-12\",\"esiExemptReason\":\"Order applies\",\"esiExemptRef\":\"Order 12\"}", 200);
+        calc(M); eq(slips(M).get(emp), "employerTotal", "0.00");
+        owner(put(P), base + ",\"esiExemptFrom\":\"\",\"esiExemptTo\":\"\",\"esiExemptReason\":\"\",\"esiExemptRef\":\"\"}", 200);
+        owner(put(P), base + ",\"esiDisability\":true}", 200);
+        assertThat(refuses(M, 409, "RULE_MISSING").path("message").asText()).contains("ESI_DISABILITY_CEILING");
+        rule("ESI_DISABILITY_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"50000\"}");       // test number
+        calc(M); eq(line(slips(M).get(emp), "ESI (employee)"), "amount", "225.00");
+    }
+
+    @Test void aPersonWhoCameInWithinTheContributionPeriodStaysInUntilItEndsOnlyWhenThatRuleIsOnFile() throws Exception {
+        esiBase();
+        calc(M);                                                              // December: wage 30,000 is at the ceiling, ESI is taken
+        eq(line(slips(M).get(emp), "ESI (employee)"), "amount", "225.00");
+        rule("ESI_CEILING", "IN", "2026-01", null, "{\"wageCeiling\":\"29999\"}");      // January: wage is now above the ceiling
+        calc("2026-01");
+        assertThat(slips("2026-01").get(emp).get("lines").toString()).as("no period rule: the ceiling decides").doesNotContain("ESI (employee)");
+        rule("ESI_PERIOD", "IN", "2025-01", null, "{\"firstPeriodStartMonth\":\"4\",\"secondPeriodStartMonth\":\"10\"}");
+        calc("2026-01");
+        JsonNode l = line(slips("2026-01").get(emp), "ESI (employee)");
+        eq(l, "amount", "225.00"); assertThat(l.get("basis").asText()).contains("contribution period that began 2025-10");
+    }
+
     @Test void professionalTaxTakesTheHighestSlabAtOrBelowTheEarnings() throws Exception {
         accounts();
         flags("{\"ptOn\":true}");

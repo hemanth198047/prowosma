@@ -21,6 +21,10 @@ public class PayStatProfile {
     /** Member numbers the returns need: provident fund universal account number and ESI insurance number. Text as issued; not checked against the authority. */
     private String uan;
     private String esiNumber;
+    /** PAY-021: a person with a disability, whose ESI wage ceiling comes from its own dated rule (ESI_DISABILITY_CEILING). Never assumed. */
+    private boolean esiDisability;
+    /** PAY-021: months (yyyy-mm, inclusive) for which this person is not charged ESI, with the reason and the document that supports it. Recorded, not judged. */
+    private String esiExemptFrom, esiExemptTo, esiExemptReason, esiExemptRef;
     private String updatedBy;
     private Instant updatedAt;
 }

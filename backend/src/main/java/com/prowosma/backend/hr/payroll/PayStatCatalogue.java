@@ -50,7 +50,7 @@ final class PayStatCatalogue {
     /** What each rule kind the engine looks up needs. A rule saved under any other kind or without these is never found or refused at once. */
     static final Map<String, List<String>> KINDS = new LinkedHashMap<>();
     static {
-        KINDS.put("BONUS_SURPLUS", List.of("allocablePct")); KINDS.put("GRATUITY_EXEMPTION", List.of("exemptCap")); KINDS.put("LEAVE_ENCASHMENT_EXEMPTION", List.of("exemptCap"));
+        KINDS.put("ESI_DISABILITY_CEILING", List.of("wageCeiling")); KINDS.put("ESI_PERIOD", List.of("firstPeriodStartMonth", "secondPeriodStartMonth")); KINDS.put("BONUS_SURPLUS", List.of("allocablePct")); KINDS.put("GRATUITY_EXEMPTION", List.of("exemptCap")); KINDS.put("LEAVE_ENCASHMENT_EXEMPTION", List.of("exemptCap"));
         KINDS.put("EPF_SPLIT", List.of("epsRate", "epsWageCeiling", "edliWageCeiling"));
         KINDS.put("WAGE_DEFINITION", List.of("addBackThresholdPct"));
         KINDS.put("EPF_RATE", List.of("employeeRate", "employerRate")); KINDS.put("EPF_CEILING", List.of("wageCeiling"));

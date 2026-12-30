@@ -32,6 +32,11 @@ class PayStatutory {
         return r;
     }
 
+    /** A rule that is allowed to be absent: null when none is on file for the month. */
+    PayStatutoryRule optionalRule(String org, String kind, String jurisdiction, YearMonth month) {
+        try { return ruleFor(org, kind, jurisdiction, month); } catch (HrException ex) { if ("RULE_MISSING".equals(ex.getCode())) return null; throw ex; }
+    }
+
     private static HrException refuse(StatutoryCalc.Missing m) { return HrException.conflict(m.code(), m.getMessage()); }
 
     PayStatProfile profile(String org, String employeeId) { return mongo.findOne(Query.query(Criteria.where("_id").is(org + ":" + employeeId)), PayStatProfile.class); }
@@ -87,13 +92,31 @@ class PayStatutory {
                     used.add(use(rate, null)); used.add(use(ceil, c.note()));
                 }
                 if (s.isEsiOn() && pr.isEsiMember()) {
-                    PayStatutoryRule rate = ruleFor(org, "ESI_RATE", IN, ym), ceil = ruleFor(org, "ESI_CEILING", IN, ym);
-                    StatutoryCalc.Contribution c = StatutoryCalc.esi(wb.wage(), StatutoryCalc.p(ceil.getParameters(), "wageCeiling"), StatutoryCalc.p(rate.getParameters(), "employeeRate"), StatutoryCalc.p(rate.getParameters(), "employerRate"), digits);
+                    boolean exempt = pr.getEsiExemptFrom() != null && pr.getEsiExemptFrom().compareTo(ym.toString()) <= 0 && (pr.getEsiExemptTo() == null || pr.getEsiExemptTo().compareTo(ym.toString()) >= 0);
+                    if (exempt) { Payslip.RuleUse ex = new Payslip.RuleUse(); ex.setKind("ESI_EXEMPTION"); ex.setJurisdiction(IN); ex.setNote("No ESI for " + ym + ": " + pr.getEsiExemptReason() + " (" + pr.getEsiExemptRef() + ")"); used.add(ex); }
+                    else {
+                    PayStatutoryRule rate = ruleFor(org, "ESI_RATE", IN, ym), ceil;
+                    try { ceil = ruleFor(org, pr.isEsiDisability() ? "ESI_DISABILITY_CEILING" : "ESI_CEILING", IN, ym); }
+                    catch (HrException ex) { if (pr.isEsiDisability()) throw HrException.conflict("RULE_MISSING", who + " is marked as having a disability, which has its own ESI wage ceiling, but no verified ESI_DISABILITY_CEILING rule is on file for " + ym + ". Add it from the official text, or correct the profile."); throw ex; }
+                    BigDecimal ceilingAmt = StatutoryCalc.p(ceil.getParameters(), "wageCeiling");
+                    String periodNote = "";
+                    PayStatutoryRule period = optionalRule(org, "ESI_PERIOD", IN, ym);
+                    if (period != null && wb.wage().compareTo(ceilingAmt) > 0) {         // a person who came in within the contribution period stays in until it ends, even if the wage rises above the ceiling
+                        int m1 = new BigDecimal(period.getParameters().get("firstPeriodStartMonth")).intValue(), m2 = new BigDecimal(period.getParameters().get("secondPeriodStartMonth")).intValue();
+                        int startMonth = ym.getMonthValue() >= m2 ? m2 : ym.getMonthValue() >= m1 ? m1 : m2;
+                        YearMonth periodStart = YearMonth.of(startMonth > ym.getMonthValue() ? ym.getYear() - 1 : ym.getYear(), startMonth);
+                        boolean inside = false;
+                        for (Payslip q : mongo.find(Query.query(org(org).and("employeeId").is(e.getId()).and("month").gte(periodStart.toString()).lt(ym.toString())), Payslip.class))
+                            for (Payslip.Line ql : q.getLines()) if ("STAT_ESI".equals(ql.getSource()) && ql.getAmount() != null && ql.getAmount().signum() > 0) inside = true;
+                        if (inside) { ceilingAmt = wb.wage(); periodNote = " Continues because ESI was deducted earlier in the contribution period that began " + periodStart + "."; used.add(use(period, "contribution period from " + periodStart)); }
+                    }
+                    StatutoryCalc.Contribution c = StatutoryCalc.esi(wb.wage(), ceilingAmt, StatutoryCalc.p(rate.getParameters(), "employeeRate"), StatutoryCalc.p(rate.getParameters(), "employerRate"), digits);
                     if (c.employee().signum() > 0 || c.employer().signum() > 0) {
-                        add.add(line("ESI (employee)", "STAT_ESI", c.note(), c.employee()));
-                        employer.add(line("ESI (employer)", "STAT_ESI", c.note(), c.employer()));
+                        add.add(line("ESI (employee)", "STAT_ESI", c.note() + periodNote, c.employee()));
+                        employer.add(line("ESI (employer)", "STAT_ESI", c.note() + periodNote, c.employer()));
                     }
                     used.add(use(rate, null)); used.add(use(ceil, c.note()));
+                    }
                 }
             }
             if (s.isPtOn() && pr.getPtJurisdiction() != null) {
