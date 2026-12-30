@@ -9,6 +9,7 @@ import com.prowosma.backend.ops.OpsException;
 import com.prowosma.backend.ops.OpsStore;
 import com.prowosma.backend.service.TaskService;
 import org.bson.Document;
+import org.springframework.web.util.HtmlUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Sort;
@@ -48,7 +49,10 @@ public class FormService {
     @Autowired(required = false) @Lazy private CrmLeads crmLeads;
     @Autowired(required = false) @Lazy private CrmServiceDesk crmDesk;
 
-    public FormService(OpsStore store) { this.store = store; }
+    @Autowired(required = false) @Lazy private com.prowosma.backend.service.EmailService email;
+    private final FormGuard guard; private final FormUploads uploads;
+
+    public FormService(OpsStore store, FormGuard guard, FormUploads uploads) { this.store = store; this.guard = guard; this.uploads = uploads; }
 
     private static String token() { byte[] b = new byte[18]; RNG.nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
     private static String sha(String s) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))); } catch (Exception e) { throw new IllegalStateException(e); } }
@@ -68,6 +72,20 @@ public class FormService {
         if (b.containsKey("responseLimit")) { BigDecimal v = num(b.get("responseLimit"), "Response limit", 0, false, false); into.put("responseLimit", v == null ? null : v.intValue()); }
         if (b.containsKey("closesAt")) { var d = date(b.get("closesAt"), "Closing date", false); into.put("closesAt", d == null ? null : d.toString()); }
         if (b.containsKey("confirmation")) into.put("confirmation", text(b, "confirmation", 500, false));
+        if (b.containsKey("consent")) {
+            if (b.get("consent") instanceof Map<?, ?> cm && Boolean.TRUE.equals(cm.get("required"))) {
+                String ct = str(cm.get("text")); if (ct.length() < 5 || ct.length() > 500) throw FormLogic.bad("INVALID_CONSENT", "Write the consent statement (5 to 500 characters).");
+                into.put("consent", new Document("required", true).append("text", ct));
+            } else into.put("consent", null);
+        }
+        if (b.containsKey("protect")) into.put("protect", Boolean.TRUE.equals(b.get("protect")));
+        if (b.containsKey("receipt")) {
+            if (b.get("receipt") instanceof Map<?, ?> rm && Boolean.TRUE.equals(rm.get("enabled"))) {
+                String ef = str(rm.get("emailField")); if (ef.isEmpty()) throw FormLogic.bad("INVALID_RECEIPT", "Choose the email question the receipt goes to.");
+                String sub = str(rm.get("subject")); if (sub.length() > 150) throw FormLogic.bad("INVALID_RECEIPT", "The subject can be at most 150 characters.");
+                into.put("receipt", new Document("enabled", true).append("emailField", ef).append("subject", sub.isEmpty() ? null : sub));
+            } else into.put("receipt", null);
+        }
         if (b.containsKey("pages")) {
             List<Document> pages = new ArrayList<>(); Set<String> ids = new HashSet<>(); int fieldCount = 0;
             List<Map<String, Object>> rawPages = maps(b.get("pages"));
@@ -81,7 +99,6 @@ public class FormService {
                     if (!ids.add(id)) throw FormLogic.bad("DUPLICATE_FIELD", "The field id " + id + " is used twice.");
                     if (++fieldCount > 200) throw FormLogic.bad("TOO_MANY_FIELDS", "At most 200 fields.");
                     String type = oneOf(rf, "type", TYPES, null);
-                    if (type.equals("FILE") && vis.equals("PUBLIC")) throw FormLogic.bad("FILE_NOT_PUBLIC", "File upload is only for forms that members of the workspace fill in.");
                     Document f = new Document("id", id).append("type", type).append("label", text(rf, "label", 200, true)).append("required", Boolean.TRUE.equals(rf.get("required")) && !type.equals("CALC")).append("help", text(rf, "help", 300, false));
                     if (type.equals("SELECT") || type.equals("MULTI")) {
                         List<String> opts = new ArrayList<>(); for (Object o : (rf.get("options") instanceof List<?> l ? l : List.of())) { String s = str(o); if (!s.isEmpty() && s.length() <= 100) opts.add(s); }
@@ -132,6 +149,32 @@ public class FormService {
             if (rules.size() > 50) throw FormLogic.bad("TOO_MANY_RULES", "At most 50 routing rules.");
             into.put("routing", rules);
         }
+        if (b.containsKey("autoConvert")) {
+            Document ac = new Document("enabled", false).append("rules", new ArrayList<Document>());
+            if (b.get("autoConvert") instanceof Map<?, ?> am && Boolean.TRUE.equals(am.get("enabled"))) {
+                List<Document> rules = new ArrayList<>(); Set<String> seen = new HashSet<>();
+                for (Map<String, Object> r : maps(am.get("rules"))) {
+                    String target = oneOf(r, "target", Set.of("LEAD", "TICKET", "TASK"), null);
+                    if (!seen.add(target)) throw FormLogic.bad("DUPLICATE_RULE", "Each of lead, ticket and task can be created by one rule only.");
+                    Document rule = new Document("target", target);
+                    if (!str(r.get("field")).isEmpty()) rule.append("field", text(r, "field", 40, true)).append("op", oneOf(r, "op", Set.of("EQ", "NE", "GT", "LT", "GTE", "LTE", "CONTAINS", "EMPTY", "NOT_EMPTY"), "EQ")).append("value", str(r.get("value")));
+                    rules.add(rule);
+                }
+                if (rules.isEmpty()) throw FormLogic.bad("NO_RULES", "Add at least one rule, or turn automatic conversion off.");
+                ac.put("enabled", true); ac.put("rules", rules);
+            }
+            into.put("autoConvert", ac);
+        }
+        // settings that point at questions are checked against the questions the form has now
+        List<Document> allF = allFields(FormLogic.list(into.get("pages")));
+        Map<String, Document> byId = new HashMap<>(); for (Document f : allF) byId.put(f.getString("id"), f);
+        if (into.get("receipt") instanceof Document rc) { Document ef = byId.get(rc.getString("emailField")); if (ef == null || !"EMAIL".equals(ef.getString("type"))) throw FormLogic.bad("INVALID_RECEIPT", "The receipt must go to an email question on this form."); }
+        if (into.get("autoConvert") instanceof Document ac && Boolean.TRUE.equals(ac.getBoolean("enabled"))) {
+            for (Document r : FormLogic.list(ac.get("rules"))) {
+                if (r.getString("field") != null && !byId.containsKey(r.getString("field"))) throw FormLogic.bad("UNKNOWN_FIELD", "A conversion rule points at " + r.getString("field") + ", which isn't a question on this form.");
+                if ("LEAD".equals(r.getString("target")) && allF.stream().noneMatch(f -> "NAME".equals(f.getString("mapTo")) || "EMAIL".equals(f.getString("mapTo")))) throw FormLogic.bad("NO_CONTACT", "To create leads, map a name or an email question (the \"Use as\" setting).");
+            }
+        }
         return into;
     }
 
@@ -154,7 +197,9 @@ public class FormService {
             if (!"DRAFT".equals(d.getString("status")) && b.containsKey("pages")) throw OpsException.conflict("LOCKED", "Questions can only be changed while the form is a draft. Make a copy to change a published form.");
         }
         buildDefinition(b, d);
+        if (b.containsKey("autoConvert") && d.get("autoConvert") instanceof Document ac) { ac.put("configuredBy", c.email()); ac.put("configuredAt", new Date()); }
         if (id == null) store.insert(c, FORMS, d); else store.save(FORMS, d);
+        if (b.containsKey("autoConvert")) store.audit(c, "forms", "form", d.getString("_id"), "AUTOCONVERT_CONFIGURED", d.get("autoConvert", Document.class).getBoolean("enabled") ? "on: " + FormLogic.list(d.get("autoConvert", Document.class).get("rules")).stream().map(x -> x.getString("target")).toList() : "off");
         return adminView(d);
     }
 
@@ -200,6 +245,8 @@ public class FormService {
             pm.put("fields", fs); pm.put("branches", OpsStore.views(FormLogic.list(p.get("branches")))); pages.add(pm);
         }
         v.put("pages", pages);
+        if (d.get("consent") instanceof Document cn) v.put("consent", cn.getString("text"));
+        if (Boolean.TRUE.equals(d.getBoolean("protect")) && "PUBLIC".equals(d.getString("visibility"))) v.put("protect", true);
         return v;
     }
 
@@ -242,11 +289,36 @@ public class FormService {
         return fillView(d);
     }
 
-    public Map<String, Object> submitPublic(String key, Map<String, Object> body) {
+    public Map<String, Object> submitPublic(String key, Map<String, Object> body) { return submitPublic(key, body, null); }
+
+    public Map<String, Object> submitPublic(String key, Map<String, Object> body, String ip) {
         Document d = byKey(key);
         if (!str(body.get("website")).isEmpty()) return Map.of("ok", true); // hidden field only a program fills in
+        guard.rate("submit", d.getString("_id"), ip);
+        if (Boolean.TRUE.equals(d.getBoolean("protect"))) guard.check(d.getString("_id"), str(body.get("challenge")));
         return submitInto(d, d.getString("organizationId"), null, body);
     }
+
+    /** A public file upload for a question on a public form. The file is checked and scanned; the returned id goes in the answer. */
+    public Map<String, Object> publicUpload(String key, String filename, byte[] data, String ip) {
+        Document d = byKey(key);
+        if (allFields(FormLogic.list(d.get("pages"))).stream().noneMatch(f -> "FILE".equals(f.getString("type")))) throw OpsException.notFound("form");
+        guard.rate("upload", d.getString("_id"), ip);
+        return uploads.accept(d.getString("organizationId"), d.getString("_id"), filename, data);
+    }
+
+    /** The file of a response, for a manager. Only a file that passed the virus scan opens. */
+    public Document openFile(OpsContext.Ctx c, String rid, String uploadId) {
+        c.requireManager();
+        Document r = store.get(c, RESP, rid, "response");
+        Document u = uploads.openClean(c.org(), uploadId);
+        if (!rid.equals(u.getString("responseId")) || !r.getString("formId").equals(u.getString("formId"))) throw OpsException.notFound("file");
+        store.audit(c, "forms", "response", rid, "FILE_OPENED", u.getString("name"));
+        return u;
+    }
+
+    /** Refreshes a file's scan result for a manager (for example after a scanner has been set up); only CLEAN opens. */
+    public String challenge(String key) { return guard.issue(byKey(key).getString("_id")); }
 
     public Map<String, Object> submitPrivate(OpsContext.Ctx c, String id, Map<String, Object> body) {
         Document d = store.get(c, FORMS, id, "form");
@@ -259,6 +331,7 @@ public class FormService {
         if (form.getString("closesAt") != null && java.time.LocalDate.parse(form.getString("closesAt")).isBefore(java.time.LocalDate.now())) throw OpsException.conflict("FORM_CLOSED", "This form has closed.");
         Map<String, Object> raw = body.get("answers") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
         List<Document> pages = FormLogic.list(form.get("pages"));
+        if (form.get("consent") instanceof Document cn && Boolean.TRUE.equals(cn.getBoolean("required")) && !(Boolean.TRUE.equals(body.get("consent")) || "true".equals(str(body.get("consent"))))) throw OpsException.invalid("CONSENT_REQUIRED", "Please agree to the statement before submitting.");
         Map<String, Object> answers = new LinkedHashMap<>();
         // answers are read page by page so a field hidden by an earlier answer is ignored
         for (Document f : allFields(pages)) { if (raw.containsKey(f.getString("id"))) answers.put(f.getString("id"), raw.get(f.getString("id"))); }
@@ -268,22 +341,37 @@ public class FormService {
         for (Document f : asked) {
             String id = f.getString("id"), type = f.getString("type");
             if (type.equals("CALC")) { BigDecimal v = FormLogic.calc(f.getString("formula"), answers); if (v != null) clean.put(id, v.toPlainString()); answers.put(id, v == null ? null : v.toPlainString()); continue; }
-            Object v = normalize(f, answers.get(id), c);
+            Object v = normalize(form, f, answers.get(id), c);
             if (v == null) { if (Boolean.TRUE.equals(f.getBoolean("required"))) throw OpsException.invalid("REQUIRED", f.getString("label") + " is required.").with("field", id); continue; }
             clean.put(id, v); answers.put(id, v);
         }
-        Document r = new Document("formId", form.getString("_id")).append("answers", clean).append("status", Boolean.TRUE.equals(form.getBoolean("needsApproval")) ? "PENDING" : "NEW").append("organizationId", org).append("createdAt", new Date());
+        Document ac = form.get("autoConvert", Document.class);
+        boolean auto = ac != null && Boolean.TRUE.equals(ac.getBoolean("enabled"));
+        // a public submission with automatic conversion switched on waits in triage for a person; it never creates records by itself
+        String status = Boolean.TRUE.equals(form.getBoolean("needsApproval")) ? "PENDING" : (auto && c == null ? "TRIAGE" : "NEW");
+        Document r = new Document("formId", form.getString("_id")).append("answers", clean).append("status", status).append("organizationId", org).append("createdAt", new Date());
         if (Boolean.TRUE.equals(form.getBoolean("quiz"))) { BigDecimal[] s = FormLogic.score(allFields(pages), answers); r.append("score", s[0].toPlainString()).append("maxScore", s[1].toPlainString()); }
         if (c != null && !Boolean.TRUE.equals(form.getBoolean("anonymous"))) r.append("respondent", c.email());
+        if (form.get("consent") instanceof Document cn) r.append("consent", new Document("text", cn.getString("text")).append("agreedAt", new Date()));
+        for (Document f : asked) if ("EMAIL".equals(f.getString("mapTo")) && clean.get(f.getString("id")) instanceof String em) { r.append("dedupKey", sha(em.toLowerCase(Locale.ROOT))); break; }
         for (Document rule : FormLogic.list(form.get("routing"))) if (FormLogic.test(rule, answers)) { r.append("assignedTo", rule.getString("assignTo")); break; }
         r.put("_id", Boolean.TRUE.equals(form.getBoolean("onePerPerson")) && c != null ? form.getString("_id") + ":" + sha(c.email()) : UUID.randomUUID().toString());
+        if (c == null && Boolean.TRUE.equals(form.getBoolean("protect"))) guard.use(str(body.get("challenge")));
         // claim a place before saving, so the limit holds when many people submit together
         Integer limit = form.getInteger("responseLimit");
         Query q = Query.query(Criteria.where("_id").is(form.getString("_id")).and("status").is("PUBLISHED"));
         if (limit != null) q.addCriteria(Criteria.where("responses").lt(limit));
         if (store.mongo().updateFirst(q, new Update().inc("responses", 1), FORMS).getModifiedCount() != 1) throw OpsException.conflict("FORM_FULL", "This form isn't taking more responses.");
+        List<String> claimed = new ArrayList<>();
+        if (c == null) for (Document f : asked) if ("FILE".equals(f.getString("type")) && clean.get(f.getString("id")) instanceof Document fd) {
+            if (!uploads.claim(fd.getString("uploadId"), r.getString("_id"))) { claimed.forEach(uploads::release); store.mongo().updateFirst(Query.query(Criteria.where("_id").is(form.getString("_id"))), new Update().inc("responses", -1), FORMS); throw OpsException.invalid("FILE_USED", "That file was already used. Upload it again.").with("field", f.getString("id")); }
+            claimed.add(fd.getString("uploadId"));
+        }
         try { store.mongo().insert(r, RESP); }
-        catch (org.springframework.dao.DuplicateKeyException e) { store.mongo().updateFirst(Query.query(Criteria.where("_id").is(form.getString("_id"))), new Update().inc("responses", -1), FORMS); throw OpsException.conflict("ALREADY_ANSWERED", "You've already answered this form."); }
+        catch (org.springframework.dao.DuplicateKeyException e) { claimed.forEach(uploads::release); store.mongo().updateFirst(Query.query(Criteria.where("_id").is(form.getString("_id"))), new Update().inc("responses", -1), FORMS); throw OpsException.conflict("ALREADY_ANSWERED", "You've already answered this form."); }
+        if (c == null) publicAudit(org, r.getString("_id"), "PUBLIC_SUBMISSION", status);
+        if (auto && c != null && "NEW".equals(status)) runAuto(c, r, form);
+        sendReceipt(form, org, r, clean);
         Map<String, Object> out = new LinkedHashMap<>(); out.put("ok", true); out.put("message", form.getString("confirmation"));
         if (r.get("score") != null && !Boolean.FALSE.equals(form.getBoolean("showScore"))) { out.put("score", new BigDecimal(r.getString("score"))); out.put("maxScore", new BigDecimal(r.getString("maxScore"))); }
         return out;
@@ -292,7 +380,7 @@ public class FormService {
     private static List<Document> allFields(List<Document> pages) { List<Document> out = new ArrayList<>(); for (Document p : pages) out.addAll(FormLogic.list(p.get("fields"))); return out; }
 
     /** Checks one answer against its question. Returns null for "no answer". */
-    private Object normalize(Document f, Object a, OpsContext.Ctx c) {
+    private Object normalize(Document form, Document f, Object a, OpsContext.Ctx c) {
         String type = f.getString("type");
         if (a == null || (a instanceof String s && s.trim().isEmpty()) || (a instanceof Collection<?> col && col.isEmpty())) return null;
         Document v = f.get("validate", Document.class);
@@ -328,8 +416,11 @@ public class FormService {
                 return new Document("typedName", str(m.get("name"))).append("signedAt", Instant.now().toString()).append("method", "TYPED_NAME");
             }
             case "FILE" -> {
-                if (c == null) throw OpsException.invalid("FILE_NOT_PUBLIC", "File upload isn't available here.");
                 String fid = str(a);
+                if (c == null) {
+                    Document u = uploads.peek(form.getString("organizationId"), form.getString("_id"), fid);
+                    return new Document("uploadId", fid).append("name", u.getString("name")).append("size", u.get("size")).append("scan", u.getString("status"));
+                }
                 if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").is(fid)), "file_items")) throw OpsException.invalid("FILE_NOT_FOUND", "That file isn't in the file library.").with("field", id);
                 return fid;
             }
@@ -378,8 +469,11 @@ public class FormService {
         Document r = store.get(c, RESP, rid, "response");
         if (c.email().equals(r.getString("respondent"))) throw OpsException.forbidden("You can't decide on your own response.");
         if (!approve && (note == null || note.trim().length() < 5)) throw OpsException.invalid("REASON_REQUIRED", "Give a short reason.");
-        if (!store.claim(c, RESP, rid, List.of("PENDING"), new Update().set("status", approve ? "APPROVED" : "REJECTED").set("decidedBy", c.email()).set("decisionNote", note))) throw OpsException.conflict("NOT_PENDING", "That response isn't waiting for a decision.");
-        store.audit(c, "forms", "response", rid, approve ? "APPROVED" : "REJECTED", note);
+        boolean wasTriage = "TRIAGE".equals(r.getString("status"));
+        if (!store.claim(c, RESP, rid, List.of("PENDING", "TRIAGE"), new Update().set("status", approve ? "APPROVED" : "REJECTED").set("decidedBy", c.email()).set("decisionNote", note))) throw OpsException.conflict("NOT_PENDING", "That response isn't waiting for a decision.");
+        store.audit(c, "forms", "response", rid, (wasTriage ? "TRIAGE_" : "") + (approve ? "APPROVED" : "REJECTED"), note);
+        // the person who approves runs the form's automatic rules, under their own rights; a failure is recorded and never undoes the approval
+        if (approve) { Document form = store.get(c, FORMS, r.getString("formId"), "form"); if (form.get("autoConvert") instanceof Document ac && Boolean.TRUE.equals(ac.getBoolean("enabled"))) runAuto(c, store.get(c, RESP, rid, "response"), form); }
         return OpsStore.view(store.get(c, RESP, rid, "response"));
     }
 
@@ -388,8 +482,40 @@ public class FormService {
         c.requireManager();
         Document r = store.get(c, RESP, rid, "response");
         Document form = store.get(c, FORMS, r.getString("formId"), "form");
-        if (Set.of("PENDING", "REJECTED").contains(r.getString("status"))) throw OpsException.conflict("NOT_APPROVED", "Approve the response before converting it.");
+        if (Set.of("PENDING", "REJECTED", "TRIAGE").contains(r.getString("status"))) throw OpsException.conflict("NOT_APPROVED", "Approve the response before converting it.");
         for (Document done : FormLogic.list(r.get("converted"))) if (done.getString("type").equals(target)) throw OpsException.conflict("ALREADY_CONVERTED", "This response was already turned into a " + target.toLowerCase(Locale.ROOT) + ".");
+        return doConvert(c, r, form, target, false);
+    }
+
+    /** Runs the form's automatic rules for one response. Each rule is tried on its own; errors are kept on the response for a person to see. */
+    private void runAuto(OpsContext.Ctx c, Document r, Document form) {
+        Document ac = form.get("autoConvert", Document.class);
+        if (ac == null || !Boolean.TRUE.equals(ac.getBoolean("enabled"))) return;
+        Document stored = store.mongo().findOne(Query.query(Criteria.where("_id").is(r.getString("_id"))), Document.class, RESP);
+        Map<String, Object> answers = new LinkedHashMap<>(stored.get("answers", Document.class));
+        List<String> errors = new ArrayList<>();
+        for (Document rule : FormLogic.list(ac.get("rules"))) {
+            if (rule.getString("field") != null && !FormLogic.test(rule, answers)) continue;
+            String target = rule.getString("target");
+            Document fresh = store.mongo().findOne(Query.query(Criteria.where("_id").is(r.getString("_id"))), Document.class, RESP);
+            if (FormLogic.list(fresh.get("converted")).stream().anyMatch(d -> target.equals(d.getString("type")))) continue;
+            try { doConvert(c, fresh, form, target, true); }
+            catch (RuntimeException e) { errors.add(target + ": " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())); }
+        }
+        if (!errors.isEmpty()) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(r.getString("_id"))), new Update().set("autoErrors", errors), RESP);
+    }
+
+    private Map<String, Object> doConvert(OpsContext.Ctx c, Document r, Document form, String target, boolean auto) {
+        String rid = r.getString("_id");
+        // the same person (by email) answering again within a week doesn't create a second record of the same kind
+        if (auto && r.getString("dedupKey") != null) {
+            Document prior = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.org()).and("formId").is(form.getString("_id")).and("dedupKey").is(r.getString("dedupKey")).and("_id").ne(rid)
+                    .and("createdAt").gte(new Date(System.currentTimeMillis() - 7L * 86_400_000L)).and("converted").elemMatch(Criteria.where("type").is(target).and("id").ne(null))).with(Sort.by(Sort.Direction.DESC, "createdAt")), Document.class, RESP);
+            if (prior != null) {
+                Document hit = FormLogic.list(prior.get("converted")).stream().filter(d -> target.equals(d.getString("type")) && d.getString("id") != null).findFirst().orElse(null);
+                if (hit != null) { markConverted(c, rid, target, hit.getString("id"), true, "auto"); return Map.of("type", target, "id", hit.getString("id"), "duplicate", true); }
+            }
+        }
         Map<String, String> m = new HashMap<>(); StringBuilder all = new StringBuilder();
         Document ans = r.get("answers", Document.class);
         for (Document f : allFields(FormLogic.list(form.get("pages")))) {
@@ -409,19 +535,49 @@ public class FormService {
             case "LEAD" -> {
                 if (crmLeads == null || crmContext == null) throw OpsException.invalid("UNAVAILABLE", "CRM isn't available.");
                 if (m.get("NAME") == null && m.get("EMAIL") == null) throw OpsException.invalid("NO_CONTACT", "Map a name or an email question on the form first.");
-                Map<String, Object> body = new LinkedHashMap<>(); body.put("displayName", m.getOrDefault("NAME", m.get("EMAIL"))); if (m.get("EMAIL") != null) body.put("email", m.get("EMAIL")); if (m.get("PHONE") != null) body.put("phone", m.get("PHONE")); if (m.get("COMPANY") != null) body.put("companyName", m.get("COMPANY")); body.put("source", "FORM");
-                createdId = crmLeads.create(crmContext.of(c.email()), body, false).getId();
+                Map<String, Object> body = new LinkedHashMap<>(); String nm = m.getOrDefault("NAME", m.get("EMAIL").split("@")[0]).trim(); int sp = nm.lastIndexOf(' ');
+                if (sp > 0) { body.put("firstName", nm.substring(0, sp).trim()); body.put("lastName", nm.substring(sp + 1).trim()); } else body.put("firstName", nm); if (m.get("EMAIL") != null) body.put("email", m.get("EMAIL")); if (m.get("PHONE") != null) body.put("phone", m.get("PHONE")); if (m.get("COMPANY") != null) body.put("companyName", m.get("COMPANY")); body.put("source", "FORM");
+                if (r.getString("assignedTo") != null) body.put("ownerEmail", r.getString("assignedTo"));
+                try { createdId = crmLeads.create(crmContext.of(c.email()), body, false).getId(); }
+                catch (com.prowosma.backend.crm.core.CrmException e) {
+                    if (auto && "POSSIBLE_DUPLICATE".equals(e.getCode())) { markConverted(c, rid, target, null, true, "A lead with the same email or phone already exists."); return Map.of("type", target, "duplicate", true); }
+                    throw e;
+                }
             }
             case "TICKET" -> {
                 if (crmDesk == null || crmContext == null) throw OpsException.invalid("UNAVAILABLE", "The service desk isn't available.");
                 Map<String, Object> body = new LinkedHashMap<>(); body.put("subject", m.getOrDefault("SUBJECT", form.getString("title") + " response")); body.put("description", detail); body.put("priority", "MEDIUM");
+                if (r.getString("assignedTo") != null) body.put("ownerEmail", r.getString("assignedTo"));
                 createdId = crmDesk.create(crmContext.of(c.email()), body).getId();
             }
             default -> throw OpsException.invalid("UNKNOWN_TARGET", "Convert to TASK, LEAD or TICKET.");
         }
-        store.mongo().updateFirst(Query.query(Criteria.where("_id").is(rid)), new Update().push("converted", new Document("type", target).append("id", createdId).append("by", c.email()).append("at", new Date())), RESP);
-        store.audit(c, "forms", "response", rid, "CONVERTED_" + target, createdId);
+        markConverted(c, rid, target, createdId, false, auto ? "auto" : "manual");
         return Map.of("type", target, "id", createdId);
+    }
+
+    private void markConverted(OpsContext.Ctx c, String rid, String target, String id, boolean duplicate, String how) {
+        Document e = new Document("type", target).append("id", id).append("by", c.email()).append("at", new Date()).append("how", how);
+        if (duplicate) e.append("duplicate", true);
+        store.mongo().updateFirst(Query.query(Criteria.where("_id").is(rid)), new Update().push("converted", e), RESP);
+        store.audit(c, "forms", "response", rid, (duplicate ? "LINKED_" : "CONVERTED_") + target, id == null ? how : id);
+    }
+
+    /** Audit entry for something a person outside the workspace did. */
+    private void publicAudit(String org, String id, String action, String note) {
+        store.mongo().insert(new Document("_id", UUID.randomUUID().toString()).append("organizationId", org).append("module", "forms").append("type", "response").append("refId", id).append("action", action).append("by", "public").append("at", new Date()).append("note", note), "ops_audit");
+    }
+
+    /** Queues a receipt for the respondent when the form asks for one and sends it through the workspace's mail settings. The attempt is recorded either way. */
+    private void sendReceipt(Document form, String org, Document r, Map<String, Object> clean) {
+        if (!(form.get("receipt") instanceof Document rc) || !Boolean.TRUE.equals(rc.getBoolean("enabled"))) return;
+        Object to = clean.get(rc.getString("emailField")); if (!(to instanceof String addr)) return;
+        String subject = rc.getString("subject") == null ? "We received your response: " + form.getString("title") : rc.getString("subject");
+        String text = form.getString("confirmation") == null ? "Thank you. We have received your response to " + form.getString("title") + "." : form.getString("confirmation");
+        String status = "QUEUED";
+        try { if (email != null) status = email.sendHtmlEmailForWorkspace(org, addr, null, subject, "<p>" + HtmlUtils.htmlEscape(text) + "</p>") ? "SENT" : "FAILED"; }
+        catch (RuntimeException e) { status = "FAILED"; }
+        store.mongo().insert(new Document("_id", UUID.randomUUID().toString()).append("organizationId", org).append("formId", form.getString("_id")).append("responseId", r.getString("_id")).append("to", addr).append("subject", subject).append("status", status).append("at", new Date()), "frm_receipts");
     }
 
     // ───────────── analytics and export ─────────────
@@ -473,7 +629,7 @@ public class FormService {
                 StringBuilder sb = new StringBuilder();
                 sb.append(((Date) r.get("createdAt")).toInstant()).append(',').append(csv(r.getString("respondent"))).append(',').append(r.getString("status")).append(',').append(csv(r.getString("assignedTo"))).append(',').append(r.get("score") == null ? "" : r.getString("score"));
                 Document a = r.get("answers", Document.class);
-                for (Document f : fields) { Object v = a.get(f.getString("id")); String s = v == null ? "" : v instanceof Collection<?> col ? String.join("; ", col.stream().map(String::valueOf).toList()) : v instanceof Document d ? d.getString("typedName") : String.valueOf(v); sb.append(',').append(csv(s)); }
+                for (Document f : fields) { Object v = a.get(f.getString("id")); String s = v == null ? "" : v instanceof Collection<?> col ? String.join("; ", col.stream().map(String::valueOf).toList()) : v instanceof Document d ? (d.getString("typedName") != null ? d.getString("typedName") : d.getString("name")) : String.valueOf(v); sb.append(',').append(csv(s)); }
                 out.append(sb).append('\n');
             }
             if (rows.size() < page) break;

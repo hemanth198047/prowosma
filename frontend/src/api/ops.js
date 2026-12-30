@@ -232,7 +232,14 @@ export const frmConvert = (rid, target) => fm("post", `/responses/${rid}/convert
 export const frmAnalytics = (id) => fm("get", `/${id}/analytics`);
 export const frmExport = (id) => client.get(`/forms/${id}/export.csv`, { responseType: "text" }).then(unwrap);
 export const pubFormGet = (key) => client.get(`/public/forms/${encodeURIComponent(key)}`).then(unwrap);
-export const pubFormSubmit = (key, answers, website) => client.post(`/public/forms/${encodeURIComponent(key)}/submit`, { answers, website }).then(unwrap);
+export const pubFormSubmit = (key, answers, website, extra) => client.post(`/public/forms/${encodeURIComponent(key)}/submit`, { answers, website, ...(extra || {}) }).then(unwrap);
+export const pubFormChallenge = (key) => client.get(`/public/forms/${encodeURIComponent(key)}/challenge`).then(unwrap);
+export const pubFormUpload = (key, file) => { const fd = new FormData(); fd.append("file", file); return client.post(`/public/forms/${encodeURIComponent(key)}/upload`, fd).then(unwrap); };
+/** Opens a response's uploaded file (only files that passed the virus scan open). */
+export async function frmOpenFile(rid, uploadId, name) {
+  const res = await client.get(`/forms/responses/${rid}/files/${uploadId}`, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data); const a = document.createElement("a"); a.href = url; a.download = name || "file"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export const pubFormDraft = (key, answers) => client.post(`/public/forms/${encodeURIComponent(key)}/draft`, { answers }).then(unwrap);
 export const pubFormResume = (key, code) => client.get(`/public/forms/${encodeURIComponent(key)}/draft/${encodeURIComponent(code)}`).then(unwrap);
 

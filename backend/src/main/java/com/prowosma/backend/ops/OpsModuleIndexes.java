@@ -41,6 +41,9 @@ public class OpsModuleIndexes {
         ix("cm_setup", false, "organizationId", "createdAt"); ix("cm_decisions", false, "organizationId", "status"); ix("cm_feedback", false, "organizationId", "from");
         ix("sg_grants", false, "organizationId", "module", "email", "status"); ix("sg_privacy", true, "organizationId", "number"); ix("sg_incidents", true, "organizationId", "number"); ix("sg_policies", false, "organizationId", "title"); ix("sg_seals", true, "organizationId", "n");
         try { mongo.indexOps("frm_drafts").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expiresAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("draft expiry index could not be created"); }
+        for (String coll : new String[]{"frm_uploads", "frm_rate", "frm_challenges"})
+            try { mongo.indexOps(coll).ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expireAt", Sort.Direction.ASC).expire(0)); } catch (RuntimeException e) { log.warn("{} expiry index could not be created", coll); }
+        ix("frm_responses", false, "formId", "dedupKey", "createdAt");
         ix("brd_boards", false, "organizationId", "archived"); ix("brd_elements", false, "organizationId", "boardId", "rev"); ix("brd_comments", false, "organizationId", "boardId"); ix("brd_snapshots", false, "organizationId", "boardId");
         ix("brd_votes", false, "boardId", "round");
         ix("cm_stores", true, "slug"); ix("cm_products", true, "storeId", "slug"); ix("cm_pages", true, "storeId", "slug"); ix("cm_coupons", true, "organizationId", "code"); ix("cm_orders", true, "organizationId", "number"); ix("cm_orders", false, "storeId", "number"); ix("cm_orders", false, "organizationId", "status");

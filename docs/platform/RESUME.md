@@ -516,3 +516,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Behaviour changes for existing workspaces: general ledger and cash flow no longer refuse above 50,000 entries (TOO_LARGE is gone); the general-ledger response has new fields totalRows, page and size and returns at most 1,000 rows per page by default (up to 5,000), so API users who read all rows must page; the Ledger screen pages at 500 and its CSV fetches every page; trial balance and balance sheet use stored months when they exist; inserting an entry into a stored month marks it stale; approving an annual budget overwrites that year's budget in accounting.
 - Defects open: KI-141, KI-142. Invoice workspace-check hotfix to main still awaits the owner's go-ahead (not pushed).
 - Immediate next task: report to the owner; then FRM-010.
+
+## Checkpoint 2026-12-30 (FRM-010)
+- Phase/module: Forms. Last completed feature ID: FRM-010 (PARTIALLY_IMPLEMENTED, rows closed 0). Next: TIM-010, then REC-001, PRF-010, DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002, AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: consent, rate limit/challenge, scanned public uploads, receipt e-mail, auto-conversion rules with triage/dedup/routing, drag-and-drop builder.
+- Files: backend forms/{FormScanner,ClamAvScanner,FormGuard,FormUploads,FormService,FormController}, ops/OpsModuleIndexes; frontend api/ops.js, FormRunner, FormFillPage, FormsPage; tests FormsAutomationApiTest, ClamAvScannerTest, FormsApiTest, FormsBuilder.test.jsx.
+- Database: new collections frm_uploads, frm_rate, frm_challenges, frm_receipts; TTL indexes; index frm_responses(formId,dedupKey,createdAt).
+- Tests: backend 2,328 pass/0 fail; frontend 2,313 pass; vite build OK (in-memory Mongo, jsdom only).
+- Outstanding: KI-143 items; KI-141 flaky payroll settlement test did not recur.
+- Immediate next: TIM-010.

@@ -295,3 +295,6 @@ Backend full run (all packages, before the last small fix): 2,308 tests, 2 skipp
 
 ## 2026-12-30 PLN-010 / ACC-012 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Backend full run: 2,319 tests, 2 skipped, 1 failed (HrPayrollApiTest fullAndFinalSettlement..., line 511, passed 65/65 alone; see KI-141). After the last code change (an index line) AccountingScaleApiTest 4, AccountingApiTest 32, PlanningBudgetsApiTest 8 and PlanningLedgerApiTest 12 were re-run and pass; the full suite was not repeated after that one-line index change. Frontend full run: 223 files, 2,308 tests, all pass; vite build OK. Not run: real MongoDB scale or load test (ACC-012 asks for one), index builds, concurrency, browser.
+
+## 2026-12-30 FRM-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend full run on final code: 2,328 tests, 0 failures. New: FormsAutomationApiTest 7, ClamAvScannerTest 2 (fake clamd); FormsApiTest 6. Frontend full run: 224 files, 2,313 tests pass; new FormsBuilder.test.jsx 5; vite build OK. Not run: real ClamAV, CAPTCHA, mail delivery, real MongoDB, browser.

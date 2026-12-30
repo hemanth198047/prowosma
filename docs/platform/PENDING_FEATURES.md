@@ -13,7 +13,7 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | REC-001 | Requisitions, jobs, candidates, applications, interviews, sc | 1 | 0 | No public career page, resume upload or parsing, candidate email, background checks or cos |
 | DOC-010 | File library: folders with sharing, versions, check-out, sha | 1 | 0 | No content search or OCR, previews limited to images and PDF, no co-editing of uploaded fi |
 | TIM-010 | Working hours, weekly timesheets with approval/locking/reope | 1 | 0 | No emails or reminders, no outside calendar sync or ICS import, no group or recurring appo |
-| FRM-010 | Form builder with logic, calculations, quizzes, public forms | 1 | 0 | No public file upload, no auto-conversion on submit, structured builder not drag-and-drop, |
+| FRM-010 | Form builder with logic, calculations, quizzes, public forms | 1 | 0 | Built 2026-12-30 (KI-143); remaining: CAPTCHA provider keys, ClamAV daemon, real mail test, task assignment from routing. Old text: no public file upload, no auto-conversion, not drag-and-drop, |
 | BRD-010 | Boards with sticky notes, shapes, connectors, freehand, fram | 1 | 0 | Polling not live cursors, image elements are placeholders, no PNG export, no mind-map auto |
 | DEV-010 | Projects, epics/stories/tasks/bugs with defect lifecycle, sp | 1 | 0 | No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand) |
 | PAY-010 | Overtime | 2 | 0 | Attendance is not linked to payroll Overtime as a voidable one-off: hours x multiplier x m; No attendance link, no approval step, no per-rule overtime policies. |

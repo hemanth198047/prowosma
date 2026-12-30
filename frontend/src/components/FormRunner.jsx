@@ -31,7 +31,9 @@ function pathOf(pages, answers) {
 }
 
 /** Fills in a form one page at a time. Used for both the public page and the sign-in-only form. */
-export default function FormRunner({ form, onSubmit, onSaveDraft, onResume, honeypot = false }) {
+export default function FormRunner({ form, onSubmit, onSaveDraft, onResume, onUpload, honeypot = false }) {
+  const [agreed, setAgreed] = useState(false);
+  const [upNames, setUpNames] = useState({});
   const [answers, setAnswers] = useState({});
   const [step, setStep] = useState(0);
   const [done, setDone] = useState(null);
@@ -54,8 +56,9 @@ export default function FormRunner({ form, onSubmit, onSaveDraft, onResume, hone
   const next = () => { const m = pageMissing(); if (m.length) { setError(`Please answer: ${m.map((f) => f.label).join(", ")}`); return; } setError(""); setStep(step + 1); };
   const submit = async () => {
     const m = pageMissing(); if (m.length) { setError(`Please answer: ${m.map((f) => f.label).join(", ")}`); return; }
+    if (form.consent && !agreed) { setError("Please tick the box to agree before submitting."); return; }
     setBusy(true); setError("");
-    try { setDone(await onSubmit(answers, hp)); } catch (e) { setError(e?.response?.data?.message || "That didn't go through."); } finally { setBusy(false); }
+    try { setDone(await onSubmit(answers, hp, form.consent ? { consent: true } : undefined)); } catch (e) { setError(e?.response?.data?.message || "That didn't go through."); } finally { setBusy(false); }
   };
 
   return (
@@ -77,11 +80,14 @@ export default function FormRunner({ form, onSubmit, onSaveDraft, onResume, hone
           {f.type === "YESNO" && <select id={`f-${f.id}`} value={answers[f.id] || ""} onChange={(e) => set(f.id, e.target.value)}><option value="">Choose…</option><option value="YES">Yes</option><option value="NO">No</option></select>}
           {f.type === "SELECT" && <select id={`f-${f.id}`} value={answers[f.id] || ""} onChange={(e) => set(f.id, e.target.value)}><option value="">Choose…</option>{f.options.map((o) => <option key={o} value={o}>{o}</option>)}</select>}
           {f.type === "MULTI" && <div>{f.options.map((o) => <label key={o} style={{ display: "block" }}><input type="checkbox" checked={(answers[f.id] || []).includes(o)} onChange={(e) => set(f.id, e.target.checked ? [...(answers[f.id] || []), o] : (answers[f.id] || []).filter((x) => x !== o))} /> {o}</label>)}</div>}
-          {f.type === "FILE" && <input id={`f-${f.id}`} placeholder="File id from the file library" value={answers[f.id] || ""} onChange={(e) => set(f.id, e.target.value)} />}
+          {f.type === "FILE" && (onUpload
+            ? <div><input id={`f-${f.id}`} type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.txt,.csv,.docx,.xlsx" onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; setError(""); try { const r = await onUpload(file); set(f.id, r.uploadId); setUpNames((n) => ({ ...n, [f.id]: r.name })); } catch (err) { setError(err?.response?.data?.message || "That file couldn't be uploaded."); } }} />{upNames[f.id] && <small role="status"> Uploaded: {upNames[f.id]}</small>}<div><small>PDF, image, text, CSV, Word or Excel, up to 5 MB. Files are scanned before anyone can open them.</small></div></div>
+            : <input id={`f-${f.id}`} placeholder="File id from the file library" value={answers[f.id] || ""} onChange={(e) => set(f.id, e.target.value)} />)}
           {f.type === "SIGNATURE" && <div><input id={`f-${f.id}`} placeholder="Type your full name" value={answers[f.id]?.name || ""} onChange={(e) => set(f.id, { ...(answers[f.id] || {}), name: e.target.value })} /><label style={{ display: "block" }}><input type="checkbox" checked={!!answers[f.id]?.consent} onChange={(e) => set(f.id, { ...(answers[f.id] || {}), consent: e.target.checked })} /> I agree that typing my name is my signature.</label></div>}
           {f.type === "CALC" && <p><em>Worked out when you submit.</em></p>}
         </div>
       ))}
+      {form.consent && last && <label style={{ display: "block", margin: "12px 0" }}><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> {form.consent}</label>}
       {honeypot && <input aria-hidden="true" tabIndex={-1} autoComplete="off" name="website" value={hp} onChange={(e) => setHp(e.target.value)} style={{ position: "absolute", left: "-9999px" }} />}
       {error && <p role="alert">{error}</p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

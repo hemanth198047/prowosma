@@ -15,7 +15,8 @@ public class FormController {
     private final OpsContext context;
     private final FormService svc;
 
-    public FormController(OpsContext context, FormService svc) { this.context = context; this.svc = svc; }
+    private final com.prowosma.backend.config.ClientIpResolver ips;
+    public FormController(OpsContext context, FormService svc, com.prowosma.backend.config.ClientIpResolver ips) { this.context = context; this.svc = svc; this.ips = ips; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.FORMS); }
 
     @GetMapping("/api/forms/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
@@ -43,7 +44,10 @@ public class FormController {
 
     // no sign-in: the random key in the link is the only way in
     @GetMapping("/api/public/forms/{key}") public Map<String, Object> publicForm(@PathVariable String key) { return svc.publicForm(key); }
-    @PostMapping("/api/public/forms/{key}/submit") public Map<String, Object> publicSubmit(@PathVariable String key, @RequestBody Map<String, Object> b) { return svc.submitPublic(key, b); }
+    @PostMapping("/api/public/forms/{key}/submit") public Map<String, Object> publicSubmit(@PathVariable String key, @RequestBody Map<String, Object> b, jakarta.servlet.http.HttpServletRequest req) { return svc.submitPublic(key, b, ips.of(req)); }
+    @GetMapping("/api/public/forms/{key}/challenge") public Map<String, Object> publicChallenge(@PathVariable String key) { return Map.of("challenge", svc.challenge(key)); }
+    @PostMapping(value = "/api/public/forms/{key}/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE) public Map<String, Object> publicUpload(@PathVariable String key, @RequestParam("file") org.springframework.web.multipart.MultipartFile file, jakarta.servlet.http.HttpServletRequest req) throws java.io.IOException { return svc.publicUpload(key, file.getOriginalFilename(), file.getBytes(), ips.of(req)); }
+    @GetMapping("/api/forms/responses/{rid}/files/{uploadId}") public ResponseEntity<byte[]> openFile(Authentication a, @PathVariable String rid, @PathVariable String uploadId) { org.bson.Document u = svc.openFile(ctx(a), rid, uploadId); return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + u.getString("name") + "\"").header("X-Content-Type-Options", "nosniff").contentType(MediaType.APPLICATION_OCTET_STREAM).body(((org.bson.types.Binary) u.get("data")).getData()); }
     @PostMapping("/api/public/forms/{key}/draft") public Map<String, Object> publicDraft(@PathVariable String key, @RequestBody Map<String, Object> b) { return svc.saveDraftPublic(key, b); }
     @GetMapping("/api/public/forms/{key}/draft/{code}") public Map<String, Object> publicResume(@PathVariable String key, @PathVariable String code) { return svc.resume(svc.publicFormId(key), code); }
 }
