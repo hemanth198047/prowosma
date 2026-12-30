@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { deletePayGrade, deletePayStructure, deletePlacementRule, getPayGrades, getPayStructures, getPlacementRules, savePayGrade, savePayStructure, savePlacementRule } from "../../api/hr";
+import { deletePayGrade, deletePayStructure, deletePlacementRule, getHrDepartments, getHrDesignations, getPayGrades, getPayStructures, getPlacementRules, savePayGrade, savePayStructure, savePlacementRule } from "../../api/hr";
 
 const say = (x, fallback) => x?.response?.data?.message || fallback;
 const list = (r) => (Array.isArray(r) ? r : []);
@@ -11,6 +11,8 @@ export default function PayGradesSection({ components = [], onChanged }) {
   const [g, setG] = useState({ id: null, name: "", minBasic: "", maxBasic: "", bandEffectiveFrom: "" });
   const [s, setS] = useState({ id: null, name: "", gradeId: "", amounts: {} });
   const [rules, setRules] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [designations, setDesignations] = useState([]);
   const [r, setR] = useState({ name: "", designationId: "", departmentId: "", gradeId: "", priority: "0", effectiveFrom: "" });
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
@@ -18,6 +20,8 @@ export default function PayGradesSection({ components = [], onChanged }) {
     try { setGrades(list(await getPayGrades())); } catch { setGrades([]); }
     try { setStructures(list(await getPayStructures())); } catch { setStructures([]); }
     try { setRules(list(await getPlacementRules())); } catch { setRules([]); }
+    try { setDepartments(list(await getHrDepartments())); } catch { setDepartments([]); }
+    try { setDesignations(list(await getHrDesignations())); } catch { setDesignations([]); }
   }, []);
   useEffect(() => { load(); }, [load]);
   const usable = components.filter((c) => c.active || s.amounts[c.id] !== undefined);
@@ -80,13 +84,13 @@ export default function PayGradesSection({ components = [], onChanged }) {
       </form>
       <h4>Placement rules</h4>
       <p className="muted">A rule puts people with a designation and/or department into a grade. The most specific rule wins, then the higher priority; two equal matches are never guessed between. Choosing a different grade for someone needs a reason that the pay-change approver sees.</p>
-      <table className="crm-table" aria-label="Placement rules"><thead><tr><th>Rule</th><th>Grade</th><th>Priority</th><th>From</th><th /></tr></thead>
-        <tbody>{rules.map((x) => <tr key={x.id}><td>{x.name}{!x.active && <span className="muted"> (off)</span>}</td><td>{grades.find((y) => y.id === x.gradeId)?.name || x.gradeId}</td><td>{x.priority}</td><td>{x.effectiveFrom}</td>
+      <table className="crm-table" aria-label="Placement rules"><thead><tr><th>Rule</th><th>Matches</th><th>Grade</th><th>Priority</th><th>From</th><th /></tr></thead>
+        <tbody>{rules.map((x) => <tr key={x.id}><td>{x.name}{!x.active && <span className="muted"> (off)</span>}</td><td>{[designations.find((y) => y.id === x.designationId)?.title, departments.find((y) => y.id === x.departmentId)?.name].filter(Boolean).join(" in ") || "—"}</td><td>{grades.find((y) => y.id === x.gradeId)?.name || x.gradeId}</td><td>{x.priority}</td><td>{x.effectiveFrom}</td>
           <td><button className="btn" type="button" aria-label={`Delete rule ${x.name}`} onClick={() => remove(deletePlacementRule, x.id)}>Delete</button></td></tr>)}</tbody></table>
       <form className="acc-form-grid" aria-label="New placement rule" onSubmit={addRule}>
         <label>Rule name<input required maxLength={80} value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></label>
-        <label>Designation id<input value={r.designationId} onChange={(e) => setR({ ...r, designationId: e.target.value })} /></label>
-        <label>Department id<input value={r.departmentId} onChange={(e) => setR({ ...r, departmentId: e.target.value })} /></label>
+        <label>Designation<select value={r.designationId} onChange={(e) => setR({ ...r, designationId: e.target.value })}><option value="">Any</option>{designations.map((x) => <option key={x.id} value={x.id}>{x.title || x.name}</option>)}</select></label>
+        <label>Department<select value={r.departmentId} onChange={(e) => setR({ ...r, departmentId: e.target.value })}><option value="">Any</option>{departments.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         <label>Rule grade<select required value={r.gradeId} onChange={(e) => setR({ ...r, gradeId: e.target.value })}><option value="">Choose</option>{grades.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         <label>Priority<input inputMode="numeric" value={r.priority} onChange={(e) => setR({ ...r, priority: e.target.value })} /></label>
         <label>First month<input type="month" value={r.effectiveFrom} onChange={(e) => setR({ ...r, effectiveFrom: e.target.value })} /></label>

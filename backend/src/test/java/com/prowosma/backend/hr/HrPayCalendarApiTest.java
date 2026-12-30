@@ -73,7 +73,7 @@ class HrPayCalendarApiTest extends TwoWorkspaceTestBase {
     void reset() throws Exception {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
         hire("Me", memberEmail, "2020-01-05");
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireSeparateApprover\":false}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false,\"requireSeparateApprover\":false}", 200);
         // weeks run Saturday to Friday: 1 March 2025 is both a week start and the first of a month, so people can move onto it from the monthly calendar
         JsonNode cal = calendar("Weekly crew", "WEEKLY", "2025-03-01", 3);
         weekly = cal.get("id").asText(); weeklyCode = cal.get("code").asText();

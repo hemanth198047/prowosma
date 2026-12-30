@@ -119,7 +119,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
+        m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireExceptionApproval", s.isRequireExceptionApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("declarationProofRequired", s.isDeclarationProofRequired()); m.put("declarationLockedYears", s.getDeclarationLockedYears() == null ? List.of() : s.getDeclarationLockedYears()); m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         m.put("bankLayout", layoutView(s.getBankLayout())); m.put("bankColumns", BANK_COLUMNS); m.put("bankDateFormats", BANK_DATE_FORMATS);
@@ -216,6 +216,11 @@ public class HrPayroll {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get("requireOneOffApproval")));
             if (on != s.isRequireOneOffApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn one-off approval on or off.");
             s.setRequireOneOffApproval(on);
+        }
+        if (b.containsKey("requireExceptionApproval")) {
+            boolean on = Boolean.parseBoolean(String.valueOf(b.get("requireExceptionApproval")));
+            if (on != s.isRequireExceptionApproval() && !c.workspaceAdmin()) throw HrException.forbidden("Only a workspace administrator can turn exception approval on or off.");
+            s.setRequireExceptionApproval(on);
         }
         if (b.containsKey("requirePayChangeApproval")) {
             boolean on = Boolean.parseBoolean(String.valueOf(b.get("requirePayChangeApproval")));
@@ -327,7 +332,7 @@ public class HrPayroll {
         m.put("id", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("effectiveFrom", a.getEffectiveFrom()); m.put("monthlyBasic", a.getMonthlyBasic());
         List<Map<String, Object>> items = new ArrayList<>();
         for (PayAssignment.Item i : a.getItems()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("componentId", i.getComponentId()); x.put("amount", i.getAmount()); items.add(x); }
-        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("placementRuleId", a.getPlacementRuleId()); m.put("placementException", a.getPlacementException()); m.put("eligibilityException", a.getEligibilityException()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException()); m.put("gradeRemoved", a.isGradeRemoved());
+        m.put("items", items); m.put("note", a.getNote()); m.put("createdBy", a.getCreatedBy()); m.put("proposedBy", a.getProposedBy()); m.put("changeId", a.getChangeId()); m.put("gradeId", a.getGradeId()); m.put("placementRuleId", a.getPlacementRuleId()); m.put("placementException", a.getPlacementException()); m.put("eligibilityException", a.getEligibilityException()); m.put("retroReason", a.getRetroReason()); m.put("structureId", a.getStructureId()); m.put("gradeException", a.getGradeException()); m.put("gradeRemoved", a.isGradeRemoved());
         return m;
     }
 
@@ -346,6 +351,12 @@ public class HrPayroll {
     private PayAssignment buildAssignment(HrContext.Ctx c, String cur, String employeeId, YearMonth ym, Map<String, Object> b) {
         String from = ym.atDay(1).toString();
         PayAssignment a = new PayAssignment();
+        String retro = null;
+        if (exceptionApprovalRequired(c.org()) && ym.isBefore(YearMonth.now())) {
+            retro = text(b.get("retroReason"));
+            if (retro == null || retro.length() < 3 || retro.length() > 300) throw HrException.invalid("RETRO_REASON", "Pay from " + ym + " is dated in the past. Give the reason (3 to 300 characters); another payroll administrator must approve it, and it is recorded as a visible back-dated change.");
+            a.setRetroReason(retro);
+        }
         a.setId(c.org() + ":" + employeeId + ":" + ym); a.setOrganizationId(c.org()); a.setEmployeeId(employeeId); a.setEffectiveFrom(from);
         a.setMonthlyBasic(money(b.get("monthlyBasic"), "Basic salary", cur, false));
         String note = b.get("note") == null ? null : String.valueOf(b.get("note")).trim();
@@ -424,6 +435,9 @@ public class HrPayroll {
 
     /** Whether pay versions must be proposed and approved by two people in this workspace. */
     public boolean payChangeApprovalRequired(String org) { return settings(org).isRequirePayChangeApproval(); }
+    public boolean exceptionApprovalRequired(String org) { return settings(org).isRequireExceptionApproval(); }
+    /** An exception, or a change dated before this month, is something another payroll administrator must approve when exception approval is on. */
+    public static boolean needsReview(PayAssignment a) { return a.getGradeException() != null || a.getPlacementException() != null || a.getEligibilityException() != null || a.getRetroReason() != null; }
 
     /** Everything adding a pay version checks, without writing anything. Returns the validated version. */
     PayAssignment prepareVersion(HrContext.Ctx c, String employeeId, Map<String, Object> b) {

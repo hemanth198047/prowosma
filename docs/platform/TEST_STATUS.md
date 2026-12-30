@@ -280,3 +280,4 @@ Backend: ApprovalHubTest 25/25, CrmApprovalBridgeTest 6/6, AiActionServiceTest 2
 Frontend full run 2026-12-30: 214 files, 2,253 tests; 2 failed first time (RecordMeetingPanel = known flaky KI-099, passes alone; navConfig test needed the two new routes, fixed) both pass on re-run; `vite build` OK. In-memory Mongo only; no browser.
 
 - 2026-12-30 PAY-001: HrPayrollApiTest 62/62 (4 new), HrPromotionProposalApiTest 16/16, PayGrades.test.jsx 8/8 — in-memory Mongo only; full suites not rerun for this batch.
+- 2026-12-30 PAY-001 completion: backend hr.* 402/0 failed; frontend full 214 files / 2,255 tests passed; in-memory Mongo and jsdom only.

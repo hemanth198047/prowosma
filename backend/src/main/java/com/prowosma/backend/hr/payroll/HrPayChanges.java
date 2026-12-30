@@ -50,7 +50,7 @@ public class HrPayChanges {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", p.getId()); m.put("employeeId", p.getEmployeeId()); m.put("effectiveMonth", p.getEffectiveMonth());
         m.put("monthlyBasic", p.getMonthlyBasic() == null ? null : p.getMonthlyBasic().toPlainString()); m.put("items", itemsView(p.getOrganizationId(), cache, p.getItems())); m.put("note", p.getNote());
-        m.put("gradeId", p.getGradeId()); m.put("gradeException", p.getGradeException()); m.put("gradeRemoved", p.isGradeRemoved());
+        m.put("gradeId", p.getGradeId()); m.put("gradeException", p.getGradeException()); m.put("placementException", p.getPlacementException()); m.put("eligibilityException", p.getEligibilityException()); m.put("retroReason", p.getRetroReason()); m.put("gradeRemoved", p.isGradeRemoved());
         PayGrade g = p.getGradeId() == null ? null : mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getGradeId())), PayGrade.class);
         m.put("gradeName", g == null ? null : g.getName()); m.put("gradeRange", g == null ? null : g.getMinBasic().toPlainString() + " to " + g.getMaxBasic().toPlainString());
         m.put("structureName", p.getStructureId() == null ? null : Optional.ofNullable(mongo.findOne(Query.query(org(p.getOrganizationId()).and("_id").is(p.getStructureId())), PayStructure.class)).map(PayStructure::getName).orElse(null));
@@ -71,7 +71,7 @@ public class HrPayChanges {
         PayAssignment base = pay.versionInForce(c.org(), employeeId, YearMonth.parse(month));
         PayChange p = new PayChange();
         p.setId(UUID.randomUUID().toString()); p.setOrganizationId(c.org()); p.setEmployeeId(employeeId); p.setEffectiveMonth(month);
-        p.setMonthlyBasic(a.getMonthlyBasic()); p.setItems(a.getItems()); p.setNote(a.getNote()); p.setGradeId(a.getGradeId()); p.setStructureId(a.getStructureId()); p.setGradeException(a.getGradeException()); p.setGradeRemoved(a.isGradeRemoved()); p.setBaseId(base == null ? null : base.getId());
+        p.setMonthlyBasic(a.getMonthlyBasic()); p.setItems(a.getItems()); p.setNote(a.getNote()); p.setGradeId(a.getGradeId()); p.setStructureId(a.getStructureId()); p.setGradeException(a.getGradeException()); p.setPlacementException(a.getPlacementException()); p.setEligibilityException(a.getEligibilityException()); p.setRetroReason(a.getRetroReason()); p.setGradeRemoved(a.isGradeRemoved()); p.setBaseId(base == null ? null : base.getId());
         p.setSource(source); p.setBatchId(batchId); p.setProposedBy(proposer); p.setProposedAt(Instant.now());
         return p;
     }
@@ -79,6 +79,11 @@ public class HrPayChanges {
     private void refuseIfPending(String org, String employeeId, String month) {
         if (mongo.exists(Query.query(org(org).and("employeeId").is(employeeId).and("effectiveMonth").is(month).and("status").in("PENDING", "APPLYING")), PayChange.class))
             throw HrException.conflict("CHANGE_PENDING", "A pay change for this person from " + month + " is already waiting for approval.");
+    }
+
+    private static Map<String, Object> withExceptions(Map<String, Object> b, PayChange p) {
+        b.put("placementException", p.getPlacementException()); b.put("eligibilityException", p.getEligibilityException()); b.put("retroReason", p.getRetroReason());
+        return b;
     }
 
     private static Map<String, Object> bodyOf(Object month, Object basic, List<Map<String, Object>> items, Object note, String gradeId, String gradeException, String structureRef) {
@@ -96,8 +101,9 @@ public class HrPayChanges {
 
     private Map<String, Object> submit(HrContext.Ctx c, String employeeId, Map<String, Object> body, String source, String proposer) {
         pay.requireAdminAccess(c);
-        if (!pay.payChangeApprovalRequired(c.org())) return pay.versionView(pay.insertVersion(c, employeeId, body, null, null));
         PayAssignment a = pay.prepareVersion(c, employeeId, body);
+        boolean review = pay.exceptionApprovalRequired(c.org()) && HrPayroll.needsReview(a);
+        if (!pay.payChangeApprovalRequired(c.org()) && !review) return pay.versionView(pay.insertVersion(c, employeeId, body, null, null));
         if (employeeId.equals(c.employeeId()) && !"PROMOTION".equals(source)) throw HrException.forbidden("You can't propose a change to your own pay.");   // a promotion's decision already barred the person concerned
         refuseIfPending(c.org(), employeeId, a.getEffectiveFrom().substring(0, 7));
         PayChange p = toChange(c, employeeId, a, source, null, proposer);
@@ -115,7 +121,7 @@ public class HrPayChanges {
     public Map<String, Object> reviseBasic(HrContext.Ctx c, String employeeId, Object effectiveMonth, Object newBasic, String note, String gradeId, String gradeException, String proposer) {
         Map<String, Object> body = pay.revisionBody(c, employeeId, effectiveMonth, newBasic, note, gradeId, gradeException);
         Map<String, Object> out = new LinkedHashMap<>(submit(c, employeeId, body, "PROMOTION", proposer == null ? c.email() : proposer));
-        out.put("pending", pay.payChangeApprovalRequired(c.org()));
+        out.put("pending", "PENDING".equals(out.get("status")));
         return out;
     }
 
@@ -190,7 +196,7 @@ public class HrPayChanges {
                 new Update().set("status", "APPLYING").set("decidedBy", c.email()).set("decidedAt", Instant.now()), FindAndModifyOptions.options().returnNew(true), PayChange.class);
         if (claimed == null) throw HrException.conflict("WRONG_STATE", "That change is being applied or has been decided. Reload it.");
         if (!applied) {
-            try { pay.insertVersion(c, claimed.getEmployeeId(), bodyOf(claimed.getEffectiveMonth(), claimed.getMonthlyBasic() == null ? null : claimed.getMonthlyBasic().toPlainString(), itemMaps(claimed.getItems()), claimed.getNote(), claimed.isGradeRemoved() ? "NONE" : claimed.getGradeId(), claimed.getGradeException(), claimed.getStructureId()), claimed.getId(), claimed.getProposedBy()); }
+            try { pay.insertVersion(c, claimed.getEmployeeId(), withExceptions(bodyOf(claimed.getEffectiveMonth(), claimed.getMonthlyBasic() == null ? null : claimed.getMonthlyBasic().toPlainString(), itemMaps(claimed.getItems()), claimed.getNote(), claimed.isGradeRemoved() ? "NONE" : claimed.getGradeId(), claimed.getGradeException(), claimed.getStructureId()), claimed), claimed.getId(), claimed.getProposedBy()); }
             catch (RuntimeException ex) {
                 PayAssignment now = pay.findVersion(c.org() + ":" + claimed.getEmployeeId() + ":" + ym);
                 if (now == null || !claimed.getId().equals(now.getChangeId())) {   // not applied by an earlier attempt: put it back so nothing is lost
@@ -343,8 +349,11 @@ public class HrPayChanges {
         }
         if (data == 0) throw HrException.invalid("EMPTY_FILE", "Paste at least one row.");
         if (!errors.isEmpty()) throw HrException.invalid("IMPORT_REJECTED", "Nothing was saved. " + String.join(" | ", errors.subList(0, Math.min(errors.size(), 10))) + (errors.size() > 10 ? " | and " + (errors.size() - 10) + " more" : ""));
+        boolean viaApproval = approval || (pay.exceptionApprovalRequired(c.org()) && ready.stream().anyMatch(r -> HrPayroll.needsReview((PayAssignment) r[1])));
+        if (viaApproval && !approval) for (Object[] r : ready) { if (r[0].equals(c.employeeId())) throw HrException.forbidden("You can't propose a change to your own pay."); }
+        if (viaApproval && !approval) for (Object[] r : ready) refuseIfPending(c.org(), (String) r[0], ((PayAssignment) r[1]).getEffectiveFrom().substring(0, 7));
         try {
-            if (approval) {
+            if (viaApproval) {
                 List<PayChange> out = new ArrayList<>();
                 for (Object[] r : ready) out.add(toChange(c, (String) r[0], (PayAssignment) r[1], "IMPORT", batch, c.email()));
                 mongo.insertAll(out);
@@ -354,11 +363,11 @@ public class HrPayChanges {
                 mongo.insertAll(out);
             }
         } catch (RuntimeException ex) {
-            mongo.remove(Query.query(org(c.org()).and(approval ? "batchId" : "changeId").is(batch)), approval ? PayChange.class : PayAssignment.class);
+            mongo.remove(Query.query(org(c.org()).and(viaApproval ? "batchId" : "changeId").is(batch)), viaApproval ? PayChange.class : PayAssignment.class);
             throw HrException.conflict("IMPORT_FAILED", "Nothing was saved: something changed while saving, so the file was rolled back. Try again.");
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put(approval ? "proposed" : "imported", ready.size()); m.put("batchId", batch);
+        m.put(viaApproval ? "proposed" : "imported", ready.size()); m.put("batchId", batch);
         return m;
     }
 

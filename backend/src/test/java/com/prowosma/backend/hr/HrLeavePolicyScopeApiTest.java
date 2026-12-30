@@ -55,7 +55,7 @@ class HrLeavePolicyScopeApiTest extends TwoWorkspaceTestBase {
     @BeforeEach
     void reset() throws Exception {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         dep = owner(post(BASE + "/departments"), "{\"name\":\"Sales\"}", 201).get("id").asText();
         typ = owner(post(BASE + "/leave-types"), "{\"name\":\"Annual\",\"daysPerYear\":20,\"paid\":true}", 201).get("id").asText();
     }

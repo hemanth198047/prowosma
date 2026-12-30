@@ -129,7 +129,7 @@ class HrAssetsApiTest extends TwoWorkspaceTestBase {
     }
 
     @Test void theSettlementPreviewShowsUnreturnedItemsAndOpenClearanceTasks() throws Exception {
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         String off = owner(post(BASE + "/checklist-templates"), "{\"name\":\"Exit\",\"kind\":\"OFFBOARDING\",\"items\":[{\"title\":\"Return badge\",\"assignee\":\"HR\",\"dueAfterDays\":1},{\"title\":\"Exit chat\",\"assignee\":\"MANAGER\",\"dueAfterDays\":2}]}", 201).get("id").asText();
         issue(asset("LT-8"), report);
         owner(post(BASE + "/employees/" + report + "/terminate"), "{\"exitDate\":\"" + java.time.LocalDate.now().minusDays(3) + "\",\"offboardingTemplateId\":\"" + off + "\"}", 200);

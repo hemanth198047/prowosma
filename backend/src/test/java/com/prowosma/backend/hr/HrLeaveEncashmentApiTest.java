@@ -58,7 +58,7 @@ class HrLeaveEncashmentApiTest extends TwoWorkspaceTestBase {
     void reset() throws Exception {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
         me = hire("Me", memberEmail, "2020-01-05");
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         annual = owner(post(BASE + "/leave-types"), "{\"name\":\"Annual\",\"daysPerYear\":20,\"paid\":true,\"encashMax\":10,\"encashKeep\":2}", 201).get("id").asText();
         other = owner(post(BASE + "/leave-types"), "{\"name\":\"Sick\",\"daysPerYear\":8,\"paid\":true}", 201).get("id").asText();
         owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"" + M + "\",\"monthlyBasic\":\"31000.00\",\"items\":[]}", 201);

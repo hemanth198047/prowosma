@@ -130,6 +130,9 @@ public class HrPayStructures {
                     PayComponent p = mongo.findOne(Query.query(org(c.org()).and("_id").is(cid)), PayComponent.class);
                     if (p == null) throw HrException.invalid("COMPONENT_NOT_FOUND", "A component doesn't exist.");
                     if (!p.isActive()) throw HrException.invalid("COMPONENT_INACTIVE", "\"" + p.getName() + "\" is switched off.");
+                    String sg = b.containsKey("gradeId") ? HrPayroll.text(b.get("gradeId")) : s.getGradeId();
+                    if (sg != null && p.getEligibleGradeIds() != null && !p.getEligibleGradeIds().isEmpty() && !p.getEligibleGradeIds().contains(sg))
+                        throw HrException.invalid("NOT_ELIGIBLE", "\"" + p.getName() + "\" is only for certain grades and this structure's grade isn't one of them.");
                     PayAssignment.Item it = new PayAssignment.Item(); it.setComponentId(cid);
                     if (p.getCalc().equals("FIXED")) it.setAmount(HrPayroll.money(m.get("amount"), "The amount for " + p.getName(), cur, true));
                     items.add(it);
@@ -189,6 +192,9 @@ public class HrPayStructures {
         PayPlacementRule r;
         if (id == null) { r = new PayPlacementRule(); r.setId(UUID.randomUUID().toString()); r.setOrganizationId(c.org()); r.setCreatedBy(c.email()); r.setCreatedAt(Instant.now()); }
         else { r = mongo.findOne(Query.query(org(c.org()).and("_id").is(id)), PayPlacementRule.class); if (r == null) throw HrException.notFound("rule"); }
+        boolean used = id != null && mongo.exists(Query.query(org(c.org()).and("placementRuleId").is(id)), PayAssignment.class);
+        if (used) for (String k : List.of("designationId", "departmentId", "gradeId", "structureId", "effectiveFrom"))
+            if (b.containsKey(k)) throw HrException.conflict("RULE_IN_USE", "This rule has already placed someone, so its match, grade and start can't change. Switch it off and add a new rule from a later month.");
         if (id == null || b.containsKey("name")) r.setName(name(b.get("name")));
         if (b.containsKey("designationId")) r.setDesignationId(HrPayroll.text(b.get("designationId")));
         if (b.containsKey("departmentId")) r.setDepartmentId(HrPayroll.text(b.get("departmentId")));
@@ -212,6 +218,14 @@ public class HrPayStructures {
             r.setEffectiveFrom(month + "-01");
         }
         if (b.containsKey("active")) r.setActive(Boolean.parseBoolean(String.valueOf(b.get("active"))));
+        if (r.isActive()) {
+            // two live rules with the same match and priority but different grades would overlap: refuse now instead of guessing at placement time
+            for (PayPlacementRule o : mongo.find(Query.query(org(c.org()).and("active").is(true)), PayPlacementRule.class)) {
+                if (o.getId().equals(r.getId())) continue;
+                if (Objects.equals(o.getDesignationId(), r.getDesignationId()) && Objects.equals(o.getDepartmentId(), r.getDepartmentId()) && o.getPriority() == r.getPriority() && !o.getGradeId().equals(r.getGradeId()))
+                    throw HrException.conflict("RULE_OVERLAP", "\"" + o.getName() + "\" already matches the same people at the same priority with a different grade. Give one of them a different priority or switch it off.");
+            }
+        }
         mongo.save(r);
         return ruleView(r);
     }

@@ -21,6 +21,8 @@ public class PaySettings {
     private boolean requireSeparateApprover = true;
     /** When on, a pay version is proposed by one payroll administrator and applied only when another approves it. */
     private boolean requirePayChangeApproval = false;
+    /** When on (the default), a pay version that carries an exception (outside its grade band, placed against the placement rule, given a component its grade isn't eligible for) or that is dated before the current month is proposed and applied only when another payroll administrator approves it. */
+    private boolean requireExceptionApproval = true;
     /** When on, a manual one-off earning or deduction waits until another payroll administrator approves it. */
     private boolean requireOneOffApproval = false;
     /** When on, active benefit enrolments are charged on the payslip: the employee share as a deduction and the employer share as an employer cost. Off by default so existing workspaces are not changed. */

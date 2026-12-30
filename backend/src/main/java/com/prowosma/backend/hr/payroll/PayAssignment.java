@@ -39,6 +39,8 @@ public class PayAssignment {
     private String placementException;
     /** The reason when a component was given to someone whose grade isn't eligible for it. */
     private String eligibilityException;
+    /** Why this pay version is dated before the month it was entered in; it is approved like any exception. */
+    private String retroReason;
     private Instant createdAt;
 
     @Data

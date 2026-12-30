@@ -129,7 +129,7 @@ class HrSuccessionPlanningApiTest extends TwoWorkspaceTestBase {
     }
 
     @Test void headcountBudgetIsCheckedAndOnlyPayrollAdministratorsSeeTheBasicRunRate() throws Exception {
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         owner(post(BASE + "/payroll/employees/" + me + "/assignments"), "{\"effectiveMonth\":\"2025-03\",\"monthlyBasic\":\"30000.00\",\"items\":[]}", 201);
         hire("NoPay", "np@corp.test", "\"departmentId\":\"" + dep + "\"");
         int y = java.time.LocalDate.now().getYear();

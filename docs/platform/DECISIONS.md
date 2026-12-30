@@ -154,3 +154,8 @@ Fix kept on branch `fix/client-resilience` and merged into setup/project-memory.
 - CRM-017: one central approval engine (approvals package) for every module; approvers need no module access; self-approval blocked by default; any role change reroutes pending approvals (literal reading of the decision).
 - CRM-026: AI actions use that same engine (module AI_ACTION). Levels 1–4 as decided; prohibited and unknown types blocked; approvals bound to exact action + record versions; AI never decides or edits policy. Level 2 (confirm your own request, or the record owner) is the only level where the requester may approve.
 - CRM-015: success plan from a poor survey answer is started under an atomic claim; later answers are noted on the existing plan.
+
+## 2026-12-30 PAY-001 completion
+- Exceptions (outside grade band, placed against placement rule, component outside its grades, pay dated before the current month) are never applied directly: they become a pay-change proposal that another payroll administrator approves. Workspace setting requireExceptionApproval (default on for new settings; only a workspace administrator can change it). Back-dated pay needs retroReason.
+- Placement rules: most specific then priority; same match+priority with different grades refused at save; a rule that placed someone is immutable (switch off and add new from later month).
+- Grade band changes are dated and never start in the past; pay judged by the band in force for its month.

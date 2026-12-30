@@ -470,3 +470,8 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - DB changes: pay_placement_rules (new); new fields on pay_grades, pay_components, pay_assignments.
 - Tests: HrPayrollApiTest 62/62, HrPromotionProposalApiTest 16/16, PayGrades.test.jsx 8/8, vite build OK (in-memory Mongo/jsdom only).
 - Outstanding: placement-rule picker for ids; no separate HR queue for exceptions (uses pay-change approval).
+
+## Checkpoint — PAY-001 completion, 2026-12-30
+- Closed the PAY-001 gaps: HR-style approval of exceptions (reuses pay-change approval, setting requireExceptionApproval), back-dated pay with reason + approval, bulk import with exceptions goes to approval, rule overlap refusal and rule immutability, structure/component grade eligibility check, designation/department pickers, exception reasons on pay form and approver list.
+- Tests: backend hr.* 402 tests 0 failed (in-memory Mongo); HrPayrollApiTest 64/64 incl. 6 new PAY-001 tests; frontend Payroll/PayGrades/PromotionProposals pass. Existing hr test fixtures now set requireExceptionApproval=false (their data is dated 2025).
+- Next: PAY-009, PAY-010, PAY-012, then INV-001, PRC-001, MFG-010.

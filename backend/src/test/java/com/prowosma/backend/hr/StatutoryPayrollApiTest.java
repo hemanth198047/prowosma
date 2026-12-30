@@ -84,7 +84,7 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
         mongoTemplate.remove(new Query(), "pay_stat_profiles"); mongoTemplate.remove(new Query(), "pay_statutory_rules");
         ids.clear();
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         emp = hire("Ann", "ann@corp.test", "2020-01-05");
         allowance = comp("Allowances", "EARNING", "FIXED", null);
         assign(emp, M, "20000.00", "[{\"componentId\":\"" + allowance + "\",\"amount\":\"40000.00\"}]");

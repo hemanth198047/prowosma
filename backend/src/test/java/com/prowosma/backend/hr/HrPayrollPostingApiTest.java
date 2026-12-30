@@ -85,7 +85,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         for (String c : COLLECTIONS) mongoTemplate.remove(new Query(), c);
         ids.clear();
         me = hire("Me", memberEmail, "2020-01-05");
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
         hra = comp("HRA", "EARNING", "PERCENT_OF_BASIC", "40"); transport = comp("Transport", "EARNING", "FIXED", null);
         pf = comp("Retirement fund", "DEDUCTION", "PERCENT_OF_BASIC", "12"); ins = comp("Insurance", "DEDUCTION", "FIXED", null); welfare = comp("Welfare", "DEDUCTION", "PERCENT_OF_GROSS", "1");
         a1 = hire("Ann", "ann@corp.test", "2020-01-05"); a2 = hire("Bob", "bob@corp.test", "2020-01-05");
@@ -135,7 +135,7 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
 
     @Test void aCurrencyThatIsNotTheBooksCurrencyIsRefused() throws Exception {
         for (String c : List.of("pay_assignments", "pay_runs", "pay_slips", "pay_settings")) mongoTemplate.remove(new Query(), c);
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"USD\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"USD\",\"requireExceptionApproval\":false}", 200);
         assign(a2, M, "1000.00", "[]");
         accounts(); approvedRun();
         assertThat(raw(call(post(BASE + "/payroll/runs/" + M + "/post"), ownerToken(), workspaceId, null))).contains("CURRENCY_MISMATCH");

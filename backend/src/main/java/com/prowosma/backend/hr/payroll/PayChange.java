@@ -31,6 +31,9 @@ public class PayChange {
     private String gradeException;
     /** True when the person was taken out of their grade; gradeException then holds the reason. */
     private boolean gradeRemoved;
+    private String placementException;
+    private String eligibilityException;
+    private String retroReason;
     private String proposedBy;
     private Instant proposedAt;
     private String decidedBy;

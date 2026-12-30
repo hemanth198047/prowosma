@@ -58,7 +58,7 @@ class HrPromotionProposalApiTest extends TwoWorkspaceTestBase {
         des2 = owner(post(BASE + "/designations"), "{\"title\":\"Senior Engineer\"}", 201).get("id").asText();
         boss = hire("Boss", memberEmail, "2020-01-05");
         me = hire("Me", "me@corp.test", "2020-01-05", ",\"managerId\":\"" + boss + "\",\"designationId\":\"" + des + "\"");
-        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\"}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"currency\":\"INR\",\"requireExceptionApproval\":false}", 200);
     }
 
     @Test void aManagerProposesAndNothingChangesUntilHrApproves() throws Exception {

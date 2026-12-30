@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getPayGrades: vi.fn(), savePayGrade: vi.fn(), getPayStructures: vi.fn(), savePayStructure: vi.fn(), deletePayGrade: vi.fn(), deletePayStructure: vi.fn(), getPlacementRules: vi.fn(), savePlacementRule: vi.fn(), deletePlacementRule: vi.fn() }));
+const api = vi.hoisted(() => ({ getPayGrades: vi.fn(), savePayGrade: vi.fn(), getPayStructures: vi.fn(), savePayStructure: vi.fn(), deletePayGrade: vi.fn(), deletePayStructure: vi.fn(), getPlacementRules: vi.fn(), savePlacementRule: vi.fn(), deletePlacementRule: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn() }));
 vi.mock("../../api/hr", () => api);
 import PayGradesSection from "../../pages/hr/PayGradesSection";
 
@@ -9,7 +9,7 @@ const comps = [{ id: "c1", name: "HRA", calc: "PERCENT_OF_BASIC", active: true }
 beforeEach(() => {
   vi.clearAllMocks();
   api.getPayGrades.mockResolvedValue([{ id: "g1", name: "G1", minBasic: "20000.00", maxBasic: "40000.00", active: true }]);
-  api.getPlacementRules.mockResolvedValue([]);
+  api.getPlacementRules.mockResolvedValue([]); api.getHrDepartments.mockResolvedValue([{ id: "dp1", name: "Sales" }]); api.getHrDesignations.mockResolvedValue([{ id: "d1", title: "Rep" }]);
   api.getPayStructures.mockResolvedValue([{ id: "s1", name: "Engineer", gradeId: "g1", items: [{ componentId: "c1", name: "HRA", amount: null }, { componentId: "c2", name: "Transport", amount: "1000.00" }], timesUsed: 2, active: true }]);
 });
 
@@ -83,7 +83,7 @@ describe("Grades and structures", () => {
     render(<PayGradesSection components={comps} />);
     await screen.findByRole("cell", { name: "G1" });
     fireEvent.change(screen.getByLabelText("Rule name"), { target: { value: "Reps" } });
-    fireEvent.change(screen.getByLabelText("Designation id"), { target: { value: "d1" } });
+    fireEvent.change(await screen.findByLabelText("Designation"), { target: { value: "d1" } });
     fireEvent.change(screen.getByLabelText("Rule grade"), { target: { value: "g1" } });
     fireEvent.submit(screen.getByLabelText("New placement rule"));
     await waitFor(() => expect(api.savePlacementRule).toHaveBeenCalledWith(null, { name: "Reps", designationId: "d1", departmentId: null, gradeId: "g1", priority: "0" }));
