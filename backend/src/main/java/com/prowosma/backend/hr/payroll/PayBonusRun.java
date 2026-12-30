@@ -31,6 +31,8 @@ public class PayBonusRun {
     /** What the employer says the allocable surplus is. Optional; when given the run refuses to exceed it. It is typed in, not worked out. */
     @Field(targetType = FieldType.DECIMAL128) private BigDecimal allocableSurplus;
     /** APPLIED or VOIDED. */
+    /** PAY-025: the signed-off surplus schedule the surplus came from, when it was not typed in. */
+    private String surplusScheduleId;
     private String status;
     private String currency;
     private List<Line> lines = new ArrayList<>();

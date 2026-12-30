@@ -493,6 +493,61 @@ class StatutoryPayrollApiTest extends TwoWorkspaceTestBase {
     }
     String SET = "/payroll/employees/";
 
+    // ───── PAY-025: allocable surplus from the closed-year ledger, two sign-offs, then the bonus run ─────
+    void journal(String date, String debitCode, String creditCode, String amount) throws Exception {
+        owner(post(ACC + "/journals"), "{\"date\":\"" + date + "\",\"memo\":\"test\",\"lines\":[{\"accountId\":\"" + ids.get(debitCode) + "\",\"debit\":" + amount + "},{\"accountId\":\"" + ids.get(creditCode) + "\",\"credit\":" + amount + "}]}", 201);
+    }
+
+    @Test void theSurplusScheduleReadsTheClosedYearLedgerNeedsARuleAndTwoDifferentSignOffsBeforeABonusRunCanUseIt() throws Exception {
+        accounts();
+        journal("2025-06-10", "1120", "4200", "500000.00");       // service income
+        journal("2025-07-10", "5200", "1120", "300000.00");       // salaries
+        String sched = BASE + "/payroll/bonus-surplus";
+        String body = "{\"fromMonth\":\"2025-01\",\"toMonth\":\"2025-12\",\"accountIds\":[\"" + ids.get("4200") + "\",\"" + ids.get("5200") + "\"],\"adjustments\":[{\"direction\":\"DEDUCT\",\"amount\":\"20000.00\",\"label\":\"Depreciation\",\"reason\":\"As per audit schedule\",\"reference\":\"AUD-7\"}]}";
+        assertThat(owner(post(sched + "/preview"), body, 409).path("code").asText()).as("year still open").isEqualTo("PERIOD_NOT_CLOSED");
+        String fy = owner(get(ACC + "/fiscal-years"), null, 200).get(0).get("id").asText();
+        owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"CLOSED\"}", 200);
+        assertThat(owner(post(sched + "/preview"), body, 409).path("code").asText()).as("no allocable-percentage rule shipped").isEqualTo("RULE_MISSING");
+        rule("BONUS_SURPLUS", "IN", "2025-01", null, "{\"allocablePct\":\"60\"}");                   // test number, not a statement of the law
+        JsonNode p = owner(post(sched + "/preview"), body, 200);
+        eq(p, "profitFromAccounts", "200000.00"); eq(p, "adjustedProfit", "180000.00"); eq(p, "allocableSurplus", "108000.00");
+        assertThat(owner(post(sched + "/preview"), body.replace("\"reference\":\"AUD-7\"", "\"reference\":\"\""), 400).path("code").asText()).isEqualTo("ADJUSTMENT_REFERENCE");
+        assertThat(owner(post(sched + "/preview"), body.replace(ids.get("4200"), ids.get("1120")), 400).path("code").asText()).isEqualTo("ACCOUNT_TYPE");
+        String id = owner(post(sched), body, 201).get("id").asText();
+        assertThat(owner(post(sched), body, 409).path("code").asText()).isEqualTo("SCHEDULE_EXISTS");
+        // a run cannot use it until it is signed off, and a typed surplus cannot be mixed in
+        String run = "{\"fromMonth\":\"2025-01\",\"toMonth\":\"2025-12\",\"targetMonth\":\"2026-01\",\"percent\":\"10\",\"surplusScheduleId\":\"" + id + "\"}";
+        String sign = "{\"role\":\"FINANCE\",\"name\":\"Fin Head\",\"confirmReviewed\":true}";
+        assertThat(asAdmin(post(sched + "/" + id + "/sign-off"), "{\"role\":\"FINANCE\",\"name\":\"Fin Head\"}", 400).path("code").asText()).isEqualTo("CONFIRM_REQUIRED");
+        asAdmin(post(sched + "/" + id + "/sign-off"), sign, 200);
+        assertThat(asAdmin(post(sched + "/" + id + "/sign-off"), sign.replace("FINANCE", "CHARTERED_ACCOUNTANT"), 409).path("code").asText()).as("same person cannot give both").isEqualTo("ALREADY_SIGNED");
+        assertThat(owner(get(sched + "/" + id), null, 200).get("status").asText()).isEqualTo("DRAFT");
+        assertThat(status(asMember(post(sched + "/preview"), body))).isEqualTo(403);
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run, 409).path("code").asText()).isEqualTo("SURPLUS_NOT_SIGNED_OFF");
+        // the ledger moves after the sign-offs began: the second sign-off is refused
+        owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"OPEN\"}", 200);
+        journal("2025-08-10", "1120", "4200", "10000.00");
+        owner(put(ACC + "/fiscal-years/" + fy + "/status"), "{\"status\":\"CLOSED\"}", 200);
+        assertThat(owner(post(sched + "/" + id + "/sign-off"), sign.replace("FINANCE", "CHARTERED_ACCOUNTANT"), 409).path("code").asText()).isEqualTo("LEDGER_CHANGED");
+        assertThat(owner(get(sched + "/" + id), null, 200).get("status").asText()).as("a refused sign-off changes nothing").isEqualTo("DRAFT");
+        owner(post(sched + "/" + id + "/void"), null, 200);
+        String id2 = owner(post(sched), body, 201).get("id").asText();
+        eq(owner(get(sched + "/" + id2), null, 200), "allocableSurplus", "114000.00");
+        asAdmin(post(sched + "/" + id2 + "/sign-off"), sign, 200);
+        assertThat(asAdmin(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"CA Firm\",\"confirmReviewed\":true}", 409).path("code").asText()).isEqualTo("ALREADY_SIGNED");
+        assertThat(owner(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"FINANCE\",\"name\":\"Other\",\"confirmReviewed\":true}", 409).path("code").asText()).as("finance sign-off already given").isEqualTo("ALREADY_SIGNED");
+        assertThat(owner(post(sched + "/" + id2 + "/sign-off"), "{\"role\":\"CHARTERED_ACCOUNTANT\",\"name\":\"CA Firm\",\"confirmReviewed\":true}", 200).get("status").asText()).isEqualTo("SIGNED_OFF");
+        // the run now takes its surplus from the schedule and says so
+        adopt("bonus-rate-2025-12"); rule("BONUS_CEILING", "IN", "2025-01", null, "{\"wageCeiling\":\"21000\"}");
+        calc(M); owner(post(BASE + "/payroll/runs/" + M + "/approve"), null, 200);
+        String run2 = run.replace(id, id2);
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run2.replace("}", ",\"allocableSurplus\":\"5\"}"), 400).path("code").asText()).isEqualTo("SURPLUS_FROM_SCHEDULE");
+        assertThat(owner(post(BASE + "/payroll/bonus-runs/preview"), run2.replace("\"2025-01\"", "\"2025-02\""), 409).path("code").asText()).isEqualTo("SURPLUS_PERIOD_MISMATCH");
+        JsonNode done = owner(post(BASE + "/payroll/bonus-runs"), run2, 201);
+        eq(done, "allocableSurplus", "114000.00"); assertThat(done.get("surplusSource").asText()).isEqualTo("SIGNED_OFF_SCHEDULE");
+        assertThat(owner(post(sched + "/" + id2 + "/void"), null, 409).path("code").asText()).isEqualTo("IN_USE");
+    }
+
     @Test void gratuityComesFromBasicPlusDearnessAllowanceAndItsTaxTreatmentFromADatedRuleNotAChoice() throws Exception {
         String l = leaver();
         rule("GRATUITY", "IN", "2025-01", null, "{\"daysPerYear\":\"15\",\"wageDivisor\":\"26\",\"maxAmount\":\"2000000\",\"minYears\":\"5\",\"fixedTermMinYears\":\"1\"}");

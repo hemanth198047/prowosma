@@ -51,6 +51,7 @@ public class HrPayroll {
     private final AccJournals journals;
     private final AccPeriods periods;
     private final PayStatutory stat;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private HrBonusSurplus bonusSurplus;
 
     public HrPayroll(MongoTemplate mongo, HrFeature feature, HrLeave leave, AccContext accCtx, AccJournals journals, AccPeriods periods, com.prowosma.backend.hr.app.HrAttendanceLopService unpaid, com.prowosma.backend.hr.app.HrOvertimeFromAttendance overtimeAtt, com.prowosma.backend.hr.app.HrDocuments files, com.prowosma.backend.service.FileStorageService storage, PayCalendars calendars) {
         this.calendars = calendars;
@@ -248,6 +249,7 @@ public class HrPayroll {
 
     public String currencyFor(String org) { return currency(org); }
 
+    public String currencyOf(String org) { return currency(org); }
     String currency(String org) {
         String cur = settings(org).getCurrency();
         if (cur == null || cur.isBlank()) throw HrException.conflict("CURRENCY_MISSING", "Set the payroll currency in payroll settings first.");
@@ -2085,6 +2087,11 @@ public class HrPayroll {
         String above = b.get("aboveCeiling") == null || String.valueOf(b.get("aboveCeiling")).isBlank() ? null : String.valueOf(b.get("aboveCeiling")).trim().toUpperCase(Locale.ROOT);
         if (above != null && !above.equals("EXCLUDE") && !above.equals("CAP")) throw HrException.invalid("INVALID_ABOVE_CEILING", "aboveCeiling is EXCLUDE (not eligible) or CAP (counted as if the wage were the ceiling).");
         BigDecimal surplus = b.get("allocableSurplus") == null || String.valueOf(b.get("allocableSurplus")).isBlank() ? null : dec(b.get("allocableSurplus"), "allocableSurplus");
+        String scheduleId = b.get("surplusScheduleId") == null || String.valueOf(b.get("surplusScheduleId")).isBlank() ? null : String.valueOf(b.get("surplusScheduleId")).trim();
+        if (scheduleId != null) {          // PAY-025: the surplus comes from a signed-off schedule built from the ledger, not from a typed number
+            if (surplus != null) throw HrException.invalid("SURPLUS_FROM_SCHEDULE", "Either type the allocable surplus or use a signed-off surplus schedule, not both.");
+            surplus = bonusSurplus.forRun(c.org(), scheduleId, from.toString(), to.toString()).getAllocableSurplus();
+        }
         String cur = currency(c.org()); int d = AccMoney.digits(cur);
         List<Map<String, Object>> used = new ArrayList<>();
         Map<String, String> rate = ruleParams(c.org(), "BONUS_RATE", "IN", to, used), ceil = ruleParams(c.org(), "BONUS_CEILING", "IN", to, used);
@@ -2101,7 +2108,7 @@ public class HrPayroll {
         Map<String, List<Payslip>> byPerson = new LinkedHashMap<>();
         for (Payslip p : mongo.find(Query.query(org(c.org()).and("runId").in(runIds)).with(Sort.by("month")), Payslip.class)) byPerson.computeIfAbsent(p.getEmployeeId(), k -> new ArrayList<>()).add(p);
         PayBonusRun run = new PayBonusRun(); run.setOrganizationId(c.org()); run.setFromMonth(from.toString()); run.setToMonth(to.toString()); run.setTargetMonth(target.toString());
-        run.setPercent(pct); run.setAboveCeiling(above); run.setAllocableSurplus(surplus); run.setCurrency(cur); run.setRules(used);
+        run.setPercent(pct); run.setAboveCeiling(above); run.setAllocableSurplus(surplus); run.setSurplusScheduleId(scheduleId); run.setCurrency(cur); run.setRules(used);
         BigDecimal total = BigDecimal.ZERO.setScale(d);
         try {
             for (Map.Entry<String, List<Payslip>> en : byPerson.entrySet()) {
@@ -2137,7 +2144,7 @@ public class HrPayroll {
 
     private Map<String, Object> bonusRunView(PayBonusRun r) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", r.getId()); m.put("fromMonth", r.getFromMonth()); m.put("toMonth", r.getToMonth()); m.put("targetMonth", r.getTargetMonth()); m.put("percent", r.getPercent()); m.put("aboveCeiling", r.getAboveCeiling()); m.put("allocableSurplus", r.getAllocableSurplus());
+        m.put("id", r.getId()); m.put("fromMonth", r.getFromMonth()); m.put("toMonth", r.getToMonth()); m.put("targetMonth", r.getTargetMonth()); m.put("percent", r.getPercent()); m.put("aboveCeiling", r.getAboveCeiling()); m.put("allocableSurplus", r.getAllocableSurplus()); m.put("surplusScheduleId", r.getSurplusScheduleId()); m.put("surplusSource", r.getSurplusScheduleId() != null ? "SIGNED_OFF_SCHEDULE" : (r.getAllocableSurplus() != null ? "TYPED_BY_USER" : "NOT_CHECKED"));
         m.put("status", r.getStatus() == null ? "PREVIEW" : r.getStatus()); m.put("currency", r.getCurrency()); m.put("total", r.getTotal()); m.put("rules", r.getRules()); m.put("createdBy", r.getCreatedBy()); m.put("createdAt", r.getCreatedAt()); m.put("voidedAt", r.getVoidedAt());
         List<Map<String, Object>> ls = new ArrayList<>();
         for (PayBonusRun.Line l : r.getLines()) {
