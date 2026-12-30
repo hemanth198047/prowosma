@@ -152,10 +152,14 @@ public class InventoryService {
 
     private void log(OpsContext.Ctx c, String itemId, String whId, String type, BigDecimal signedQty, BigDecimal unitCost, String ref, String note, String group) { log(c, itemId, whId, type, signedQty, unitCost, ref, note, group, null); }
 
+    private static final java.util.concurrent.atomic.AtomicLong LAST_AT = new java.util.concurrent.atomic.AtomicLong();
+    /** Strictly increasing to the millisecond within this process, so the cost slices of one issue keep the order they were taken in when read back (Mongo stores milliseconds). */
+    private static Instant nextAt() { return Instant.ofEpochMilli(LAST_AT.updateAndGet(prev -> Math.max(prev + 1, System.currentTimeMillis()))); }
+
     private void log(OpsContext.Ctx c, String itemId, String whId, String type, BigDecimal signedQty, BigDecimal unitCost, String ref, String note, String group, String lotNo) {
         InvMovement m = new InvMovement(); m.setLotNo(lotNo);
         m.setId(UUID.randomUUID().toString()); m.setOrganizationId(c.org()); m.setItemId(itemId); m.setWarehouseId(whId); m.setType(type); m.setQuantity(signedQty); m.setUnitCost(unitCost);
-        m.setReference(ref); m.setNote(note); m.setGroupId(group); m.setBy(c.email()); m.setAt(Instant.now());
+        m.setReference(ref); m.setNote(note); m.setGroupId(group); m.setBy(c.email()); m.setAt(nextAt());
         mongo.insert(m);
     }
 
