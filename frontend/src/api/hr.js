@@ -272,6 +272,14 @@ export const getBenefitRoster = (planId) => client.get(`/hr/benefits/plans/${pla
 export const getBenefitRenewals = (days) => client.get("/hr/benefits/renewals", { params: { days } }).then(unwrap);
 export const fileBenefitClaim = (body) => client.post("/hr/benefits/claims", body).then(unwrap);
 export const getBenefitClaims = (scope, status) => client.get("/hr/benefits/claims", { params: { scope, ...(status ? { status } : {}) } }).then(unwrap);
+// Back-dated benefit changes and benefit tax rules (PAY-012)
+export const getBenefitChanges = (status) => client.get("/hr/benefit-changes", { params: status ? { status } : {} }).then(unwrap);
+export const previewBenefitChange = (body) => client.post("/hr/benefit-changes/preview", body).then(unwrap);
+export const requestBenefitChange = (body) => client.post("/hr/benefit-changes", body).then(unwrap);
+export const benefitChangeAction = (id, action) => client.post(`/hr/benefit-changes/${id}/${action}`).then(unwrap);
+export const getBenefitTaxRules = () => client.get("/hr/benefit-changes/tax-rules").then(unwrap);
+export const addBenefitTaxRule = (body) => client.post("/hr/benefit-changes/tax-rules", body).then(unwrap);
+export const endBenefitTaxRule = (id, body) => client.post(`/hr/benefit-changes/tax-rules/${id}/end`, body).then(unwrap);
 export const setBenefitClaimStatus = (id, body) => client.post(`/hr/benefits/claims/${id}/status`, body).then(unwrap);
 
 // Surveys and rewards (HR-020)

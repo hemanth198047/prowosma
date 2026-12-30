@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { endBenefit, enrolBenefit, fileBenefitClaim, getBenefitClaims, getBenefitEnrolments, getBenefitPlans, getBenefitRenewals, getBenefitRoster, saveBenefitPlan, setBenefitClaimStatus } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
+import BenefitChangesSection from "./BenefitChangesSection";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const TYPES = [["HEALTH_INSURANCE", "Health insurance"], ["LIFE_INSURANCE", "Life insurance"], ["ACCIDENT_INSURANCE", "Accident insurance"], ["MEAL", "Meal"], ["TRANSPORT", "Transport"], ["WELLNESS", "Wellness"], ["OTHER", "Other"]];
 const INSURANCE = new Set(["HEALTH_INSURANCE", "LIFE_INSURANCE", "ACCIDENT_INSURANCE"]);
 const typeLabel = (v) => (TYPES.find(([k]) => k === v) || [v, v])[1];
 const CLAIM_NEXT = { SUBMITTED: ["WITH_INSURER", "APPROVED", "REJECTED"], WITH_INSURER: ["APPROVED", "REJECTED"], APPROVED: ["SETTLED", "REJECTED"], REJECTED: [], SETTLED: [] };
-const BLANK = { name: "", type: "HEALTH_INSURANCE", provider: "", policyNumber: "", coverageAmount: "", employeeMonthlyCost: "", employerMonthlyCost: "", allowDependants: false, maxDependants: 0, minServiceMonths: 0, enrolFrom: "", enrolTo: "", policyStart: "", renewalDate: "" };
+const BLANK = { prorationMode: "DAYS", prorationReason: "", name: "", type: "HEALTH_INSURANCE", provider: "", policyNumber: "", coverageAmount: "", employeeMonthlyCost: "", employerMonthlyCost: "", allowDependants: false, maxDependants: 0, minServiceMonths: 0, enrolFrom: "", enrolTo: "", policyStart: "", renewalDate: "" };
 
 /** Benefits and insurance: what is on offer, my cover and claims; for HR the plans, the insurer's roster and cost, renewals and the claims queue. */
 export default function BenefitsView() {
@@ -24,6 +25,7 @@ export default function BenefitsView() {
   const [deps, setDeps] = useState({});
   const [pf, setPf] = useState(BLANK);
   const [editing, setEditing] = useState(null);
+  const [showChanges, setShowChanges] = useState(false);
   const [cf, setCf] = useState({ enrolmentId: "", claimant: "", incidentDate: "", amount: "", description: "" });
 
   const load = useCallback(async () => {
@@ -134,6 +136,8 @@ export default function BenefitsView() {
               <label>Cover amount<input inputMode="decimal" value={pf.coverageAmount} onChange={(e) => setPf({ ...pf, coverageAmount: e.target.value })} /></label>
               <label>Employee cost a month<input inputMode="decimal" value={pf.employeeMonthlyCost} onChange={(e) => setPf({ ...pf, employeeMonthlyCost: e.target.value })} /></label>
               <label>Company cost a month<input inputMode="decimal" value={pf.employerMonthlyCost} onChange={(e) => setPf({ ...pf, employerMonthlyCost: e.target.value })} /></label>
+              <label>Charged<select aria-label="Charged" value={pf.prorationMode || "DAYS"} onChange={(e) => setPf({ ...pf, prorationMode: e.target.value })}><option value="DAYS">By days covered (default)</option><option value="FULL_PERIOD">Whole month if covered any day (exception)</option><option value="FIRST_DAY_ONLY">Whole month only if covered on the 1st (exception)</option></select></label>
+              {(pf.prorationMode || "DAYS") !== "DAYS" && <label>Why the exception<input aria-label="Why the exception" required maxLength={300} value={pf.prorationReason || ""} onChange={(e) => setPf({ ...pf, prorationReason: e.target.value })} /></label>}
               <label>Months of service needed<input type="number" min="0" max="120" value={pf.minServiceMonths} onChange={(e) => setPf({ ...pf, minServiceMonths: e.target.value })} /></label>
               <label><input type="checkbox" checked={pf.allowDependants} onChange={(e) => setPf({ ...pf, allowDependants: e.target.checked })} /> Dependants can be covered</label>
               {pf.allowDependants && <label>Most dependants<input type="number" min="0" max="20" value={pf.maxDependants} onChange={(e) => setPf({ ...pf, maxDependants: e.target.value })} /></label>}
@@ -144,8 +148,10 @@ export default function BenefitsView() {
               <button className="btn" type="submit">{editing ? "Save plan" : "Add plan"}</button>
               {editing && <button className="btn" type="button" onClick={() => { setEditing(null); setPf(BLANK); }}>Cancel</button>}
             </form>
-            <p className="muted">Costs here are for budgeting and the insurer's roster. Payroll does not deduct them.</p>
+            <p className="muted">Costs here feed the insurer's roster. When benefits are switched on in payroll, each month charges them by the days the person is covered and employed.</p>
           </section>
+          <p><button className="btn" type="button" onClick={() => setShowChanges((v) => !v)}>{showChanges ? "Hide back-dated changes and tax rules" : "Open back-dated changes and tax rules"}</button></p>
+          {showChanges && <BenefitChangesSection />}
           {renewals.length > 0 && <section aria-label="Renewals" className="crm-panel"><h3>Renewing within 60 days</h3><ul>{renewals.map((r) => <li key={r.id}>{r.name}: {r.renewalDate} ({r.daysLeft < 0 ? `${-r.daysLeft} days overdue` : `${r.daysLeft} days`})</li>)}</ul></section>}
           {roster && (
             <section aria-label="Roster" className="crm-panel">
