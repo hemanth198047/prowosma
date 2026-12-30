@@ -20,4 +20,8 @@ public class TimeLog {
     /** Set when someone corrected this entry: who, when and why (the first original values are kept in time_corrections). */
     private String correctedBy;
     private String correctionReason;
+    /** Set when an old entry that had no person was mapped to one by an administrator (who, when, which batch). */
+    private String attributedBy;
+    private LocalDateTime attributedAt;
+    private String attributionBatch;
 }

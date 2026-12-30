@@ -298,3 +298,6 @@ Backend full run: 2,319 tests, 2 skipped, 1 failed (HrPayrollApiTest fullAndFina
 
 ## 2026-12-30 FRM-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Backend full run on final code: 2,328 tests, 0 failures. New: FormsAutomationApiTest 7, ClamAvScannerTest 2 (fake clamd); FormsApiTest 6. Frontend full run: 224 files, 2,313 tests pass; new FormsBuilder.test.jsx 5; vite build OK. Not run: real ClamAV, CAPTCHA, mail delivery, real MongoDB, browser.
+
+## 2026-12-30 TIM-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend full run on final code: 2,336 tests, 0 failures (new TimeAttributionApiTest 8). Frontend full run: 225 files, 2,316 tests pass (new UnassignedTime.test.jsx 3); vite build OK. Not run: real MongoDB, browser.

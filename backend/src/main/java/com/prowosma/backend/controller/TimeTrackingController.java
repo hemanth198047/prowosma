@@ -83,7 +83,9 @@ public class TimeTrackingController {
                 // the same figure invoices and costing use: billable time only, after the rounding rule, at the entry's rate or the person's billing rate
                 var rate = com.prowosma.backend.timeplan.TimePlanService.rateFor(tl.getHourlyRate(), tl.getLoggedBy(), rates);
                 e.put("hourlyRate",  money ? rate.doubleValue() : 0.0);
-                e.put("amount",      money && tl.isBillable() ? com.prowosma.backend.timeplan.TimePlanService.amount(rate, timePlan.billed(policy, tl.getMinutes())).doubleValue() : 0.0);
+                boolean noPerson = com.prowosma.backend.timeplan.TimeAttribution.blank(tl.getLoggedBy());
+                e.put("unassignedHistorical", noPerson);
+                e.put("amount",      money && tl.isBillable() && !noPerson ? com.prowosma.backend.timeplan.TimePlanService.amount(rate, timePlan.billed(policy, tl.getMinutes())).doubleValue() : 0.0);
                 e.put("loggedBy",    tl.getLoggedBy());
                 e.put("loggedAt",    tl.getLoggedAt());
                 e.put("taskId",      task.getId());
@@ -97,6 +99,7 @@ public class TimeTrackingController {
         // Summaries
         int    totalMinutes   = entries.stream().mapToInt(e -> (int) e.get("minutes")).sum();
         int    billableMinutes= entries.stream().filter(e -> (boolean) e.get("billable")).mapToInt(e -> (int) e.get("minutes")).sum();
+        int unassignedMinutes = entries.stream().filter(e -> (boolean) e.get("unassignedHistorical")).mapToInt(e -> (int) e.get("minutes")).sum();
         double totalAmount    = entries.stream().mapToDouble(e -> (double) e.get("amount")).sum();
 
         // Group by project
@@ -141,6 +144,7 @@ public class TimeTrackingController {
         result.put("totalHours",       Math.round(totalMinutes / 60.0 * 100.0) / 100.0);
         result.put("billableMinutes",  billableMinutes);
         result.put("billableHours",    Math.round(billableMinutes / 60.0 * 100.0) / 100.0);
+        result.put("unassignedHistoricalMinutes", unassignedMinutes);
         result.put("totalAmount",      Math.round(totalAmount * 100.0) / 100.0);
         result.put("projectBreakdown", projectBreakdown);
         result.put("memberBreakdown",  memberBreakdown);

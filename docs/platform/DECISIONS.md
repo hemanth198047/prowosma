@@ -181,3 +181,6 @@ PLN-010: budgets are a new workflow beside plans (collections pl_budgets, pl_bud
 
 ## 2026-12-30 FRM-010
 Auto-conversion is per published form and enabled only by a manager (audited). Public submissions enter TRIAGE and run rules only after a manager approves, under that manager's rights; private-form submissions run at once. Duplicates (same mapped e-mail within 7 days) link to the existing record. Uploads are held in a separate store, scanned, and openable only when CLEAN; infected files are refused. Challenge tokens are consumed only after answers validate.
+
+## 2026-12-30 TIM-010
+Old time entries without a person are an unassigned historical state: kept, uneditable, undeletable, excluded from person-based pay, billing, cost and utilization, and reported with their own totals. Mapping needs an evidence type and text, a reason, a workspace member, an open timesheet week and an uninvoiced entry; a preview changes nothing; a batch can be undone unless something was invoiced or locked since. Restricted access profiles stay out of invoices (KI-144 item 3) until decided.

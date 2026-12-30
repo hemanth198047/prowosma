@@ -525,3 +525,11 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,328 pass/0 fail; frontend 2,313 pass; vite build OK (in-memory Mongo, jsdom only).
 - Outstanding: KI-143 items; KI-141 flaky payroll settlement test did not recur.
 - Immediate next: TIM-010.
+
+## Checkpoint 2026-12-30 (TIM-010)
+- Module: Time and scheduling. Last completed: TIM-010 (stays IMPLEMENTED_UNVERIFIED, rows closed 0). Next: REC-001, then PRF-010, DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002, AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Files: backend timeplan/{TimeAttribution (new),TimePlanController,TimePlanService,InvoiceFromTime}, model/TimeLog, service/TaskService, controller/TimeTrackingController; frontend api/ops.js, components/timeplan/UnassignedTime.jsx, pages/SchedulePage.jsx; tests TimeAttributionApiTest, UnassignedTime.test.jsx.
+- Database: new collection time_attributions; TimeLog fields attributedBy/At/Batch.
+- Tests: backend 2,336 pass/0 fail; frontend 2,316 pass; vite build OK.
+- Outstanding: KI-144 (access gate vs restricted finance profiles needs a decision).
+- Immediate next: REC-001.

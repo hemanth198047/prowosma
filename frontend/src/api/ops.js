@@ -658,3 +658,9 @@ export const mfReconciliation = (id, seq) => mf("get", `/orders/${encodeURICompo
 export const mfRateSnapshots = () => mf("get", "/rate-snapshots");
 export const mfReleaseRates = (b) => mf("post", "/rate-snapshots", b);
 export const mfApplyRates = (id) => mf("post", `/rate-snapshots/${encodeURIComponent(id)}/apply`, {});
+export const tpUnassigned = (projectId) => client.get("/timeplan/unassigned", { params: projectId ? { projectId } : {} }).then(unwrap);
+export const tpUnassignedReport = () => client.get("/timeplan/unassigned/report").then(unwrap);
+export const tpAttributionHistory = () => client.get("/timeplan/unassigned/history").then(unwrap);
+export const tpPreviewMapping = (b) => client.post("/timeplan/unassigned/preview", b).then(unwrap);
+export const tpApplyMapping = (b) => client.post("/timeplan/unassigned/apply", b).then(unwrap);
+export const tpUndoMapping = (batch, b) => client.post(`/timeplan/unassigned/undo/${encodeURIComponent(batch)}`, b).then(unwrap);

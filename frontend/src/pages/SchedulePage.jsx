@@ -1,3 +1,4 @@
+import UnassignedTime from "../components/timeplan/UnassignedTime";
 import { useCallback, useEffect, useState } from "react";
 import { cancelBooking, downloadIcs, getApptTypes, getHours, getMyBookings, getPendingSheets, getReservations, getResources, getTimesheet, getUtilization, reserveResource, saveApptType, saveHours, saveResource, schMe, sheetAction, submitTimesheet } from "../api/ops";
 import { Capacity, EntriesAndMonth, Focus, MyPlanAndTrends, RatesAndCosting } from "../components/timeplan/TimePlanning";
@@ -23,7 +24,7 @@ export default function SchedulePage() {
   useEffect(() => { schMe().then(setMe).catch((e) => fail(e)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (off) return <div className="crm-page"><div className="empty-state"><h2>Scheduling isn't turned on</h2><p>An admin can turn it on under Admin Centre → Feature flags (schedule).</p></div></div>;
   if (!me) return <div className="crm-page" role="status">Loading…</div>;
-  const tabs = [["timesheet", "Timesheet"], ["hours", "Working hours"], ["booking", "Booking pages"], ["rooms", "Rooms and equipment"], ["util", "Utilization"], ["capacity", "Capacity"], ["focus", "Focus"], ["myplan", "My plan and trends"], ["entries", "Entries and month"], ...(me.manager ? [["approvals", "Approvals"], ["rates", "Rates and costing"]] : [])];
+  const tabs = [["timesheet", "Timesheet"], ["hours", "Working hours"], ["booking", "Booking pages"], ["rooms", "Rooms and equipment"], ["util", "Utilization"], ["capacity", "Capacity"], ["focus", "Focus"], ["myplan", "My plan and trends"], ["entries", "Entries and month"], ...(me.manager ? [["approvals", "Approvals"], ["rates", "Rates and costing"], ["unassigned", "Unassigned time"]] : [])];
   return (
     <div className="acc-page">
       <PageHeader title="Time and scheduling" description="Weekly timesheets, working hours, booking pages and room bookings. Capacity planning, rates and focus sessions are here too. No emails or reminders are sent yet." />
@@ -39,6 +40,7 @@ export default function SchedulePage() {
       {tab === "entries" && <EntriesAndMonth me={me} fail={fail} show={show} />}
       {tab === "myplan" && <MyPlanAndTrends fail={fail} show={show} />}
       {tab === "rates" && <RatesAndCosting fail={fail} show={show} />}
+      {tab === "unassigned" && <UnassignedTime fail={fail} show={show} />}
     </div>
   );
 }

@@ -344,6 +344,7 @@ public class TaskService {
         if (task.getTimeLogs() != null) task.getTimeLogs().stream().filter(t -> t.getId().equals(timeLogId)).findFirst()
                 .ifPresent(t -> {
                     if (t.getInvoiceId() != null) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "This time is on an invoice and can't be deleted.");
+                    if (t.getLoggedBy() == null || t.getLoggedBy().isBlank()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "This old entry has no person. It is kept for the record and can't be deleted; an administrator can map it to a person.");
                     timesheetGuard.requireOpen(task.getOrganizationId(), t.getLoggedBy(), t.getLoggedAt());
                 });
         task.getTimeLogs().removeIf(t -> t.getId().equals(timeLogId));

@@ -139,15 +139,16 @@ public class TimePlanService {
         String who = onlyPerson(c, email);
         TimePolicy p = policy(c.org());
         Map<String, long[]> perDay = new TreeMap<>(); for (int i = 1; i <= ym.lengthOfMonth(); i++) perDay.put(ym.atDay(i).toString(), new long[]{0, 0});
-        long total = 0, bill = 0, billRounded = 0;
+        long total = 0, bill = 0, billRounded = 0, unassignedMin = 0;
         for (Document d : logs(c, null, ym.atDay(1).atStartOfDay(), ym.plusMonths(1).atDay(1).atStartOfDay())) {
+            if (who(d).isEmpty()) { unassignedMin += mins(d); continue; }   // old time with no person is reported apart, never in a month total
             if (who != null && !who.equals(who(d))) continue;
             int m = mins(d); long[] r = perDay.get(day(d).toString()); r[0] += m; total += m;
             if (Boolean.TRUE.equals(d.get("billable"))) { r[1] += m; bill += m; billRounded += billed(p, m); }
         }
         List<Map<String, Object>> days = new ArrayList<>();
         perDay.forEach((k, v) -> days.add(Map.of("date", k, "minutes", v[0], "billableMinutes", v[1])));
-        return Map.of("month", ym.toString(), "person", who == null ? "everyone" : who, "totalMinutes", total, "billableMinutes", bill, "billableMinutesAfterRounding", billRounded, "days", days);
+        return Map.of("month", ym.toString(), "person", who == null ? "everyone" : who, "totalMinutes", total, "billableMinutes", bill, "billableMinutesAfterRounding", billRounded, "unassignedHistoricalMinutes", unassignedMin, "days", days);
     }
 
     /** The time entries behind the totals, so they can be checked and corrected. People see their own; managers can pick anyone. */
@@ -197,6 +198,7 @@ public class TimePlanService {
         Task t = tasks.findById(str(taskId)).filter(x -> c.org().equals(x.getOrganizationId())).orElseThrow(() -> OpsException.notFound("task"));
         TimeLog l = t.getTimeLogs() == null ? null : t.getTimeLogs().stream().filter(x -> x.getId().equals(logId)).findFirst().orElse(null);
         if (l == null) throw OpsException.notFound("time entry");
+        if (TimeAttribution.blank(l.getLoggedBy())) throw OpsException.conflict("UNASSIGNED_HISTORICAL", "This old entry has no person. Map it to a person first (Unassigned time); it is kept as it is until then.");
         if (!c.manager() && !c.email().equalsIgnoreCase(l.getLoggedBy())) throw OpsException.notFound("time entry");
         if (l.getInvoiceId() != null) throw OpsException.conflict("INVOICED", "This time is on an invoice and can't be changed.");
         guard.requireOpen(c.org(), l.getLoggedBy(), l.getLoggedAt());
@@ -232,11 +234,13 @@ public class TimePlanService {
         c.requireManager();
         if (projectId != null) requireProject(c, projectId);
         TimePolicy p = policy(c.org()); Map<String, TimeRate> rates = rates(c.org());
+        Map<String, Long> unassigned = new HashMap<>();
         Map<String, Object[]> by = new TreeMap<>(); // minutes, billable minutes (rounded), value, cost, unrated minutes
         for (Document d : logs(c, projectId, LocalDate.of(2000, 1, 1).atStartOfDay(), LocalDate.of(2100, 1, 1).atStartOfDay())) {
             String pid = d.get("projectId") == null ? "(no project)" : String.valueOf(d.get("projectId"));
             Object[] r = by.computeIfAbsent(pid, k -> new Object[]{0L, 0L, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0L});
             int m = mins(d); String w = who(d); TimeRate tr = rates.get(w);
+            if (w.isEmpty()) { unassigned.merge(pid, (long) m, Long::sum); continue; }   // old time with no person stays out of cost, value and minutes; it is reported apart
             r[0] = (Long) r[0] + m;
             r[3] = ((BigDecimal) r[3]).add(amount(tr == null ? BigDecimal.ZERO : tr.getCostRate(), m));
             if (tr == null || tr.getCostRate().signum() == 0) r[5] = (Long) r[5] + m;
@@ -255,7 +259,7 @@ public class TimePlanService {
             BigDecimal value = (BigDecimal) r[2], cost = (BigDecimal) r[3];
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("projectId", pid); m.put("projectName", projects.findById(pid).filter(x -> c.org().equals(x.getOrganizationId())).map(x -> x.getName()).orElse(pid));
-            m.put("minutes", r[0]); m.put("billableMinutes", r[1]); m.put("billableValue", value); m.put("cost", cost); m.put("margin", value.subtract(cost)); m.put("unratedBillableMinutes", r[4]); m.put("uncostedMinutes", r[5]);
+            m.put("minutes", r[0]); m.put("billableMinutes", r[1]); m.put("billableValue", value); m.put("cost", cost); m.put("margin", value.subtract(cost)); m.put("unratedBillableMinutes", r[4]); m.put("uncostedMinutes", r[5]); m.put("unassignedHistoricalMinutes", unassigned.getOrDefault(pid, 0L));
             TimeBudget t = budgets.get(pid);
             if (t != null) {
                 double pm = t.getBudgetMinutes() > 0 ? 100.0 * (Long) r[0] / t.getBudgetMinutes() : 0, pa = t.getBudgetAmount().signum() > 0 ? value.multiply(BigDecimal.valueOf(100)).divide(t.getBudgetAmount(), 1, RoundingMode.HALF_UP).doubleValue() : 0;

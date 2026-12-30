@@ -66,3 +66,5 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-30: PLN-010 and ACC-012 built within the limits in KNOWN_ISSUES KI-141/KI-142 (both still PARTIALLY_IMPLEMENTED). Next in the owner's order: FRM-010.
 
 2026-12-30: FRM-010 built within limits in KNOWN_ISSUES KI-143 (still PARTIALLY_IMPLEMENTED). Next in the owner's order: TIM-010.
+
+2026-12-30: TIM-010 built within limits in KNOWN_ISSUES KI-144 (stays IMPLEMENTED_UNVERIFIED). Next in the owner's order: REC-001.

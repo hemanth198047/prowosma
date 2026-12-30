@@ -67,13 +67,14 @@ public class InvoiceFromTime {
             Criteria c = Criteria.where("organizationId").is(org).and("timeLogs").elemMatch(Criteria.where("billable").is(true).and("invoiceId").is(null));
             if (projectId != null) c = c.and("projectId").is(projectId);
             List<Task> ts = mongo.find(Query.query(c).limit(5000), Task.class);
-            Map<String, Invoice.InvoiceLineItem> lines = new LinkedHashMap<>(); Map<String, int[]> raw = new HashMap<>(); BigDecimal subtotal = BigDecimal.ZERO; long unrated = 0; List<Object[]> picked = new ArrayList<>();   // task, log, index in the task
+            Map<String, Invoice.InvoiceLineItem> lines = new LinkedHashMap<>(); Map<String, int[]> raw = new HashMap<>(); long unassignedMin = 0; BigDecimal subtotal = BigDecimal.ZERO; long unrated = 0; List<Object[]> picked = new ArrayList<>();   // task, log, index in the task
             
             for (Task t : ts) {
                 if (t.getTimeLogs() == null) continue;
                 for (int li0 = 0; li0 < t.getTimeLogs().size(); li0++) {
                     TimeLog l = t.getTimeLogs().get(li0); final int idx = li0;
                     if (!l.isBillable() || l.getInvoiceId() != null || l.getMinutes() <= 0) continue;
+                    if (TimeAttribution.blank(l.getLoggedBy())) { unassignedMin += l.getMinutes(); continue; }   // old entries with no person are never billed until an administrator maps them
                     if ((from != null && l.getLoggedAt().isBefore(from)) || (to != null && !l.getLoggedAt().isBefore(to))) continue;
                     BigDecimal r0 = TimePlanService.rateFor(l.getHourlyRate(), l.getLoggedBy(), rates); final BigDecimal rate = r0.signum() == 0 ? typedRate : r0;
                     int bm = plan.billed(policy, l.getMinutes());
@@ -84,7 +85,7 @@ public class InvoiceFromTime {
                 }
             }
             if (unrated > 0) throw bad(HttpStatus.UNPROCESSABLE_CONTENT, unrated + " billable minutes have no rate. Set a billing rate for the person, or type an hourly rate for this invoice.");
-            if (lines.isEmpty()) throw bad(HttpStatus.UNPROCESSABLE_CONTENT, "There is no billable time left to invoice.");
+            if (lines.isEmpty()) throw bad(HttpStatus.UNPROCESSABLE_CONTENT, "There is no billable time left to invoice." + (unassignedMin > 0 ? " " + unassignedMin + " minutes of old time have no person and are not billed until they are mapped to one." : ""));
             List<Invoice.InvoiceLineItem> items = new ArrayList<>();
             for (Invoice.InvoiceLineItem li : lines.values()) {
                 BigDecimal amt = TimePlanService.amount(BigDecimal.valueOf(li.getHourlyRate()), li.getMinutes());
