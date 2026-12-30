@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ getCommissionPlans: vi.fn(), saveCommissionPlan: vi.fn(), searchCommissionInvoices: vi.fn(), getSalesCredits: vi.fn(), addSalesCredit: vi.fn(), voidSalesCredit: vi.fn(), getCommissionStatements: vi.fn(), calculateCommission: vi.fn(), commissionAction: vi.fn(), listEmployees: vi.fn() }));
+const api = vi.hoisted(() => ({ getCommissionPlans: vi.fn(), saveCommissionPlan: vi.fn(), searchCommissionInvoices: vi.fn(), getSalesCredits: vi.fn(), addSalesCredit: vi.fn(), voidSalesCredit: vi.fn(), getCommissionStatements: vi.fn(), calculateCommission: vi.fn(), commissionAction: vi.fn(), listEmployees: vi.fn(), getCommissionStatement: vi.fn(), getHrDepartments: vi.fn(), getHrDesignations: vi.fn() }));
 vi.mock("../../api/hr", () => api);
 import CommissionSection from "../../pages/hr/CommissionSection";
 
@@ -12,6 +12,7 @@ beforeEach(() => {
   api.getSalesCredits.mockResolvedValue([]); api.searchCommissionInvoices.mockResolvedValue([{ id: "i1", label: "INV-1", partyName: "Acme" }]);
   api.listEmployees.mockResolvedValue([{ id: "e1", firstName: "Sam", lastName: "T" }]);
   api.getCommissionStatements.mockResolvedValue([stmt()]);
+  api.getHrDepartments.mockResolvedValue([{ id: "dp1", name: "Sales" }]); api.getHrDesignations.mockResolvedValue([{ id: "d1", title: "Rep" }]);
 });
 
 describe("Commission section", () => {
@@ -54,5 +55,37 @@ describe("Commission section", () => {
     fireEvent.click(await screen.findByLabelText("Confirm reversal Sam T 2026-11"));
     await waitFor(() => expect(api.commissionAction).toHaveBeenCalledWith("s1", "reverse/confirm"));
     expect(screen.queryByLabelText("Send for approval Sam T 2026-11")).toBeNull();
+  });
+  it("sends the line the way people count it (line 1 is index 0) and the plan's role, team and product scope", async () => {
+    api.addSalesCredit.mockResolvedValue({}); api.saveCommissionPlan.mockResolvedValue({});
+    render(<CommissionSection />);
+    await screen.findByText(/MARGINAL/);
+    fireEvent.change(screen.getByLabelText("Invoice"), { target: { value: "i1" } });
+    fireEvent.change(screen.getByLabelText("Credited person"), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText("Invoice line number (blank for whole invoice)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByText("Credit sale"));
+    await waitFor(() => expect(api.addSalesCredit).toHaveBeenCalledWith({ invoiceId: "i1", employeeId: "e1", splitPercent: "100", lineIndex: 0 }));
+    fireEvent.change(screen.getByLabelText("Plan name"), { target: { value: "Team plan" } });
+    fireEvent.change(screen.getByLabelText("Is commission taxable"), { target: { value: "true" } });
+    fireEvent.change(screen.getByLabelText("First month"), { target: { value: "2026-12" } });
+    fireEvent.change(screen.getByLabelText("Tier 1 rate percent"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Product tags (comma separated, blank = all)"), { target: { value: "widgets, gadgets" } });
+    const teams = screen.getByLabelText("Teams this plan covers"); teams.options[0].selected = true; fireEvent.change(teams);
+    fireEvent.click(screen.getByText("Add plan"));
+    await waitFor(() => expect(api.saveCommissionPlan).toHaveBeenCalled());
+    expect(api.saveCommissionPlan.mock.calls[0][1]).toMatchObject({ productTags: ["widgets", "gadgets"], departmentIds: ["dp1"] });
+  });
+  it("defaults the statement period to the month before, even at a year end", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2027, 0, 31, 10));
+    render(<CommissionSection />);
+    expect((await screen.findByLabelText("Period")).value).toBe("2026-12");
+    vi.setSystemTime(new Date(2026, 11, 31, 10)); vi.useRealTimers();
+  });
+  it("shows the workings and counted lines of a statement", async () => {
+    api.getCommissionStatement.mockResolvedValue(stmt({ workings: ["50000 at 2% = 1000"], lines: [{ date: "2026-11-10", type: "RECEIPT", document: "INV-1", amount: "50000" }] }));
+    render(<CommissionSection />);
+    fireEvent.click(await screen.findByLabelText("Show workings Sam T 2026-11"));
+    expect(await screen.findByText(/50000 at 2% = 1000/)).toBeTruthy();
+    expect(screen.getByText("RECEIPT")).toBeTruthy();
   });
 });

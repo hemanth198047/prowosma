@@ -234,6 +234,17 @@ describe("Payroll", () => {
     await waitFor(() => expect(api.savePayBank).toHaveBeenCalledWith("e1", { holderName: "Asha Rao", accountNumber: "123456789012", bankCode: "BNK0001" }));
   });
 
+  it("shows a void request waiting for a second administrator, with confirm and withdraw", async () => {
+    api.voidPayAdjustment.mockResolvedValue({}); api.cancelVoidRequest = vi.fn().mockResolvedValue({});
+    api.getPayAdjustments.mockResolvedValue([{ id: "j2", employeeId: "e1", name: "Spot bonus", kind: "EARNING", amount: "5000.00", voided: false, voidRequestedBy: "a@corp.test" }]);
+    app("/hr/payroll", { payroll: { enabled: true, admin: true, workspaceAdmin: true } });
+    expect(await screen.findByText(/void requested by a@corp.test/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm void Spot bonus" }));
+    await waitFor(() => expect(api.voidPayAdjustment).toHaveBeenCalledWith("j2"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel void request Spot bonus" }));
+    await waitFor(() => expect(api.cancelVoidRequest).toHaveBeenCalledWith("j2"));
+  });
+
   it("adds a one-off for the chosen person and month, and voids one", async () => {
     api.addPayAdjustment.mockResolvedValue({}); api.voidPayAdjustment.mockResolvedValue({});
     api.getPayAdjustments.mockResolvedValue([{ id: "j1", employeeId: "e1", name: "Spot bonus", kind: "EARNING", amount: "5000.00", voided: false }]);

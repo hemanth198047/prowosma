@@ -349,7 +349,7 @@ public class HrCommission implements ApprovalHandler {
         List<Map<String, Object>> ls = new ArrayList<>();
         for (PayCommissionStatement.Line l : s.getLines()) { Map<String, Object> x = new LinkedHashMap<>(); x.put("type", l.getType()); x.put("document", l.getDocumentLabel()); x.put("invoice", l.getInvoiceLabel()); x.put("date", l.getDate()); x.put("splitPercent", l.getSplitPercent().toPlainString()); x.put("amount", l.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString()); ls.add(x); }
         m.put("lines", ls); m.put("preparedBy", s.getPreparedBy()); m.put("approvalId", s.getApprovalId()); m.put("payoutMonth", s.getPayoutMonth()); m.put("payoutError", s.getPayoutError());
-        m.put("reversalRequestedBy", s.getReversalRequestedBy()); m.put("reversalReason", s.getReversalReason()); m.put("reversedBy", s.getReversedBy()); m.put("decidedNote", s.getDecidedNote());
+        m.put("reversalRequestedBy", s.getReversalRequestedBy()); m.put("reversalReason", s.getReversalReason()); m.put("reversedBy", s.getReversedBy()); m.put("reversalMonth", s.getReversalMonth()); m.put("decidedNote", s.getDecidedNote());
         return m;
     }
 
@@ -390,7 +390,7 @@ public class HrCommission implements ApprovalHandler {
     public Map<String, Object> submit(HrContext.Ctx c, String id) {
         PayCommissionStatement s = load(c, id);
         if (!"DRAFT".equals(s.getStatus())) throw HrException.conflict("WRONG_STATE", "Only a draft statement can be sent for approval (this one is " + s.getStatus() + ").");
-        if (s.getCommission().signum() <= 0) throw HrException.conflict("NOTHING_TO_PAY", "This statement pays nothing, so there is nothing to approve. Nothing is created.");
+        if (s.getCommission().signum() <= 0 && (s.getCarryOut() == null || s.getCarryOut().signum() >= 0)) throw HrException.conflict("NOTHING_TO_PAY", "This statement pays nothing and carries no shortfall forward, so there is nothing to approve. Nothing is created.");
         if (!liveHash(s).equals(s.getSourceHash())) { mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "STALE"), PayCommissionStatement.class); throw HrException.conflict("STALE", "Sales, credit or the plan changed since this was worked out. Work it out again."); }
         HrEmployee e = mongo.findOne(Query.query(org(c.org()).and("_id").is(s.getEmployeeId())), HrEmployee.class);
         String me = c.email().toLowerCase(Locale.ROOT), self = e.getWorkEmail() == null ? "" : e.getWorkEmail().toLowerCase(Locale.ROOT);
@@ -417,7 +417,9 @@ public class HrCommission implements ApprovalHandler {
         PayCommissionStatement s = load(c, id);
         if (!Set.of("DRAFT", "PENDING_APPROVAL", "STALE").contains(s.getStatus())) throw HrException.conflict("WRONG_STATE", "A statement that was approved can only be reversed.");
         if ("PENDING_APPROVAL".equals(s.getStatus()) && s.getApprovalId() != null) { try { hub.cancelBySystem(c.org(), s.getApprovalId(), "Statement cancelled by " + c.email()); } catch (RuntimeException ignored) { } }
-        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("status", "CANCELLED"), PayCommissionStatement.class);
+        // conditional on the status just read: a manager approving at the same moment wins and nothing is cancelled
+        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is(s.getStatus())), new Update().set("status", "CANCELLED"), PayCommissionStatement.class).getModifiedCount() == 0)
+            throw HrException.conflict("WRONG_STATE", "This statement changed while you were cancelling it (it may have just been approved). Reload.");
         return view(load(c, id));
     }
 
@@ -437,6 +439,7 @@ public class HrCommission implements ApprovalHandler {
     }
 
     private void pay(PayCommissionStatement s, String org) {
+        if (s.getCommission().signum() <= 0) return;   // an approved shortfall month: it only carries the negative forward, nothing is paid
         YearMonth m = payoutMonth(org, s.getEmployeeId(), s.getPeriodEnd());
         if (m == null) { mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("payoutError", "No open pay month could take this commission. Retry once a month is open, or pay it through the final settlement."), PayCommissionStatement.class); return; }
         try {
@@ -444,7 +447,8 @@ public class HrCommission implements ApprovalHandler {
                     Boolean.TRUE.equals(((Map<?, ?>) s.getPlanSnapshot()).get("taxable")), "approved commission statement " + s.getId(), null);
             mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("payoutMonth", a.getMonth()).set("payoutKey", "commission:" + s.getId()).unset("payoutError"), PayCommissionStatement.class);
         } catch (HrException ex) {
-            mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("payoutError", ex.getMessage()), PayCommissionStatement.class);
+            String why = "AFTER_EXIT".equals(ex.getCode()) ? "This person has left, so the commission can't go on a normal payslip. Pay it through their final settlement." : ex.getMessage();
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(s.getId())), new Update().set("payoutError", why), PayCommissionStatement.class);
         }
     }
 

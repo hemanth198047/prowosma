@@ -228,4 +228,118 @@ class HrCommissionApiTest extends TwoWorkspaceTestBase {
         owner(post(BASE + "/payroll/adjustments/" + other + "/void"), null, 200);
         assertThat(as(adminToken(), post(BASE + "/payroll/adjustments/" + other + "/void-request/cancel"), null, 200).get("voidRequestedBy").isNull()).isTrue();
     }
+
+    JsonNode calcFor(String plan, String emp, String per) throws Exception { return owner(post(PAYBASE + "/statements"), "{\"planId\":\"" + plan + "\",\"employeeId\":\"" + emp + "\",\"period\":\"" + per + "\"}", 201); }
+
+    @Test void aNegativeMonthIsCarriedForwardAndEatenByTheNextOne() throws Exception {
+        String p = plan("");
+        String prevMonth = YearMonth.now().minusMonths(2).atDay(10).toString();
+        String inv = invoice("INV-10", "100000", "0", prevMonth);
+        credit(inv, sam, "100", "");
+        receipt(inv, "10000", prevMonth);
+        creditNote(inv, "15000", "0", prevMonth);
+        JsonNode prev = calcFor(p, sam, YearMonth.now().minusMonths(2).toString());
+        eq(prev, "netSales", "-5000"); eq(prev, "commission", "0");
+        String pid = prev.get("id").asText();
+        String pcase = owner(post(PAYBASE + "/statements/" + pid + "/submit"), null, 200).get("approvalId").asText();
+        as(memberToken(), post("/api/approvals/" + pcase + "/decision"), "{\"decision\":\"APPROVE\"}", 200);
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + YearMonth.now()), null, 200).toString()).as("a shortfall month pays nothing").doesNotContain("Commission");
+        String inv2 = invoice("INV-11", "100000", "0", inPeriod);
+        credit(inv2, sam, "100", ""); receipt(inv2, "30000", inPeriod);
+        JsonNode cur = calc(p, sam);
+        eq(cur, "carryIn", "-5000"); eq(cur, "eligible", "25000"); eq(cur, "commission", "500");
+    }
+
+    @Test void invoicesNotInPayrollCurrencyAreRefusedNotConverted() throws Exception {
+        String p = plan("");
+        String inv = invoice("INV-12", "100000", "0", inPeriod);
+        mongoTemplate.updateFirst(Query.query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(inv)), new org.springframework.data.mongodb.core.query.Update().set("baseCurrency", "USD"), AccInvoice.class);
+        credit(inv, sam, "100", ""); receipt(inv, "100000", inPeriod);
+        assertThat(raw(call(post(PAYBASE + "/statements"), ownerToken(), workspaceId, "{\"planId\":\"" + p + "\",\"employeeId\":\"" + sam + "\",\"period\":\"" + period + "\"}"))).contains("CURRENCY_MISMATCH");
+    }
+
+    @Test void aQuarterlyPlanCoversTheWholeQuarterAndOnlyOnceItIsOver() throws Exception {
+        String p = plan(",\"payoutPeriod\":\"QUARTERLY\"");
+        YearMonth thisQ = YearMonth.now().withMonth(((YearMonth.now().getMonthValue() - 1) / 3) * 3 + 1);
+        YearMonth prevQStart = thisQ.minusMonths(3);
+        String q = prevQStart.getYear() + "-Q" + ((prevQStart.getMonthValue() - 1) / 3 + 1);
+        String inv = invoice("INV-13", "100000", "0", prevQStart.atDay(5).toString());
+        credit(inv, sam, "100", "");
+        receipt(inv, "20000", prevQStart.atDay(5).toString()); receipt(inv, "30000", prevQStart.plusMonths(2).atDay(20).toString());
+        receipt(inv, "99999", thisQ.atDay(2).toString());      // next quarter: not counted
+        JsonNode s = calcFor(p, sam, q);
+        eq(s, "netSales", "50000"); eq(s, "commission", "1000");
+        String current = YearMonth.now().getYear() + "-Q" + ((YearMonth.now().getMonthValue() - 1) / 3 + 1);
+        assertThat(raw(call(post(PAYBASE + "/statements"), ownerToken(), workspaceId, "{\"planId\":\"" + p + "\",\"employeeId\":\"" + sam + "\",\"period\":\"" + current + "\"}"))).contains("PERIOD_NOT_OVER");
+    }
+
+    @Test void aPlanOnlyCoversItsRolesTeamsAndProducts() throws Exception {
+        String inv = invoice("INV-14", "100000", "0", inPeriod);
+        credit(inv, sam, "100", ",\"productTag\":\"widgets\""); receipt(inv, "100000", inPeriod);
+        String dept = owner(post(BASE + "/departments"), "{\"name\":\"Sales\"}", 201).get("id").asText();
+        assertThat(raw(call(post(PAYBASE + "/statements"), ownerToken(), workspaceId, "{\"planId\":\"" + plan(",\"departmentIds\":[\"" + dept + "\"]") + "\",\"employeeId\":\"" + sam + "\",\"period\":\"" + period + "\"}"))).as("sam is not in that team").doesNotContain("\"commission\"");
+        eq(calc(plan(",\"productTags\":[\"widgets\"]"), sam), "commission", "2000");
+        JsonNode other = calc(plan(",\"productTags\":[\"gadgets\"]"), sam);
+        eq(other, "netSales", "0");
+    }
+
+    @Test void anotherWorkspaceCannotSeeOrActOnCommissionData() throws Exception {
+        String p = plan("");
+        String inv = invoice("INV-15", "100000", "0", inPeriod);
+        credit(inv, sam, "100", ""); receipt(inv, "100000", inPeriod);
+        String id = calc(p, sam).get("id").asText();
+        assertThat(raw(call(get(PAYBASE + "/statements"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo("[]");
+        assertThat(raw(call(get(PAYBASE + "/credits"), otherOwnerToken(), otherWorkspaceId, null))).isEqualTo("[]");
+        assertThat(call(get(PAYBASE + "/statements/" + id), otherOwnerToken(), otherWorkspaceId, null).getResponse().getStatus()).isEqualTo(404);
+        assertThat(call(post(PAYBASE + "/statements/" + id + "/submit"), otherOwnerToken(), otherWorkspaceId, null).getResponse().getStatus()).isEqualTo(404);
+        assertThat(call(post(PAYBASE + "/credits/anything/void"), otherOwnerToken(), otherWorkspaceId, null).getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test void commissionApprovedAfterSomeoneLeftIsNotPaidOnANormalPayslipAndSaysWhy() throws Exception {
+        String p = plan("");
+        String inv = invoice("INV-16", "100000", "0", inPeriod);
+        credit(inv, sam, "100", ""); receipt(inv, "100000", inPeriod);
+        String id = calc(p, sam).get("id").asText();
+        mongoTemplate.updateFirst(Query.query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(sam)), new org.springframework.data.mongodb.core.query.Update().set("exitDate", YearMonth.now().minusMonths(2).atEndOfMonth().toString()), com.prowosma.backend.hr.model.HrEmployee.class);
+        String caseId = owner(post(PAYBASE + "/statements/" + id + "/submit"), null, 200).get("approvalId").asText();
+        as(memberToken(), post("/api/approvals/" + caseId + "/decision"), "{\"decision\":\"APPROVE\"}", 200);
+        JsonNode st = owner(get(PAYBASE + "/statements/" + id), null, 200);
+        assertThat(st.get("status").asText()).isEqualTo("APPROVED");
+        assertThat(st.get("payoutError").asText()).contains("final settlement");
+        assertThat(owner(get(BASE + "/payroll/adjustments?month=" + YearMonth.now()), null, 200).toString()).doesNotContain("Commission");
+    }
+
+    @Test void aStatementCannotBeCancelledOnceApproved() throws Exception {
+        String p = plan("");
+        String inv = invoice("INV-17", "100000", "0", inPeriod);
+        credit(inv, sam, "100", ""); receipt(inv, "100000", inPeriod);
+        String id = calc(p, sam).get("id").asText();
+        String caseId = owner(post(PAYBASE + "/statements/" + id + "/submit"), null, 200).get("approvalId").asText();
+        as(memberToken(), post("/api/approvals/" + caseId + "/decision"), "{\"decision\":\"APPROVE\"}", 200);
+        assertThat(raw(call(post(PAYBASE + "/statements/" + id + "/cancel"), ownerToken(), workspaceId, null))).contains("WRONG_STATE");
+        assertThat(owner(get(PAYBASE + "/statements/" + id), null, 200).get("status").asText()).isEqualTo("APPROVED");
+    }
+
+    @Test void reversingCommissionPaidInAMonthThatIsNowLockedTakesItBackAsADeductionInAnOpenMonth() throws Exception {
+        String p = plan("");
+        String last = YearMonth.now().minusMonths(1).toString();
+        owner(post(BASE + "/payroll/employees/" + sam + "/assignments"), "{\"effectiveMonth\":\"" + YearMonth.now().minusMonths(4) + "\",\"monthlyBasic\":\"30000\",\"retroReason\":\"Setup for test\",\"items\":[]}", 201);
+        String inv = invoice("INV-18", "100000", "0", inPeriod);
+        credit(inv, sam, "100", ""); receipt(inv, "100000", inPeriod);
+        String id = calc(p, sam).get("id").asText();
+        String caseId = owner(post(PAYBASE + "/statements/" + id + "/submit"), null, 200).get("approvalId").asText();
+        as(memberToken(), post("/api/approvals/" + caseId + "/decision"), "{\"decision\":\"APPROVE\"}", 200);
+        // the one-off sits in the current month; move it to last month, then lock last month by approving its payroll run
+        mongoTemplate.updateFirst(Query.query(org.springframework.data.mongodb.core.query.Criteria.where("arrearsKey").is("commission:" + id)), new org.springframework.data.mongodb.core.query.Update().set("month", last), com.prowosma.backend.hr.payroll.PayAdjustment.class);
+        owner(post(BASE + "/payroll/runs/" + last + "/calculate"), null, 200);
+        as(adminToken(), post(BASE + "/payroll/runs/" + last + "/approve"), null, 200);
+        owner(post(PAYBASE + "/statements/" + id + "/reverse"), "{\"reason\":\"Customer returned goods\"}", 200);
+        JsonNode done = as(adminToken(), post(PAYBASE + "/statements/" + id + "/reverse/confirm"), null, 200);
+        assertThat(done.get("status").asText()).isEqualTo("REVERSED");
+        assertThat(done.get("reversalMonth").asText()).isEqualTo(YearMonth.now().toString());
+        boolean deduction = false;
+        for (JsonNode a : owner(get(BASE + "/payroll/adjustments?month=" + YearMonth.now()), null, 200)) if (a.get("name").asText().startsWith("Commission reversal")) { deduction = true; assertThat(a.get("kind").asText()).isEqualTo("DEDUCTION"); eq(a, "amount", "2000"); }
+        assertThat(deduction).isTrue();
+        for (JsonNode a : owner(get(BASE + "/payroll/adjustments?month=" + last), null, 200)) if (a.get("name").asText().startsWith("Commission")) assertThat(a.get("voided").asBoolean()).as("the locked month's pay is not rewritten").isFalse();
+    }
 }

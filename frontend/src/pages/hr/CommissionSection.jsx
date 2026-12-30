@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { addSalesCredit, calculateCommission, commissionAction, getCommissionPlans, getCommissionStatements, listEmployees, getSalesCredits, saveCommissionPlan, searchCommissionInvoices, voidSalesCredit } from "../../api/hr";
+import { addSalesCredit, calculateCommission, commissionAction, getCommissionPlans, getCommissionStatement, getCommissionStatements, getHrDepartments, getHrDesignations, listEmployees, getSalesCredits, saveCommissionPlan, searchCommissionInvoices, voidSalesCredit } from "../../api/hr";
 
 const say = (x, fallback) => x?.response?.data?.message || fallback;
 const list = (r) => (Array.isArray(r) ? r : []);
-const lastMonth = () => { const d = new Date(); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); };
-const blankPlan = { name: "", tierMode: "MARGINAL", payoutPeriod: "MONTHLY", taxable: "", effectiveFrom: "", threshold: "", target: "", acceleratorPercent: "", tiers: [{ from: "0", ratePercent: "" }] };
+const lastMonth = () => { const n = new Date(); const y = n.getMonth() === 0 ? n.getFullYear() - 1 : n.getFullYear(); const m = n.getMonth() === 0 ? 12 : n.getMonth(); return `${y}-${String(m).padStart(2, "0")}`; };
+const blankPlan = { designationIds: [], departmentIds: [], productTags: "", name: "", tierMode: "MARGINAL", payoutPeriod: "MONTHLY", taxable: "", effectiveFrom: "", threshold: "", target: "", acceleratorPercent: "", tiers: [{ from: "0", ratePercent: "" }] };
 
 /** Commission plans, who gets credit for each sale, and monthly or quarterly statements that a manager approves before anything is paid. */
 export default function CommissionSection() {
@@ -17,6 +17,11 @@ export default function CommissionSection() {
   const [c, setC] = useState({ invoiceId: "", employeeId: "", splitPercent: "100", lineIndex: "", productTag: "" });
   const [calc, setCalc] = useState({ planId: "", employeeId: "", period: lastMonth() });
   const [reason, setReason] = useState("");
+  const [departments, setDepartments] = useState([]);
+  const [designations, setDesignations] = useState([]);
+  const [find, setFind] = useState("");
+  const [open, setOpen] = useState(null);
+  const [endMonth, setEndMonth] = useState({});
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
 
@@ -24,9 +29,11 @@ export default function CommissionSection() {
     try { setPlans(list(await getCommissionPlans())); } catch { setPlans([]); }
     try { setCredits(list(await getSalesCredits())); } catch { setCredits([]); }
     try { setStatements(list(await getCommissionStatements())); } catch { setStatements([]); }
-    try { const e = await listEmployees(); setPeople(list(e?.items || e)); } catch { setPeople([]); }
+    try { const e = await listEmployees({ size: 100, q: find || undefined }); setPeople(list(e?.items || e)); } catch { setPeople([]); }
+    try { setDepartments(list(await getHrDepartments())); } catch { setDepartments([]); }
+    try { setDesignations(list(await getHrDesignations())); } catch { setDesignations([]); }
     try { setInvoices(list(await searchCommissionInvoices(""))); } catch { setInvoices([]); }
-  }, []);
+  }, [find]);
   useEffect(() => { load(); }, [load]);
 
   async function run(fn, done) {
@@ -37,13 +44,16 @@ export default function CommissionSection() {
   async function addPlan(e) {
     e.preventDefault();
     const body = { name: p.name, tierMode: p.tierMode, payoutPeriod: p.payoutPeriod, taxable: p.taxable, effectiveFrom: p.effectiveFrom, tiers: p.tiers, threshold: p.threshold || "0" };
+    if (p.designationIds.length) body.designationIds = p.designationIds;
+    if (p.departmentIds.length) body.departmentIds = p.departmentIds;
+    if (p.productTags.trim()) body.productTags = p.productTags.split(",").map((t) => t.trim()).filter(Boolean);
     if (p.target) { body.target = p.target; if (p.acceleratorPercent) body.acceleratorPercent = p.acceleratorPercent; }
     if (await run(() => saveCommissionPlan(null, body), "Plan added.")) setP(blankPlan);
   }
   async function addCredit(e) {
     e.preventDefault();
     const body = { invoiceId: c.invoiceId, employeeId: c.employeeId, splitPercent: c.splitPercent };
-    if (c.lineIndex !== "") body.lineIndex = Number(c.lineIndex);
+    if (c.lineIndex !== "") body.lineIndex = Number(c.lineIndex) - 1;   // people count lines from 1
     if (c.productTag) body.productTag = c.productTag;
     await run(() => addSalesCredit(body), "Credit recorded.");
   }
@@ -55,13 +65,17 @@ export default function CommissionSection() {
       {error && <p role="alert" className="error">{error}</p>}
       {ok && <p role="status" className="ok">{ok}</p>}
 
+      <label>Find a person <input aria-label="Find a person" value={find} onChange={(e) => setFind(e.target.value)} /></label>
       <h4>Plans</h4>
       <table className="table"><thead><tr><th>Plan</th><th>Tiers</th><th>Payout</th><th>Taxable</th><th>From</th><th /></tr></thead><tbody>
-        {plans.map((x) => <tr key={x.id}><td>{x.name}</td><td>{x.tierMode} {(x.tiers || []).map((t) => `${t.from}+ ${t.ratePercent}%`).join(", ")}</td><td>{x.payoutPeriod}</td><td>{x.taxable ? "Yes" : "No"}</td><td>{x.effectiveFrom}</td>
-          <td>{x.active && <button className="btn" type="button" aria-label={`Switch off plan ${x.name}`} onClick={() => run(() => saveCommissionPlan(x.id, { active: false }), "Plan switched off.")}>Switch off</button>}</td></tr>)}
+        {plans.map((x) => <tr key={x.id}><td>{x.name}{(x.productTags || []).length ? ` [${x.productTags.join(", ")}]` : ""}</td><td>{x.tierMode} {(x.tiers || []).map((t) => `${t.from}+ ${t.ratePercent}%`).join(", ")}</td><td>{x.payoutPeriod}</td><td>{x.taxable ? "Yes" : "No"}</td><td>{x.effectiveFrom}</td>
+          <td>{x.used ? <><input aria-label={`Last month of ${x.name}`} placeholder="Last month yyyy-mm" value={endMonth[x.id] || ""} onChange={(e) => setEndMonth({ ...endMonth, [x.id]: e.target.value })} /><button className="btn" type="button" aria-label={`Close plan ${x.name}`} onClick={() => run(() => saveCommissionPlan(x.id, { effectiveTo: endMonth[x.id] }), "Plan closed.")}>Close</button></> : null}{x.active && <button className="btn" type="button" aria-label={`Switch off plan ${x.name}`} onClick={() => run(() => saveCommissionPlan(x.id, { active: false }), "Plan switched off.")}>Switch off</button>}</td></tr>)}
         {plans.length === 0 && <tr><td colSpan={6}>No commission plans yet.</td></tr>}
       </tbody></table>
       <form onSubmit={addPlan} aria-label="New commission plan">
+        <select aria-label="Roles this plan covers" multiple value={p.designationIds} onChange={(e) => setP({ ...p, designationIds: Array.from(e.target.selectedOptions, (o) => o.value) })}>{designations.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}</select>
+        <select aria-label="Teams this plan covers" multiple value={p.departmentIds} onChange={(e) => setP({ ...p, departmentIds: Array.from(e.target.selectedOptions, (o) => o.value) })}>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+        <input aria-label="Product tags (comma separated, blank = all)" placeholder="Products, comma separated" value={p.productTags} onChange={(e) => setP({ ...p, productTags: e.target.value })} />
         <input aria-label="Plan name" placeholder="Plan name" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} required />
         <select aria-label="Tier mode" value={p.tierMode} onChange={(e) => setP({ ...p, tierMode: e.target.value })}><option value="MARGINAL">Each band at its own rate</option><option value="WHOLE">Whole amount at the band reached</option></select>
         <select aria-label="Payout period" value={p.payoutPeriod} onChange={(e) => setP({ ...p, payoutPeriod: e.target.value })}><option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option></select>
@@ -98,7 +112,7 @@ export default function CommissionSection() {
       </form>
       <input aria-label="Reason for reversal" placeholder="Reason (needed to reverse)" value={reason} onChange={(e) => setReason(e.target.value)} />
       <table className="table"><thead><tr><th>Person</th><th>Plan</th><th>Period</th><th>Net sales</th><th>Commission</th><th>Status</th><th /></tr></thead><tbody>
-        {statements.map((s) => <tr key={s.id}><td>{s.employeeName}</td><td>{s.planName}</td><td>{s.period}</td><td>{s.netSales}</td><td>{s.commission}</td>
+        {statements.map((s) => <tr key={s.id}><td><button className="btn" type="button" aria-label={`Show workings ${s.employeeName} ${s.period}`} onClick={async () => { try { setOpen(open?.id === s.id ? null : await getCommissionStatement(s.id)); } catch (x) { setError(say(x, "Could not load it.")); } }}>{s.employeeName}</button></td><td>{s.planName}</td><td>{s.period}</td><td>{s.netSales}</td><td>{s.commission}</td>
           <td>{s.status}{s.payoutError ? ` - ${s.payoutError}` : ""}{s.payoutMonth ? ` (paid in ${s.payoutMonth})` : ""}</td>
           <td>
             {s.status === "DRAFT" && <><button className="btn" type="button" aria-label={`Send for approval ${s.employeeName} ${s.period}`} onClick={() => run(() => commissionAction(s.id, "submit"), "Sent to the manager.")}>Send for approval</button>{" "}<button className="btn" type="button" aria-label={`Discard statement ${s.employeeName} ${s.period}`} onClick={() => run(() => commissionAction(s.id, "cancel"), "Statement discarded.")}>Discard</button></>}
@@ -107,6 +121,8 @@ export default function CommissionSection() {
             {s.status === "APPROVED" && <button className="btn" type="button" aria-label={`Request reversal ${s.employeeName} ${s.period}`} onClick={() => run(() => commissionAction(s.id, "reverse", { reason }), "Reversal requested. A second administrator must confirm.")}>Reverse</button>}
             {s.status === "REVERSAL_REQUESTED" && <><button className="btn" type="button" aria-label={`Confirm reversal ${s.employeeName} ${s.period}`} onClick={() => run(() => commissionAction(s.id, "reverse/confirm"), "Reversed.")}>Confirm reversal</button>{" "}<button className="btn" type="button" aria-label={`Decline reversal ${s.employeeName} ${s.period}`} onClick={() => run(() => commissionAction(s.id, "reverse/decline"), "Reversal declined.")}>Decline</button></>}
           </td></tr>)}
+        {open && <tr><td colSpan={7}><strong>Workings for {open.employeeName} {open.period}</strong><pre>{(open.workings || []).join("\n")}</pre>
+          <table className="table"><thead><tr><th>Date</th><th>Source</th><th>Document</th><th>Counted</th></tr></thead><tbody>{(open.lines || []).map((l, i) => <tr key={i}><td>{l.date}</td><td>{l.type}</td><td>{l.document}</td><td>{l.amount}</td></tr>)}</tbody></table></td></tr>}
         {statements.length === 0 && <tr><td colSpan={7}>No statements yet.</td></tr>}
       </tbody></table>
     </section>
