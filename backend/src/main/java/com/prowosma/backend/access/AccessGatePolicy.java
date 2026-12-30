@@ -22,6 +22,7 @@ public final class AccessGatePolicy {
             "/api/access/me",
             "/api/access/options",
             "/api/notifications",
+            "/api/approvals",
             "/api/docs",
             // planning and reporting areas (each one scoped to what the person may see; see docs/DEPARTMENT_ACCESS.md)
             "/api/goals",

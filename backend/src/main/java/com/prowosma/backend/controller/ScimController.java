@@ -113,7 +113,8 @@ public class ScimController {
                 // active=false → soft-deactivate (could set a flag in future)
                 boolean active = (Boolean) body.getOrDefault("active", true);
                 if (!active) user.setRole("DEACTIVATED");
-                return ResponseEntity.ok(toScimUser(userRepository.save(user)));
+                User saved = userRepository.save(user); reroute(saved);
+                return ResponseEntity.ok(toScimUser(saved));
             }).orElse(ResponseEntity.notFound().build());
     }
 
@@ -141,8 +142,17 @@ public class ScimController {
                         }
                     }
                 }
-                return ResponseEntity.ok(toScimUser(userRepository.save(user)));
+                User saved = userRepository.save(user); reroute(saved);
+                return ResponseEntity.ok(toScimUser(saved));
             }).orElse(ResponseEntity.notFound().build());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.prowosma.backend.approvals.ApprovalHub approvals;
+
+    /** A deactivated person can no longer approve anything: what was waiting for them moves to someone eligible. */
+    private void reroute(User u) {
+        if (approvals == null || u == null || !"DEACTIVATED".equals(u.getRole())) return;
+        try { approvals.reroute(workspaceContext.getWorkspaceId(), u.getEmail(), "deactivated"); } catch (RuntimeException ignored) { }
     }
 
     @DeleteMapping("/Users/{id}")
@@ -152,7 +162,7 @@ public class ScimController {
             .filter(this::belongsToCallingWorkspace)
             .ifPresent(u -> {
                 u.setRole("DEACTIVATED");
-                userRepository.save(u);
+                reroute(userRepository.save(u));
             });
         return ResponseEntity.noContent().build();
     }

@@ -171,6 +171,11 @@ public class RoleGuardFilter extends OncePerRequestFilter {
             chain.doFilter(request, response); return;
         }
 
+        // ── Approvals: being named as an approver is the permission, whatever the person's role. The approval service checks who may decide. ──
+        if (path.startsWith("/api/approvals/") || path.equals("/api/approvals")) {
+            chain.doFilter(request, response); return;
+        }
+
         // ── VIEWER cannot mutate anything ─────────────────────────────────
         if ("VIEWER".equals(role)) {
             sendForbidden(response,

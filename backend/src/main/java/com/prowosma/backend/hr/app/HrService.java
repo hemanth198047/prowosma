@@ -29,6 +29,7 @@ public class HrService {
     /** What an employee may change on their own record. Everything else is HR's. */
     static final Set<String> SELF_FIELDS = Set.of("personalPhone", "address", "emergencyContactName", "emergencyContactPhone");
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.prowosma.backend.approvals.ApprovalHub approvals;
     private final MongoTemplate mongo;
     private final HrHierarchyLock lock;
     private final TeamMemberRepository members;
@@ -363,6 +364,7 @@ public class HrService {
             e.setStatus("TERMINATED"); e.setExitDate(exit); e.setExitReason(reason); e.setExitManagerId(e.getManagerId()); e.setManagerId(null); e.setUpdatedAt(Instant.now());
             try { mongo.save(e); } catch (org.springframework.dao.OptimisticLockingFailureException o) { throw HrException.conflict("STALE", "This record was changed by someone else. Reload and try again."); }
             event(c, id, "TERMINATED", exit, from, "TERMINATED", reason, null);
+            if (approvals != null && e.getWorkEmail() != null) try { approvals.reroute(c.org(), e.getWorkEmail(), "left the company"); } catch (RuntimeException ignored) { }
             return view(c, e);
         });
     }

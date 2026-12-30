@@ -19,6 +19,7 @@ public class TeamMemberService {
     private final WorkspaceContext     workspaceContext;
     private final BillingService       billingService;
     private final WorkspaceRepository  workspaceRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private com.prowosma.backend.approvals.ApprovalHub approvals;
 
     /**
      * Role-escalation guard shared by create()/update() below.
@@ -119,6 +120,8 @@ public class TeamMemberService {
             activityLogService.logFull("TEAM", saved.getId(), saved.getEmail(),
                     "ROLE_CHANGED", oldRole, saved.getRole(), null,
                     null, null, null);
+            // approval authority belongs to the old role: pending approvals waiting for this person move to someone eligible
+            if (approvals != null) try { approvals.reroute(saved.getOrganizationId(), saved.getEmail(), "role changed from " + oldRole + " to " + saved.getRole()); } catch (RuntimeException ignored) { }
         }
         return saved;
     }
@@ -134,5 +137,6 @@ public class TeamMemberService {
                 "USER_REMOVED", member.getRole(), null, null,
                 null, null, null);
         teamMemberRepository.deleteById(id);
+        if (approvals != null) try { approvals.reroute(member.getOrganizationId(), member.getEmail(), "removed from the workspace"); } catch (RuntimeException ignored) { }
     }
 }
