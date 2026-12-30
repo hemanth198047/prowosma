@@ -287,6 +287,17 @@ class HrOvertimeRequestApiTest extends TwoWorkspaceTestBase {
         assertThat(ask(sam, WED, "").get("status").asText()).as("the day is free again").isEqualTo("PENDING_APPROVAL");
     }
 
+    @Test void attendanceChangingAfterSettlementBlocksApprovingThePayrollMonthUntilItIsLookedAt() throws Exception {
+        rule(",\"minWorkdayMultiplier\":\"1.25\"");
+        worked(sam, WED, 600);
+        JsonNode r = ask(sam, WED, ""); decide(memberToken(), r);
+        assertThat(fresh(r.get("id").asText()).get("status").asText()).isEqualTo("SETTLED");
+        owner(post(BASE + "/payroll/runs/2026-09/calculate"), null, 200);
+        mongoTemplate.remove(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(workspaceId + ":" + sam + ":" + WED)), com.prowosma.backend.hr.model.HrAttendance.class);
+        worked(sam, WED, 540);       // attendance is corrected after the overtime was settled and the month calculated
+        assertThat(raw(call(post(BASE + "/payroll/runs/2026-09/approve"), adminToken(), workspaceId, null))).contains("OVERTIME_CHANGED");
+    }
+
     @Test void peopleSeeAndRequestOnlyTheirOwnAndOtherWorkspacesSeeNothing() throws Exception {
         worked(sam, WED, 600); worked(pat, WED, 600);
         String mgrSelf = mgr;
