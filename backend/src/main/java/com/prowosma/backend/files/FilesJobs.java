@@ -9,7 +9,16 @@ import org.springframework.stereotype.Component;
 public class FilesJobs {
     private static final Logger log = LoggerFactory.getLogger(FilesJobs.class);
     private final FilesService files;
-    public FilesJobs(FilesService files) { this.files = files; }
+    private final FileIndexing indexing;
+    @org.springframework.beans.factory.annotation.Value("${app.files.indexing.auto:true}") private boolean auto;
+    public FilesJobs(FilesService files, FileIndexing indexing) { this.files = files; this.indexing = indexing; }
+
+    /** Reads queued files for search, a few at a time, in every workspace. */
+    @Scheduled(fixedDelay = 30_000, initialDelay = 60_000)
+    public void index() {
+        if (!auto) return;
+        try { indexing.process(null, 10); } catch (RuntimeException e) { log.warn("file indexing failed: {}", e.getClass().getSimpleName()); }
+    }
 
     /** Removes files that have sat in the recycle bin past the limit, unless a legal hold or retention date applies. */
     @Scheduled(cron = "0 30 3 * * *")

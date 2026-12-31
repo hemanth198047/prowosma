@@ -307,3 +307,6 @@ Backend full run: 2,346 tests; 2 failures (AssetLinksApiTest, HrCommissionApiTes
 
 ## 2026-12-31 PRF-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Backend full run on the final code: 2,353 tests, 0 failures (new HrCareerPathsApiTest 7; HrPerformanceApiTest 4 and HrCompetencyApiTest unchanged and passing). Frontend full run: 227 files, 2,324 tests passed; vitest reports 1 unhandled error from the existing PageErrorBoundary test (a deliberate thrown "boom"; not from this change). New CareerPaths.test.jsx 5. vite build OK.
+
+## 2026-12-31 DOC-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend full run on the final code: 2,364 tests, 0 failures (new FilesContentApiTest 11; FilesApiTest 5 unchanged). The OCR and LibreOffice tests ran (not skipped) because Tesseract and LibreOffice are installed in this build environment; on a machine without them those two tests skip. Frontend full run: 228 files, 2,328 tests passed; 1 unhandled error from the existing error-boundary test (deliberate throw, not from this change). A first frontend run had 8 smoke-test failures because the new component sat in the pages folder without a default export; it was moved to components/files and the full suite re-run clean. New FilesExtras.test.jsx 4. vite build OK.

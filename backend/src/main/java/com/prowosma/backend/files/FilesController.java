@@ -35,7 +35,7 @@ public class FilesController {
                 .body(new InputStreamResource(d.stream()));
     }
 
-    @GetMapping("/api/files/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
+    @GetMapping("/api/files/me") public Map<String, Object> me(Authentication a) { var c = ctx(a); return Map.of("manager", c.manager(), "email", c.email()); }
     @GetMapping("/api/files/folders") public List<Map<String, Object>> folders(Authentication a, @RequestParam(required = false) String parentId) { return files.folders(ctx(a), parentId); }
     @PostMapping("/api/files/folders") public ResponseEntity<Map<String, Object>> createFolder(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(files.createFolder(ctx(a), s(b, "parentId"), s(b, "name"), s(b, "visibility"), s(b, "projectId"))); }
     @PutMapping("/api/files/folders/{id}") public Map<String, Object> renameFolder(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return files.renameFolder(ctx(a), id, s(b, "name")); }

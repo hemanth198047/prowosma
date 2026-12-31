@@ -71,6 +71,21 @@ export const getFileAnalytics = () => client.get("/files/analytics").then(unwrap
 export const createFileShare = (id, body) => client.post(`/files/items/${id}/shares`, body).then(unwrap);
 export const getFileShares = (id) => client.get(`/files/items/${id}/shares`).then(unwrap);
 export const revokeFileShare = (id) => client.delete(`/files/shares/${id}`);
+export const fileCapabilities = () => client.get("/files/capabilities").then(unwrap);
+export const fileIndexStatus = () => client.get("/files/index").then(unwrap);
+export const fileIndexQueue = (scope) => client.post("/files/index/queue", { scope }).then(unwrap);
+export const fileIndexRun = (max) => client.post("/files/index/run", { max }).then(unwrap);
+export const fileConversions = (id) => client.get(`/files/items/${id}/conversions`).then(unwrap);
+export const convertFile = (id, to) => client.post(`/files/items/${id}/convert`, { to }).then(unwrap);
+export const downloadFileBackup = () => client.get("/files/backup", { responseType: "blob" }).then(unwrap);
+export const restoreFileBackup = (file) => client.post("/files/restore", form(file)).then(unwrap);
+export const getFileBackups = () => client.get("/files/backups").then(unwrap);
+export const getFileAudit = (fileId) => client.get("/files/audit", { params: fileId ? { fileId } : {} }).then(unwrap);
+export const requestFileApproval = (id, body) => client.post(`/files/items/${id}/approvals`, body).then(unwrap);
+export const getFileApprovals = (id) => client.get(`/files/items/${id}/approvals`).then(unwrap);
+export const getMyFileApprovals = () => client.get("/files/approvals/mine").then(unwrap);
+export const respondFileApproval = (id, body) => client.post(`/files/approvals/${id}/respond`, body).then(unwrap);
+export const cancelFileApproval = (id) => client.post(`/files/approvals/${id}/cancel`).then(unwrap);
 export const getSharedFile = (token) => client.get(`/public/files/${encodeURIComponent(token)}`).then(unwrap);
 export const downloadSharedFile = (token, password) => client.post(`/public/files/${encodeURIComponent(token)}/download`, { password }, { responseType: "blob" }).then(unwrap);
 

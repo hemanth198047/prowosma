@@ -550,3 +550,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,353 pass/0 fail; frontend 2,324 pass (1 pre-existing unhandled error from the error-boundary test); vite build OK.
 - Outstanding: KI-146; invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
 - Immediate next: DOC-010.
+
+## Checkpoint 2026-12-31 (DOC-010)
+- Module: Files. Last completed: DOC-010 (now IMPLEMENTED_UNVERIFIED: every code item in the decision exists; production OCR/LibreOffice confirmation, container isolation, legal review of e-acceptance and browser check missing; rows closed 0). Next: SUP-010, then AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002, AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: local text extraction (PDF, docx, xlsx, pptx, text; OCR for pictures/scans where Tesseract exists), indexing queue + re-index of old files + background job, permission-aware content search, conversion (picture/text to PDF, picture formats, to text, Office to PDF via LibreOffice if present), backup/restore ZIP with checksum verification, approvals and e-acceptance tied to a version checksum, file audit trail, Files screens (searchable status, convert, approvals, Waiting for me, Index and backup).
+- Files: backend files/{FileText,FileIndexing,FileConvert,FileBackup,FileApprovals,FileApproval,FileAudit,MemoryFile,FilesAdvancedController (new),FileItem,FilesService,FilesJobs,FilesIndexes,FilesController}, src/test/resources/application-test.properties (indexing auto off in tests); frontend api/ops.js, components/files/FilesExtras.jsx (new), pages/FilesPage.jsx; tests FilesContentApiTest (11), components/FilesExtras.test.jsx (4).
+- Database: new collections file_approvals, file_audit, file_backups; FileItem.Ver textStatus/textMethod/textAt; FileItem.convertedFrom; indexes on versions.textStatus and the new collections.
+- Tests: backend 2,364 pass/0 fail; frontend 2,328 pass (1 pre-existing unhandled error); vite build OK.
+- Outstanding: KI-147; invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
+- Immediate next: SUP-010.

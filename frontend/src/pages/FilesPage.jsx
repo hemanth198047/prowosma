@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { checkInFile, checkOutFile, createFileShare, createFolder, downloadFile, editFile, filesMe, getFile, getFileAnalytics, getFileBin, getFileShares, getFiles, getFolders, purgeFromBin, restoreFileVersion, restoreFromBin, revokeFileShare, searchFiles, setFileHold, setFileRetention, shareFolder, trashFile, trashFolder, uploadFile, uploadVersion } from "../api/ops";
 import PageHeader from "../components/PageHeader";
+import { FileExtras, FilesAdmin, MyApprovals } from "../components/files/FilesExtras";
 import { useToast } from "../components/ToastContext";
 import { saveBlob } from "./crm/download";
 import { apiErrorMessage } from "../utils/apiError";
@@ -77,7 +78,7 @@ export default function FilesPage() {
     <div className="acc-page">
       <PageHeader title="Files" description="Folders you share with people, versions, secret links with an expiry, and a recycle bin." />
       <div role="tablist" aria-label="Files sections">
-        {[["files", "Library"], ["search", "Search"], ["bin", "Recycle bin"], ["storage", "Storage"]].map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className="btn" type="button" onClick={() => showTab(k)}>{l}</button>)}
+        {[["files", "Library"], ["search", "Search"], ["approvals", "Waiting for me"], ["bin", "Recycle bin"], ["storage", "Storage"], ...(me.manager ? [["admin", "Index and backup"]] : [])].map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className="btn" type="button" onClick={() => showTab(k)}>{l}</button>)}
       </div>
 
       {view === "files" && <>
@@ -98,11 +99,14 @@ export default function FilesPage() {
 
       {view === "search" && <>
         <form className="crm-panel" onSubmit={async (e) => { e.preventDefault(); try { setResults(await searchFiles({ q })); } catch (x) { fail(x); } }} aria-label="Search files">
-          <label>Search names, descriptions, tags and the text inside plain-text files<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label> <button className="btn" type="submit">Search</button>
-          <p className="muted">Plain-text files (txt, md, csv, json, log) are searched inside. PDF, Word and image contents are not searched.</p>
+          <label>Search names, descriptions, tags and the words inside files<input value={q} onChange={(e) => setQ(e.target.value)} maxLength={100} /></label> <button className="btn" type="submit">Search</button>
+          <p className="muted">Text files, PDF, Word, Excel and PowerPoint (docx, xlsx, pptx) are searched inside once they have been read. Pictures and scans are searched when the server has text recognition. Older doc, xls and ppt files are not read.</p>
         </form>
         {table(results)}
       </>}
+
+      {view === "approvals" && <MyApprovals onOpen={(id) => { setView("files"); openFile(id); }} />}
+      {view === "admin" && me.manager && <FilesAdmin onChanged={load} />}
 
       {view === "bin" && (bin.length === 0 ? <p className="muted">The recycle bin is empty. Files are deleted for good after 30 days unless they're on hold or must be retained.</p> :
         <table className="crm-table"><thead><tr><th>Name</th><th>Deleted by</th><th>Size</th><th /></tr></thead><tbody>{bin.map((f) => (
@@ -135,6 +139,7 @@ export default function FilesPage() {
               <button className="btn" type="submit">Save details</button>
             </form>
           </>}
+          <FileExtras key={open.id + ":" + open.version} file={open} me={me} onChanged={() => { openFile(open.id); load(); }} />
           <h4>Versions</h4>
           <ul>{[...open.versions].reverse().map((v) => <li key={v.number}>v{v.number} · {size(v.size)} · {v.by} · {new Date(v.at).toLocaleString()}{v.note ? ` · ${v.note}` : ""} <button className="btn" type="button" onClick={() => download(open.id, v.number, open.name)}>Download</button>{open.canEdit && v.number !== open.version && <> <button className="btn" type="button" onClick={async () => { try { await restoreFileVersion(open.id, v.number); show("Restored as a new version.", "success"); openFile(open.id); load(); } catch (x) { fail(x); } }}>Restore</button></>}</li>)}</ul>
           {open.canEdit && <>

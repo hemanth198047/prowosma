@@ -93,6 +93,13 @@ public class FilesService {
         return it;
     }
 
+    // ───────────── helpers for the indexing, conversion, backup and approval services (same package) ─────────────
+    FileItem requireItem(OpsContext.Ctx c, String id, int need) { FileItem it = item(c, id, need, new HashMap<>()); if (it.isDeleted()) throw OpsException.notFound("file"); return it; }
+    Map<String, Object> viewOf(OpsContext.Ctx c, FileItem it) { return fileView(it, fileLevel(c, it, new HashMap<>())); }
+    boolean canView(OpsContext.Ctx c, FileItem it) { return !it.isDeleted() && fileLevel(c, it, new HashMap<>()) > 0; }
+    long quotaBytes(OpsContext.Ctx c) { long planMb = com.prowosma.backend.config.TenantGate.quota(c.org(), "storageMb"); return (planMb > 0 ? Math.min(quotaMb, planMb) : quotaMb) * 1024 * 1024; }
+    FileStorageService storage() { return storage; }
+
     // ───────────── views ─────────────
     private Map<String, Object> folderView(FileFolder f, int lv) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -107,7 +114,7 @@ public class FilesService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", it.getId()); m.put("folderId", it.getFolderId()); m.put("name", it.getName()); m.put("description", it.getDescription()); m.put("category", it.getCategory()); m.put("tags", it.getTags());
         m.put("size", v == null ? 0 : v.getSize()); m.put("contentType", v == null ? null : v.getContentType()); m.put("version", v == null ? 0 : v.getNumber()); m.put("updatedAt", it.getUpdatedAt()); m.put("createdBy", it.getCreatedBy());
-        m.put("lockedBy", it.getLockedBy()); m.put("legalHold", it.isLegalHold()); m.put("retainUntil", it.getRetainUntil()); m.put("expiresOn", it.getExpiresOn()); m.put("deleted", it.isDeleted()); m.put("canEdit", lv == 2);
+        m.put("lockedBy", it.getLockedBy()); m.put("legalHold", it.isLegalHold()); m.put("retainUntil", it.getRetainUntil()); m.put("expiresOn", it.getExpiresOn()); m.put("deleted", it.isDeleted()); m.put("canEdit", lv == 2); m.put("indexStatus", v == null || v.getTextStatus() == null ? "NOT_INDEXED" : v.getTextStatus()); if (it.getConvertedFrom() != null) m.put("convertedFrom", it.getConvertedFrom());
         return m;
     }
 
@@ -247,6 +254,8 @@ public class FilesService {
         } catch (IOException e) { throw OpsException.invalid("UPLOAD_REJECTED", e.getMessage() == null ? "That file was not accepted." : e.getMessage()); }
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
         v.setText(searchableText(file));
+        if (v.getText() != null) { v.setTextStatus("INDEXED"); v.setTextMethod("TEXT"); v.setTextAt(Instant.now()); }
+        else v.setTextStatus(FileText.supported(file.getOriginalFilename(), file.getContentType()) ? "PENDING" : "UNSUPPORTED");
         v.setSize(file.getSize()); v.setContentType(file.getContentType() == null ? "application/octet-stream" : file.getContentType()); v.setUploadedBy(c.email()); v.setAt(Instant.now()); v.setNote(n.isEmpty() ? null : n);
         return v;
     }
@@ -299,7 +308,9 @@ public class FilesService {
 
     private FileItem addVersion(OpsContext.Ctx c, FileItem it, FileItem.Ver v) {
         if (it.getVersions().size() >= MAX_VERSIONS) throw OpsException.conflict("TOO_MANY_VERSIONS", "This file has reached " + MAX_VERSIONS + " versions.");
+        for (FileItem.Ver old : it.getVersions()) if (old.getText() != null || "PENDING".equals(old.getTextStatus())) { old.setText(null); old.setTextStatus("SUPERSEDED"); }   // only the current version is searched; keeps the document small
         v.setNumber(it.current().getNumber() + 1); it.getVersions().add(v); it.setUpdatedAt(Instant.now());
+        mongo.updateMulti(Query.query(org(c).and("fileId").is(it.getId()).and("status").is("OPEN")), new Update().set("status", "SUPERSEDED").set("closedAt", Instant.now()), "file_approvals");
         try { return mongo.save(it); } catch (OptimisticLockingFailureException e) { throw OpsException.conflict("BUSY", "Someone changed this file at the same moment. Try again."); }
     }
 
@@ -317,7 +328,7 @@ public class FilesService {
         if (it.isDeleted()) throw OpsException.notFound("file");
         if (it.getLockedBy() != null && !it.getLockedBy().equalsIgnoreCase(c.email())) throw OpsException.conflict("LOCKED", "Checked out by " + it.getLockedBy() + ".");
         FileItem.Ver old = it.getVersions().stream().filter(x -> x.getNumber() == number).findFirst().orElseThrow(() -> OpsException.notFound("version"));
-        FileItem.Ver v = new FileItem.Ver(); v.setStoredName(old.getStoredName()); v.setContentType(old.getContentType()); v.setSize(old.getSize()); v.setSha256(old.getSha256()); v.setUploadedBy(c.email()); v.setAt(Instant.now()); v.setNote("Restored version " + number);
+        FileItem.Ver v = new FileItem.Ver(); v.setStoredName(old.getStoredName()); v.setContentType(old.getContentType()); v.setSize(old.getSize()); v.setSha256(old.getSha256()); v.setUploadedBy(c.email()); v.setAt(Instant.now()); v.setNote("Restored version " + number); v.setTextStatus(FileText.supported(it.getName(), old.getContentType()) ? "PENDING" : "UNSUPPORTED");
         return fileView(addVersion(c, it, v), 2);
     }
 
@@ -392,7 +403,7 @@ public class FilesService {
             boolean content = !needle.isEmpty() && it.current() != null && it.current().getText() != null && it.current().getText().toLowerCase(Locale.ROOT).contains(needle);
             if (!meta && !content) continue;      // an older version matched, or the match was only a pattern accident: the current file is what counts
             int lv = fileLevel(c, it, cache);
-            if (lv > 0) { Map<String, Object> v = fileView(it, lv); if (!meta) v.put("matchedIn", "content"); out.add(v); if (out.size() >= 200) break; } }
+            if (lv > 0) { Map<String, Object> v = fileView(it, lv); if (!meta) { v.put("matchedIn", "content"); v.put("matchedVia", it.current().getTextMethod()); } out.add(v); if (out.size() >= 200) break; } }
         return out;
     }
 
