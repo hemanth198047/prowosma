@@ -65,4 +65,11 @@ describe("Business workflows: linked records", () => {
     expect(api.flRecords).toHaveBeenCalledWith("expense_claim");
     expect(api.flRecords).toHaveBeenCalledWith("sales_order");
   });
+  it("marks steps the background catch-up ticked and shows when it could not finish", async () => {
+    api.flSync.mockResolvedValue({ ticked: ["Hiring request"], process: { ...proc, autoSyncError: "Something was unreachable", stages: [{ ...proc.stages[0], state: "DONE", by: "a@a.com", auto: true, evidence: "Requisition approved" }, proc.stages[1]] } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Tick what the modules prove" }));
+    expect(await screen.findByText("a@a.com (automatic)")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Something was unreachable");
+  });
 });

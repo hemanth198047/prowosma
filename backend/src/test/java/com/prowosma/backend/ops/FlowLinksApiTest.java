@@ -54,7 +54,7 @@ class FlowLinksApiTest extends OpsApiTestBase {
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(names(r.get("ticked"))).isEqualTo("Hiring request|Job posting|Candidate|Interview|Offer|Employee onboarding|");
         assertThat(r.get("stoppedAt").asText()).isEqualTo("Asset assignment");
-        assertThat(r.get("reason").asText()).contains("person");
+        assertThat(r.get("reason").asText()).contains("No asset has been checked out");
         JsonNode st = owner(get(F + "/instances/" + id), null, 200).get("stages");
         assertThat(st.get(3).get("evidence").asText()).contains("Technical");
         assertThat(st.get(5).get("evidenceRef").asText()).isEqualTo(e1);
@@ -67,7 +67,7 @@ class FlowLinksApiTest extends OpsApiTestBase {
         String id = start("HIRE_TO_RETIRE", "Override").get("id").asText();
         owner(put(F + "/instances/" + id + "/refs"), refsJson("requisitionId", rq, "applicationId", ap, "employeeId", e1), 200);
         owner(post(F + "/instances/" + id + "/sync"), null, 200);
-        for (int i = 6; i <= 8; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);   // asset assignment, training, attendance: by hand
+        for (int i = 6; i <= 8; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{\"skip\":true,\"note\":\"not applicable\"}", 200);   // asset assignment, training, attendance: by hand
         assertThat(owner(post(F + "/instances/" + id + "/steps/9"), "{}", 409).get("code").asText()).isEqualTo("EVIDENCE_MISSING");
         // a payslip that belongs to a draft run proves nothing
         PayrollRun draft = new PayrollRun(); draft.setOrganizationId(workspaceId); draft.setStatus("DRAFT"); draft = save(draft);
@@ -123,12 +123,12 @@ class FlowLinksApiTest extends OpsApiTestBase {
         assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", foreign.getId()), 400).get("code").asText()).isEqualTo("BAD_LINK");
         member(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 403);
         owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 200);
-        owner(post(F + "/instances/" + id + "/steps/0"), "{}", 200); owner(post(F + "/instances/" + id + "/steps/1"), "{}", 200);
+        owner(post(F + "/instances/" + id + "/steps/0"), "{}", 200); owner(post(F + "/instances/" + id + "/steps/1"), "{\"skip\":true,\"note\":\"no budget applies\"}", 200);
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(r.get("ticked")).isEmpty(); assertThat(r.get("reason").asText()).contains("not approved");
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "PARTIALLY_RECEIVED"), "prc_orders");
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).as("stops at the supplier quotation, done by hand").isEqualTo("Approval|");
-        owner(post(F + "/instances/" + id + "/steps/3"), "{}", 200);
+        owner(post(F + "/instances/" + id + "/steps/3"), "{\"skip\":true,\"note\":\"no quotation needed\"}", 200);
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Purchase order|");
         assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("only part of it");
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "RECEIVED"), "prc_orders");
@@ -174,7 +174,7 @@ class FlowLinksApiTest extends OpsApiTestBase {
         member(put(F + "/instances/" + id + "/refs"), refsJson("salesOrderId", oid), 403);
         owner(put(F + "/instances/" + id + "/refs"), refsJson("salesOrderId", oid), 200);
         assertThat(names(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("ticked"))).isEqualTo("Customer order|");
-        for (int i = 1; i <= 4; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{}", 200);   // stock, reservation, picking, packing by hand
+        for (int i = 1; i <= 4; i++) owner(post(F + "/instances/" + id + "/steps/" + i), "{\"skip\":true,\"note\":\"not applicable\"}", 200);   // stock, reservation, picking, packing by hand
         assertThat(owner(post(F + "/instances/" + id + "/sync"), null, 200).get("reason").asText()).contains("not fulfilled");
         var up = new org.springframework.data.mongodb.core.query.Update();
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(o.get("_id"))), up.set("status", "FULFILLED").set("trackingNumber", "TRK1"), "cm_orders");

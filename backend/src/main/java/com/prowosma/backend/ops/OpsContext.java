@@ -50,6 +50,18 @@ public class OpsContext {
         return configs.findByWorkspaceId(org).map(c -> c.getFeatureFlags() == null || !Boolean.FALSE.equals(c.getFeatureFlags().get(module))).orElse(true);
     }
 
+    /** Whether this person manages the module in this workspace, worked out from stored roles only (no signed-in request needed): for background jobs acting on someone's behalf. */
+    public boolean isManager(String org, String email, String module) {
+        if (org == null || email == null || email.isBlank() || !isOn(org, module)) return false;
+        String e = email.trim().toLowerCase(Locale.ROOT);
+        Optional<Workspace> ws = workspaces.findById(org);
+        String role = ws.isPresent() && e.equalsIgnoreCase(ws.get().getOwnerEmail()) ? "OWNER" : members.findAllByEmailAndOrganizationId(email, org).stream().findFirst().map(TeamMember::getRole).orElse("NONE");
+        if ("NONE".equals(role)) return false;
+        return "OWNER".equals(role) || "ADMIN".equals(role)
+                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e)), OpsRole.class)
+                || mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("module").is(module).and("email").is(e).and("status").is("ACTIVE").and("expiresOn").gte(java.time.LocalDate.now().toString())), "sg_grants");
+    }
+
     public Ctx of(String email, String module) {
         String org = workspace.getWorkspaceId();
         if (org == null || org.isBlank()) throw OpsException.forbidden("No workspace is selected.");

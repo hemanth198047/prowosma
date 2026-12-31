@@ -111,7 +111,10 @@ public class FlowService {
     }
 
     /** Ticks, in order, every next step that is tied to a module and whose record exists. It stops at the first step that is done by hand or isn't proven yet. */
-    public Map<String, Object> sync(OpsContext.Ctx c, String id) {
+    public Map<String, Object> sync(OpsContext.Ctx c, String id) { return sync(c, id, false); }
+
+    /** `auto` is the background sweep acting with the process owner's own access: what it ticks is marked as automatic. */
+    public Map<String, Object> sync(OpsContext.Ctx c, String id, boolean auto) {
         Document d = store.get(c, "fl_instances", id, "process"); if (!"ACTIVE".equals(d.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "This process is " + d.getString("status").toLowerCase(Locale.ROOT) + ".");
         List<String> ticked = new ArrayList<>(); String stopped = null, why = null; List<?> st = (List<?>) d.get("stages");
         for (int i = 0; i < st.size(); i++) {
@@ -119,7 +122,7 @@ public class FlowService {
             FlowLinks.Result r = links.check(c.org(), c.email(), d.getString("type"), sg.getString("name"), refsOf(d));
             if (r == null) { stopped = sg.getString("name"); why = "This step is done by a person."; break; }
             if (!"FOUND".equals(r.state())) { stopped = sg.getString("name"); why = r.detail(); break; }
-            try { step(c, id, i, false, null, null, false); ticked.add(sg.getString("name")); } catch (OpsException e) { stopped = sg.getString("name"); why = e.getMessage(); break; }
+            try { step(c, id, i, false, null, null, false); ticked.add(sg.getString("name")); if (auto) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org())), new Update().set("stages." + i + ".auto", true), "fl_instances"); } catch (OpsException e) { stopped = sg.getString("name"); why = e.getMessage(); break; }
         }
         Map<String, Object> res = new LinkedHashMap<>(); res.put("ticked", ticked); res.put("stoppedAt", stopped); res.put("reason", why); res.put("process", get(c, id)); return res;
     }
@@ -142,6 +145,33 @@ public class FlowService {
         if (store.mongo().updateFirst(Query.query(cr), u, "fl_instances").getModifiedCount() != 1) throw OpsException.conflict("OUT_OF_ORDER", "That step is already done, or the step before it isn't done yet.");
         if (index == st.size() - 1) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "COMPLETE").set("completedAt", new Date()), "fl_instances");
         store.audit(c, "flows", "instance", id, skip ? "SKIPPED" : "DONE", ((Document) st.get(index)).getString("name")); return get(c, id);
+    }
+    /**
+     * Background catch-up for one process: ticks what the other modules now prove, acting with the owner's own access (a process whose owner has lost access to a module simply stops there).
+     * Safe to repeat and to run in two places at once: every tick is a compare-and-set on the step. What happened is kept on the process (autoSyncAt, autoSyncError) so a failure is visible and the next run retries.
+     * Returns how many steps it ticked.
+     */
+    public int autoSync(String org, String id) {
+        Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org).and("status").is("ACTIVE")), Document.class, "fl_instances");
+        if (d == null || refsOf(d).isEmpty() || d.getString("owner") == null) return 0;
+        OpsContext.Ctx c = new OpsContext.Ctx(org, d.getString("owner"), "flows", false);
+        try {
+            FlowLinks.BACKGROUND.set(true);
+            Map<String, Object> r; try { r = sync(c, id, true); } finally { FlowLinks.BACKGROUND.remove(); }
+            int n = ((List<?>) r.get("ticked")).size();
+            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), new Update().set("autoSyncAt", new Date()).unset("autoSyncError"), "fl_instances");
+            if (n > 0) store.audit(c, "flows", "instance", id, "AUTO_SYNC", n + " step(s) ticked from other modules");
+            return n;
+        } catch (RuntimeException e) {
+            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), new Update().set("autoSyncAt", new Date()).set("autoSyncError", String.valueOf(e.getMessage()).substring(0, Math.min(200, String.valueOf(e.getMessage()).length()))), "fl_instances");
+            return 0;
+        }
+    }
+    /** Active, linked processes across workspaces that were checked longest ago first. */
+    public List<String[]> dueForAutoSync(int limit) {
+        List<String[]> out = new ArrayList<>();
+        for (Document d : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("refs").exists(true)).with(Sort.by(Sort.Direction.ASC, "autoSyncAt")).limit(limit), Document.class, "fl_instances")) out.add(new String[]{d.getString("organizationId"), d.getString("_id")});
+        return out;
     }
     public Map<String, Object> cancel(OpsContext.Ctx c, String id, String reason) { c.requireManager(); if (reason == null || reason.trim().length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Give a reason."); if (!store.claim(c, "fl_instances", id, List.of("ACTIVE"), new Update().set("status", "CANCELLED").set("cancelReason", reason.trim()).set("cancelledBy", c.email()))) throw OpsException.conflict("NOT_ACTIVE", "Already finished or cancelled."); return get(c, id); }
 
@@ -178,6 +208,7 @@ public class FlowService {
         return List.of(
                 Map.of("item", "Automatic hand-over between most steps", "note", "Only shop order to delivery and incident to bug move data between modules. Other steps are ticked by a person."),
                 Map.of("item", "Steps checked against other modules", "note", "Hiring request to final settlement (recruitment, employee, payslip, review, promotion, settlement), the support steps from ticket to customer rating, and customer acceptance and contract in lead to cash are proven by a linked record, which is read, never created or changed. Linking and checking need access to that module (HR administrator, or a CRM role that can read all of that kind). A manager can tick a checked step without its record, with a reason that is kept. Everything else, including timesheets, resignation, clearance, training, and the steps of the other processes, is still ticked by a person."),
+                Map.of("item", "Background catch-up", "note", "Every 10 minutes (app.flows.sweep-ms; off with app.flows.sweep-enabled=false) linked processes are checked and any step another module now proves is ticked, using the process owner's own access and marked automatic. It never creates or changes records elsewhere. Only steps read as a module manager or HR administrator are caught up this way: service-desk tickets, quotes and contracts are checked only when someone presses the button. Steps whose records carry no link to the process (packing and picking are matched by the order number written as the pick list reference; assets by the employee's work e-mail; clearance covers assets only) stay manual."),
                 Map.of("item", "Accounting entries", "note", "No step posts to the ledger automatically."),
                 Map.of("item", "Duplicate guard", "note", "Covers starting the same process twice and the two links above. It does not detect duplicate records created by hand in other modules."));
     }
