@@ -13,5 +13,9 @@ public class RecCareerSite {
     private String key;
     private String companyName;
     private String intro;
+    /** One transactional acknowledgement e-mail per application. On unless an administrator turns it off. */
+    private boolean acknowledge = true;
+    /** What applicants are told about how their details are used. A short default is used when empty. */
+    private String privacyNotice;
     private java.time.Instant updatedAt;
 }

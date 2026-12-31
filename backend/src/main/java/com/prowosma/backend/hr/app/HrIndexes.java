@@ -123,6 +123,11 @@ public class HrIndexes {
             mongo.indexOps("rec_costs").ensureIndex(on(false, "organizationId", "incurredOn"));
             mongo.indexOps("rec_career_sites").ensureIndex(on(false, "key"));
             mongo.indexOps("rec_applications").ensureIndex(on(false, "organizationId", "jobId", "stage"));
+            mongo.indexOps("rec_resumes").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("expireAt", org.springframework.data.domain.Sort.Direction.ASC).expire(0));
+            mongo.indexOps("rec_resumes").ensureIndex(on(false, "organizationId", "candidateId"));
+            mongo.indexOps("rec_checks").ensureIndex(on(false, "organizationId", "applicationId"));
+            mongo.indexOps("rec_check_consents").ensureIndex(on(false, "organizationId", "applicationId"));
+            mongo.indexOps("rec_emails").ensureIndex(on(false, "organizationId", "to", "at"));
             mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "applicationId"));
             mongo.indexOps("rec_interviews").ensureIndex(on(false, "organizationId", "panel", "scheduledAt"));
             mongo.indexOps("pay_benefit_changes").ensureIndex(new org.springframework.data.mongodb.core.index.Index().on("slotKey", org.springframework.data.domain.Sort.Direction.ASC).unique().sparse());

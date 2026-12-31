@@ -35,3 +35,21 @@ export const deleteHiringCost = (id) => client.delete(`${B}/costs/${id}`).then(u
 // Public (no sign-in): the key in the path is the only credential.
 export const getPublicJobs = (key) => client.get(`/public/careers/${encodeURIComponent(key)}`).then(unwrap);
 export const applyPublic = (key, jobId, body) => client.post(`/public/careers/${encodeURIComponent(key)}/jobs/${encodeURIComponent(jobId)}/apply`, body).then(unwrap);
+
+// Resumes, acknowledgement e-mails and background checks
+export const getAcknowledgements = () => client.get(`${B}/acknowledgements`).then(unwrap);
+export const uploadPublicResume = (key, file) => { const fd = new FormData(); fd.append("file", file); return client.post(`/public/careers/${encodeURIComponent(key)}/resume`, fd).then(unwrap); };
+export const uploadResume = (candidateId, file) => { const fd = new FormData(); fd.append("file", file); return client.post(`${B}/candidates/${candidateId}/resumes`, fd).then(unwrap); };
+export const getResumes = (candidateId) => client.get(`${B}/candidates/${candidateId}/resumes`).then(unwrap);
+export const verifyResume = (id, body) => client.post(`${B}/resumes/${id}/verify`, body).then(unwrap);
+export const openResume = async (id, name) => { const r = await client.get(`${B}/resumes/${id}/file`, { responseType: "blob" }); const url = URL.createObjectURL(r.data); const a = document.createElement("a"); a.href = url; a.download = name || "resume"; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); };
+export const getCheckProviders = () => client.get(`${B}/check-providers`).then(unwrap);
+export const addCheckProvider = (body) => client.post(`${B}/check-providers`, body).then(unwrap);
+export const approveCheckProvider = (id, body) => client.post(`${B}/check-providers/${id}/approve-commitment`, body).then(unwrap);
+export const deactivateCheckProvider = (id) => client.post(`${B}/check-providers/${id}/deactivate`).then(unwrap);
+export const getChecks = (applicationId) => client.get(`${B}/applications/${applicationId}/checks`).then(unwrap);
+export const recordCheckConsent = (applicationId, body) => client.post(`${B}/applications/${applicationId}/check-consents`, body).then(unwrap);
+export const withdrawCheckConsent = (id, body) => client.post(`${B}/check-consents/${id}/withdraw`, body).then(unwrap);
+export const requestCheck = (applicationId, body) => client.post(`${B}/applications/${applicationId}/checks`, body).then(unwrap);
+export const recordCheckResult = (id, body) => client.post(`${B}/checks/${id}/result`, body).then(unwrap);
+export const reviewCheck = (id, body) => client.post(`${B}/checks/${id}/review`, body).then(unwrap);

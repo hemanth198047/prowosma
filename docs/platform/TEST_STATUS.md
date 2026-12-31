@@ -301,3 +301,6 @@ Backend full run on final code: 2,328 tests, 0 failures. New: FormsAutomationApi
 
 ## 2026-12-30 TIM-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Backend full run on final code: 2,336 tests, 0 failures (new TimeAttributionApiTest 8). Frontend full run: 225 files, 2,316 tests pass (new UnassignedTime.test.jsx 3); vite build OK. Not run: real MongoDB, browser.
+
+## 2026-12-31 REC-001 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend full run: 2,346 tests; 2 failures (AssetLinksApiTest, HrCommissionApiTest) caused by the last-day-of-period rule, fixed, and those classes plus Asset* re-run: 48 pass. New RecHiringApiTest 10. Frontend full run: 226 files, 2,319 tests pass (new HiringRecords.test.jsx 3); vite build OK. Not run: real ClamAV, mail delivery, real MongoDB, browser.

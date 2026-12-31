@@ -11,9 +11,9 @@ export default function CareersAndCosts({ jobs, costPerHire, onChanged }) {
   const [site, setSite] = useState(null);
   const [costs, setCosts] = useState(null);
   const [f, setF] = useState({ amount: "", currency: "INR", category: "ADVERTISING", jobId: "", note: "" });
-  const [name, setName] = useState("");
+  const [name, setName] = useState(""); const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
-    try { const [s, c] = await Promise.all([getCareerSite(), getHiringCosts()]); setSite(s); setName(s?.companyName || ""); setCosts(Array.isArray(c) ? c : []); }
+    try { const [s, c] = await Promise.all([getCareerSite(), getHiringCosts()]); setSite(s); setName(s?.companyName || ""); setNotice(s?.privacyNotice || ""); setCosts(Array.isArray(c) ? c : []); }
     catch { setSite(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -27,12 +27,17 @@ export default function CareersAndCosts({ jobs, costPerHire, onChanged }) {
     <>
       <section>
         <h3>Careers page</h3>
-        <p className="muted">A public page that lists your open jobs and lets people apply. It is off until you turn it on. Anyone with the link can open it. Resumes are not collected, and nothing is e-mailed to the applicant.</p>
+        <p className="muted">A public page that lists your open jobs and lets people apply. It is off until you turn it on. Anyone with the link can open it. Applicants can attach a resume, which is virus-scanned and only read for contact details you then check. Each application gets one confirmation e-mail with a reference (no marketing).</p>
         <label><input type="checkbox" checked={!!site.enabled} onChange={(e) => run(() => saveCareerSite({ enabled: e.target.checked }), e.target.checked ? "Careers page is on." : "Careers page is off.")} /> Careers page is on</label>
         {link && <p>Link: <a href={link} target="_blank" rel="noreferrer">{link}</a>{" "}<button className="btn" type="button" onClick={() => run(() => saveCareerSite({ rotateKey: true }), "New link made. The old link no longer works.")}>Make a new link</button></p>}
         <form className="crm-panel acc-form-grid" aria-label="Careers page name" onSubmit={(e) => { e.preventDefault(); run(() => saveCareerSite({ companyName: name }), "Saved."); }}>
           <label>Company name shown on the page<input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <button className="btn" type="submit">Save name</button>
+        </form>
+        <label><input type="checkbox" checked={site.acknowledge !== false} onChange={(e) => run(() => saveCareerSite({ acknowledge: e.target.checked }), e.target.checked ? "Confirmation e-mails are on." : "Confirmation e-mails are off.")} /> E-mail applicants one confirmation with their reference</label>
+        <form className="crm-panel acc-form-grid" aria-label="Privacy notice" onSubmit={(e) => { e.preventDefault(); run(() => saveCareerSite({ privacyNotice: notice }), "Saved."); }}>
+          <label>What applicants are told about their details<textarea rows={3} maxLength={2000} value={notice} onChange={(e) => setNotice(e.target.value)} placeholder="Leave empty to use the standard wording" /></label>
+          <button className="btn" type="submit">Save privacy notice</button>
         </form>
       </section>
       <section>

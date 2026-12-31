@@ -328,7 +328,7 @@ public class AssetService {
         c.requireManager();
         YearMonth month;
         try { month = YearMonth.parse(str(monthText)); } catch (Exception e) { throw OpsException.invalid("INVALID_MONTH", "Use a month like 2026-03."); }
-        if (month.atEndOfMonth().isAfter(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Depreciation can only be posted for a month that has ended.");
+        if (!month.atEndOfMonth().isBefore(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Depreciation can only be posted for a month that has ended.");
         Map<String, Object> acc = depreciationAccounts(c);
         String expense = (String) acc.get("expenseAccountId"), accumulated = (String) acc.get("accumulatedAccountId");
         if (expense == null || accumulated == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the depreciation expense and accumulated depreciation accounts first.");

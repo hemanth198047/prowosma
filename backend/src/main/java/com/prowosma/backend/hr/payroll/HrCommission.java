@@ -318,7 +318,7 @@ public class HrCommission implements ApprovalHandler {
         String period = clean(b.get("period"));
         String[] bd = bounds(period == null ? "" : period, plan.getPayoutPeriod());
         if (plan.getEffectiveFrom().compareTo(bd[0].substring(0, 7)) > 0 || (plan.getEffectiveTo() != null && plan.getEffectiveTo().compareTo(bd[0].substring(0, 7)) < 0)) throw HrException.conflict("PLAN_NOT_IN_FORCE", "That plan doesn't apply to that period.");
-        if (LocalDate.parse(bd[1]).isAfter(LocalDate.now())) throw HrException.conflict("PERIOD_NOT_OVER", "That period hasn't ended, so sales can still change.");
+        if (!LocalDate.parse(bd[1]).isBefore(LocalDate.now())) throw HrException.conflict("PERIOD_NOT_OVER", "That period hasn't ended, so sales can still change.");
         if (!plan.getDesignationIds().isEmpty() && !plan.getDesignationIds().contains(e.getDesignationId()) || !plan.getDepartmentIds().isEmpty() && !plan.getDepartmentIds().contains(e.getDepartmentId())) throw HrException.conflict("NOT_IN_SCOPE", "This person isn't in the plan's role or team.");
         if (e.getId().equals(c.employeeId())) throw HrException.forbidden("You can't prepare your own commission. Ask another payroll administrator.");
         String id = c.org() + ":" + plan.getId() + ":" + e.getId() + ":" + period;

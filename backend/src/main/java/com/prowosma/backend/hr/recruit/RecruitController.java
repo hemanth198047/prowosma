@@ -17,9 +17,9 @@ public class RecruitController {
     private final HrContext context;
     private final HrRecruitment rec;
 
-    private final RecCareers careers;
+    private final RecCareers careers; private final RecResumes resumes; private final RecChecks checks;
 
-    public RecruitController(HrContext context, HrRecruitment rec, RecCareers careers) { this.context = context; this.rec = rec; this.careers = careers; }
+    public RecruitController(HrContext context, HrRecruitment rec, RecCareers careers, RecResumes resumes, RecChecks checks) { this.context = context; this.rec = rec; this.careers = careers; this.resumes = resumes; this.checks = checks; }
 
     private HrContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
@@ -63,6 +63,30 @@ public class RecruitController {
     @GetMapping("/costs") public List<Map<String, Object>> costs(Authentication a) { return careers.costs(ctx(a)); }
     @PostMapping("/costs") public ResponseEntity<Map<String, Object>> addCost(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(careers.addCost(ctx(a), b)); }
     @DeleteMapping("/costs/{id}") public Map<String, Object> deleteCost(Authentication a, @PathVariable String id) { return careers.deleteCost(ctx(a), id); }
+
+    @GetMapping("/acknowledgements") public List<Map<String, Object>> acknowledgements(Authentication a) { return careers.acknowledgements(ctx(a)); }
+
+    @PostMapping(value = "/candidates/{id}/resumes", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, Object>> uploadResume(Authentication a, @PathVariable String id, @RequestPart("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException { return ResponseEntity.status(201).body(resumes.upload(ctx(a), id, file.getOriginalFilename(), file.getBytes())); }
+    @GetMapping("/candidates/{id}/resumes") public List<Map<String, Object>> resumeList(Authentication a, @PathVariable String id) { return resumes.list(ctx(a), id); }
+    @PostMapping("/resumes/{id}/verify") public Map<String, Object> verifyResume(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return resumes.verify(ctx(a), id, b); }
+    @GetMapping("/resumes/{id}/file")
+    public ResponseEntity<byte[]> resumeFile(Authentication a, @PathVariable String id) {
+        org.bson.Document d = resumes.open(ctx(a), id);
+        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=\"" + d.getString("name") + "\"").header("X-Content-Type-Options", "nosniff").contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                .body(((org.bson.types.Binary) d.get("data")).getData());
+    }
+
+    @GetMapping("/check-providers") public List<Map<String, Object>> checkProviders(Authentication a) { return checks.providers(ctx(a)); }
+    @PostMapping("/check-providers") public ResponseEntity<Map<String, Object>> addCheckProvider(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(checks.addProvider(ctx(a), b)); }
+    @PostMapping("/check-providers/{id}/approve-commitment") public Map<String, Object> approveCheckProvider(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return checks.approveCommitment(ctx(a), id, b); }
+    @PostMapping("/check-providers/{id}/deactivate") public Map<String, Object> deactivateCheckProvider(Authentication a, @PathVariable String id) { return checks.deactivateProvider(ctx(a), id); }
+    @GetMapping("/applications/{id}/checks") public Map<String, Object> checksFor(Authentication a, @PathVariable String id) { return checks.forApplication(ctx(a), id); }
+    @PostMapping("/applications/{id}/check-consents") public ResponseEntity<Map<String, Object>> recordCheckConsent(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(checks.recordConsent(ctx(a), id, b)); }
+    @PostMapping("/check-consents/{id}/withdraw") public Map<String, Object> withdrawCheckConsent(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return checks.withdrawConsent(ctx(a), id, b); }
+    @PostMapping("/applications/{id}/checks") public ResponseEntity<Map<String, Object>> requestCheck(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(checks.request(ctx(a), id, b)); }
+    @PostMapping("/checks/{id}/result") public Map<String, Object> checkResult(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return checks.recordResult(ctx(a), id, b); }
+    @PostMapping("/checks/{id}/review") public Map<String, Object> reviewCheck(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return checks.review(ctx(a), id, b); }
 
     @GetMapping("/analytics") public Map<String, Object> analytics(Authentication a) { return rec.analytics(ctx(a)); }
 

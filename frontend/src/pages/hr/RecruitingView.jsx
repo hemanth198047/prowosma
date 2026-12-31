@@ -3,6 +3,7 @@ import { addCandidate, addRequisition, applyToJob, closeJob, convertOffer, getAp
 import { listEmployees } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import CareersAndCosts from "./CareersAndCosts";
+import HiringRecords from "./HiringRecords";
 
 const errText = (e, fallback) => e?.response?.data?.message || fallback;
 const NEXT = ["SCREEN", "INTERVIEW", "OFFER"];
@@ -91,6 +92,7 @@ export default function RecruitingView() {
           </td></tr>; })}</tbody></table>
       </section>
       <CareersAndCosts jobs={d.jobs} costPerHire={d.analytics.costPerHire} onChanged={load} />
+      <HiringRecords candidates={d.candidates} applications={d.applications} />
     </div>
   );
 }

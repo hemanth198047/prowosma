@@ -17,6 +17,9 @@ public class CareersPublicController {
     @GetMapping("/{key}") public Map<String, Object> jobs(@PathVariable String key) { return careers.publicJobs(key); }
     @PostMapping("/{key}/jobs/{jobId}/apply") public ResponseEntity<Map<String, Object>> apply(@PathVariable String key, @PathVariable String jobId, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(careers.publicApply(key, jobId, b)); }
 
+    @PostMapping(value = "/{key}/resume", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, Object>> resume(@PathVariable String key, @RequestPart("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException { return ResponseEntity.status(201).body(careers.publicResume(key, file.getOriginalFilename(), file.getBytes())); }
+
     @ExceptionHandler(HrException.class)
     public ResponseEntity<Map<String, Object>> handle(HrException e) {
         Map<String, Object> body = new LinkedHashMap<>();

@@ -184,3 +184,6 @@ Auto-conversion is per published form and enabled only by a manager (audited). P
 
 ## 2026-12-30 TIM-010
 Old time entries without a person are an unassigned historical state: kept, uneditable, undeletable, excluded from person-based pay, billing, cost and utilization, and reported with their own totals. Mapping needs an evidence type and text, a reason, a workspace member, an open timesheet week and an uninvoiced entry; a preview changes nothing; a batch can be undone unless something was invoiced or locked since. Restricted access profiles stay out of invoices (KI-144 item 3) until decided.
+
+## 2026-12-31 REC-001
+One transactional acknowledgement per application, on by default, with a tracking reference and a privacy notice; no marketing assumed. Resumes are scanned, read locally for contact suggestions only, and applied only after an HR administrator checks them; no scoring or protected-trait data. Background checks are a record: approved provider, a second administrator approves spending, written consent first (90 days), result summary typed in, a different administrator reviews, and an unfinished or uncleared check blocks conversion to employee. No provider is called and nothing is bought.

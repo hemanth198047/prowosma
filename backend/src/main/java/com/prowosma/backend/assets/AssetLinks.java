@@ -254,7 +254,7 @@ public class AssetLinks {
         if (proceeds.signum() > 0 && proceedsAcc == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the account that receives sale proceeds first.");
         Date disposedOn = (Date) d.get("disposedAt");
         YearMonth disposalMonth = YearMonth.from((disposedOn == null ? LocalDate.now() : disposedOn.toInstant().atZone(java.time.ZoneId.of("UTC")).toLocalDate()));
-        if (disposalMonth.atEndOfMonth().isAfter(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Post the disposal after the month of disposal (" + disposalMonth + ") has ended, once that month's depreciation can be posted.");
+        if (!disposalMonth.atEndOfMonth().isBefore(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Post the disposal after the month of disposal (" + disposalMonth + ") has ended, once that month's depreciation can be posted.");
         BigDecimal costAmt = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP), accum = bd(d.get("openingAccumulated"));
         for (Document dep : store.list(c, "ast_depreciation", Criteria.where("assetId").is(id), null, 2000)) accum = accum.add(bd(dep.get("amount")));
         accum = accum.setScale(2, RoundingMode.HALF_UP);

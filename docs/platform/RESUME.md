@@ -533,3 +533,11 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,336 pass/0 fail; frontend 2,316 pass; vite build OK.
 - Outstanding: KI-144 (access gate vs restricted finance profiles needs a decision).
 - Immediate next: REC-001.
+
+## Checkpoint 2026-12-31 (REC-001)
+- Module: Recruitment. Last completed: REC-001 (PARTIALLY_IMPLEMENTED, rows closed 0). Next: PRF-010, then DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002, AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Files: backend hr/recruit/{RecResumes,RecChecks (new),RecCareers,RecruitController,CareersPublicController,HrRecruitment,RecApplication,RecCareerSite}, hr/app/HrIndexes, hr/payroll/HrCommission, assets/{AssetLinks,AssetService}; frontend api/recruiting.js, pages/hr/{HiringRecords (new),CareersPage,CareersAndCosts,RecruitingView}; tests RecHiringApiTest, HiringRecords.test.jsx.
+- Database: new collections rec_resumes (TTL on unclaimed), rec_emails, rec_checks, rec_check_consents, rec_check_providers, rec_audit; application trackingRef; career site acknowledge/privacyNotice.
+- Tests: backend 2,346 (2 date-edge failures fixed and re-run); frontend 2,319 pass; vite build OK.
+- Outstanding: KI-145.
+- Immediate next: PRF-010.

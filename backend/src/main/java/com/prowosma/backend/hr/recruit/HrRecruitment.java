@@ -38,7 +38,8 @@ public class HrRecruitment {
     private RecCareers careers;
     @org.springframework.beans.factory.annotation.Autowired(required = false) void setCareers(RecCareers c) { this.careers = c; }
 
-    public HrRecruitment(MongoTemplate mongo, HrService hr) { this.mongo = mongo; this.hr = hr; }
+    private final RecChecks checks;
+    public HrRecruitment(MongoTemplate mongo, HrService hr, RecChecks checks) { this.mongo = mongo; this.hr = hr; this.checks = checks; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
     private static String str(Object v) { return v == null ? "" : String.valueOf(v).trim(); }
@@ -389,6 +390,8 @@ public class HrRecruitment {
      */
     public Map<String, Object> convertToEmployee(HrContext.Ctx c, String offerId, Map<String, Object> b) {
         c.requireAdmin();
+        RecOffer pending = mongo.findOne(Query.query(org(c.org()).and("_id").is(offerId)), RecOffer.class);
+        if (pending != null) checks.requireClearedToHire(c.org(), pending.getApplicationId());     // a background check that was asked for must be finished and cleared
         RecOffer o = step(c, offerId, "ACCEPTED", "CONVERTED", new Update());
         try {
             RecApplication a = mongo.findOne(Query.query(org(c.org()).and("_id").is(o.getApplicationId())), RecApplication.class);

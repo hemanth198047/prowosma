@@ -14,6 +14,8 @@ public class RecApplication {
     /** APPLIED, SCREEN, INTERVIEW, OFFER, HIRED, REJECTED or WITHDRAWN. */
     private String stage = "APPLIED";
     private String decisionReason;
+    /** Shown to the applicant in the acknowledgement so they can quote it. */
+    private String trackingRef;
     private java.util.List<Move> history = new java.util.ArrayList<>();
     private java.time.Instant createdAt;
     private java.time.Instant hiredAt;

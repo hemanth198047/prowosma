@@ -21,16 +21,17 @@ import java.util.regex.Pattern;
 /**
  * The public careers page (open jobs, and a form to apply) and the money spent on hiring.
  * The page is off until an administrator turns it on; its private key is the only way to reach it. A person applying becomes a candidate with source DIRECT
- * and an application at stage APPLIED; nobody is screened, ranked or rejected by this code. No resume file is stored or parsed. Nothing is e-mailed to the applicant.
+ * and an application at stage APPLIED; nobody is screened, ranked or rejected by this code. An applicant may attach a resume (scanned, then only read for suggestions HR must verify) and gets one acknowledgement e-mail with a reference.
  */
 @Service
 public class RecCareers {
     static final Set<String> COST_CATEGORIES = Set.of("ADVERTISING", "AGENCY", "REFERRAL", "TOOLS", "TRAVEL", "OTHER");
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    static final String DEFAULT_NOTICE = "We keep the details you send only to consider your application and to contact you about it. We do not use them for marketing, and we do not share them outside the hiring team and the providers who help us hire.";
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final MongoTemplate mongo;
-    public RecCareers(MongoTemplate mongo) { this.mongo = mongo; }
+    private final MongoTemplate mongo; private final RecResumes resumes; private final org.springframework.beans.factory.ObjectProvider<com.prowosma.backend.service.EmailService> mail;
+    public RecCareers(MongoTemplate mongo, RecResumes resumes, org.springframework.beans.factory.ObjectProvider<com.prowosma.backend.service.EmailService> mail) { this.mongo = mongo; this.resumes = resumes; this.mail = mail; }
 
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
     private static String str(Object v) { return v == null ? "" : String.valueOf(v).trim(); }
@@ -53,6 +54,8 @@ public class RecCareers {
         if (b.get("enabled") instanceof Boolean on) { s.setEnabled(on); if (on && s.getKey() == null) s.setKey(newKey()); }
         if (Boolean.TRUE.equals(b.get("rotateKey"))) s.setKey(newKey());       // the old link stops working at once
         if (b.containsKey("companyName")) { String v = str(b.get("companyName")); if (v.length() > 120) throw HrException.invalid("INVALID_NAME", "Use at most 120 characters."); s.setCompanyName(v.isEmpty() ? null : v); }
+        if (b.get("acknowledge") instanceof Boolean ack) s.setAcknowledge(ack);
+        if (b.containsKey("privacyNotice")) { String v = str(b.get("privacyNotice")); if (v.length() > 2000) throw HrException.invalid("INVALID_NOTICE", "Use at most 2,000 characters."); s.setPrivacyNotice(v.isEmpty() ? null : v); }
         if (b.containsKey("intro")) { String v = str(b.get("intro")); if (v.length() > 2000) throw HrException.invalid("INVALID_INTRO", "Use at most 2,000 characters."); s.setIntro(v.isEmpty() ? null : v); }
         s.setUpdatedAt(Instant.now());
         mongo.save(s);
@@ -63,6 +66,7 @@ public class RecCareers {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("enabled", s != null && s.isEnabled()); m.put("key", s == null ? null : s.getKey());
         m.put("companyName", s == null ? null : s.getCompanyName()); m.put("intro", s == null ? null : s.getIntro());
+        m.put("acknowledge", s == null || s.isAcknowledge()); m.put("privacyNotice", s == null ? null : s.getPrivacyNotice());
         return m;
     }
 
@@ -84,7 +88,7 @@ public class RecCareers {
             jobs.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("companyName", s.getCompanyName()); out.put("intro", s.getIntro()); out.put("jobs", jobs);
+        out.put("companyName", s.getCompanyName()); out.put("intro", s.getIntro()); out.put("privacyNotice", s.getPrivacyNotice() == null ? DEFAULT_NOTICE : s.getPrivacyNotice()); out.put("jobs", jobs);
         return out;
     }
 
@@ -108,8 +112,60 @@ public class RecCareers {
         }
         RecApplication a = new RecApplication();
         a.setId(s.getId() + ":" + k.getId() + ":" + jobId); a.setOrganizationId(s.getId()); a.setCandidateId(k.getId()); a.setJobId(jobId); a.setCreatedAt(Instant.now());
+        a.setTrackingRef(trackingRef());
         try { mongo.insert(a); } catch (DuplicateKeyException d) { throw HrException.conflict("ALREADY_APPLIED", "You have already applied for this job."); }
-        return Map.of("received", true);
+        String resumeId = str(b.get("resumeId"));
+        if (!resumeId.isEmpty()) { try { resumes.claim(s.getId(), resumeId, k.getId()); } catch (HrException e) { /* the application stands; the applicant is told the file didn't attach */ return Map.of("received", true, "reference", a.getTrackingRef(), "resumeAttached", false); } }
+        acknowledge(s, k, a, jobId);
+        return Map.of("received", true, "reference", a.getTrackingRef(), "resumeAttached", !resumeId.isEmpty());
+    }
+
+    private static String trackingRef() {
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; StringBuilder sb = new StringBuilder("APP-");
+        for (int i = 0; i < 8; i++) sb.append(alphabet.charAt(RANDOM.nextInt(alphabet.length())));
+        return sb.toString();
+    }
+
+    /** The public resume upload: a file goes in quarantine until applied with; one that is never used goes after a day. */
+    public Map<String, Object> publicResume(String key, String filename, byte[] data) {
+        RecCareerSite s = open(key);
+        if (mongo.count(Query.query(org(s.getId()).and("candidateId").is(null).and("createdAt").gte(java.util.Date.from(Instant.now().minus(Duration.ofHours(1))))), org.bson.Document.class, RecResumes.COLL) >= 100)
+            throw HrException.conflict("BUSY", "We're receiving a lot of uploads right now. Please try again later.");
+        Map<String, Object> r = resumes.accept(s.getId(), null, "applicant", filename, data);
+        return Map.of("resumeId", r.get("resumeId"), "name", r.get("name"));
+    }
+
+    /**
+     * One transactional acknowledgement per application: the reference, the job, what we do with their details, and nothing promotional. Never more than 3 a day to one address.
+     * It is recorded as SENT, FAILED or SKIPPED in rec_emails and never blocks or undoes the application.
+     */
+    private void acknowledge(RecCareerSite s, RecCandidate k, RecApplication a, String jobId) {
+        String status, note = null;
+        try {
+            com.prowosma.backend.service.EmailService mailer = mail.getIfAvailable();
+            if (!s.isAcknowledge()) { status = "SKIPPED"; note = "Acknowledgements are off."; }
+            else if (mailer == null) { status = "SKIPPED"; note = "No e-mail service."; }
+            else if (mongo.count(Query.query(org(s.getId()).and("to").is(k.getEmail()).and("status").is("SENT").and("at").gte(java.util.Date.from(Instant.now().minus(Duration.ofDays(1))))), org.bson.Document.class, "rec_emails") >= 3) { status = "SKIPPED"; note = "Daily limit for this address."; }
+            else {
+                RecJob j = mongo.findOne(Query.query(org(s.getId()).and("_id").is(jobId)), RecJob.class);
+                String company = s.getCompanyName() == null ? "our team" : s.getCompanyName(), notice = s.getPrivacyNotice() == null ? DEFAULT_NOTICE : s.getPrivacyNotice();
+                String html = "<p>Hello " + esc(k.getFirstName()) + ",</p><p>Thank you for applying for <strong>" + esc(j == null ? "the role" : j.getTitle()) + "</strong> at " + esc(company) + ". We have received your application.</p>"
+                        + "<p>Your reference is <strong>" + a.getTrackingRef() + "</strong>. Please quote it if you contact us.</p><p>" + esc(notice) + "</p>"
+                        + "<p>This is a single confirmation of your application. You will not receive marketing from us because of it.</p>";
+                status = mailer.sendHtmlEmailForWorkspace(s.getId(), k.getEmail(), k.getFirstName(), "We received your application (" + a.getTrackingRef() + ")", html) ? "SENT" : "FAILED";
+            }
+        } catch (RuntimeException e) { status = "FAILED"; note = "The e-mail service raised an error."; }
+        mongo.insert(new org.bson.Document("_id", a.getId()).append("organizationId", s.getId()).append("applicationId", a.getId()).append("to", k.getEmail()).append("kind", "APPLICATION_ACKNOWLEDGEMENT").append("status", status).append("note", note).append("at", new java.util.Date()), "rec_emails");
+    }
+
+    private static String esc(String v) { return org.springframework.web.util.HtmlUtils.htmlEscape(v == null ? "" : v); }
+
+    public List<Map<String, Object>> acknowledgements(HrContext.Ctx c) {
+        c.requireAdmin(); List<Map<String, Object>> out = new ArrayList<>();
+        for (org.bson.Document d : mongo.find(Query.query(org(c.org())).with(Sort.by(Sort.Direction.DESC, "at")).limit(200), org.bson.Document.class, "rec_emails")) {
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("applicationId", d.getString("applicationId")); m.put("to", d.getString("to")); m.put("status", d.getString("status")); m.put("note", d.getString("note")); m.put("at", String.valueOf(d.get("at"))); out.add(m);
+        }
+        return out;
     }
 
     // ── cost of hiring ────────────────────────────────────────────────────
