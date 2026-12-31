@@ -331,3 +331,6 @@ Full backend suite: 2,429 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSF
 
 ## 2026-12-31 FLW-010 (in-memory Mongo and jsdom only; no real scheduler, socket, browser, MongoDB, load or security run)
 Full backend suite: 2,439 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files; 2,384 passed, 1 failed (CrmTools.test.jsx "Duplicates", a timing failure under full-suite load, unrelated to flows); that file passed 26/26 on 3 separate re-runs, so it is a flaky test, not fixed. `vite build` OK. New/extended: FlowAutoApiTest (7), FlowRealApiTest (3, through the real inventory, procurement and accounting endpoints), FlowLinksApiTest (13), FlowsCommandApiTest (6), Workflows.test.jsx (6).
+
+## 2026-12-31 PERF-010 (in-memory Mongo only; no real MongoDB, Redis, second instance, collector, load or security run)
+Full backend suite: 2,444 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). New: JobLockApiTest (4), AttendanceReportFiltersTest streamed export (1). Frontend untouched in this batch, so its suite was not re-run (last full run: 2,384 pass, 1 flaky unrelated CrmTools test, see FLW-010 entry).

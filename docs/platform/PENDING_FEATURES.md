@@ -103,3 +103,5 @@ See the chat reply of 2026-12-30 for the feature-by-feature wording; the invento
 | LCD-010 | Low-code | partial | Built 2026-12-31 (KI-152): layout designer, cross-object reads and totals, typed results, preview. Not built: richer layout, real-browser test. |
 
 | FLW-010 | Workflows | partial | Built 2026-12-31 (KI-153): many steps proven from real records, 10-minute catch-up. Not built: true event triggers, proofs for resignation, department objective, OCR, policy check, demand, material planning, finished goods, delivery, meeting recording/transcript/decisions/follow-ups, profitability, inventory accounting; no real scheduler test. |
+
+| PERF-010 | Performance | partial | Built 2026-12-31 (KI-154): streaming attendance export, job lock across instances, database timing and slow log. Not built: cache, index review, partitioning, any capacity figure; nothing run on real MongoDB/Redis/collector. |

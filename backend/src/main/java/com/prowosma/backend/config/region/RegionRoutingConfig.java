@@ -68,8 +68,10 @@ public class RegionRoutingConfig {
     }
 
     @Bean
-    public MongoClient mongoClient() {
-        return MongoClients.create(homeMongoUri);
+    public MongoClient mongoClient(org.springframework.beans.factory.ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
+                                   @Value("${app.perf.slow-mongo-ms:500}") long slowMs) {
+        return MongoClients.create(MongoClientSettings.builder().applyConnectionString(new ConnectionString(homeMongoUri))
+                .addCommandListener(new com.prowosma.backend.config.MongoTimingListener(meters::getIfAvailable, slowMs)).build());
     }
 
     /**

@@ -615,3 +615,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Outstanding: KI-153. Invoice hotfix to main still NOT approved.
 - Decision: first FLW-010 commit was reviewed, defects fixed before this checkpoint.
 - Immediate next: PERF-010.
+
+## Checkpoint 2026-12-31 (PERF-010)
+- Phase/module: Performance, platform and AI; PERF-010 (stays PARTIALLY_IMPLEMENTED, rows closed: 0).
+- Completed: streaming attendance export (7-day windows, CSV and bounded-memory xlsx); Mongo job lock (`job_locks`) for all @Scheduled jobs via LockingScheduler; database command timer and slow log.
+- Files: attendance AttendanceExport/AttendanceReports/AttendanceController; config JobLock, SchedulerConfig, MongoTimingListener, region/RegionRoutingConfig; tests JobLockApiTest, AttendanceReportFiltersTest; docs.
+- Database: new collection job_locks.
+- Tests: backend 2,444/0 fail/2 skipped. Frontend not changed or re-run.
+- Outstanding: KI-154 (no cache, index review, partitioning, capacity figure; nothing on real infrastructure). Invoice hotfix to main still NOT approved.
+- Immediate next: PAY-002 (testing only), then AST-010.

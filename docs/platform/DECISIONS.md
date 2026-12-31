@@ -214,3 +214,6 @@ Owner decisions are in USER_DECISIONS_2026-12-30.md. Built phase 1 of both. Boar
 
 ## 2026-12-31 FLW-010
 Owner decision: proceed incrementally, event-driven where capabilities exist, dependent steps stay manual. Built a 10-minute background catch-up (not true events) that ticks steps proven by other modules, using the process owner's access, marked automatic, failing closed; more proofs for HR, procurement, order-to-delivery and lead-to-cash. Steps without a real record stay manual (KI-153). Row stays PARTIALLY_IMPLEMENTED.
+
+## 2026-12-31 PERF-010
+Owner decision: streaming exports, query/index review, measured profiling first; self-hosted Redis-compatible cache; OpenTelemetry with local collector; real MongoDB staging. Built the streaming attendance export, a Mongo job lock for all scheduled jobs, and database command timing with slow log. Cache deliberately not built until timing shows what to cache. Row stays PARTIALLY_IMPLEMENTED.

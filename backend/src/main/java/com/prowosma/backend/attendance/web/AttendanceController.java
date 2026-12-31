@@ -166,24 +166,30 @@ public class AttendanceController {
     }
 
     @GetMapping("/report/export")
-    public ResponseEntity<byte[]> export(Authentication auth, @RequestParam MultiValueMap<String, String> q) {
+    public void export(Authentication auth, @RequestParam MultiValueMap<String, String> q, jakarta.servlet.http.HttpServletResponse res) throws java.io.IOException {
         Caller c = who(auth);
         AttendanceReports.ReportFilter f = filter(q);
         for (Caller in : reports.callers(c, f.workspaces()))
             if (!in.admin()) throw AttendanceException.forbidden("Only workspace admins and HR can export attendance for payroll"
                     + (in == c ? "." : " (you aren't one in every chosen workspace)."));
-        List<Map<String, Object>> rows = reports.report(c, f);
+        AttendanceReports.ReportFilter rf = reports.resolved(c, f);
+        java.util.Iterator<List<Map<String, Object>>> windows = reports.windows(c, rf, AttendanceReports.EXPORT_WINDOW_DAYS);
+        List<Map<String, Object>> firstWindow = windows.next();   // built now, so a refusal is an ordinary error and not a half-written file
         String format = first(q, "format");
         String from = first(q, "from"), to = first(q, "to");
         boolean excel = "xlsx".equalsIgnoreCase(format);
-        byte[] body = excel ? AttendanceExport.xlsx(rows, service.zone(c.org())) : AttendanceExport.csv(rows, service.zone(c.org()));
         String name = "attendance" + (from == null ? "" : "-" + from.replaceAll("[^0-9-]", "")) + (to == null ? "" : "-to-" + to.replaceAll("[^0-9-]", ""))
                 + (excel ? ".xlsx" : ".csv");
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
-                .contentType(excel ? MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                        : MediaType.parseMediaType("text/csv; charset=utf-8"))
-                .body(body);
+        res.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"");
+        res.setContentType(excel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8");
+        // written straight to the response one window at a time, in this request's own thread (so access checks and tenant context still apply)
+        java.util.Iterator<List<Map<String, Object>>> all = new java.util.Iterator<>() {
+            boolean first = true;
+            public boolean hasNext() { return first || windows.hasNext(); }
+            public List<Map<String, Object>> next() { if (first) { first = false; return firstWindow; } return windows.next(); }
+        };
+        if (excel) AttendanceExport.xlsx(res.getOutputStream(), all, service.zone(c.org()));
+        else AttendanceExport.csv(res.getOutputStream(), all, service.zone(c.org()));
     }
 
     static AttendanceReports.ReportFilter filter(MultiValueMap<String, String> q) {

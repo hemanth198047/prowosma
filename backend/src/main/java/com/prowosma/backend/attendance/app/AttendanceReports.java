@@ -78,6 +78,41 @@ public class AttendanceReports {
         return rows;
     }
 
+    /** Window length used to stream an export: each window is built, written and dropped before the next. */
+    public static final int EXPORT_WINDOW_DAYS = 7;
+
+    /** Fills in the default dates and checks the range once, so a streamed export fails before it starts. */
+    public ReportFilter resolved(Caller c, ReportFilter f) {
+        java.time.LocalDate today = service.today(c.org());
+        java.time.LocalDate from = f.from() == null || f.from().isBlank() ? today.withDayOfMonth(1) : parse(f.from());
+        java.time.LocalDate to = f.to() == null || f.to().isBlank() ? today : parse(f.to());
+        if (to.isBefore(from)) throw AttendanceException.bad("BAD_RANGE", "The end date is before the start date.");
+        if (from.plusDays(92).isBefore(to)) throw AttendanceException.bad("BAD_RANGE", "Choose a range of three months or less.");
+        return new ReportFilter(from.toString(), to.toString(), f.workspaces(), f.people(), f.departments(), f.managers(), f.statuses(), f.workModes(),
+                f.projects(), f.lateOnly(), f.overtimeOnly(), f.missedClockOutOnly(), f.search());
+    }
+
+    private static java.time.LocalDate parse(String d) {
+        try { return java.time.LocalDate.parse(d.trim()); } catch (RuntimeException e) { throw AttendanceException.bad("BAD_DATE", "Dates look like 2026-03-31."); }
+    }
+
+    /** The report in newest-first windows. Same rows and same order as {@link #report}, but only one window is in memory at a time. */
+    public java.util.Iterator<List<Map<String, Object>>> windows(Caller c, ReportFilter resolved, int days) {
+        java.time.LocalDate from = java.time.LocalDate.parse(resolved.from());
+        java.util.concurrent.atomic.AtomicReference<java.time.LocalDate> end = new java.util.concurrent.atomic.AtomicReference<>(java.time.LocalDate.parse(resolved.to()));
+        return new java.util.Iterator<>() {
+            public boolean hasNext() { return !end.get().isBefore(from); }
+            public List<Map<String, Object>> next() {
+                java.time.LocalDate e = end.get();
+                java.time.LocalDate s = e.minusDays(days - 1L).isBefore(from) ? from : e.minusDays(days - 1L);
+                end.set(s.minusDays(1));
+                return report(c, new ReportFilter(s.toString(), e.toString(), resolved.workspaces(), resolved.people(), resolved.departments(),
+                        resolved.managers(), resolved.statuses(), resolved.workModes(), resolved.projects(), resolved.lateOnly(),
+                        resolved.overtimeOnly(), resolved.missedClockOutOnly(), resolved.search()));
+            }
+        };
+    }
+
     static boolean matches(Map<String, Object> r, ReportFilter f) {
         if (!in(f.people(), lower((String) r.get("email")))) return false;
         if (!in(f.statuses(), (String) r.get("status"))) return false;

@@ -1,6 +1,7 @@
 package com.prowosma.backend.attendance.app;
 
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.ByteArrayOutputStream;
@@ -10,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.io.OutputStream;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -49,6 +52,52 @@ public final class AttendanceExport {
             sb.append("\r\n");
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Writes the CSV one window of rows at a time, so the whole report is never held in memory. */
+    public static void csv(OutputStream out, Iterator<List<Map<String, Object>>> windows, ZoneId zone) throws IOException {
+        out.write("\uFEFF".getBytes(StandardCharsets.UTF_8));
+        out.write((String.join(",", HEADERS) + "\r\n").getBytes(StandardCharsets.UTF_8));
+        while (windows.hasNext()) {
+            StringBuilder sb = new StringBuilder();
+            for (Map<String, Object> r : windows.next()) {
+                Object[] v = values(r, zone);
+                for (int i = 0; i < v.length; i++) { if (i > 0) sb.append(','); sb.append(cell(v[i])); }
+                sb.append("\r\n");
+            }
+            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        out.flush();
+    }
+
+    /** Excel written with a bounded in-memory window (older rows go to a temporary file and are removed afterwards). */
+    public static void xlsx(OutputStream out, Iterator<List<Map<String, Object>>> windows, ZoneId zone) throws IOException {
+        SXSSFWorkbook wb = new SXSSFWorkbook(100);
+        try {
+            Sheet sheet = wb.createSheet("Attendance");
+            CellStyle bold = wb.createCellStyle();
+            Font f = wb.createFont();
+            f.setBold(true);
+            bold.setFont(f);
+            Row head = sheet.createRow(0);
+            for (int i = 0; i < HEADERS.length; i++) { Cell c = head.createCell(i); c.setCellValue(HEADERS[i]); c.setCellStyle(bold); }
+            int n = 1;
+            while (windows.hasNext()) {
+                for (Map<String, Object> r : windows.next()) {
+                    Row row = sheet.createRow(n++);
+                    Object[] v = values(r, zone);
+                    for (int i = 0; i < v.length; i++) {
+                        Cell c = row.createCell(i);
+                        if (v[i] instanceof Number num) c.setCellValue(num.doubleValue());
+                        else c.setCellValue(v[i] == null ? "" : String.valueOf(v[i]));
+                    }
+                }
+            }
+            sheet.createFreezePane(0, 1);
+            for (int i = 0; i < HEADERS.length; i++) sheet.setColumnWidth(i, Math.min(40, Math.max(10, HEADERS[i].length() + 4)) * 256);
+            wb.write(out);
+            out.flush();
+        } finally { wb.dispose(); wb.close(); }
     }
 
     /** Quoted, and a leading = + - @ is neutralised so a name can't run as a spreadsheet formula. */

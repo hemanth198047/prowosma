@@ -186,4 +186,27 @@ class AttendanceReportFiltersTest extends TwoWorkspaceTestBase {
         assertThat(m.get("departments").toString()).doesNotContain("Editing");
         assertThat(m.get("workspaces").get(0).get("seesEveryone").asBoolean()).isFalse();
     }
+
+    @Test
+    void streamedExportIsTheSameReportInTheSameOrder_inWindows() throws Exception {
+        String to = LocalDate.now(ZoneOffset.UTC).toString(), from = LocalDate.now(ZoneOffset.UTC).minusDays(30).toString();   // five 7-day windows
+        String q = "?from=" + from + "&to=" + to + "&workspace=" + workspaceId + "&workspace=" + otherWorkspaceId;
+        JsonNode rows = om.readTree(call(get(BASE + "/report" + q), ownerToken(), workspaceId, null, 200).getResponse().getContentAsString());
+        assertThat(rows.size()).isGreaterThan(40);
+        String csv = call(get(BASE + "/report/export" + q), ownerToken(), workspaceId, null, 200).getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String[] lines = csv.split("\r\n");
+        assertThat(lines).hasSize(rows.size() + 1);
+        for (int i = 0; i < rows.size(); i++) {
+            assertThat(lines[i + 1]).as("row " + i).startsWith(rows.get(i).get("date").asText() + ",");
+            assertThat(lines[i + 1]).contains(rows.get(i).get("email").asText());
+        }
+        // Excel written in a bounded window has the same rows
+        byte[] xlsx = call(get(BASE + "/report/export" + q + "&format=xlsx"), ownerToken(), workspaceId, null, 200).getResponse().getContentAsByteArray();
+        try (org.apache.poi.ss.usermodel.Workbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            assertThat(wb.getSheetAt(0).getLastRowNum()).isEqualTo(rows.size());
+        }
+        // a refusal still comes before any file is started
+        call(get(BASE + "/report/export?from=2020-01-01&to=" + to), ownerToken(), workspaceId, null, 400);
+        call(get(BASE + "/report/export?from=nope&to=" + to), ownerToken(), workspaceId, null, 400);
+    }
 }
