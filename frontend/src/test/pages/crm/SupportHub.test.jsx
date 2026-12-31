@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   listRecords: vi.fn(),
 }));
 vi.mock("../../../api/crm", () => api);
+vi.mock("../../../api/crmMailbox", () => ({ getMailbox: vi.fn().mockResolvedValue({ provider: "NONE" }), saveMailbox: vi.fn(), testMailbox: vi.fn(), pollMailbox: vi.fn() }));
 const axiosMock = vi.hoisted(() => vi.fn());
 vi.mock("axios", () => ({ default: axiosMock }));
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));

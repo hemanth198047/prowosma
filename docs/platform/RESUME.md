@@ -652,3 +652,8 @@ Database changes: new collections dq_ci_links, px_i18n_items, px_i18n_reviewers,
 Tests: backend full 2,471 pass/0 fail/2 skipped; frontend 240 files, 2,408 tests pass; vite build OK (in-memory/jsdom only).
 Outstanding defects: KI-157, KI-158, KI-159 (and earlier open items). Invoice workspace-check hotfix to main still NOT approved or pushed.
 Immediate next task: none until the owner supplies inputs (GitHub destination and token, accountant confirmation, native reviewers, official statutory documents, staging services).
+
+## Checkpoint 2026-12-31 (Batch 1 of nine-row request: mailbox connector)
+Phase: owner asked for CRM-009, CRM-011, CRM-013, CRM-026, SUP-010, MKT-010, CTR-010, SUB-010, COM-010 (shop) in batches, with a configurable free mailbox. Module: CRM support. Completed: configurable mailbox connector (SupportMailbox, MailboxProvider, ImapMailboxProvider, settings panel). Pending: Batch 2 portal/chat/ITSM gaps; Batch 3 CRM-011/MKT-010; Batch 4 CRM-009/CTR-010/CRM-026; Batch 5 SUB-010/COM-010. Last completed: KI-160. Next: Batch 2.
+Files: crm/support/SupportMailbox, MailboxProvider, ImapMailboxProvider (new), SupportInbound (intake split out), SupportAdmin (status), crm/web/CrmSupportHubController; frontend api/crmMailbox.js, pages/crm/MailboxPanel.jsx, SupportHubView.jsx. DB: new collection crm_mailbox_conn.
+Tests: backend 2,478 tests, 0 failures, 0 errors, 2 skipped; frontend 241 files / 2,412 tests passed; vite build OK (in-memory/jsdom only). Defects: KI-160 open. Invoice workspace-check hotfix to main still NOT approved or pushed.

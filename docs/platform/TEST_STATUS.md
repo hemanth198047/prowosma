@@ -343,3 +343,6 @@ Full backend suite: 2,458 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSF
 
 ## 2026-12-31 DEV-010, KI-116/117, I18N-010 (in-memory Mongo and jsdom only; no real GitHub call, MongoDB, browser, load or security run)
 Full backend suite: 2,471 tests, 0 failures, 0 errors, 2 skipped. Full frontend suite: 240 files, 2,408 tests passed; `vite build` OK. New: DevQaIntegrationsApiTest (6), SocketTransportParseTest (2), PrefsReviewApiTest (5), HrPayrollPostingApiTest correction test extended (sign-off gate, date, entry link), DevQaIntegrations.test.jsx (3), TranslationReview.test.jsx (5), PayrollCompliance.test.jsx +1.
+
+## 2026-12-31 Batch 1 mailbox connector (in-memory Mongo, fake IMAP provider and jsdom only; no real mailbox, network, browser, load or security run)
+Full backend suite: 2,478 tests, 0 failures, 0 errors, 2 skipped. Full frontend suite: 241 files / 2,412 tests passed; `vite build` OK. New: SupportMailboxApiTest (7), MailboxPanel.test.jsx (4).

@@ -15,12 +15,17 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/crm/support")
 public class CrmSupportHubController {
-    private final CrmContext context; private final SupportAdmin admin; private final SupportItsm itsm; private final SupportChat chat; private final SupportInbound inbound;
-    public CrmSupportHubController(CrmContext context, SupportAdmin admin, SupportItsm itsm, SupportChat chat, SupportInbound inbound) { this.context = context; this.admin = admin; this.itsm = itsm; this.chat = chat; this.inbound = inbound; }
+    private final CrmContext context; private final SupportAdmin admin; private final SupportItsm itsm; private final SupportChat chat; private final SupportInbound inbound; private final SupportMailbox mailbox;
+    public CrmSupportHubController(CrmContext context, SupportAdmin admin, SupportItsm itsm, SupportChat chat, SupportInbound inbound, SupportMailbox mailbox) { this.mailbox = mailbox; this.context = context; this.admin = admin; this.itsm = itsm; this.chat = chat; this.inbound = inbound; }
     private CrmContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
 
     @GetMapping("/config") public Map<String, Object> config(Authentication a) { return admin.view(admin.config(ctx(a).org())); }
     @PutMapping("/config") public Map<String, Object> saveConfig(Authentication a, @RequestBody Map<String, Object> b) { return admin.saveConfig(ctx(a), b); }
+    @GetMapping("/mailbox") public Map<String, Object> mailbox(Authentication a) { return mailbox.view(ctx(a).org()); }
+    @PutMapping("/mailbox") public Map<String, Object> saveMailbox(Authentication a, @RequestBody Map<String, Object> b) { return mailbox.save(ctx(a), b); }
+    @PostMapping("/mailbox/test") public Map<String, Object> testMailbox(Authentication a) { return mailbox.test(ctx(a)); }
+    @PostMapping("/mailbox/poll") public Map<String, Object> pollMailbox(Authentication a) { return mailbox.pollNow(ctx(a)); }
+
     @GetMapping("/portal/users") public List<Map<String, Object>> users(Authentication a) { return admin.portalUsers(ctx(a)); }
     @PostMapping("/portal/invite") public Map<String, Object> invite(Authentication a, @RequestBody Map<String, Object> b) { return admin.invite(ctx(a), String.valueOf(b.get("contactId")), b.get("email") == null ? null : String.valueOf(b.get("email"))); }
     @PostMapping("/portal/users/{id}/disable") public Map<String, Object> disable(Authentication a, @PathVariable String id) { return admin.disableUser(ctx(a), id, true); }

@@ -44,6 +44,12 @@ public class SupportInbound {
     public Map<String, Object> receive(String key, String secret, Map<String, Object> b) {
         Config c = key == null || key.length() < 16 ? null : store.mongo().findOne(Query.query(Criteria.where("inboundKey").is(key).and("inboundEnabled").is(true)), Config.class);
         if (c == null || c.getInboundSecretHash() == null || secret == null || !same(SignatureRules.sha256(secret), c.getInboundSecretHash())) throw CrmException.notFound("mail intake");
+        return intake(c, b);
+    }
+
+    /** The intake once the caller is known: the web hook checks its secret first; the built-in mailbox connector calls this for the workspace it polls. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> intake(Config c, Map<String, Object> b) {
         TenantGate.require(c.getId());
         String org = c.getId(), mailbox = s(c.getMailboxAddress()).toLowerCase(Locale.ROOT);
         String messageId = s(b.get("messageId")), from = s(b.get("from")).toLowerCase(Locale.ROOT);

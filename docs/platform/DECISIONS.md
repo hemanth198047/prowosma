@@ -226,3 +226,6 @@ Foreign-currency expense lines convert to the reporting currency with a dated, s
 
 ## 2026-12-31 DEV-010 / KI-116-117 / I18N-010
 DEV-010: GitHub is the first Git host and Actions the first CI adapter, read-only, through the existing approved-destination vault; Playwright results come in as an imported report (no runner in Prowosma); write/deploy access is separate and not built. KI-116/117: posted journals stay immutable; corrections are linked adjusting entries needing an accountant sign-off, a reason, a second administrator and an open period. I18N-010: a language is never marked certified without a listed native reviewer's recorded review of every string at its current wording; missing strings fall back to English.
+
+## 2026-12-31 Mailbox connector
+Provider choice is a workspace setting behind a MailboxProvider interface (IMAP now; web hook kept; Gmail API / Graph can be added as one class). The mailbox is created and authorised by the owner; the password is typed only on the settings screen and stored encrypted. Mail handled by the existing intake rules so every route behaves the same.

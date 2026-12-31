@@ -4,6 +4,7 @@ import { getSupportConfig, saveSupportConfig, supportPortalUsers, supportInvite,
   supportChatReply, supportChatEnd, supportChatTicket, listRecords } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
+import MailboxPanel from "./MailboxPanel";
 
 const NEXT = {
   INCIDENT: { NEW: ["INVESTIGATING", "MITIGATED", "RESOLVED"], INVESTIGATING: ["MITIGATED", "RESOLVED"], MITIGATED: ["INVESTIGATING", "RESOLVED"], RESOLVED: ["CLOSED", "INVESTIGATING"] },
@@ -67,6 +68,7 @@ export default function SupportHubView() {
       {cfg.inboundPath && <p>Intake address for the connector: <code>{cfg.inboundPath}</code> (send the secret in the X-Inbound-Secret header)</p>}
       {secret && <p role="status">Intake secret, shown only now: <code>{secret}</code></p>}
       {cfg.inboundEnabled && <button type="button" className="btn-secondary" onClick={() => save({ rotateInboundSecret: true }, "New secret made.")}>Make a new secret</button>}
+      <MailboxPanel />
       <h2>Change approvals</h2>
       <label>People who approve changes (comma separated)<input value={approvers} onChange={(e) => setApprovers(e.target.value)} /></label>
       <button type="button" className="btn-secondary" onClick={() => save({ changeApprovers: approvers.split(",").map((x) => x.trim()).filter(Boolean) }, "Approvers saved.")}>Save approvers</button>

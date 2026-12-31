@@ -54,8 +54,11 @@ public class SupportAdmin {
         m.put("mailboxAddress", c.getMailboxAddress()); m.put("mailboxProvider", c.getMailboxProvider());
         m.put("inboundEnabled", c.isInboundEnabled()); m.put("inboundPath", c.getInboundKey() == null ? null : "/api/public/crm/inbound/" + c.getInboundKey() + "/messages");
         m.put("allowedSendAs", c.getAllowedSendAs()); m.put("changeApprovers", c.getChangeApprovers()); m.put("highRiskApprovalsRequired", c.getHighRiskApprovalsRequired());
-        m.put("connectorStatus", "NOT_CONNECTED");
-        m.put("connectorNote", "No mailbox is connected. Create or authorise the support mailbox separately, then a connector (or any approved mail relay) can post messages to the intake address.");
+        SupportMailbox.Conn mc = c.getId() == null ? null : store.mongo().findById(c.getId(), SupportMailbox.Conn.class);
+        boolean imapOn = mc != null && mc.isEnabled() && "IMAP".equals(mc.getProvider());
+        m.put("connectorStatus", imapOn ? (mc.getLastSuccessAt() != null && mc.getLastError() == null ? "CONNECTED" : "CONFIGURED") : "NOT_CONNECTED");
+        m.put("connectorNote", imapOn ? "The mailbox is read directly (IMAP). Details are in the mailbox connection below."
+            : "No mailbox is connected. Set up the mailbox connection below (any IMAP mailbox works), or let an approved mail relay post messages to the intake address. Create or authorise the mailbox yourself; nothing is created for you.");
         return m;
     }
 
