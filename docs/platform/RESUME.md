@@ -482,7 +482,7 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Commits (local branch setup/project-memory): 03ad7f77, 67b8b581, 5a96f701 (PAY-009); eb58c518, ce8cff6d (PAY-010); 7dba11d7, 4cd9b57c (PAY-012); plus a PAY-010 test commit and this docs commit.
 - Files: backend hr/payroll (HrCommission, HrPayroll, PayStatutory, Payslip, PayBenefitChange, PayBenefitTaxRule, PayOvertimeRule/Request, PayCommission*), hr/app (HrOvertimeRequests, HrBenefitChanges, HrBenefits, HrIndexes), hr/web controllers; frontend CommissionSection, OvertimeRequestsSection, BenefitChangesSection, BenefitsView, PayrollView, AttendanceView, api/hr.js.
 - DB changes: new collections pay_commission_plans, pay_sales_credits, pay_commission_statements, pay_overtime_rules, pay_overtime_requests, hr_overtime_profiles, hr_overtime_comp_bank, pay_benefit_changes, pay_benefit_tax_rules; new fields on hr_benefit_plans (prorationMode, prorationReason) and payslips (taxableBenefit, taxableBenefitRecurring); unique sparse index on pay_overtime_requests.slotKey and pay_benefit_changes.slotKey (created at startup by HrIndexes). No migration: plans without a mode are charged by days, which changes what existing benefit plans charge for a part month.
-- Tests: see TEST_STATUS (backend 605, frontend see TEST_STATUS, 0 failures; in-memory Mongo/jsdom only).
+- Tests: see TEST_STATUS (backend 605, frontend 232 files, 2,353 tests pass; vite build OK, 0 failures; in-memory Mongo/jsdom only).
 - Outstanding defects: KI-133, KI-134, KI-135 (listed there); none of the three has had official tax or overtime rules, payroll or accountant sign-off, or a real MongoDB run.
 - Decisions: see DECISIONS "PAY-009 / PAY-010 / PAY-012".
 - Immediate next task: INV-001, then PRC-001, MFG-010, PLN-010/ACC-012, FRM-010, TIM-010, REC-001, PRF-010, DOC-010, SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010. Statutory rows stay BLOCKED.
@@ -586,3 +586,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,400 pass/0 fail; frontend 231 files, 2,349 tests pass; vite build OK.
 - Outstanding: KI-150 (permission-aware masking not built; nothing tried with a real model); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
 - Immediate next: CMD-010.
+
+## Checkpoint 2026-12-31 (CMD-010 and KI-144)
+- Module: Command centre. Last completed: CMD-010 (stays PARTIALLY_IMPLEMENTED, rows closed 0) and KI-144 (resolved: restricted profiles with VIEW_FINANCIALS reach invoices). Next: BRD-010/LCD-010, then FLW-010, PERF-010, PAY-002 (testing only), AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: attention feed extended (tasks, approvals, change requests, risks, invoices, support tickets, quotes); gated read-only natural-language questions with citations; weekly per-person follow-ups; diagnostics with written proposals (nothing applied); Ask, Follow-ups and Diagnostics tabs.
+- Files: backend command/{CommandService, CommandAssist, CommandController}, access/AccessGatePolicy; frontend api/ops.js, components/command/CommandAssistPanels.jsx, pages/CommandCenterPage.jsx; tests CommandAssistApiTest (6), CommandAssistPanels.test.jsx (4), TimeAttributionApiTest and AccessScopeTest updated.
+- Database: new collections cm_ask_settings, cm_ask_log, cm_followups, cm_remediations.
+- Tests: backend 2,406 pass/0 fail; frontend 232 files, 2,353 tests pass; vite build OK.
+- Outstanding: KI-151; invoice workspace-check hotfix to main still awaits go-ahead.
+- Immediate next: BRD-010/LCD-010.

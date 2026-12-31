@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import { Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import { AskPanel, FollowupsPanel, DiagnosticsPanel } from "../components/command/CommandAssistPanels";
 
 const YES = [["sellsProducts", "We sell physical products"], ["sellsOnline", "We sell online or at a counter"], ["buysFromSuppliers", "We buy from suppliers"], ["makesProducts", "We make products from parts"], ["sendsTechnicians", "We send people to customers' sites"], ["recurringBilling", "We bill customers on a schedule"], ["buildsSoftware", "We build software"], ["tracksAssets", "We own equipment to track"], ["staffExpenses", "Staff spend money for the business"], ["hasBoard", "We have a board or shareholders"], ["handlesPersonalData", "We handle personal data"], ["needsCustomTools", "We need small custom tools"], ["plansAhead", "We plan budgets or forecasts"], ["collectsForms", "We collect information with forms"]];
 
@@ -14,8 +15,11 @@ export default function CommandCenterPage() {
     <Gate state={state} name="Command centre" flag="command" onRetry={reload}>{(me) => (
       <div className="acc-page">
         <PageHeader title="Command centre" description="What needs you today, a guided setup that recommends modules from fixed rules, a record of decisions, and feedback. Explanations are fixed definitions. Nothing is emailed and nothing here changes your data." />
-        <Tabs tabs={[["today", "Today"], ...(me.manager ? [["setup", "Setup guide"], ["activity", "Activity"]] : []), ["decisions", "Decisions"], ["feedback", "Feedback"], ["explain", "Explain"], ["limits", "Not built"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["today", "Today"], ["ask", "Ask"], ["followups", "Follow-ups"], ...(me.manager ? [["setup", "Setup guide"], ["activity", "Activity"], ["fixes", "Diagnostics"]] : []), ["decisions", "Decisions"], ["feedback", "Feedback"], ["explain", "Explain"], ["limits", "Not built"]]} value={tab} onChange={setTab} />
         {tab === "today" && <Today manager={me.manager} />}
+        {tab === "ask" && <AskPanel manager={me.manager} />}
+        {tab === "followups" && <FollowupsPanel />}
+        {tab === "fixes" && <DiagnosticsPanel />}
         {tab === "setup" && <Setup />}
         {tab === "activity" && <Activity />}
         {tab === "decisions" && <Decisions />}

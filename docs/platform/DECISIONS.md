@@ -205,3 +205,6 @@ AI governance now has: an emergency kill switch (reason required, logged); a mon
 
 ## 2026-12-31 KI-144
 Decided by the owner: restricted access profiles that include VIEW_FINANCIALS reach /api/time/invoices (reads and writes); the controller's own money check still applies on every call. Profiles without the capability stay refused. Tested in TimeAttributionApiTest and AccessScopeTest (in-memory only; the rest of the backend suite is re-run with the CMD-010 batch).
+
+## 2026-12-31 CMD-010
+Natural-language questions are gated (off by default, manager switch, per-person and per-workspace daily limits) and read-only: the context is only what the asking person may already see (attention lines, a few example records each, active decisions), each item gets an id, the model is told to answer only from those and cite them, invented citations are removed, an answer with no valid citation is discarded, and when the AI is unavailable a plain list of the matching records is given. Questions go through the AI governance layer (kill switch, budgets, free-first routing, paid fallback only after approval). Follow-ups are deterministic, weekly, per person, and send nothing. The self-repair assistant is diagnostics plus proposals with steps, test and rollback; the product has no operation that applies a change.

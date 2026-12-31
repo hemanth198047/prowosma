@@ -96,8 +96,8 @@ public class CommandService {
     private static Set<String> concat(Set<String> a, Set<String> b) { Set<String> s = new LinkedHashSet<>(a); s.addAll(b); return s; }
 
     // ───────────── attention feed ─────────────
-    private record Rule(String module, String label, String coll, Criteria crit, String link, boolean managerOnly) {}
-    private List<Rule> rules() {
+    record Rule(String module, String label, String coll, Criteria crit, String link, boolean managerOnly) {}
+    List<Rule> rules() {
         String today = LocalDate.now().toString();
         return List.of(
                 new Rule("expense", "Expense claims waiting for a decision", "exp_claims", Criteria.where("status").is("SUBMITTED"), "/expenses", true),
@@ -113,6 +113,15 @@ public class CommandService {
                 new Rule("procurement", "Purchase orders waiting for approval", "prc_orders", Criteria.where("status").is("PENDING_APPROVAL"), "/procurement", true),
                 new Rule("hr", "Leave requests waiting for a decision", "hr_leave_requests", Criteria.where("status").is("PENDING"), "/hr", true),
                 new Rule("hr", "Employee detail changes waiting for review", "hr_change_requests", Criteria.where("status").is("PENDING"), "/hr", true),
+                // older modules (CMD-010): the same fixed, counted rules as above, read from each module's own records
+                new Rule("tasks", "Tasks past their due date and not finished", "tasks", Criteria.where("status").nin(com.prowosma.backend.model.Task.FINISHED_STATUSES).and("dueDate").lt(java.time.LocalDateTime.now()), "/tasks", true),
+                new Rule("approvals", "Approval requests waiting for a decision", "approval_requests", Criteria.where("status").is("PENDING"), "/approvals", true),
+                new Rule("changes", "Change requests submitted and waiting", "change_requests", Criteria.where("status").is("SUBMITTED"), "/changes", true),
+                new Rule("raid", "High-impact risks, issues or dependencies still open", "raid_entries", Criteria.where("impact").is("HIGH").and("status").in("OPEN", "IN_PROGRESS"), "/raid", true),
+                new Rule("invoicing", "Invoices marked overdue", "invoices", Criteria.where("status").is("OVERDUE"), "/invoices", true),
+                new Rule("crm", "Support tickets still open", "crm_tickets", Criteria.where("status").in("OPEN", "NEW"), "/crm/support", true),
+                new Rule("crm", "Support tickets past their resolution deadline", "crm_tickets", Criteria.where("status").nin("RESOLVED", "CLOSED").and("resolutionDueAt").lt(java.time.Instant.now()), "/crm/support", true),
+                new Rule("crm", "Quotes sent and past their valid-until date", "crm_quotes", Criteria.where("status").is("SENT").and("validUntil").lt(LocalDate.now()), "/crm/quotes", true),
                 new Rule("subscriptions", "Subscriptions renewing within a week are billed by the run", "sb_subs", Criteria.where("status").is("ACTIVE").and("currentPeriodEnd").lte(LocalDate.now().plusDays(7).toString()), "/subscriptions", true));
     }
     public Map<String, Object> attention(OpsContext.Ctx c) {
@@ -120,6 +129,21 @@ public class CommandService {
         for (Rule r : rules()) { if (r.managerOnly() && !c.manager()) continue; if (!isOn(c, r.module())) continue; long n = mongo.count(Query.query(Criteria.where("organizationId").is(c.org()).andOperator(r.crit())), r.coll()); if (n > 0) { items.add(Map.of("module", r.module(), "text", r.label(), "count", n, "link", r.link())); total += n; } }
         for (Document p : mongo.find(Query.query(Criteria.where("organizationId").is(c.org()).and("status").is("PUBLISHED")), Document.class, "sg_policies")) if (!mongo.exists(Query.query(Criteria.where("_id").is(c.org() + ":" + p.getString("_id") + ":" + p.getInteger("version") + ":" + c.email())), "sg_acks")) { items.add(Map.of("module", "secgov", "text", "Policy to read: " + p.getString("title"), "count", 1, "link", "/secgov")); total++; }
         return Map.of("total", total, "items", items, "note", "Only modules that are switched on, and only what you are allowed to see.");
+    }
+    /** Up to `perRule` example records behind each attention line, for citations. Same gates as the feed: switched-on modules, manager-only rules only for managers. */
+    List<Map<String, Object>> evidence(OpsContext.Ctx c, int perRule) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Rule r : rules()) {
+            if (r.managerOnly() && !c.manager()) continue; if (!isOn(c, r.module())) continue;
+            Query q = Query.query(Criteria.where("organizationId").is(c.org()).andOperator(r.crit())).limit(perRule);
+            for (Document d : mongo.find(q, Document.class, r.coll())) {
+                String label = null; for (String f : new String[]{"title", "name", "subject", "invoiceNumber", "number", "summary"}) if (d.get(f) instanceof String v && !v.isBlank()) { label = v.length() > 120 ? v.substring(0, 120) : v; break; }
+                Map<String, Object> m = new LinkedHashMap<>(); m.put("module", r.module()); m.put("rule", r.label()); m.put("collection", r.coll()); m.put("recordId", String.valueOf(d.get("_id"))); m.put("record", label == null ? String.valueOf(d.get("_id")) : label); m.put("link", r.link());
+                if (d.get("status") != null) m.put("status", String.valueOf(d.get("status")));
+                out.add(m);
+            }
+        }
+        return out;
     }
     /** Fixed thresholds so people can see why an area is amber or red. */
     public Map<String, Object> health(OpsContext.Ctx c) {
@@ -171,9 +195,9 @@ public class CommandService {
     public List<Map<String, String>> notBuilt() {
         return List.of(
                 Map.of("item", "Automatic process generation", "state", "NOT_BUILT", "note", "The guide recommends modules from rules. It does not design processes or write code."),
-                Map.of("item", "Self-repair assistant", "state", "NOT_BUILT", "note", "No assistant can change or run code against live data. That is deliberate until it can be done safely."),
-                Map.of("item", "Smart follow-up engine", "state", "NOT_BUILT", "note", "The command centre lists what is waiting. It does not decide or send reminders on its own."),
+                Map.of("item", "Self-repair assistant", "state", "PARTIAL", "note", "Diagnostics only: read-only checks with a written proposal, steps, a test and a rollback for a person to carry out. Nothing is changed by the product, and there is no way to ask it to."),
+                Map.of("item", "Smart follow-up engine", "state", "PARTIAL", "note", "Follow-ups are suggested from counted rules and kept per person (done, snooze, dismiss). Nothing is sent: no e-mail, message or reminder goes out by itself, and no AI writes them."),
                 Map.of("item", "Digital twin", "state", "PARTIAL", "note", "Planning scenarios cover what-if numbers. There is no live model of the whole business."),
-                Map.of("item", "Natural-language questions", "state", "NOT_BUILT", "note", "Search and fixed explanations only."));
+                Map.of("item", "Natural-language questions", "state", "PARTIAL", "note", "Off until a manager switches it on. Read-only, answers only from records you may see, with citations; without a working AI it lists the matching records instead. Not tried with a real model."));
     }
 }

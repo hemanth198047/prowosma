@@ -2084,11 +2084,11 @@
       "name": "Rule-based module recommendation reviewed by an admin and undoable (feature switches only), attention feed, health thresholds, briefing, decisions memory, feedback, timeline, fixed explanations",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "FlowsCommandApiTest (5) passed 2026-12-24 (in-memory Mongo): attention feed, decisions, feedback triage, explain, not-built list.",
+      "evidence": "FlowsCommandApiTest (5) passed 2026-12-24 (in-memory Mongo): attention feed, decisions, feedback triage, explain, not-built list.; 2026-12-31 CommandAssistApiTest 6 and CommandAssistPanels.test.jsx 4 passed; backend full run 2,406/0 fail (in-memory Mongo, jsdom, fake model provider)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "No AI generation: not built: automatic process generation, self-repair assistant (deliberately: no code is generated or run against production), smart follow-up engine, natural-language questions; digital twin only through planning scenarios; attention feed covers the newer modules plus purchase approvals, pending leave and pending HR detail changes (added 2026-12-29); other older modules are not in it"
+      "limitations": "Updated 2026-12-31 (KI-151). Built: attention feed also covers tasks, approvals, change requests, risks, invoices, support tickets and quotes; gated read-only natural-language questions with citations (off by default, daily limits, through AI governance); weekly per-person follow-up suggestions (nothing sent); diagnostics with written proposals, steps, test and rollback (nothing applied; 5 checks). NOT built or not verified: attention for the remaining older modules (CRM leads and deals, KPIs, goals, docs, SOPs, BPM...); questions read only the feed and decisions memory, keyword matching, CRM lines manager-only; never tried with a real model; no AI-written follow-ups or reminders; no automatic repair by design; automatic process generation and digital twin unchanged (planning scenarios only)."
     },
     {
       "id": "FLW-010",

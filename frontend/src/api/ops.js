@@ -522,6 +522,14 @@ export const ccTimeline = (type, id) => client.get("/command/timeline", { params
 export const ccActivity = () => cc("get", "/activity");
 export const ccExplain = (term) => client.get("/command/explain", { params: term ? { term } : {} }).then(unwrap);
 export const ccNotBuilt = () => cc("get", "/not-built");
+export const ccAskSettings = () => cc("get", "/ask/settings");
+export const ccSaveAskSettings = (b) => cc("put", "/ask/settings", b);
+export const ccAsk = (question) => cc("post", "/ask", { question });
+export const ccFollowups = () => cc("get", "/followups");
+export const ccRefreshFollowups = () => cc("post", "/followups/refresh", {});
+export const ccFollowupAction = (id, action, days) => cc("post", `/followups/${id}/${action}`, days ? { days } : {});
+export const ccDiagnostics = () => cc("get", "/diagnostics");
+export const ccRemediate = (code, status, note) => cc("post", `/diagnostics/${code}`, { status, note });
 
 // ───────────── Business workflows ─────────────
 const fl = (m, u, b) => client[m](`/flows${u}`, b).then(unwrap);
