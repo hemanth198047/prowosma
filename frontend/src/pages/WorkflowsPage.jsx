@@ -23,8 +23,8 @@ export default function WorkflowsPage() {
   );
 }
 
-const REF_LABELS = [["requisitionId", "Requisition"], ["applicationId", "Application"], ["employeeId", "Employee"], ["ticketId", "Ticket"], ["quoteId", "Quote"], ["contractId", "Contract"], ["purchaseOrderId", "Purchase order"], ["expenseClaimId", "Expense claim"], ["salesOrderId", "Shop order"], ["productionOrderId", "Production order"], ["meetingId", "Meeting"], ["goalId", "Goal"]];
-const KIND_OF = { requisitionId: "requisition", applicationId: "application", employeeId: "employee", ticketId: "ticket", quoteId: "quote", contractId: "contract", purchaseOrderId: "purchase_order", expenseClaimId: "expense_claim", salesOrderId: "sales_order", productionOrderId: "production_order", meetingId: "meeting", goalId: "goal" };
+const REF_LABELS = [["requisitionId", "Requisition"], ["applicationId", "Application"], ["employeeId", "Employee"], ["ticketId", "Ticket"], ["quoteId", "Quote"], ["contractId", "Contract"], ["purchaseOrderId", "Purchase order"], ["expenseClaimId", "Expense claim"], ["salesOrderId", "Shop order"], ["productionOrderId", "Production order"], ["meetingId", "Meeting"], ["goalId", "Goal"], ["projectId", "Project"], ["invoiceId", "Invoice"]];
+const KIND_OF = { requisitionId: "requisition", applicationId: "application", employeeId: "employee", ticketId: "ticket", quoteId: "quote", contractId: "contract", purchaseOrderId: "purchase_order", expenseClaimId: "expense_claim", salesOrderId: "sales_order", productionOrderId: "production_order", meetingId: "meeting", goalId: "goal", projectId: "project", invoiceId: "invoice" };
 const RESULT_TEXT = {  FOUND: "Found", NOT_FOUND: "Not yet", NEEDS_REF: "Needs a linked record", NO_ACCESS: "No access" };
 
 /** Records in other modules that prove steps of this process: link them, see what each module says, and tick what is proven. Nothing is created or changed in those modules. */
@@ -40,7 +40,7 @@ function Evidence({ open, setOpen, manager, run, busy }) {
   const load = async () => { try { const c = await api.flChecks(open.id); setChecks(c); setRefs(c.refs || {}); } catch (e) { setChecks({ checks: [], refs: {} }); } };
   useEffect(() => { load(); }, [open.id, open.stages]);
   if (!checks || checks.checks.length === 0 && Object.keys(checks.refs || {}).length === 0 && !["HIRE_TO_RETIRE", "SUPPORT_TO_RESOLUTION", "LEAD_TO_CASH"].includes(open.type)) return null;
-  const used = REF_LABELS.filter(([k]) => ({ HIRE_TO_RETIRE: ["requisitionId", "applicationId", "employeeId"], SUPPORT_TO_RESOLUTION: ["ticketId"], LEAD_TO_CASH: ["quoteId", "contractId"], PROCURE_TO_PAY: ["purchaseOrderId"], EXPENSE_TO_REIMBURSEMENT: ["expenseClaimId"], ORDER_TO_DELIVERY: ["salesOrderId"], MANUFACTURING: ["productionOrderId"], MEETING_TO_EXECUTION: ["meetingId"], GOAL_TO_RESULT: ["goalId"] }[open.type] || []).includes(k));
+  const used = REF_LABELS.filter(([k]) => ({ HIRE_TO_RETIRE: ["requisitionId", "applicationId", "employeeId"], SUPPORT_TO_RESOLUTION: ["ticketId"], LEAD_TO_CASH: ["quoteId", "contractId", "projectId", "invoiceId"], PROCURE_TO_PAY: ["purchaseOrderId"], EXPENSE_TO_REIMBURSEMENT: ["expenseClaimId"], ORDER_TO_DELIVERY: ["salesOrderId", "invoiceId"], MANUFACTURING: ["productionOrderId"], MEETING_TO_EXECUTION: ["meetingId"], GOAL_TO_RESULT: ["goalId", "projectId"] }[open.type] || []).includes(k));
   return (
     <section aria-label="Linked records">
       <h4>Linked records</h4>

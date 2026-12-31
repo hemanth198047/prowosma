@@ -6,6 +6,7 @@ import com.prowosma.backend.ops.OpsContext;
 import com.prowosma.backend.ops.OpsException;
 import com.prowosma.backend.ops.OpsStore;
 import org.bson.Document;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -38,7 +39,7 @@ public class FlowService {
     static {
         FLOWS.put("LEAD_TO_CASH", new String[][]{s("Lead", "/crm"), s("Qualification", "/crm"), s("Sales opportunity", "/crm"), s("Quotation", "/crm"), s("Customer acceptance", ""), s("Contract", ""), s("Project", "/projects"), s("Tasks", "/tasks"), s("Timesheets", ""), s("Invoice", "/invoices"), s("Payment", "/invoices"), s("Reconciliation", ""), s("Accounting", "/accounting"), s("Profitability", "")});
         FLOWS.put("HIRE_TO_RETIRE", new String[][]{s("Hiring request", ""), s("Job posting", ""), s("Candidate", ""), s("Interview", ""), s("Offer", ""), s("Employee onboarding", "/team"), s("Asset assignment", "/assets"), s("Training", ""), s("Attendance", "/attendance"), s("Payroll", ""), s("Performance", ""), s("Promotion", ""), s("Resignation", ""), s("Clearance", "/assets"), s("Final settlement", "")});
-        FLOWS.put("PROCURE_TO_PAY", new String[][]{s("Purchase request", "/procurement"), s("Budget verification", "/planning"), s("Approval", "/procurement"), s("Supplier quotation", "/procurement"), s("Purchase order", "/procurement"), s("Goods receipt", "/procurement"), s("Quality inspection", ""), s("Supplier bill", ""), s("Payment authorization", ""), s("Reconciliation", ""), s("Accounting", "/accounting")});
+        FLOWS.put("PROCURE_TO_PAY", new String[][]{s("Purchase request", "/procurement"), s("Budget verification", "/procurement"), s("Approval", "/procurement"), s("Supplier quotation", "/procurement"), s("Purchase order", "/procurement"), s("Goods receipt", "/procurement"), s("Quality inspection", ""), s("Supplier bill", ""), s("Payment authorization", ""), s("Reconciliation", ""), s("Accounting", "/accounting")});
         FLOWS.put("MEETING_TO_EXECUTION", new String[][]{s("Meeting", "/meetings"), s("Recording with consent", "/meetings"), s("Transcript", "/meetings"), s("Summary", "/meetings"), s("Decisions", "/command"), s("Action items", "/tasks"), s("Assignment confirmation", "/tasks"), s("Tasks", "/tasks"), s("Deadlines", "/tasks"), s("Follow-ups", "/tasks"), s("Completion", "/tasks")});
         FLOWS.put("SUPPORT_TO_RESOLUTION", new String[][]{s("Customer issue", ""), s("Ticket", ""), s("Classification", ""), s("Assignment", ""), s("Investigation", ""), s("Development task if required", "/devqa"), s("Fix", "/devqa"), s("Testing", "/devqa"), s("Release", "/devqa"), s("Customer communication", ""), s("Feedback", "/command"), s("Knowledge article", "")});
         FLOWS.put("ORDER_TO_DELIVERY", new String[][]{s("Customer order", "/commerce"), s("Stock verification", "/inventory"), s("Reservation", "/inventory"), s("Picking", "/inventory"), s("Packing", ""), s("Shipment", "/fieldservice"), s("Invoice", "/invoices"), s("Delivery confirmation", "/fieldservice"), s("Payment", "/commerce"), s("Inventory accounting", "/accounting")});
@@ -75,7 +76,7 @@ public class FlowService {
     private static String keyOf(FlowLinks.Kind k) { return k.key(); }
 
     public Map<String, Object> get(OpsContext.Ctx c, String id) { return OpsStore.view(redact(c, store.get(c, "fl_instances", id, "process"))); }
-    public List<FlowLinks.Option> options(OpsContext.Ctx c, String kind, String q) { try { return links.options(c.org(), c.email(), FlowLinks.Kind.valueOf(kind.toUpperCase(Locale.ROOT)), q); } catch (IllegalArgumentException e) { throw OpsException.invalid("BAD_KIND", "Choose requisition, application, employee, ticket, quote or contract."); } }
+    public List<FlowLinks.Option> options(OpsContext.Ctx c, String kind, String q) { try { return links.options(c.org(), c.email(), FlowLinks.Kind.valueOf(kind.toUpperCase(Locale.ROOT)), q); } catch (IllegalArgumentException e) { throw OpsException.invalid("BAD_KIND", "Choose requisition, application, employee, ticket, quote, contract, purchase order, expense claim, sales order, production order, meeting, goal, project or invoice."); } }
 
     /** Ticks step `index` as done, or skips it with a reason. Steps go in order: the one before must be done or skipped. */
     public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link) { return step(c, id, index, skip, note, link, false); }
@@ -122,12 +123,14 @@ public class FlowService {
             FlowLinks.Result r = links.check(c.org(), c.email(), d.getString("type"), sg.getString("name"), refsOf(d));
             if (r == null) { stopped = sg.getString("name"); why = "This step is done by a person."; break; }
             if (!"FOUND".equals(r.state())) { stopped = sg.getString("name"); why = r.detail(); break; }
-            try { step(c, id, i, false, null, null, false); ticked.add(sg.getString("name")); if (auto) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org())), new Update().set("stages." + i + ".auto", true), "fl_instances"); } catch (OpsException e) { stopped = sg.getString("name"); why = e.getMessage(); break; }
+            try { step(c, id, i, false, null, null, false, auto); ticked.add(sg.getString("name")); } catch (OpsException e) { stopped = sg.getString("name"); why = e.getMessage(); break; }
         }
         Map<String, Object> res = new LinkedHashMap<>(); res.put("ticked", ticked); res.put("stoppedAt", stopped); res.put("reason", why); res.put("process", get(c, id)); return res;
     }
 
-    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link, boolean override) {
+    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link, boolean override) { return step(c, id, index, skip, note, link, override, false); }
+
+    public Map<String, Object> step(OpsContext.Ctx c, String id, int index, boolean skip, String note, String link, boolean override, boolean auto) {
         Document d = store.get(c, "fl_instances", id, "process"); List<?> st = (List<?>) d.get("stages"); if (index < 0 || index >= st.size()) throw OpsException.notFound("step");
         if (!"ACTIVE".equals(d.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "This process is " + d.getString("status").toLowerCase(Locale.ROOT) + ".");
         if (skip && (note == null || note.trim().length() < 5)) throw OpsException.invalid("REASON_REQUIRED", "Say why the step is skipped (5+ characters).");
@@ -140,11 +143,11 @@ public class FlowService {
             overridden = true;
         }
         Criteria cr = Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("stages." + index + ".state").is("PENDING"); if (index > 0) cr = cr.and("stages." + (index - 1) + ".state").in("DONE", "SKIPPED");
-        Update u = new Update().set("stages." + index + ".state", skip ? "SKIPPED" : "DONE").set("stages." + index + ".by", c.email()).set("stages." + index + ".at", new Date()).set("stages." + index + ".note", note == null ? null : note.trim()).set("stages." + index + ".link", link == null || link.isBlank() ? null : link.trim());
+        Update u = new Update().set("stages." + index + ".state", skip ? "SKIPPED" : "DONE").set("stages." + index + ".by", c.email()).set("stages." + index + ".auto", auto).set("stages." + index + ".at", new Date()).set("stages." + index + ".note", note == null ? null : note.trim()).set("stages." + index + ".link", link == null || link.isBlank() ? null : link.trim());
         if (proof != null && !"NEEDS_REF".equals(proof.state())) { u.set("stages." + index + ".evidence", overridden ? "Ticked without its record: " + proof.detail() : proof.detail()).set("stages." + index + ".evidenceRef", proof.reference()).set("stages." + index + ".overridden", overridden).set("stages." + index + ".evidenceKind", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).name()); if (!overridden) u.set("stages." + index + ".evidenceKey", links.needed(d.getString("type"), ((Document) st.get(index)).getString("name")).key); }
         if (store.mongo().updateFirst(Query.query(cr), u, "fl_instances").getModifiedCount() != 1) throw OpsException.conflict("OUT_OF_ORDER", "That step is already done, or the step before it isn't done yet.");
         if (index == st.size() - 1) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("status").is("ACTIVE")), new Update().set("status", "COMPLETE").set("completedAt", new Date()), "fl_instances");
-        store.audit(c, "flows", "instance", id, skip ? "SKIPPED" : "DONE", ((Document) st.get(index)).getString("name")); return get(c, id);
+        store.audit(c, "flows", "instance", id, skip ? "SKIPPED" : (auto ? "DONE_AUTOMATIC" : "DONE"), ((Document) st.get(index)).getString("name")); return get(c, id);
     }
     /**
      * Background catch-up for one process: ticks what the other modules now prove, acting with the owner's own access (a process whose owner has lost access to a module simply stops there).
@@ -163,14 +166,18 @@ public class FlowService {
             if (n > 0) store.audit(c, "flows", "instance", id, "AUTO_SYNC", n + " step(s) ticked from other modules");
             return n;
         } catch (RuntimeException e) {
-            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), new Update().set("autoSyncAt", new Date()).set("autoSyncError", String.valueOf(e.getMessage()).substring(0, Math.min(200, String.valueOf(e.getMessage()).length()))), "fl_instances");
+            LoggerFactory.getLogger(FlowService.class).warn("flows catch-up failed for one process: {}", e.getClass().getSimpleName());
+            store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), new Update().set("autoSyncAt", new Date()).set("autoSyncError", "It will try again on its own."), "fl_instances");
             return 0;
         }
     }
     /** Active, linked processes across workspaces that were checked longest ago first. */
     public List<String[]> dueForAutoSync(int limit) {
         List<String[]> out = new ArrayList<>();
-        for (Document d : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("refs").exists(true)).with(Sort.by(Sort.Direction.ASC, "autoSyncAt")).limit(limit), Document.class, "fl_instances")) out.add(new String[]{d.getString("organizationId"), d.getString("_id")});
+        List<String> ids = new ArrayList<>();
+        for (Document d : store.mongo().find(Query.query(Criteria.where("status").is("ACTIVE").and("refs").exists(true)).with(Sort.by(Sort.Direction.ASC, "autoSyncAt")).limit(limit), Document.class, "fl_instances")) { out.add(new String[]{d.getString("organizationId"), d.getString("_id")}); ids.add(d.getString("_id")); }
+        // every process picked up is stamped now, whether or not it can be worked on (module off, nothing linked, owner without access), so those can never crowd out the others
+        if (!ids.isEmpty()) store.mongo().updateMulti(Query.query(Criteria.where("_id").in(ids)), new Update().set("autoSyncAt", new Date()), "fl_instances");
         return out;
     }
     public Map<String, Object> cancel(OpsContext.Ctx c, String id, String reason) { c.requireManager(); if (reason == null || reason.trim().length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Give a reason."); if (!store.claim(c, "fl_instances", id, List.of("ACTIVE"), new Update().set("status", "CANCELLED").set("cancelReason", reason.trim()).set("cancelledBy", c.email()))) throw OpsException.conflict("NOT_ACTIVE", "Already finished or cancelled."); return get(c, id); }

@@ -328,3 +328,6 @@ Frontend full run on the final code: 232 files, 2,353 tests pass (CommandAssistP
 
 ## 2026-12-31 BRD-010 / LCD-010 (in-memory Mongo and jsdom only; no real socket, browser, MongoDB, load or security run)
 Full backend suite: 2,429 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files, 2,384 tests passed; `vite build` OK. New/extended: BoardLiveApiTest (9), BoardApiTest (5), StompBoardAccessTest (2), LowCodeRelationsApiTest (12), LowCodeApiTest (4); frontend boardOffline (9), useBoardLive (6), BoardOffline page (7), lcLayout (6), LowCodeLayoutAndLinks (3).
+
+## 2026-12-31 FLW-010 (in-memory Mongo and jsdom only; no real scheduler, socket, browser, MongoDB, load or security run)
+Full backend suite: 2,439 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files; 2,384 passed, 1 failed (CrmTools.test.jsx "Duplicates", a timing failure under full-suite load, unrelated to flows); that file passed 26/26 on 3 separate re-runs, so it is a flaky test, not fixed. `vite build` OK. New/extended: FlowAutoApiTest (7), FlowRealApiTest (3, through the real inventory, procurement and accounting endpoints), FlowLinksApiTest (13), FlowsCommandApiTest (6), Workflows.test.jsx (6).

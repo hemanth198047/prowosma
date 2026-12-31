@@ -605,3 +605,13 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Outstanding: KI-152. Invoice hotfix to main still NOT approved.
 - Decision: BRD-010 was first reported built, then five defects found in review and fixed.
 - Immediate next: FLW-010.
+
+## Checkpoint 2026-12-31 (FLW-010)
+- Phase/module: Workflows, platform and AI; FLW-010 (stays PARTIALLY_IMPLEMENTED, rows closed: 0).
+- Completed: steps proven from real records and ticked automatically by a 10-minute catch-up (FlowSweeper) for hire to retire, procure to pay, order to delivery, lead to cash, goal to result; Project and Invoice link kinds; frontend shows "(automatic)" and catch-up errors.
+- Files: flow/FlowLinks, FlowService, FlowSweeper, ops/OpsContext, OpsModuleIndexes, application-test.properties, WorkflowsPage.jsx, tests FlowAutoApiTest, FlowRealApiTest, FlowLinksApiTest, Workflows.test.jsx; docs.
+- Database: fl_instances fields autoSyncAt, autoSyncError, stages.i.auto; index (status, autoSyncAt).
+- Tests: backend 2,439/0 fail/2 skipped; frontend 2,384 pass, 1 flaky unrelated failure (CrmTools Duplicates, passes alone); vite build OK. In-memory and jsdom only.
+- Outstanding: KI-153. Invoice hotfix to main still NOT approved.
+- Decision: first FLW-010 commit was reviewed, defects fixed before this checkpoint.
+- Immediate next: PERF-010.

@@ -211,3 +211,6 @@ Natural-language questions are gated (off by default, manager switch, per-person
 
 ## 2026-12-31 BRD-010 and LCD-010
 Owner decisions are in USER_DECISIONS_2026-12-30.md. Built phase 1 of both. Board: per-workspace live switch (default off), content-free nudges only over STOMP, cursors and presence throttled and identity taken from the connection, replay-safe offline queue (operation ids, ordered, id and revision remapping), resync, automatic versions, pictures served via the board. Low-code: layout sections with drag-and-drop designer, cross-object reads and totals through prepared variables (the expression language itself stays closed), values computed on read, `resultType`, restricted-value protection. Rows stay PARTIALLY_IMPLEMENTED (richer board collaboration, real-socket/browser verification). Tests: in-memory Mongo and jsdom only.
+
+## 2026-12-31 FLW-010
+Owner decision: proceed incrementally, event-driven where capabilities exist, dependent steps stay manual. Built a 10-minute background catch-up (not true events) that ticks steps proven by other modules, using the process owner's access, marked automatic, failing closed; more proofs for HR, procurement, order-to-delivery and lead-to-cash. Steps without a real record stay manual (KI-153). Row stays PARTIALLY_IMPLEMENTED.

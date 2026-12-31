@@ -54,7 +54,7 @@ class FlowLinksApiTest extends OpsApiTestBase {
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(names(r.get("ticked"))).isEqualTo("Hiring request|Job posting|Candidate|Interview|Offer|Employee onboarding|");
         assertThat(r.get("stoppedAt").asText()).isEqualTo("Asset assignment");
-        assertThat(r.get("reason").asText()).contains("No asset has been checked out");
+        assertThat(r.get("reason").asText()).contains("No asset has been issued");
         JsonNode st = owner(get(F + "/instances/" + id), null, 200).get("stages");
         assertThat(st.get(3).get("evidence").asText()).contains("Technical");
         assertThat(st.get(5).get("evidenceRef").asText()).isEqualTo(e1);
@@ -123,7 +123,7 @@ class FlowLinksApiTest extends OpsApiTestBase {
         assertThat(owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", foreign.getId()), 400).get("code").asText()).isEqualTo("BAD_LINK");
         member(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 403);
         owner(put(F + "/instances/" + id + "/refs"), refsJson("purchaseOrderId", po.getId()), 200);
-        owner(post(F + "/instances/" + id + "/steps/0"), "{}", 200); owner(post(F + "/instances/" + id + "/steps/1"), "{\"skip\":true,\"note\":\"no budget applies\"}", 200);
+        owner(post(F + "/instances/" + id + "/steps/0"), "{\"skip\":true,\"note\":\"bought directly\"}", 200); owner(post(F + "/instances/" + id + "/steps/1"), "{\"skip\":true,\"note\":\"no budget applies\"}", 200);
         JsonNode r = owner(post(F + "/instances/" + id + "/sync"), null, 200);
         assertThat(r.get("ticked")).isEmpty(); assertThat(r.get("reason").asText()).contains("not approved");
         mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(po.getId())), new org.springframework.data.mongodb.core.query.Update().set("status", "PARTIALLY_RECEIVED"), "prc_orders");

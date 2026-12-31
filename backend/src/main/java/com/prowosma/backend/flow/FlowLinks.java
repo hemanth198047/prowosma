@@ -24,7 +24,8 @@ public class FlowLinks {
     public enum Kind { REQUISITION("requisitionId", "rec_requisitions", "HR"), APPLICATION("applicationId", "rec_applications", "HR"), EMPLOYEE("employeeId", "hr_employees", "HR"),
         TICKET("ticketId", "crm_tickets", "CRM_TICKET"), QUOTE("quoteId", "crm_quotes", "CRM_QUOTE"), CONTRACT("contractId", "crm_contracts", "CRM_CONTRACT"),
         PURCHASE_ORDER("purchaseOrderId", "prc_orders", "OPS:procurement"), EXPENSE_CLAIM("expenseClaimId", "exp_claims", "OPS:expense"), SALES_ORDER("salesOrderId", "cm_orders", "OPS:commerce"),
-        PRODUCTION_ORDER("productionOrderId", "mf_orders", "OPS:manufacturing"), MEETING("meetingId", "meetings", "OPS:flows"), GOAL("goalId", "goals", "OPS:flows");
+        PRODUCTION_ORDER("productionOrderId", "mf_orders", "OPS:manufacturing"), MEETING("meetingId", "meetings", "OPS:flows"), GOAL("goalId", "goals", "OPS:flows"),
+        PROJECT("projectId", "projects", "OPS:flows"), INVOICE("invoiceId", "acc_invoices", "OPS:flows");
         final String key, collection, module; public String key() { return key; }
         Kind(String key, String collection, String module) { this.key = key; this.collection = collection; this.module = module; }
     }
@@ -32,16 +33,17 @@ public class FlowLinks {
 
     public record Result(String state, String detail, String reference) { }   // state: FOUND, NOT_FOUND, NEEDS_REF, NO_ACCESS
 
-    private final MongoTemplate mongo; private final HrContext hr; private final CrmContext crm; private final com.prowosma.backend.ops.OpsContext ops;
-    public FlowLinks(MongoTemplate mongo, HrContext hr, CrmContext crm, com.prowosma.backend.ops.OpsContext ops) { this.mongo = mongo; this.hr = hr; this.crm = crm; this.ops = ops; }
+    private final MongoTemplate mongo; private final HrContext hr; private final CrmContext crm; private final com.prowosma.backend.ops.OpsContext ops; private final com.prowosma.backend.hr.app.HrFeature hrFeature; private final com.prowosma.backend.service.VisibilityService visibility;
+    public FlowLinks(MongoTemplate mongo, HrContext hr, CrmContext crm, com.prowosma.backend.ops.OpsContext ops, com.prowosma.backend.hr.app.HrFeature hrFeature, com.prowosma.backend.service.VisibilityService visibility) { this.mongo = mongo; this.hr = hr; this.crm = crm; this.ops = ops; this.hrFeature = hrFeature; this.visibility = visibility; }
 
     // ── who may look ──
     /** Set while the background catch-up runs: there is no signed-in request then, so access is worked out from stored roles. HR administrators and module managers only; CRM records are not read in the background. */
     static final ThreadLocal<Boolean> BACKGROUND = new ThreadLocal<>();
     private boolean canSeeInBackground(Kind k, String org, String email) {
         try {
+            if (visibility.scopeFor(email, org).isRestricted()) return false;   // a restricted access profile reads none of this (fails closed if the profile can't be worked out)
             if (k.module.startsWith("OPS:")) return ops.isManager(org, email, k.module.substring(4));
-            if ("HR".equals(k.module)) return hr.isAdminEmail(org, email);
+            if ("HR".equals(k.module)) return hrFeature.isOn(org) && hr.isAdminEmail(org, email);
             return false;
         } catch (RuntimeException e) { return false; }
     }
@@ -104,6 +106,8 @@ public class FlowLinks {
                 case GOAL: label = d.getString("title") + " (" + low(d.getString("level")) + ", " + d.get("progress") + "%)"; break;
                 case SALES_ORDER: label = d.getString("number") + " (" + low(d.getString("status")) + ", " + low(d.getString("paymentStatus")) + ")"; break;
                 case EXPENSE_CLAIM: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title")) + " (" + low(d.getString("status")) + ")"; break;
+                case PROJECT: label = d.getString("name") + " (" + low(d.getString("status")) + ")"; break;
+                case INVOICE: label = (d.getString("label") == null ? String.valueOf(d.get("number")) : d.getString("label")) + " " + (d.getString("partyName") == null ? "" : d.getString("partyName")) + " (" + low(d.getString("status")) + ")"; break;
                 case TICKET: label = d.getString("number") + " " + d.getString("subject"); break;
                 default: label = d.getString("number") + " " + (d.getString("title") == null ? "" : d.getString("title"));
             }
@@ -129,8 +133,10 @@ public class FlowLinks {
             case "MEETING_TO_EXECUTION|Meeting": case "MEETING_TO_EXECUTION|Summary": case "MEETING_TO_EXECUTION|Action items": case "MEETING_TO_EXECUTION|Assignment confirmation": case "MEETING_TO_EXECUTION|Tasks": case "MEETING_TO_EXECUTION|Deadlines": case "MEETING_TO_EXECUTION|Completion": return Kind.MEETING;
             case "GOAL_TO_RESULT|Company objective": case "GOAL_TO_RESULT|Team goal": case "GOAL_TO_RESULT|Progress": case "GOAL_TO_RESULT|KPI measurement": case "GOAL_TO_RESULT|Performance review": return Kind.GOAL;
             case "ORDER_TO_DELIVERY|Customer order": case "ORDER_TO_DELIVERY|Shipment": case "ORDER_TO_DELIVERY|Delivery confirmation": case "ORDER_TO_DELIVERY|Payment": return Kind.SALES_ORDER;
-            case "HIRE_TO_RETIRE|Asset assignment": case "HIRE_TO_RETIRE|Training": case "HIRE_TO_RETIRE|Attendance": case "HIRE_TO_RETIRE|Resignation": case "HIRE_TO_RETIRE|Clearance": return Kind.EMPLOYEE;
-            case "PROCURE_TO_PAY|Budget verification": case "PROCURE_TO_PAY|Supplier quotation": case "PROCURE_TO_PAY|Accounting": return Kind.PURCHASE_ORDER;
+            case "HIRE_TO_RETIRE|Asset assignment": case "HIRE_TO_RETIRE|Training": case "HIRE_TO_RETIRE|Attendance": case "HIRE_TO_RETIRE|Clearance": return Kind.EMPLOYEE;
+            case "PROCURE_TO_PAY|Reconciliation": case "PROCURE_TO_PAY|Purchase request": case "PROCURE_TO_PAY|Budget verification": case "PROCURE_TO_PAY|Supplier quotation": case "PROCURE_TO_PAY|Accounting": return Kind.PURCHASE_ORDER;
+            case "LEAD_TO_CASH|Project": case "LEAD_TO_CASH|Tasks": case "LEAD_TO_CASH|Timesheets": case "GOAL_TO_RESULT|Project": case "GOAL_TO_RESULT|Tasks": return Kind.PROJECT;
+            case "LEAD_TO_CASH|Invoice": case "LEAD_TO_CASH|Payment": case "LEAD_TO_CASH|Reconciliation": case "LEAD_TO_CASH|Accounting": case "ORDER_TO_DELIVERY|Invoice": return Kind.INVOICE;
             case "ORDER_TO_DELIVERY|Stock verification": case "ORDER_TO_DELIVERY|Reservation": case "ORDER_TO_DELIVERY|Picking": case "ORDER_TO_DELIVERY|Packing": return Kind.SALES_ORDER;
             default: return null;
         }
@@ -158,10 +164,12 @@ public class FlowLinks {
             case "HIRE_TO_RETIRE|Asset assignment": case "HIRE_TO_RETIRE|Clearance": return "/assets";
             case "HIRE_TO_RETIRE|Training": return "/hr/learning";
             case "HIRE_TO_RETIRE|Attendance": return "/attendance";
-            case "HIRE_TO_RETIRE|Resignation": return "/hr/people";
-            case "PROCURE_TO_PAY|Budget verification": case "PROCURE_TO_PAY|Supplier quotation": return "/procurement";
+            case "PROCURE_TO_PAY|Purchase request": case "PROCURE_TO_PAY|Budget verification": case "PROCURE_TO_PAY|Supplier quotation": return "/procurement";
             case "PROCURE_TO_PAY|Accounting": return "/accounting";
             case "ORDER_TO_DELIVERY|Stock verification": case "ORDER_TO_DELIVERY|Reservation": case "ORDER_TO_DELIVERY|Picking": case "ORDER_TO_DELIVERY|Packing": return "/inventory";
+            case "LEAD_TO_CASH|Project": case "GOAL_TO_RESULT|Project": return "/projects";
+            case "LEAD_TO_CASH|Tasks": case "GOAL_TO_RESULT|Tasks": case "LEAD_TO_CASH|Timesheets": return "/tasks";
+            case "LEAD_TO_CASH|Invoice": case "LEAD_TO_CASH|Payment": case "ORDER_TO_DELIVERY|Invoice": case "LEAD_TO_CASH|Reconciliation": case "LEAD_TO_CASH|Accounting": case "PROCURE_TO_PAY|Reconciliation": return "/accounting";
             default: return "";
         }
     }
@@ -230,33 +238,83 @@ public class FlowLinks {
             case "EXPENSE_TO_REIMBURSEMENT|Approval": return Set.of("APPROVED", "PAID").contains(s) ? found("Claim " + d.getString("number") + " is approved", id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not fully approved", id);
             case "EXPENSE_TO_REIMBURSEMENT|Reimbursement": return "PAID".equals(s) ? found("Claim " + d.getString("number") + " is paid" + (blank(d.getString("paymentRef")) ? "" : ", payment reference " + d.getString("paymentRef")), id) : notYet("Claim " + d.getString("number") + " is " + low(s) + ", not paid", id);
             case "EXPENSE_TO_REIMBURSEMENT|Accounting": return d.get("postedDate") != null ? found("Claim " + d.getString("number") + " was posted to accounting", id) : notYet("Claim " + d.getString("number") + " has not been posted to accounting", id);
+            case "PROCURE_TO_PAY|Purchase request": { Document rq = one(org, "prc_requisitions", Criteria.where("orderId").is(id)); return rq == null ? notYet("No purchase request led to order " + d.getString("number") + ". Orders made directly have none: skip this step with a reason.", id) : found("Request " + rq.getString("number") + " was turned into this order", idOf(rq)); }
             case "PROCURE_TO_PAY|Budget verification": {
                 if ("CANCELLED".equals(s)) return notYet("Order " + d.getString("number") + " is cancelled", id);
-                boolean held = mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id).and("type").in("RESERVE", "CONSUME")), "prc_budget_ledger");
-                return held ? found("Budget was held for order " + d.getString("number"), id) : notYet("No budget was held for order " + d.getString("number") + ". Where no budget applies, a person can skip this step with a reason.", id); }
+                Document held = one(org, "prc_budget_ledger", Criteria.where("orderId").is(id).and("type").is("RESERVE"));
+                return held == null ? notYet("No budget was reserved for order " + d.getString("number") + ". Where no budget applies, a person can skip this step with a reason.", id)
+                        : found("Budget was reserved for order " + d.getString("number") + (Boolean.TRUE.equals(held.getBoolean("override")) ? " with a budget override" : ""), idOf(held)); }
             case "PROCURE_TO_PAY|Supplier quotation": { Document q = one(org, "prc_rfqs", Criteria.where("orderId").is(id).and("status").is("AWARDED")); return q == null ? notYet("No quotation request was awarded into order " + d.getString("number"), id) : found("Request " + q.getString("number") + " awarded and turned into this order", idOf(q)); }
             case "PROCURE_TO_PAY|Accounting": {
-                for (Document r : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id).and("billId").ne(null)), Document.class, "prc_receipts")) {
+                List<Document> rs = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id)), Document.class, "prc_receipts");
+                if (rs.isEmpty()) return notYet("Nothing has been received on order " + d.getString("number") + " yet", id);
+                String lastBill = null;
+                for (Document r : rs) {
+                    if (blank(r.getString("billId"))) return notYet("A receipt on order " + d.getString("number") + " has no supplier bill yet", id);
                     Document bill = one(org, "acc_bills", Criteria.where("_id").is(r.getString("billId")));
-                    if (bill != null && bill.get("entryId") != null && !"VOID".equals(bill.getString("status"))) return found("Supplier bill " + (bill.get("number") == null ? "" : "#" + bill.get("number") + " ") + "is posted in accounting (" + low(bill.getString("status")) + ")", idOf(bill));
+                    if (bill == null || bill.get("entryId") == null || "VOID".equals(bill.getString("status"))) return notYet("A supplier bill for order " + d.getString("number") + " is not posted in accounting (draft, voided or missing)", id);
+                    lastBill = idOf(bill);
                 }
-                return notYet("No supplier bill for order " + d.getString("number") + " has been posted in accounting yet", id); }
-            case "ORDER_TO_DELIVERY|Stock verification": case "ORDER_TO_DELIVERY|Reservation": case "ORDER_TO_DELIVERY|Picking": case "ORDER_TO_DELIVERY|Packing": {
-                Set<String> ok = switch (step) { case "Picking" -> Set.of("PICKED", "PACKED", "DISPATCHING", "DISPATCHED"); case "Packing" -> Set.of("PACKED", "DISPATCHING", "DISPATCHED"); default -> Set.of("RELEASED", "PICKING", "PICKED", "PACKED", "DISPATCHING", "DISPATCHED"); };
-                Document pk = one(org, "inv_picks", Criteria.where("reference").is(d.getString("number")).and("status").in(ok));
-                if (pk != null) return found("Pick list " + pk.getString("number") + " is " + low(pk.getString("status")) + (step.equals("Picking") || step.equals("Packing") ? "" : "; a list is released only when the stock could be reserved"), idOf(pk));
-                Document any = one(org, "inv_picks", Criteria.where("reference").is(d.getString("number")).and("status").ne("CANCELLED"));
-                return any != null ? notYet("Pick list " + any.getString("number") + " is " + low(any.getString("status")) + " (not far enough yet)", idOf(any)) : notYet("No pick list carries the reference " + d.getString("number") + ". Pick lists are matched by that reference.", id); }
-            case "HIRE_TO_RETIRE|Asset assignment": { String mail = d.getString("workEmail"); if (blank(mail)) return notYet("The employee has no work e-mail, so assets can't be matched to them", id);
-                long n = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("to").is(mail.trim().toLowerCase(Locale.ROOT)).and("kind").is("OUT")), "ast_assignments"); return n == 0 ? notYet("No asset has been checked out to " + mail, id) : found(n + " asset check-out(s) to " + mail, id); }
+                return found("Every receipt on order " + d.getString("number") + " has a supplier bill posted in accounting", lastBill); }
+            case "ORDER_TO_DELIVERY|Stock verification": case "ORDER_TO_DELIVERY|Reservation": {
+                if (Set.of("CANCELLED", "REFUNDED").contains(s)) return notYet("Order " + d.getString("number") + " is " + low(s), id);
+                boolean tracked = !blank(d.getString("warehouseId")) && docsOf(d.get("lines")).stream().anyMatch(l -> !blank(l.getString("itemId")));
+                return tracked ? found("Stock was reserved for order " + d.getString("number") + " when it was placed (an order is refused when stock is short)", id) : notYet("Order " + d.getString("number") + " has no stock-tracked lines or no warehouse, so no stock was reserved. Skip this step with a reason.", id); }
+            case "ORDER_TO_DELIVERY|Picking": case "ORDER_TO_DELIVERY|Packing": {
+                Set<String> ok = "Picking".equals(step) ? Set.of("PICKED", "PACKED", "DISPATCHING", "DISPATCHED") : Set.of("PACKED", "DISPATCHING", "DISPATCHED");
+                List<Document> lists = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("reference").is(d.getString("number")).and("status").ne("CANCELLED")), Document.class, "inv_picks");
+                if (lists.isEmpty()) return notYet("No pick list carries the reference " + d.getString("number") + ". Pick lists are matched by that reference.", id);
+                for (Document pk : lists) if (!ok.contains(pk.getString("status"))) return notYet("Pick list " + pk.getString("number") + " is " + low(pk.getString("status")) + ", not far enough yet (every list with this reference must be)", idOf(pk));
+                return found(lists.size() + " pick list(s) with this reference, all " + ("Picking".equals(step) ? "picked" : "packed") + " or further. The lists' lines are not compared with the order's lines.", idOf(lists.get(0))); }
+            case "HIRE_TO_RETIRE|Asset assignment": { String mail = d.getString("workEmail");
+                long n = blank(mail) ? 0 : mongo.count(Query.query(Criteria.where("organizationId").is(org).and("to").is(mail.trim().toLowerCase(Locale.ROOT)).and("kind").is("OUT")), "ast_assignments");
+                long hrIssued = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("log").elemMatch(Criteria.where("employeeId").is(id).and("action").is("ISSUED"))), "hr_assets");
+                return n + hrIssued == 0 ? notYet("No asset has been issued to this employee (the asset register is matched by work e-mail, the HR asset list by employee)", id) : found((n + hrIssued) + " asset issue(s) recorded for this employee", id); }
             case "HIRE_TO_RETIRE|Training": { Document e = one(org, "lms_enrollments", Criteria.where("employeeId").is(id).and("status").is("PASSED")); if (e != null) return found("Course passed" + (blank(e.getString("certificateNo")) ? "" : ", certificate " + e.getString("certificateNo")), idOf(e));
                 long any = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("employeeId").is(id)), "lms_enrollments"); return notYet(any == 0 ? "The employee is not enrolled in any course" : "Enrolled in " + any + " course(s), none passed yet", id); }
-            case "HIRE_TO_RETIRE|Attendance": { long n = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("employeeId").is(id).and("workedMinutes").gt(0)), "hr_attendance"); return n == 0 ? notYet("No attendance with worked time is recorded for this employee", id) : found(n + " day(s) of attendance recorded", id); }
-            case "HIRE_TO_RETIRE|Resignation": return blank(d.getString("exitDate")) ? notYet("No exit is recorded for this employee", id) : found("Exit recorded for " + d.getString("exitDate") + (blank(d.getString("exitReason")) ? "" : " (" + low(d.getString("exitReason")) + ")") + ". Any reason counts; this does not check that it was a resignation.", id);
-            case "HIRE_TO_RETIRE|Clearance": { if (blank(d.getString("exitDate"))) return notYet("No exit is recorded for this employee, so there is nothing to clear", id); String mail = d.getString("workEmail"); if (blank(mail)) return notYet("The employee has no work e-mail, so assets can't be matched to them", id);
-                long open = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("to").is(mail.trim().toLowerCase(Locale.ROOT)).and("open").is(true)), "ast_assignments"); return open > 0 ? notYet(open + " asset(s) are still checked out to " + mail, id) : found("No asset is still checked out to " + mail + ". Only assets are checked; other clearance items are not.", id); }
+            case "HIRE_TO_RETIRE|Attendance": { String mail = d.getString("workEmail");
+                long a = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("employeeId").is(id).and("workedMinutes").gt(0)), "hr_attendance");
+                long b = blank(mail) ? 0 : mongo.count(Query.query(Criteria.where("organizationId").is(org).and("email").is(mail.trim().toLowerCase(Locale.ROOT)).and("workedMinutes").gt(0)), "attendance_logs");
+                return a + b == 0 ? notYet("No attendance with worked time is recorded for this employee", id) : found((a + b) + " day(s) of attendance recorded", id); }
+            case "LEAD_TO_CASH|Project": case "GOAL_TO_RESULT|Project": return Boolean.TRUE.equals(d.getBoolean("archived")) ? notYet("Project \"" + d.getString("name") + "\" is archived", id) : found("Project \"" + d.getString("name") + "\" exists (" + low(s) + ")", id);
+            case "LEAD_TO_CASH|Tasks": case "GOAL_TO_RESULT|Tasks": { long n = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("projectId").is(id)), "tasks"); return n == 0 ? notYet("The project has no tasks", id) : found(n + " task(s) in the project", id); }
+            case "LEAD_TO_CASH|Timesheets": { long n = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("projectId").is(id).and("timeLogs.0").exists(true)), "tasks"); return n == 0 ? notYet("No time has been logged on this project's tasks", id) : found("Time is logged on " + n + " task(s) of the project", id); }
+            case "LEAD_TO_CASH|Invoice": case "ORDER_TO_DELIVERY|Invoice": return d.get("entryId") != null && !"VOID".equals(s) ? found("Invoice " + invoiceLabel(d) + " is issued (" + low(s) + ")", id) : notYet("Invoice " + invoiceLabel(d) + " is " + low(s) + (d.get("entryId") == null ? ", not issued" : ""), id);
+            case "LEAD_TO_CASH|Payment": { long total = d.get("totalMinor") instanceof Number t ? t.longValue() : 0, paid = d.get("paidMinor") instanceof Number pm ? pm.longValue() : 0; return total > 0 && paid >= total && !"VOID".equals(s) ? found("Invoice " + invoiceLabel(d) + " is paid in full", id) : notYet("Invoice " + invoiceLabel(d) + " is " + (paid == 0 ? "unpaid" : "only part paid"), id); }
+            case "LEAD_TO_CASH|Accounting": {
+                if (d.get("entryId") == null || "VOID".equals(s)) return notYet("Invoice " + invoiceLabel(d) + " is not posted in accounting", id);
+                List<Document> rc = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("invoiceId").is(id)), Document.class, "acc_receipts");
+                if (rc.isEmpty()) return notYet("No payment has been recorded against invoice " + invoiceLabel(d), id);
+                for (Document r : rc) if (r.get("entryId") == null) return notYet("A payment on invoice " + invoiceLabel(d) + " is not posted in accounting", id);
+                return found("The invoice and all " + rc.size() + " payment(s) on it are posted in accounting", id); }
+            case "LEAD_TO_CASH|Reconciliation": {
+                List<Document> rc = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("invoiceId").is(id)), Document.class, "acc_receipts");
+                if (rc.isEmpty()) return notYet("No payment has been recorded against invoice " + invoiceLabel(d), id);
+                for (Document r : rc) if (!reconciled(org, r.getString("entryId"))) return notYet("A payment on invoice " + invoiceLabel(d) + " is not in a completed bank reconciliation yet", id);
+                return found("All " + rc.size() + " payment(s) on invoice " + invoiceLabel(d) + " are in completed bank reconciliations", id); }
+            case "PROCURE_TO_PAY|Reconciliation": {
+                List<String> bills = new ArrayList<>(); for (Document r : mongo.find(Query.query(Criteria.where("organizationId").is(org).and("orderId").is(id).and("billId").ne(null)), Document.class, "prc_receipts")) if (!bills.contains(r.getString("billId"))) bills.add(r.getString("billId"));
+                if (bills.isEmpty()) return notYet("No supplier bill exists for order " + d.getString("number"), id);
+                List<Document> pays = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("billId").in(bills)), Document.class, "acc_payments");
+                if (pays.isEmpty()) return notYet("No payment has been recorded in accounting against the bill(s) of order " + d.getString("number"), id);
+                for (Document pm : pays) if (!reconciled(org, pm.getString("entryId"))) return notYet("A payment for order " + d.getString("number") + " is not in a completed bank reconciliation yet", id);
+                return found("All " + pays.size() + " payment(s) for order " + d.getString("number") + " are in completed bank reconciliations", id); }
+            case "HIRE_TO_RETIRE|Clearance": {
+                if (blank(d.getString("exitDate"))) return notYet("No exit is recorded for this employee, so there is nothing to clear", id);
+                List<Document> lists = mongo.find(Query.query(Criteria.where("organizationId").is(org).and("employeeId").is(id).and("kind").is("OFFBOARDING").and("cancelled").ne(true)), Document.class, "hr_checklists");
+                if (lists.isEmpty()) return notYet("No exit checklist exists for this employee. Start one in HR, or tick this step by hand.", id);
+                for (Document l : lists) if (mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("checklistId").is(idOf(l)).and("done").ne(true)), "hr_checklist_tasks")) return notYet("The exit checklist \"" + l.getString("name") + "\" still has open tasks", idOf(l));
+                String mail = d.getString("workEmail");
+                long open = blank(mail) ? 0 : mongo.count(Query.query(Criteria.where("organizationId").is(org).and("to").is(mail.trim().toLowerCase(Locale.ROOT)).and("open").is(true)), "ast_assignments");
+                long held = mongo.count(Query.query(Criteria.where("organizationId").is(org).and("holderEmployeeId").is(id).and("status").ne("AVAILABLE")), "hr_assets");
+                return open + held > 0 ? notYet((open + held) + " asset(s) are still with this employee", id) : found("The exit checklist is complete and no asset is still with the employee", idOf(lists.get(0))); }
             default: return null;
         }
+    }
+    private static String invoiceLabel(Document d) { return d.getString("label") != null ? d.getString("label") : "#" + d.get("number"); }
+    /** True when this journal entry is one of the lines of a completed (not undone) bank reconciliation. */
+    private boolean reconciled(String org, String entryId) {
+        return entryId != null && mongo.exists(Query.query(Criteria.where("organizationId").is(org).and("status").is("COMPLETED").and("items").elemMatch(Criteria.where("entryId").is(entryId))), "acc_reconciliations");
     }
     private static Result found(String d, String ref) { return new Result("FOUND", d, ref); }
     private static Result notYet(String d, String ref) { return new Result("NOT_FOUND", d, ref); }
