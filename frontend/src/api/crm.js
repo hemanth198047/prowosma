@@ -225,3 +225,24 @@ export const getPlanReport = () => client.get("/crm/success/plan-report").then(u
 // Support tiers: response/resolution targets per ticket priority, by customer company
 export const getSlaTiers = () => client.get("/crm/sla-tiers").then(unwrap);
 export const saveSlaTiers = (body) => client.put("/crm/sla-tiers", body).then(unwrap);
+
+// Support hub (SUP-010): portal settings, catalog, incident/problem/change, chats, e-mailed feedback
+export const getSupportConfig = () => client.get("/crm/support/config").then(unwrap);
+export const saveSupportConfig = (b) => client.put("/crm/support/config", b).then(unwrap);
+export const supportPortalUsers = () => client.get("/crm/support/portal/users").then(unwrap);
+export const supportInvite = (contactId) => client.post("/crm/support/portal/invite", { contactId }).then(unwrap);
+export const supportUserEnabled = (id, enabled) => client.post(`/crm/support/portal/users/${id}/${enabled ? "enable" : "disable"}`).then(unwrap);
+export const supportCatalog = () => client.get("/crm/support/catalog").then(unwrap);
+export const supportSaveItem = (id, b) => (id ? client.put(`/crm/support/catalog/${id}`, b) : client.post("/crm/support/catalog", b)).then(unwrap);
+export const supportItsmList = (type) => client.get("/crm/support/itsm", { params: { type: type || undefined, size: 100 } }).then(unwrap);
+export const supportItsmCreate = (b) => client.post("/crm/support/itsm", b).then(unwrap);
+export const supportItsmUpdate = (id, b) => client.put(`/crm/support/itsm/${id}`, b).then(unwrap);
+export const supportItsmMove = (id, status) => client.post(`/crm/support/itsm/${id}/move`, { status }).then(unwrap);
+export const supportItsmDecide = (id, decision, note) => client.post(`/crm/support/itsm/${id}/decision`, { decision, note }).then(unwrap);
+export const supportChats = (status) => client.get("/crm/support/chats", { params: { status: status || undefined } }).then(unwrap);
+export const supportChat = (id) => client.get(`/crm/support/chats/${id}`).then(unwrap);
+export const supportChatClaim = (id) => client.post(`/crm/support/chats/${id}/claim`).then(unwrap);
+export const supportChatReply = (id, body) => client.post(`/crm/support/chats/${id}/messages`, { body }).then(unwrap);
+export const supportChatEnd = (id) => client.post(`/crm/support/chats/${id}/end`).then(unwrap);
+export const supportChatTicket = (id) => client.post(`/crm/support/chats/${id}/ticket`).then(unwrap);
+export const supportEmailFeedback = (ticketId) => client.post(`/crm/support/tickets/${ticketId}/feedback-email`).then(unwrap);

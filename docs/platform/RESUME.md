@@ -559,3 +559,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,364 pass/0 fail; frontend 2,328 pass (1 pre-existing unhandled error); vite build OK.
 - Outstanding: KI-147; invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
 - Immediate next: SUP-010.
+
+## Checkpoint 2026-12-31 (SUP-010)
+- Module: Customer support. Last completed: SUP-010 (stays PARTIALLY_IMPLEMENTED, rows closed 0: no mailbox/connector, send-as not enforced on outgoing mail). Next: AUT-010, then AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002 (testing only), AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: customer portal login (invite, activate, login with lockout, sessions, disable), portal tickets/replies/catalog/help articles, service catalog (admin), incident/problem/change records with workflows and change approvals, e-mailed feedback links, live chat with opt-in article-based bot and agent handoff/claim/ticket, e-mail-to-ticket intake (secret, dedupe, threading, sender check, loop protection, attachment scan/quarantine), settings screen, portal page.
+- Files: backend crm/support/{SupportModels,SupportAdmin,SupportPortal,SupportItsm,SupportChat,SupportInbound (new)}, crm/web/{CrmSupportHubController,CrmSupportPublicController (new)}, crm/app/{CrmServiceDesk (article visibility, public PRIORITIES),CrmIndexes}, crm/model/CrmArticle (comment), config/SecurityConfig (/api/public/crm/portal/**, /api/public/crm/inbound/**); frontend api/crm.js, pages/crm/{SupportHubView,SupportPortalPage (new),ServiceViews,CrmLayout}, App.jsx (route /crm/support, public /support-portal/:key); tests SupportHubApiTest (10), SupportHub.test.jsx (8).
+- Database: new collections crm_support_config, crm_portal_users, crm_portal_sessions (TTL), crm_catalog_items, crm_itsm, crm_chats, crm_inbound_msgs (unique org+message id), crm_ticket_files; CrmArticle.visibility now INTERNAL|PORTAL (existing articles stay INTERNAL); new ticket channels PORTAL, EMAIL, CHAT.
+- Tests: backend 2,374 pass/0 fail; frontend 229 files, 2,336 pass (2 unhandled errors, not in SUP-010 code, see TEST_STATUS); vite build OK.
+- Outstanding: KI-148 (mailbox + connector, send-as, asset links, omnichannel, owner's confirmation of change-approval rules); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
+- Immediate next: AUT-010.

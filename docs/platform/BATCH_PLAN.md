@@ -74,3 +74,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: PRF-010 built within limits in KNOWN_ISSUES KI-146 (IMPLEMENTED_UNVERIFIED: every code item exists; HR's real structure and sign-off missing). Next in the owner's order: DOC-010.
 
 2026-12-31: DOC-010 built within limits in KNOWN_ISSUES KI-147 (IMPLEMENTED_UNVERIFIED: every code item exists; production OCR/LibreOffice availability, container isolation, legal review of e-acceptance and a real-browser check are missing). Next in the owner's order: SUP-010.
+2026-12-31: SUP-010 built within limits in KNOWN_ISSUES KI-148 (stays PARTIALLY_IMPLEMENTED: no mailbox exists and no mailbox connector is built, send-as is not enforced on outgoing mail, asset links and omnichannel missing). Next in the owner's order: AUT-010.

@@ -79,6 +79,8 @@ const ContractSignPage = lazyWithRetry(() => import("./pages/crm/ContractSignPag
 const HrPerformance = lazyWithRetry(() => import("./pages/hr/PerformanceView"));
 const HrLearning = lazyWithRetry(() => import("./pages/hr/LearningView"));
 const CrmDesk = lazyWithRetry(() => import("./pages/crm/DeskView"));
+const CrmSupportHub = lazyWithRetry(() => import("./pages/crm/SupportHubView"));
+const SupportPortalPage = lazyWithRetry(() => import("./pages/crm/SupportPortalPage"));
 const CsatPage = lazyWithRetry(() => import("./pages/crm/CsatPage"));
 const ApprovalLinkPage = lazyWithRetry(() => import("./pages/crm/ApprovalLinkPage"));
 const WebTicketPage = lazyWithRetry(() => import("./pages/crm/WebTicketPage"));
@@ -418,7 +420,7 @@ function AppShell() {
   const isLoginPage  = location.pathname === "/login" || location.pathname === "/auth0/callback";
   const isInvitePage = location.pathname === "/invite/accept";
   const isMagicLinkPage = location.pathname === "/auth/magic";
-  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/supplier-portal") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/approval/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
+  const isSignPage = location.pathname.startsWith("/sign/") || location.pathname.startsWith("/shared-file/") || location.pathname.startsWith("/book/") || location.pathname.startsWith("/supplier-portal") || location.pathname.startsWith("/booking/cancel/") || location.pathname.startsWith("/csat/") || location.pathname.startsWith("/support-portal/") || location.pathname.startsWith("/approve/") || location.pathname.startsWith("/approval/") || location.pathname.startsWith("/support/") || location.pathname.startsWith("/lead-form/") || location.pathname.startsWith("/unsubscribe/") || location.pathname.startsWith("/contract-sign/") || location.pathname.startsWith("/f/") || location.pathname.startsWith("/shop/") || location.pathname.startsWith("/careers/");   // customer quote acceptance: no account, no shell
   const isStandalonePage = isLoginPage || isInvitePage || isMagicLinkPage || isSignPage;
 
   const [menuOpen, setMenuOpen]           = useState(false);
@@ -584,6 +586,7 @@ function AppShell() {
         <Route path="/unsubscribe/:token" element={<Suspense fallback={null}><UnsubscribePage /></Suspense>} />
         <Route path="/contract-sign/:token" element={<Suspense fallback={null}><ContractSignPage /></Suspense>} />
         <Route path="/csat/:token" element={<Suspense fallback={null}><CsatPage /></Suspense>} />
+        <Route path="/support-portal/:key" element={<Suspense fallback={null}><SupportPortalPage /></Suspense>} />
         <Route path="/approve/:token" element={<Suspense fallback={null}><ApprovalLinkPage /></Suspense>} />
         <Route path="/approval/:token" element={<Suspense fallback={null}><ApprovalHubLinkPage /></Suspense>} />
         <Route path="/careers/:key" element={<Suspense fallback={null}><CareersPage /></Suspense>} />
@@ -782,6 +785,7 @@ function AppShell() {
                     <Route path="success" element={<CrmSuccess />} />
                     <Route path="support-hours" element={<CrmSupportHours />} />
                     <Route path="desk" element={<CrmDesk />} />
+                    <Route path="support" element={<CrmSupportHub />} />
                     <Route path="contract-docs" element={<CrmContractDocs />} />
                     <Route path="marketing" element={<CrmMktTools />} />
                     <Route path="reports" element={<CrmReports />} />

@@ -79,6 +79,9 @@ public class SecurityConfig {
         // A customer opening a quote link from an e-mail. The unguessable token in the path is the only credential (see CrmSignatures).
         "/api/public/crm/sign/**",
         "/api/public/crm/desk/**",
+        // Customer portal (own session token in X-Portal-Token) and the e-mail-to-ticket intake (own secret in X-Inbound-Secret): see SupportPortal / SupportInbound.
+        "/api/public/crm/portal/**",
+        "/api/public/crm/inbound/**",
         "/api/public/crm/approval/**",
         "/api/public/approvals/**",
         "/api/public/crm/mkt/**",

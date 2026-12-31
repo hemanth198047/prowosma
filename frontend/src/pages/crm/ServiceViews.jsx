@@ -3,7 +3,7 @@ import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom
 import { addTicketComment, emailTicketReply, campaignPerformance, getRecord, publishArticle, setTicketStatus, startRenewal, terminateContract, updateRecord } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
-import { listCanned, renderCanned, mergeTicket, splitTicket, ticketChildren, ticketCsatLink } from "../../api/crm";
+import { listCanned, renderCanned, mergeTicket, splitTicket, ticketChildren, ticketCsatLink, supportEmailFeedback } from "../../api/crm";
 import { money } from "./crmConfig";
 
 function useRecord(kind, id, fallback) {
@@ -88,6 +88,7 @@ export function TicketRecord() {
             <button type="button" className="btn-secondary" disabled={!splitSubject.trim()} onClick={async () => { try { const c = await splitTicket(id, { subject: splitSubject.trim() }); setSplitSubject(""); show(`Opened ${c.number}`, "success"); setChildren(await ticketChildren(id)); } catch (e) { show(apiErrorMessage(e, "Couldn't open the child ticket."), "error"); } }}>Open child ticket</button>
             {["RESOLVED", "CLOSED"].includes(t.status) && t.csatScore == null && (
               <><button type="button" className="btn-secondary" onClick={async () => { try { const r = await ticketCsatLink(id); setLink(`${window.location.origin}${r.path}`); } catch (e) { show(apiErrorMessage(e, "Couldn't make a link."), "error"); } }}>Get a customer feedback link</button>
+                <button type="button" className="btn-secondary" onClick={async () => { try { const r = await supportEmailFeedback(id); show(`Feedback link e-mailed to ${r.to}.`, "success"); } catch (e) { show(apiErrorMessage(e, "Couldn't e-mail the link."), "error"); } }}>E-mail the feedback link</button>
                 {link && <p>Send this to the customer (it is shown only now, and works for 30 days): <code>{link}</code></p>}</>
             )}
           </div>

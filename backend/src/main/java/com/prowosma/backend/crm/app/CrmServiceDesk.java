@@ -14,9 +14,9 @@ import java.util.*;
 @Service
 public class CrmServiceDesk {
     static final Set<String> TICKET_FIELDS = Set.of("subject", "description", "companyId", "contactId", "dealId", "priority", "channel", "category", "ownerEmail", "tags", "customFields");
-    static final Set<String> PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH", "URGENT");
+    public static final Set<String> PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH", "URGENT");
     static final Set<String> STATUSES = Set.of("OPEN", "IN_PROGRESS", "WAITING_CUSTOMER", "RESOLVED", "CLOSED");
-    static final Set<String> ARTICLE_FIELDS = Set.of("title", "body", "category", "tags");
+    static final Set<String> ARTICLE_FIELDS = Set.of("title", "body", "category", "tags", "visibility");
 
     private final CrmStore store;
     private final CrmAudit audit;
@@ -249,6 +249,7 @@ public class CrmServiceDesk {
         CrmArticle a = store.create(CrmArticle.class, body, ARTICLE_FIELDS);
         if (a.getTitle() == null || a.getTitle().isBlank()) throw CrmException.invalid("An article needs a title.");
         a.setTitle(a.getTitle().trim());
+        checkVisibility(a);
         CrmArticle saved = store.insert(a, ctx, CrmObject.KNOWLEDGE);
         audit.record(ctx, "CREATE", "ARTICLE", saved.getId(), Map.of("title", Arrays.asList(null, saved.getTitle())), null);
         return saved;
@@ -258,9 +259,15 @@ public class CrmServiceDesk {
         CrmArticle a = store.load(CrmArticle.class, ctx, CrmObject.KNOWLEDGE, CrmAction.UPDATE, id, "article");
         Map<String, Object> changes = store.patch(a, body, ARTICLE_FIELDS);
         if (a.getTitle() == null || a.getTitle().isBlank()) throw CrmException.invalid("An article needs a title.");
+        checkVisibility(a);
         CrmArticle saved = store.save(a, ctx, body.get("version") instanceof Number n ? n.longValue() : null);
         if (!changes.isEmpty()) audit.record(ctx, "UPDATE", "ARTICLE", id, changes, null);
         return saved;
+    }
+
+    /** INTERNAL articles stay inside the CRM; PORTAL ones are also shown to signed-in portal customers (and used by the opt-in chatbot) once published. */
+    private static void checkVisibility(CrmArticle a) {
+        if (a.getVisibility() == null || !Set.of("INTERNAL", "PORTAL").contains(a.getVisibility())) throw CrmException.invalid("Visibility is INTERNAL or PORTAL.");
     }
 
     public CrmArticle setPublished(CrmContext.Ctx ctx, String id, boolean publish) {

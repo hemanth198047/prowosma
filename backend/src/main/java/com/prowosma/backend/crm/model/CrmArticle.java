@@ -15,7 +15,7 @@ public class CrmArticle extends CrmBase {
     private String category;
     /** DRAFT | PUBLISHED */
     private String status = "DRAFT";
-    /** INTERNAL only until the customer portal exists. */
+    /** INTERNAL (agents only) or PORTAL (also shown to signed-in portal customers once published). */
     private String visibility = "INTERNAL";
     private Instant publishedAt;
 }

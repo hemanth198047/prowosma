@@ -35,6 +35,18 @@ public class CrmIndexes {
             ensure("crm_mkt_lists", on("organizationId", "name").unique());
             ensure("crm_tickets", on("csatTokenHash"));
             ensure("crm_desk_config", on("webFormKey"));
+            ensure("crm_support_config", on("portalKey"));
+            ensure("crm_support_config", on("inboundKey"));
+            ensure("crm_portal_users", on("organizationId", "email").unique());
+            ensure("crm_portal_users", on("inviteHash"));
+            ensure("crm_portal_sessions", new Index().on("expiresAt", Sort.Direction.ASC).expire(0));
+            ensure("crm_inbound_msgs", on("organizationId", "messageId").unique());
+            ensure("crm_ticket_files", on("organizationId", "ticketId"));
+            ensure("crm_chats", on("organizationId", "status"));
+            ensure("crm_chats", on("organizationId", "portalUserId"));
+            ensure("crm_itsm", on("organizationId", "type", "status"));
+            ensure("crm_itsm", on("organizationId", "problemId"));
+            ensure("crm_catalog_items", on("organizationId", "status"));
             ensure("crm_companies", on("organizationId", "nameKey"));
             ensure("crm_companies", on("organizationId", "domains"));
             ensure("crm_contacts", on("organizationId", "emails"));
