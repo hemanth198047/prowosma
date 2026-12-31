@@ -24,6 +24,7 @@ public class AutomationService {
     private final ActivityLogService      activityLogService;
     private final org.springframework.data.mongodb.core.MongoTemplate mongo;
     private final EmailService emailService;
+    private final com.prowosma.backend.automationx.vault.OutboundHttp outboundHttp;
     private final TeamMemberRepository teamMembers;
     private final WorkspaceRepository workspaces;
 
@@ -40,6 +41,7 @@ public class AutomationService {
 
     public Automation create(Automation a, String author) {
         checkRetry(a);
+        checkHttpActions(a);
         a.setOrganizationId(workspaceContext.getWorkspaceId());
         a.setCreatedBy(author);
         a.setCreatedAt(LocalDateTime.now());
@@ -58,6 +60,7 @@ public class AutomationService {
     public Automation update(String id, Automation patch) {
         Automation existing = getById(id);
         checkRetry(patch);
+        checkHttpActions(patch);
         if (patch.getRetryMax() != null) existing.setRetryMax(patch.getRetryMax());
         if (patch.getRetryDelayMinutes() != null) existing.setRetryDelayMinutes(patch.getRetryDelayMinutes());
         if (patch.getName()        != null) existing.setName(patch.getName());
@@ -87,6 +90,15 @@ public class AutomationService {
         activityLogService.log("AUTOMATION", saved.getId(), saved.getName(),
                 "TOGGLED", null, String.valueOf(saved.isEnabled()), null);
         return saved;
+    }
+
+    /** An HTTP action is only saved if it names a destination an administrator approved and carries no headers or credentials of its own. */
+    private void checkHttpActions(Automation a) {
+        if (a.getActions() == null) return;
+        for (Automation.Action x : a.getActions()) if ("HTTP_REQUEST".equals(x.getType())) {
+            try { outboundHttp.checkAction(workspaceContext.getWorkspaceId(), x.getConfig()); }
+            catch (IllegalArgumentException e) { throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, e.getMessage()); }
+        }
     }
 
     private static void checkRetry(Automation a) {
@@ -265,6 +277,15 @@ public class AutomationService {
                         if (days instanceof Number n && n.intValue() >= 0 && n.intValue() <= 365) t.setDueDate(LocalDateTime.now().plusDays(n.intValue()));
                         taskRepository.save(t);
                     }
+                }
+                case "HTTP_REQUEST" -> {
+                    // Deny by default: only an approved destination, through the vault. The body is filled in with the run's values; JSON values are escaped.
+                    boolean json = !"text/plain".equals(cfg.get("contentType"));
+                    Map<String, Object> safe = ctx;
+                    if (json) { safe = new HashMap<>(); for (Map.Entry<String, Object> e : ctx.entrySet()) { String v = e.getValue() == null ? "" : e.getValue().toString(); String q = com.fasterxml.jackson.databind.node.TextNode.valueOf(v).toString(); safe.put(e.getKey(), q.substring(1, q.length() - 1)); } }
+                    String body = interpolate(String.valueOf(cfg.getOrDefault("body", "")), safe);
+                    String done = outboundHttp.call(automation.getOrganizationId(), cfg, body);
+                    log.debug("HTTP action: {}", done);
                 }
                 case "REQUEST_APPROVAL" -> {
                     createApprovalFromAction(automation, entityType, entityId, cfg, ctx);

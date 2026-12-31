@@ -568,3 +568,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,374 pass/0 fail; frontend 229 files, 2,336 pass (2 unhandled errors, not in SUP-010 code, see TEST_STATUS); vite build OK.
 - Outstanding: KI-148 (mailbox + connector, send-as, asset links, omnichannel, owner's confirmation of change-approval rules); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
 - Immediate next: AUT-010.
+
+## Checkpoint 2026-12-31 (AUT-010)
+- Module: Automation. Last completed: AUT-010 vault, destinations and HTTP action (stays PARTIALLY_IMPLEMENTED, rows closed 0). Next: AI-010, then CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002 (testing only), AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: encrypted credential vault (mask, scope, rotate, reminder, audit), approved HTTPS destinations (public-address check at registration and on every call, pinned connection, no redirects, rate limit), HTTP_REQUEST rule action (validated on save, JSON-escaped body), admin-only routes, Connections tab and HTTP action editor.
+- Files: backend automationx/vault/{VaultModels,AutomationVault,OutboundHttp,SocketTransport,DnsConfig,AutomationVaultController (new)}, service/AutomationService (HTTP_REQUEST action and save check), config/RoleGuardFilter (admin-only path); frontend api/automationVault.js, components/automation/{AutomationConnections,HttpActionFields} (new), pages/Automations.jsx; tests AutomationVaultApiTest (6), AutomationVaultNoKeyTest (1), AutomationConnections.test.jsx (6).
+- Database: new collections automation_secrets, automation_destinations; activity_logs entries AUTOMATION_SECRET / AUTOMATION_DESTINATION; new rule action type HTTP_REQUEST.
+- Tests: backend 2,381 pass/0 fail; frontend full run 230 files, 2,342 tests pass; vite build OK.
+- Outstanding: KI-149 (real hosts and credentials, ENCRYPTION_KEY on the server, real-server test); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
+- Immediate next: AI-010.

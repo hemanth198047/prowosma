@@ -6,6 +6,8 @@ import {
   getApprovals, createApproval, respondApproval, escalateApproval,
 } from "../api/automations";
 import PageHeader from "../components/PageHeader";
+import AutomationConnections from "../components/automation/AutomationConnections";
+import HttpActionFields from "../components/automation/HttpActionFields";
 import { useToast } from "../components/ToastContext";
 import { useConfirm } from "../hooks/useConfirm";
 import { AlarmClock as IcAlarmClock, Bell as IcBell, Bot as IcBot, CircleCheck as IcCircleCheck, CircleX as IcCircleX, ClipboardList as IcClipboardList, Flag as IcFlag, Flame as IcFlame, Folder as IcFolder, Footprints as IcFootprints, Hourglass as IcHourglass, Inbox as IcInbox, MessageSquare as IcMessageSquare, PartyPopper as IcPartyPopper, Pencil as IcPencil, RefreshCw as IcRefreshCw, Shuffle as IcShuffle, Siren as IcSiren, Tag as IcTag, Target as IcTarget, Trash2 as IcTrash2, TriangleAlert as IcTriangleAlert, User as IcUser, Zap as IcZap } from "lucide-react";
@@ -48,6 +50,7 @@ const ACTION_META = [
   { value:"ADD_TAG",           label:"Add Tag",            icon:<IcTag size={16} strokeWidth={1.5} aria-hidden="true" />,  group:"Tasks" },
   { value:"CREATE_TASK",       label:"Create follow-up task", icon:<IcTag size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
   { value:"POST_COMMENT",      label:"Post Comment",       icon:<IcMessageSquare size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Tasks" },
+  { value:"HTTP_REQUEST",      label:"Call a web address (approved destinations only)", icon:<IcRefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Integrations" },
   { value:"REQUEST_APPROVAL",  label:"Request Approval",   icon:<IcCircleCheck size={16} strokeWidth={1.5} aria-hidden="true" />, group:"Approvals" },
   { value:"AI_SUMMARISE",      label:"AI: Summarise",      icon:<IcBot size={16} strokeWidth={1.5} aria-hidden="true" />, group:"AI Actions" },
   { value:"AI_RISK_CHECK",     label:"AI: Risk Check",     icon:<IcTriangleAlert size={16} strokeWidth={1.5} aria-hidden="true" />, group:"AI Actions" },
@@ -305,6 +308,7 @@ function ActionEditor({ actions, onChange }) {
                   </div>
                 </>
               )}
+              {a.type === "HTTP_REQUEST" && <HttpActionFields config={a.config} onChange={(k, v) => updateConfig(a.id, k, v)} />}
               {a.type === "POST_COMMENT" && (
                 <div className="form-group">
                   <label>Comment text <span className="auto-hint">Use {"{{title}}"} for entity name</span></label>
@@ -771,7 +775,7 @@ export default function Automations() {
         action={
           <div style={{ display:"flex", gap:"8px" }}>
             <div style={{ display:"flex", gap:"4px", background:"var(--gray-100)", borderRadius:"var(--radius-sm)", padding:"3px" }}>
-              {[["automations","Automations"],["approvals","Approvals"],["history","History"],["templates","Templates"]].map(([t,l]) => (
+              {[["automations","Automations"],["approvals","Approvals"],["history","History"],["templates","Templates"],["connections","Connections"]].map(([t,l]) => (
                 <button key={t}
                   style={{ padding:"5px 12px", border:"none", borderRadius:"5px", fontSize:"12px", fontWeight:600, cursor:"pointer",
                     background: activeTab===t ? "var(--bg-card)" : "transparent",
@@ -911,6 +915,8 @@ export default function Automations() {
           )}
         </div>
       )}
+
+      {activeTab === "connections" && <AutomationConnections />}
 
       {/* ── Templates tab ── */}
       {activeTab === "versions" && (

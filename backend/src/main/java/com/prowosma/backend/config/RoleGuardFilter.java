@@ -66,6 +66,7 @@ public class RoleGuardFilter extends OncePerRequestFilter {
     // same protection.
     private static final List<String> ADMIN_ONLY_PATHS = List.of(
             "/api/admin/",
+            "/api/automation-vault/",
             "/api/security/sessions/all",
             "/api/security/stats"
     );

@@ -51,8 +51,7 @@ Rows with no external-looking gap are listed first. Only those can reach IMPLEME
 | FSV-010 | Technicians, territories, availability, skill-checked schedu | 0 | 1 |  |
 | PAY-019 | Payroll analytics | 1 | 1 | Cost and headcount by month, by department (current department, not at pay time) and by co |
 | PAY-022 | Professional tax | 1 | 1 | no February or gender variants |
-| AUT-010 | Task events now fire automation rules; trigger narrowing; ho | 1 | 1 | TASK_OVERDUE, TASK_ASSIGNED, goal, sprint and project triggers still not emitted. |
-| MKT-010 | Marketing lists and segments with consent checks, suppressio | 1 | 1 | Nothing is sent |
+| AUT-010 | Task events now fire automation rules; trigger narrowing; ho | 1 | 1 | TASK_OVERDUE, TASK_ASSIGNED, goal, sprint and project triggers still not emitted. | Built 2026-12-31 (KI-149): credential vault, approved HTTPS destinations, HTTP request action. Still missing: real approved hosts and credentials from the admins, a real-server test of the sender, parallel branches, loops, delays, sub-workflows, canvas. |\n| MKT-010 | Marketing lists and segments with consent checks, suppressio | 1 | 1 | Nothing is sent |
 | CRM-013 | Business-hours SLA, escalations, customer portal, e-mail-to- | 2 | 1 | RECONCILED 2026-12-23 (row was stale): ticket SLA targets, support hours (SupportHoursView; Not found: customer portal with sign-in |
 | CRM-026 | Any AI action that changes or sends something | 2 | 1 | RECONCILED 2026-12-23: AI drafts exist (CrmAssistant, drafts only, nothing applied or sent; AI actions that change data or send are deliberately not built |
 | CTR-010 | Contract documents: clause library, templates with variables | 2 | 1 | Signature level is BASIC_ELECTRONIC only (typed name, consent, time, address, fingerprint); Risk flags are fixed word checks, not legal review. |
