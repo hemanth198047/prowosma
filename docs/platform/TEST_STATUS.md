@@ -337,3 +337,6 @@ Full backend suite: 2,444 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSF
 
 ## 2026-12-31 PAY-002 and AST-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Full backend suite: 2,451 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files, 2,387 tests passed (the CrmTools flake from the FLW-010 run did not recur); `vite build` OK. New: HrPayrollApiTest +5 (parallel approvers, approve/reject race, failed apply then retry, rejected record kept, effective month and audit fields), AssetLinksApiTest +2 (class accounts; acquisition journal), AssetDepreciation.test.jsx +2.
+
+## 2026-12-31 EXP-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run; real local Tesseract was used for one generated image only)
+Full backend suite: 2,458 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 238 files, 2,391 tests passed; `vite build` OK. New: ExpenseForeignReceiptApiTest (7: table rate and kept original, typed-rate validation and flags with second approver, posting in reporting currency, receipt reading with confidence and correction record, review/unreadable cases, local Tesseract image read, trip links and booking record) and ExpenseForeignReceipt.test.jsx (4).

@@ -32,6 +32,7 @@ public class ExpenseService {
     static final String POLICY = "exp_policy", CLAIMS = "exp_claims", ADVANCES = "exp_advances", TRIPS = "exp_trips", BUDGETS = "exp_budgets", CARDS = "exp_card_lines";
     private static final Set<String> KINDS = Set.of("EXPENSE", "MILEAGE", "PERDIEM");
     private final OpsStore store;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private ExpenseReceipts receipts;
 
     private final com.prowosma.backend.accounting.app.AccContext accCtx;
     private final com.prowosma.backend.accounting.app.AccJournals journals;
@@ -61,6 +62,7 @@ public class ExpenseService {
         if (b.containsKey("receiptRequiredOver")) p.put("receiptRequiredOver", dec(num(b.get("receiptRequiredOver"), "Receipt limit", 2, true, true)));
         if (b.containsKey("level2Threshold")) p.put("level2Threshold", dec(num(b.get("level2Threshold"), "Second-approval amount", 2, true, true)));
         if (b.containsKey("mileageRate")) { BigDecimal r = num(b.get("mileageRate"), "Mileage rate", 4, true, false); if (r == null) p.remove("mileageRate"); else p.put("mileageRate", dec(r)); }
+        if (b.containsKey("fxTolerancePct")) { BigDecimal t = num(b.get("fxTolerancePct"), "Rate tolerance", 2, true, true); if (t.compareTo(new BigDecimal("50")) > 0) throw OpsException.invalid("INVALID_TOLERANCE", "At most 50%."); p.put("fxTolerancePct", dec(t)); }
         if (b.containsKey("maxAgeDays")) { int d = (int) num(b.get("maxAgeDays"), "Maximum age", 0, false, true).longValue(); if (d > 730) throw OpsException.invalid("INVALID_AGE", "At most 730 days."); p.put("maxAgeDays", d); }
         if (b.containsKey("duplicateWindowDays")) p.put("duplicateWindowDays", (int) Math.min(365, num(b.get("duplicateWindowDays"), "Duplicate window", 0, false, true).longValue()));
         if (b.containsKey("accounts")) {
@@ -142,6 +144,9 @@ public class ExpenseService {
             l.append("days", dec(days)).append("rateCode", code).append("categoryCode", "PERDIEM").append("merchant", "Per diem " + code);
         } else {
             amount = num(b.get("amount"), "Amount", 2, false, true);
+            String foreign = str(b.get("currency")).toUpperCase(Locale.ROOT);
+            if (!foreign.isEmpty() && !foreign.equals(policy.getString("currency"))) amount = convert(c, policy, l, foreign, amount, date, b);
+            else if (!foreign.isEmpty() && !foreign.matches("[A-Z]{3}")) throw OpsException.invalid("INVALID_CURRENCY", "Use a three-letter currency code such as USD.");
             String cat = text(b, "categoryCode", 20, true).toUpperCase(Locale.ROOT);
             if (category(policy, cat) == null) throw OpsException.invalid("UNKNOWN_CATEGORY", "Category " + cat + " isn't in the policy.");
             l.append("categoryCode", cat).append("merchant", text(b, "merchant", 120, true));
@@ -152,6 +157,13 @@ public class ExpenseService {
         if (receipt != null) {
             if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").is(receipt)), "file_items")) throw OpsException.invalid("RECEIPT_NOT_FOUND", "That receipt isn't in the file library.");
             l.append("receiptRef", receipt);
+        }
+        String readId = text(b, "receiptReadId", 80, false);
+        if (readId != null) {
+            if (receipt == null) throw OpsException.invalid("RECEIPT_REQUIRED", "A reading belongs to a receipt. Attach the receipt to the line.");
+            BigDecimal typed = l.get("originalAmount") != null ? bd(l.get("originalAmount")) : amount;
+            String typedCur = l.get("originalCurrency") != null ? l.getString("originalCurrency") : policy.getString("currency");
+            l.append("ocr", receipts.correctionRecord(c, readId, receipt, typed, typedCur, date.toString(), l.getString("merchant")));
         }
         l.append("billable", Boolean.TRUE.equals(b.get("billable")) || "true".equals(str(b.get("billable"))));
         if (l.getBoolean("billable")) l.append("billTo", text(b, "billTo", 120, true));
@@ -169,6 +181,43 @@ public class ExpenseService {
         }
         l.append("dupKey", sha(c.email() + "|" + date + "|" + amount.toPlainString() + "|" + str(l.get("merchant")).toLowerCase(Locale.ROOT)));
         return l;
+    }
+
+    static final int RATE_DATE_WINDOW_DAYS = 10, TABLE_RATE_MAX_AGE_DAYS = 31;
+
+    /**
+     * A line paid in another currency. The amount typed is in that currency; the line's own amount becomes the equivalent in the policy (reporting) currency, rounded to the cent.
+     * The rate is either the Accounting rate table's latest dated rate on or before the expense date (only when the policy currency is the books' currency) or one the employee gives
+     * with its date (within {@value #RATE_DATE_WINDOW_DAYS} days of the expense and not in the future) and a documented source. Both the original amount and how it was converted are kept on the line.
+     */
+    private BigDecimal convert(OpsContext.Ctx c, Document policy, Document line, String cur, BigDecimal original, LocalDate date, Map<String, Object> b) {
+        if (!cur.matches("[A-Z]{3}")) throw OpsException.invalid("INVALID_CURRENCY", "Use a three-letter currency code such as USD.");
+        String reporting = policy.getString("currency");
+        Document set = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.org())), Document.class, "acc_settings");
+        String books = set == null || set.getString("baseCurrency") == null ? "INR" : set.getString("baseCurrency");
+        Document table = null;
+        if (books.equals(reporting)) {
+            table = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.org()).and("currency").is(cur).and("date").gte(date.minusDays(TABLE_RATE_MAX_AGE_DAYS).toString()).lte(date.toString())).with(Sort.by(Sort.Direction.DESC, "date")), Document.class, "acc_exchange_rates");
+        }
+        BigDecimal rate; String rateDate, source, from;
+        String given = str(b.get("rate"));
+        if (given.isEmpty()) {
+            if (table == null) throw OpsException.invalid("RATE_REQUIRED", "There is no exchange rate for " + cur + " on or shortly before " + date + (books.equals(reporting) ? " in Accounting" : " (this workspace reports in " + reporting + ", not the books' " + books + ")") + ". Give the rate, its date and where it comes from.");
+            rate = bd(table.get("rate")); rateDate = table.getString("date"); source = table.getString("source"); from = "ACCOUNTING_TABLE";
+        } else {
+            rate = num(b.get("rate"), "Rate", 8, false, true);
+            LocalDate rd = date(b.get("rateDate"), "Rate date", true);
+            if (rd.isAfter(LocalDate.now())) throw OpsException.invalid("RATE_DATE_FUTURE", "The rate can't be dated in the future.");
+            if (Math.abs(ChronoUnit.DAYS.between(rd, date)) > RATE_DATE_WINDOW_DAYS) throw OpsException.invalid("RATE_DATE_FAR", "The rate must be dated within " + RATE_DATE_WINDOW_DAYS + " days of the expense.");
+            source = text(b, "rateSource", 120, true);
+            if (source.length() < 3) throw OpsException.invalid("RATE_SOURCE", "Say where the rate comes from (a bank, a central bank publication, a card statement).");
+            rateDate = rd.toString(); from = "EMPLOYEE";
+        }
+        BigDecimal converted = original.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        if (converted.signum() <= 0) throw OpsException.invalid("AMOUNT_TOO_SMALL", "At that rate the amount comes to nothing in " + reporting + ".");
+        line.append("originalAmount", dec(original)).append("originalCurrency", cur).append("rate", dec(rate)).append("rateDate", rateDate).append("rateSource", source).append("rateFrom", from);
+        if (table != null) line.append("tableRate", dec(bd(table.get("rate")))).append("tableRateDate", table.getString("date"));
+        return converted;
     }
 
     private BigDecimal total(List<Document> lines) { BigDecimal t = BigDecimal.ZERO; for (Document l : lines) t = t.add(bd(l.get("amount"))); return t; }
@@ -233,6 +282,14 @@ public class ExpenseService {
                 if (Boolean.TRUE.equals(cat.getBoolean("noteRequired")) && str(l.get("note")).isEmpty()) flags.add(flag(lid, "NOTE_MISSING", "This category needs a note."));
             }
             if ("EXPENSE".equals(l.getString("kind")) && l.get("receiptRef") == null && receiptOver.signum() > 0 && amt.compareTo(receiptOver) > 0) flags.add(flag(lid, "RECEIPT_MISSING", "No receipt for an amount over " + receiptOver.toPlainString() + "."));
+            if (l.get("originalCurrency") != null && "EMPLOYEE".equals(l.getString("rateFrom"))) {
+                if (l.get("tableRate") == null) flags.add(flag(lid, "RATE_UNCHECKED", "The " + l.getString("originalCurrency") + " rate was typed in (" + str(l.get("rateSource")) + ") and Accounting has no rate to compare it with. Finance should check it."));
+                else {
+                    BigDecimal t = bd(l.get("tableRate")), tol = policy.get("fxTolerancePct") == null ? new BigDecimal("2") : bd(policy.get("fxTolerancePct"));
+                    BigDecimal diff = bd(l.get("rate")).subtract(t).abs().multiply(BigDecimal.valueOf(100)).divide(t, 4, RoundingMode.HALF_UP);
+                    if (diff.compareTo(tol) > 0) flags.add(flag(lid, "RATE_DIFFERS", "The typed " + l.getString("originalCurrency") + " rate is " + diff.setScale(1, RoundingMode.HALF_UP).toPlainString() + "% away from Accounting's rate of " + t.toPlainString() + " dated " + l.getString("tableRateDate") + ". Finance must approve the difference."));
+                }
+            }
             if (ChronoUnit.DAYS.between(LocalDate.parse(l.getString("date")), LocalDate.now()) > maxAge) flags.add(flag(lid, "TOO_OLD", "Older than " + maxAge + " days."));
             // same person, same amount, date and merchant on another live claim
             Query q = Query.query(Criteria.where("organizationId").is(c.org()).and("_id").ne(claim.getString("_id")).and("employee").is(claim.getString("employee")).and("status").nin("REJECTED", "CANCELLED", "DRAFT").and("lines.dupKey").is(l.getString("dupKey")));
@@ -276,7 +333,9 @@ public class ExpenseService {
         if (!Set.of("SUBMITTED", "L1_APPROVED").contains(status)) throw OpsException.conflict("NOT_WAITING", "This claim isn't waiting for a decision.");
         if (!decision.equals("APPROVE") && (note == null || note.trim().length() < 5)) throw OpsException.invalid("REASON_REQUIRED", "Give a short reason (at least 5 characters).");
         BigDecimal l2 = bd(policyDoc(c).get("level2Threshold"));
-        boolean needsTwo = l2.signum() > 0 && bd(d.get("total")).compareTo(l2) >= 0;
+        boolean fxException = false;
+        for (Document f : docs(d.get("flags"))) if (Set.of("RATE_DIFFERS", "RATE_UNCHECKED").contains(f.getString("code"))) fxException = true;
+        boolean needsTwo = (l2.signum() > 0 && bd(d.get("total")).compareTo(l2) >= 0) || fxException;   // a typed exchange rate Finance has not seen needs a second approver
         Document entry = new Document("by", c.email()).append("decision", decision).append("at", now()).append("level", status.equals("SUBMITTED") ? 1 : 2);
         if (note != null && !note.isBlank()) entry.append("note", note.trim().length() > 500 ? note.trim().substring(0, 500) : note.trim());
         String to;
@@ -523,6 +582,16 @@ public class ExpenseService {
         if (budget != null) { budget = budget.toUpperCase(Locale.ROOT); if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("code").is(budget)), BUDGETS)) throw OpsException.invalid("UNKNOWN_BUDGET", "No travel budget with that code."); }
         Document d = new Document("number", "TRP-" + String.format("%05d", store.next(c, "trip"))).append("employee", c.email()).append("purpose", text(b, "purpose", 300, true)).append("destination", text(b, "destination", 120, true))
                 .append("from", from.toString()).append("to", to.toString()).append("estimates", est).append("estimate", dec(total)).append("status", "SUBMITTED").append("budgetCode", budget);
+        List<Document> links = new ArrayList<>();
+        for (Map<String, Object> m : maps(b.get("links"))) {
+            String url = str(m.get("url"));
+            java.net.URI u;
+            try { u = java.net.URI.create(url); } catch (RuntimeException e) { throw OpsException.invalid("INVALID_LINK", "That link isn't a web address."); }
+            if (url.length() > 300 || !"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || u.getUserInfo() != null) throw OpsException.invalid("INVALID_LINK", "Booking links must be https:// addresses without a sign-in in them, up to 300 characters.");
+            links.add(new Document("label", text(m, "label", 80, true)).append("url", url));
+        }
+        if (links.size() > 10) throw OpsException.invalid("TOO_MANY_LINKS", "At most 10 booking links.");
+        if (!links.isEmpty()) d.append("links", links);
         store.insert(c, TRIPS, d);
         store.audit(c, "expense", "trip", d.getString("_id"), "REQUESTED", null);
         return OpsStore.view(d);
@@ -543,6 +612,16 @@ public class ExpenseService {
         if (decision.equals("REJECTED") && note.length() < 5) throw OpsException.invalid("REASON_REQUIRED", "Give a short reason.");
         if (!store.claim(c, TRIPS, id, List.of("SUBMITTED"), new Update().set("status", decision).set("decidedBy", c.email()).set("decisionNote", note.isEmpty() ? null : note))) throw OpsException.conflict("ALREADY_CHANGED", "That trip was already decided.");
         store.audit(c, "expense", "trip", id, decision, note);
+        return OpsStore.view(store.get(c, TRIPS, id, "trip"));
+    }
+
+    /** Nothing is booked or bought by the system. After approval the traveller (or a manager) records what was booked, where, with its confirmation reference. */
+    public Map<String, Object> recordBooking(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        Document t = store.get(c, TRIPS, id, "trip");
+        if (!c.email().equals(t.getString("employee")) && !c.manager()) throw OpsException.notFound("trip");
+        Document booking = new Document("reference", text(b, "reference", 80, true)).append("note", text(b, "note", 300, false)).append("by", c.email()).append("at", now());
+        if (!store.claim(c, TRIPS, id, List.of("APPROVED"), new Update().push("bookings", booking))) throw OpsException.conflict("WRONG_STATE", "Bookings are recorded only against an approved trip.");
+        store.audit(c, "expense", "trip", id, "BOOKING_RECORDED", booking.getString("reference"));
         return OpsStore.view(store.get(c, TRIPS, id, "trip"));
     }
 

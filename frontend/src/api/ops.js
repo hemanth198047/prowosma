@@ -188,6 +188,8 @@ export const expBudgets = () => ex("get", "/budgets");
 export const expNewBudget = (b) => ex("post", "/budgets", b);
 export const expTrips = (scope) => client.get("/expense/trips", { params: { scope } }).then(unwrap);
 export const expNewTrip = (b) => ex("post", "/trips", b);
+export const expReadReceipt = (fileId) => ex("post", `/receipts/${fileId}/read`, {});
+export const expTripBooking = (id, b) => ex("post", `/trips/${id}/booking`, b);
 export const expTripAction = (id, a, b) => ex("post", `/trips/${id}/${a}`, b || {});
 export const expImportCard = (csv) => ex("post", "/card-lines/import", { csv });
 export const expCardLines = (status) => client.get("/expense/card-lines", { params: status ? { status } : {} }).then(unwrap);

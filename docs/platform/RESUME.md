@@ -633,3 +633,13 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,451/0 fail/2 skipped; frontend 237 files, 2,387 pass; vite build OK. In-memory and jsdom only.
 - Outstanding: KI-155 (accountant approval of class accounts/FX/corrections; real MongoDB concurrency run; real scanner). Invoice hotfix to main still NOT approved.
 - Immediate next: EXP-010.
+
+## Checkpoint 2026-12-31 (EXP-010)
+Phase: owner's batch of 35 decision rows. Module: Expenses and travel. Last completed feature ID: EXP-010 (still PARTIALLY_IMPLEMENTED, KI-156). Next feature ID: DEV-010, then I18N-010, KI-116/117.
+Completed: foreign-currency lines (Accounting table or typed dated sourced rate, original kept, RATE_UNCHECKED/RATE_DIFFERS, second approver, fxTolerancePct); receipt reading (ReceiptParser, ExpenseReceipts, exp_receipt_reads, receiptReadId correction record); trip links and booking records; Expenses page changes.
+Pending: real-receipt accuracy, Tesseract on production, exchange gain/loss, foreign-currency posting, dedicated finance role, travel integrations.
+Files modified: backend expense/ExpenseService, ExpenseController, ExpenseReceipts (new), ReceiptParser (new); test ExpenseForeignReceiptApiTest (new); frontend api/ops.js, pages/ExpensePage.jsx, test/pages/ExpenseForeignReceipt.test.jsx (new); docs.
+Database changes: new collection exp_receipt_reads; new fields on exp_claims lines, exp_trips, exp_policy (no migration needed).
+Tests: backend full 2,458 pass/0 fail/2 skipped; frontend 238 files 2,391 pass; vite build OK (in-memory/jsdom only).
+Outstanding defects: none known beyond KI-156. Decision: see DECISIONS.md. Invoice workspace-check hotfix to main still NOT approved or pushed.
+Immediate next task: DEV-010.

@@ -82,3 +82,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: FLW-010 more proofs and 10-minute catch-up built (KI-153); stays PARTIALLY_IMPLEMENTED. Next in the owner's order: PERF-010.
 2026-12-31: PERF-010 phase 1 built (KI-154); stays PARTIALLY_IMPLEMENTED. Next in the owner's order: PAY-002 (testing only), AST-010.
 2026-12-31: PAY-002 tests added and AST-010 per-class accounts and acquisition journal built (KI-155). Next in the owner's order: EXP-010.
+2026-12-31: EXP-010 foreign-currency lines, receipt reading and travel links/booking records built (KI-156); stays PARTIALLY_IMPLEMENTED. Next in the owner's order: DEV-010.

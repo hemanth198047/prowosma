@@ -16,7 +16,9 @@ public class ExpenseController {
     private final OpsContext context;
     private final ExpenseService svc;
 
-    public ExpenseController(OpsContext context, ExpenseService svc) { this.context = context; this.svc = svc; }
+    private final ExpenseReceipts receipts;
+
+    public ExpenseController(OpsContext context, ExpenseService svc, ExpenseReceipts receipts) { this.context = context; this.svc = svc; this.receipts = receipts; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.EXPENSE); }
     private static String note(Map<String, Object> b) { return b == null || b.get("note") == null ? null : String.valueOf(b.get("note")); }
 
@@ -40,6 +42,7 @@ public class ExpenseController {
     @GetMapping("/employee-payables") public List<Map<String, Object>> employeePayables(Authentication a) { return svc.employeePayables(ctx(a)); }
     @GetMapping(value = "/payable.csv", produces = MediaType.TEXT_PLAIN_VALUE) public void payable(Authentication a, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException { response.setContentType("text/plain"); response.setCharacterEncoding("UTF-8"); java.io.Writer w = response.getWriter(); svc.payableCsv(ctx(a), w); w.flush(); }
 
+    @PostMapping("/receipts/{fileId}/read") public Map<String, Object> readReceipt(Authentication a, @PathVariable String fileId) { return receipts.read(ctx(a), fileId); }
     @GetMapping("/advances") public List<Map<String, Object>> advances(Authentication a, @RequestParam(defaultValue = "mine") String scope) { return svc.advances(ctx(a), scope); }
     @PostMapping("/advances") public ResponseEntity<Map<String, Object>> requestAdvance(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.requestAdvance(ctx(a), b)); }
     @PostMapping("/advances/{id}/{step}") public Map<String, Object> advanceStep(Authentication a, @PathVariable String id, @PathVariable String step, @RequestBody(required = false) Map<String, Object> b) { return svc.advanceStep(ctx(a), id, step, b == null ? Map.of() : b); }
@@ -51,6 +54,7 @@ public class ExpenseController {
     @PostMapping("/trips") public ResponseEntity<Map<String, Object>> requestTrip(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.requestTrip(ctx(a), b)); }
     @PostMapping("/trips/{id}/approve") public Map<String, Object> approveTrip(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.decideTrip(ctx(a), id, "APPROVED", b == null ? Map.of() : b); }
     @PostMapping("/trips/{id}/reject") public Map<String, Object> rejectTrip(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return svc.decideTrip(ctx(a), id, "REJECTED", b == null ? Map.of() : b); }
+    @PostMapping("/trips/{id}/booking") public Map<String, Object> bookTrip(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.recordBooking(ctx(a), id, b); }
     @PostMapping("/trips/{id}/complete") public Map<String, Object> completeTrip(Authentication a, @PathVariable String id) { return svc.completeTrip(ctx(a), id); }
 
     @PostMapping("/card-lines/import") public Map<String, Object> importCard(Authentication a, @RequestBody Map<String, Object> b) { return svc.importCard(ctx(a), String.valueOf(b.get("csv"))); }

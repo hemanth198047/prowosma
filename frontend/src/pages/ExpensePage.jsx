@@ -22,7 +22,7 @@ export default function ExpensePage() {
       const tabs = [["claims", "Claims"], ["advances", "Advances"], ["travel", "Travel"], ...(me.manager ? [["cards", "Card statement"], ["policy", "Policy"], ["reports", "Reports"]] : [])];
       return (
         <div className="acc-page">
-          <PageHeader title="Expenses and travel" description={`Everything is in ${policy.currency}; there is no currency conversion. Receipts are attached from the file library (no automatic reading of receipts). A paid claim can be posted to accounting from its row (once the accounts are chosen under Policy); nothing goes to payroll.`} />
+          <PageHeader title="Expenses and travel" description={`Totals, limits and posting are in ${policy.currency}. A line in another currency is converted with a dated, sourced rate and keeps its original amount. Receipts are attached from the file library and can be read locally into suggestions that you check; nothing is filled in for you. A paid claim can be posted to accounting from its row (once the accounts are chosen under Policy); nothing goes to payroll.`} />
           <Tabs tabs={tabs} value={tab} onChange={setTab} />
           {tab === "claims" && <>
             <Form title="New claim" fields={[{ k: "title", label: "What is it for", req: true, max: 150 }]} submit="Start a claim" busy={busy} onSubmit={async (b) => { const r = await run(() => api.expNewClaim(b), "Claim started."); if (r && r.id) setOpenId(r.id); return !!r; }} />
@@ -54,10 +54,11 @@ export default function ExpensePage() {
           </>}
           {tab === "travel" && <>
             <Form title="Travel request" fields={[{ k: "destination", label: "Destination", req: true }, { k: "purpose", label: "Purpose", req: true }, { k: "from", label: "Leaving", type: "date", req: true }, { k: "to", label: "Returning", type: "date", req: true },
-              { k: "budgetCode", label: "Budget", type: "select", options: budgets.map((b) => [b.code, `${b.code} (${b.remaining} left)`]) }, { k: "transport", label: "Transport estimate", type: "number" }, { k: "lodging", label: "Lodging estimate", type: "number" }, { k: "meals", label: "Meals estimate", type: "number" }]}
-              submit="Request trip" busy={busy} onSubmit={(b) => { const estimates = ["transport", "lodging", "meals"].filter((k) => Number(b[k]) > 0).map((k) => ({ type: k.toUpperCase(), amount: b[k] })); return run(() => api.expNewTrip({ destination: b.destination, purpose: b.purpose, from: b.from, to: b.to, budgetCode: b.budgetCode, estimates }), "Trip requested."); }} />
-            <Table title="Trips" rows={trips} cols={[["number", "Number"], ["employee", "Person"], ["destination", "Where"], ["from", "From"], ["to", "To"], ["estimate", "Estimate"], ["budgetCode", "Budget"], ["status", "Status"]]}
+              { k: "budgetCode", label: "Budget", type: "select", options: budgets.map((b) => [b.code, `${b.code} (${b.remaining} left)`]) }, { k: "transport", label: "Transport estimate", type: "number" }, { k: "lodging", label: "Lodging estimate", type: "number" }, { k: "meals", label: "Meals estimate", type: "number" }, { k: "links", label: "Booking links, one per line: label,https://address (nothing is bought from here)", type: "textarea" }]}
+              submit="Request trip" busy={busy} onSubmit={(b) => { const estimates = ["transport", "lodging", "meals"].filter((k) => Number(b[k]) > 0).map((k) => ({ type: k.toUpperCase(), amount: b[k] })); return run(() => api.expNewTrip({ destination: b.destination, purpose: b.purpose, from: b.from, to: b.to, budgetCode: b.budgetCode, estimates, links: String(b.links || "").split("\n").filter((x) => x.trim()).map((x) => { const i = x.indexOf(","); return i < 0 ? { label: "Link", url: x.trim() } : { label: x.slice(0, i).trim(), url: x.slice(i + 1).trim() }; }) }), "Trip requested."); }} />
+            <Table title="Trips" rows={trips.map((t) => ({ ...t, linkText: (t.links || []).map((l) => `${l.label}: ${l.url}`).join("; "), booked: (t.bookings || []).map((b) => b.reference).join(", ") }))} cols={[["number", "Number"], ["employee", "Person"], ["destination", "Where"], ["from", "From"], ["to", "To"], ["estimate", "Estimate"], ["budgetCode", "Budget"], ["linkText", "Links"], ["booked", "Booking"], ["status", "Status"]]}
               actions={(r) => <>
+                {r.status === "APPROVED" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const reference = window.prompt("Booking reference from the airline, hotel or agent (the booking itself is made outside Prowosma)"); if (reference) run(() => api.expTripBooking(r.id, { reference }), "Booking reference recorded."); }}>Record booking</button>}
                 {me.manager && r.status === "SUBMITTED" && <><button className="btn" type="button" disabled={busy} onClick={() => run(() => api.expTripAction(r.id, "approve", { note: window.prompt("Note (needed with at least 20 characters if over budget)") || "" }), "Approved.")}>Approve</button>
                   <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const note = window.prompt("Reason?"); if (note) run(() => api.expTripAction(r.id, "reject", { note }), "Rejected."); }}>Reject</button></>}
                 {r.status === "APPROVED" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.expTripAction(r.id, "complete"), "Trip completed.")}>Mark completed</button>}
@@ -77,12 +78,13 @@ export default function ExpensePage() {
 function ClaimPanel({ id, policy, cats, me, run, busy, onClose }) {
   const [state, reload] = usePage(() => api.expClaim(id), [id]);
   const [kind, setKind] = useState("EXPENSE");
+  const [reading, setReading] = useState(null);
   const [run2] = useRun(reload);
   if (!state.data) return <div className="crm-panel">Loading claim…</div>;
   const c = state.data;
   const mine = c.employee === undefined || c.status === "DRAFT";
   const fieldsFor = {
-    EXPENSE: [{ k: "date", label: "Date", type: "date", req: true }, { k: "categoryCode", label: "Category", type: "select", req: true, options: cats }, { k: "merchant", label: "Merchant", req: true }, { k: "amount", label: "Amount", type: "number", req: true }, { k: "receiptRef", label: "Receipt (file id)" }, { k: "note", label: "Note" }, { k: "billable", label: "Billable", type: "checkbox" }, { k: "billTo", label: "Bill to" }, { k: "projectId", label: "Project" }, { k: "departmentId", label: "Department" }],
+    EXPENSE: [{ k: "date", label: "Date", type: "date", req: true }, { k: "categoryCode", label: "Category", type: "select", req: true, options: cats }, { k: "merchant", label: "Merchant", req: true }, { k: "amount", label: "Amount", type: "number", req: true }, { k: "currency", label: `Currency if not ${policy.currency || "the claim currency"} (blank = same)` }, { k: "rate", label: "Rate to claim currency (blank = Accounting rate)", type: "number" }, { k: "rateDate", label: "Rate date", type: "date" }, { k: "rateSource", label: "Rate source (needed with a typed rate)" }, { k: "receiptRef", label: "Receipt (file id)" }, { k: "note", label: "Note" }, { k: "billable", label: "Billable", type: "checkbox" }, { k: "billTo", label: "Bill to" }, { k: "projectId", label: "Project" }, { k: "departmentId", label: "Department" }],
     MILEAGE: [{ k: "date", label: "Date", type: "date", req: true }, { k: "from", label: "From", req: true }, { k: "to", label: "To", req: true }, { k: "distanceKm", label: "Distance (km)", type: "number", req: true }, { k: "note", label: "Note" }],
     PERDIEM: [{ k: "date", label: "Start date", type: "date", req: true }, { k: "rateCode", label: "Rate", type: "select", req: true, options: (policy.perDiem || []).map((r) => [r.code, `${r.code} (${r.perDay}/day)`]) }, { k: "days", label: "Days", type: "number", req: true }],
   }[kind];
@@ -91,14 +93,42 @@ function ClaimPanel({ id, policy, cats, me, run, busy, onClose }) {
       <h3>{c.number}: {c.title} <button className="btn btn-secondary" type="button" onClick={onClose}>Close</button></h3>
       <Kv data={c} labels={{ status: "Status", total: "Total", advanceApplied: "Advance applied", paymentRef: "Paid with reference" }} />
       {(c.flags || []).length > 0 && <ul aria-label="Policy flags">{c.flags.map((f, i) => <li key={i}><strong>{f.code}</strong>: {f.message}</li>)}</ul>}
-      <Table rows={c.lines} cols={[["date", "Date"], ["kind", "Kind"], ["merchant", "What"], ["categoryCode", "Category"], ["amount", "Amount"], ["billable", "Billable"]]} actions={(l) => c.status === "DRAFT" && <button className="btn btn-secondary" type="button" onClick={() => run2(() => api.expRemoveLine(id, l.id), "Line removed.")}>Remove</button>} empty="No lines yet." />
+      <Table rows={(c.lines || []).map((l) => ({ ...l, original: l.originalCurrency ? `${l.originalAmount} ${l.originalCurrency} at ${l.rate} (${l.rateSource}, ${l.rateDate})` : "" }))} cols={[["date", "Date"], ["kind", "Kind"], ["merchant", "What"], ["categoryCode", "Category"], ["amount", "Amount"], ["original", "Original"], ["billable", "Billable"]]} actions={(l) => c.status === "DRAFT" && <button className="btn btn-secondary" type="button" onClick={() => run2(() => api.expRemoveLine(id, l.id), "Line removed.")}>Remove</button>} empty="No lines yet." />
       {c.status === "DRAFT" && <>
         <Tabs tabs={[["EXPENSE", "Expense"], ["MILEAGE", "Mileage"], ["PERDIEM", "Per diem"]]} value={kind} onChange={setKind} />
-        <Form key={kind} title="Add line" fields={fieldsFor} submit="Add line" busy={busy} onSubmit={(b) => run2(() => api.expAddLine(id, { ...b, kind }), "Line added.")} />
+        <Form key={kind} title="Add line" fields={fieldsFor} submit="Add line" busy={busy} onSubmit={(b) => run2(() => api.expAddLine(id, { ...b, kind, ...(kind === "EXPENSE" && reading && b.receiptRef === reading.fileId ? { receiptReadId: reading.readId } : {}) }), "Line added.")} />
+        {kind === "EXPENSE" && <ReceiptReader reading={reading} setReading={setReading} />}
         <button className="btn" type="button" disabled={busy} onClick={() => run2(() => api.expClaimAction(id, "submit"), "Submitted for approval.")}>Submit claim</button>
       </>}
       {["DRAFT", "SUBMITTED"].includes(c.status) && mine && <button className="btn btn-secondary" type="button" onClick={() => run2(() => api.expClaimAction(id, "cancel"), "Cancelled.")}>Cancel claim</button>}
       <Table title="History" rows={c.history} cols={[["at", "When"], ["by", "Who"], ["action", "What"], ["note", "Note"]]} />
+    </div>
+  );
+}
+
+/** Reads a receipt that is already in Files with the local reader and shows suggestions with how sure it is. Nothing is added to the claim from here. */
+function ReceiptReader({ reading, setReading }) {
+  const [fileId, setFileId] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const read = async () => {
+    setErr(""); setBusy(true);
+    try { setReading(await api.expReadReceipt(fileId.trim())); }
+    catch (e) { setReading(null); setErr(e?.response?.data?.message || "This receipt could not be read. Type the details in by hand."); }
+    finally { setBusy(false); }
+  };
+  const fields = reading ? [["amount", "Amount"], ["currency", "Currency"], ["date", "Date"], ["merchant", "Merchant"]] : [];
+  return (
+    <div aria-label="Receipt reader">
+      <h4>Read a receipt</h4>
+      <p>Put the receipt in Files, paste its file id here and read it. The result is a suggestion only: check each value and type it into the line yourself. Use the same file id in the line's Receipt field to keep a record of what you changed.</p>
+      <input aria-label="Receipt file id" value={fileId} onChange={(e) => setFileId(e.target.value)} />
+      <button className="btn btn-secondary" type="button" disabled={busy || !fileId.trim()} onClick={read}>Read receipt</button>
+      {err && <p role="alert">{err}</p>}
+      {reading && <>
+        {reading.needsReview && <p role="status"><strong>Please review:</strong> at least one value is uncertain.</p>}
+        <ul aria-label="Receipt suggestions">{fields.map(([k, label]) => { const f = reading.suggestion?.[k]; return <li key={k}>{label}: <strong>{f?.value ?? "not found"}</strong> ({(f?.confidence || "LOW").toLowerCase()} confidence){f?.note ? `. ${f.note}` : ""}</li>; })}</ul>
+      </>}
     </div>
   );
 }
@@ -161,7 +191,7 @@ function PolicyTab({ policy, run, busy }) {
   const [rates, setRates] = useState((policy.perDiem || []).map((r) => `${r.code},${r.label || ""},${r.perDay}`).join("\n"));
   return (
     <div>
-      <Form title="Policy" initial={policy} submit="Save settings" resetOnOk={false} busy={busy} fields={[{ k: "currency", label: "Currency" }, { k: "receiptRequiredOver", label: "Receipt needed over", type: "number" }, { k: "level2Threshold", label: "Second approval from (0 = never)", type: "number" }, { k: "mileageRate", label: "Mileage rate per km (blank = none)", type: "number" }, { k: "maxAgeDays", label: "Claim lines older than (days) are flagged", type: "number" }]}
+      <Form title="Policy" initial={policy} submit="Save settings" resetOnOk={false} busy={busy} fields={[{ k: "currency", label: "Currency" }, { k: "receiptRequiredOver", label: "Receipt needed over", type: "number" }, { k: "level2Threshold", label: "Second approval from (0 = never)", type: "number" }, { k: "mileageRate", label: "Mileage rate per km (blank = none)", type: "number" }, { k: "maxAgeDays", label: "Claim lines older than (days) are flagged", type: "number" }, { k: "fxTolerancePct", label: "Typed exchange rate may differ from Accounting by (%) before a second approval", type: "number" }]}
         onSubmit={(b) => run(() => api.expSavePolicy(b), "Policy saved.")} />
       <AccountsForm policy={policy} run={run} busy={busy} />
       <h3>Categories</h3><p>One per line: <code>CODE,Name,limit per line (optional),note (if a note is required)</code></p>

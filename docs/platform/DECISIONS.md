@@ -220,3 +220,6 @@ Owner decision: streaming exports, query/index review, measured profiling first;
 
 ## 2026-12-31 PAY-002 and AST-010
 PAY-002: decision was to proceed to testing; added concurrency, retry, rollback, effective-date and audit-field tests (in-memory Mongo only; real MongoDB run still outstanding). Row unchanged. AST-010: built accounts per asset class and an approved acquisition journal with original currency, amount and rate kept and base-currency posting; accountant approval of mappings and FX/correction rules is still needed (KI-155). Row stays as before (no status change claimed).
+
+## 2026-12-31 EXP-010
+Foreign-currency expense lines convert to the reporting currency with a dated, sourced rate (Accounting table preferred; typed rates need date and source and are flagged); flagged claims need a second, different approver. Receipt reading is local-only (Tesseract) and suggestion-only with confidence and a correction trail; no paid provider without separate approval. Travel booking is request, approval, links and a recorded reference; no purchasing.
