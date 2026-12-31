@@ -78,3 +78,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: AUT-010 vault, approved destinations and HTTP action built within limits in KNOWN_ISSUES KI-149 (stays PARTIALLY_IMPLEMENTED: parallel branches, loops, delays, sub-workflows and canvas are still not built; real hosts, credentials and a real-server test are missing). Next in the owner's order: AI-010.
 2026-12-31: AI-010 governance controls built (KI-150); stays PARTIALLY_IMPLEMENTED because permission-aware masking is not built and nothing was tried with a real model. Next in the owner's order: CMD-010.
 2026-12-31: CMD-010 built (KI-151); stays PARTIALLY_IMPLEMENTED (more older modules still outside the feed; nothing tried with a real model). KI-144 resolved. Next in the owner's order: BRD-010/LCD-010.
+2026-12-31: BRD-010 and LCD-010 phase 1 built (KI-152); both stay PARTIALLY_IMPLEMENTED. Next in the owner's order: FLW-010.

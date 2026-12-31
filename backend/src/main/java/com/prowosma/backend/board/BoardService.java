@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
 import static com.prowosma.backend.ops.OpsStore.*;
 
 /**
- * Whiteboards. Every change bumps a board revision; people's screens ask for "what changed since revision N" every couple of seconds, so several people can work at once
- * (this is polling, not live cursors). A change to an element is accepted only if it was made against the element's latest revision; otherwise the client is told to reload it.
+ * Whiteboards. Every change bumps a board revision; people's screens ask for "what changed since revision N" (every few seconds, or when a live "changed" nudge arrives, see BoardLive),
+ * so several people can work at once. Live cursors and presence are in BoardLive; richer shared editing (text merging inside one note, shared selections) is not built. A change to an element is accepted only if it was made against the element's latest revision; otherwise the client is told to reload it.
  * Voting dots are capped per person with an atomic counter, and totals stay hidden until voting stops.
  */
 @Service
@@ -39,7 +39,7 @@ public class BoardService {
     @Autowired(required = false) @Lazy private BoardLive live;
     @Autowired(required = false) @Lazy private com.prowosma.backend.files.FilesService files;
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
-    static final int AUTO_EVERY = 100, AUTO_KEEP = 20;
+    static final int AUTO_EVERY = 100, AUTO_KEEP = 20, OVERLAP = 100;
 
     public BoardService(OpsStore store) { this.store = store; }
 
@@ -149,7 +149,8 @@ public class BoardService {
             out.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10)));
             return out;
         }
-        List<Document> list = store.list(c, ELS, Criteria.where("boardId").is(id).and("rev").gt(since), Sort.by("rev"), 2001);
+        // A little overlap: a change takes its revision number before it is saved, so one saved a moment after a later one must still be picked up. Browsers ignore what they already have.
+        List<Document> list = store.list(c, ELS, Criteria.where("boardId").is(id).and("rev").gt(Math.max(0, since - OVERLAP)), Sort.by("rev"), 2001);
         if (list.size() > 2000) { // too much to send as a patch: tell the browser to reload the whole board
             out.put("resync", true);
             out.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10)));
@@ -193,6 +194,7 @@ public class BoardService {
                 if (!IMAGE_TYPES.contains(String.valueOf(fv.get("contentType")))) throw OpsException.invalid("NOT_AN_IMAGE", "Pick a PNG, JPEG, GIF or WebP picture.");
             }
             base.put("fileId", f);
+            base.put("picOk", files != null); // set only when the check above really ran; the board serves a picture only if this is set
         }
         return base;
     }
@@ -255,6 +257,14 @@ public class BoardService {
         store.mongo().updateMulti(Query.query(Criteria.where("boardId").is(id).and("organizationId").is(c.org()).and("deleted").is(false).orOperator(Criteria.where("_id").is(eid), Criteria.where("from").is(eid), Criteria.where("to").is(eid))), new Update().set("deleted", true).set("rev", rev), ELS);
         done(c, id, rev);
         return Map.of("rev", rev);
+    }
+
+    /** The picture of an image item. Anyone who can open the board sees it, whatever the file library says about the file, because it was checked when it was placed. */
+    public com.prowosma.backend.files.FilesService.Download image(OpsContext.Ctx c, String id, String eid) {
+        board(c, id);
+        Document e = store.get(c, ELS, eid, "picture");
+        if (!id.equals(e.getString("boardId")) || Boolean.TRUE.equals(e.getBoolean("deleted")) || !"IMAGE".equals(e.getString("type")) || !Boolean.TRUE.equals(e.getBoolean("picOk")) || files == null) throw OpsException.notFound("picture");
+        return files.pictureForBoard(c, e.getString("fileId"));
     }
 
     // ───────────── comments ─────────────

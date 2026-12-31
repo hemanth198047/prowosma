@@ -98,3 +98,6 @@ See the chat reply of 2026-12-30 for the feature-by-feature wording; the invento
 
 - 2026-12-30 ACC-012 (PARTIALLY_IMPLEMENTED): real-MongoDB scale/load test, P&L from stored months, automatic rebuild; see KI-141.
 - 2026-12-30 PLN-010 (PARTIALLY_IMPLEMENTED): dimension actuals, accountant-confirmed cash basis (KI-119), live module drivers, alert notifications, budget import/export; see KI-142.
+
+| BRD-010 | Live boards | partial | Built 2026-12-31 (KI-152): live switch, cursors, presence, offline queue, auto versions, images via board. Not built: text merge, shared selections, large-scale presence; no real-socket test. |
+| LCD-010 | Low-code | partial | Built 2026-12-31 (KI-152): layout designer, cross-object reads and totals, typed results, preview. Not built: richer layout, real-browser test. |

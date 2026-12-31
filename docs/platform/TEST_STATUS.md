@@ -325,3 +325,6 @@ Frontend full run on the final code: 231 files, 2,349 tests pass (AiGovernanceCo
 ## 2026-12-31 CMD-010 (in-memory Mongo and jsdom only; no real model, MongoDB or browser)
 Backend full run on the final code: 2,406 tests, 0 failures (new CommandAssistApiTest 6: attention across older modules and manager-only/tenant gating, questions off by default, citations, a member sent nothing, invented and missing citations rejected, instruction-like questions refused, kill switch fallback, daily limit, follow-ups weekly/snooze/dismiss/resolve, diagnostics propose only and nothing changed). KI-144 change tested in TimeAttributionApiTest and AccessScopeTest within the same full run. The AI provider is a fake.
 Frontend full run on the final code: 232 files, 2,353 tests pass (CommandAssistPanels.test.jsx 4 new); vite build OK. jsdom only, no browser.
+
+## 2026-12-31 BRD-010 / LCD-010 (in-memory Mongo and jsdom only; no real socket, browser, MongoDB, load or security run)
+Full backend suite: 2,429 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files, 2,384 tests passed; `vite build` OK. New/extended: BoardLiveApiTest (9), BoardApiTest (5), StompBoardAccessTest (2), LowCodeRelationsApiTest (12), LowCodeApiTest (4); frontend boardOffline (9), useBoardLive (6), BoardOffline page (7), lcLayout (6), LowCodeLayoutAndLinks (3).

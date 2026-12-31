@@ -25,7 +25,8 @@ import static com.prowosma.backend.ops.OpsStore.*;
  * views, dashboards and an optional approval step. Everything is data plus a small safe expression language ({@link LcExpr}); tenant-authored apps cannot run code,
  * send queries to the database, or read anything outside their own records. Views and dashboards are computed here over the app's own records only.
  * Edit the draft and try it with sandbox records; publishing needs a second manager to approve, and each publish is a numbered version that can be rolled back.
- * Roles are simple: members or managers of this module. Custom roles, drag-and-drop layout and outgoing e-mail are not built.
+ * Formulas may read linked records and totals of related records (see {@link LcRelations}); forms can be laid out in sections (the drag-and-drop designer is in the browser).
+ * Roles are simple: members or managers of this module. Custom roles and outgoing e-mail are not built.
  */
 @Service
 public class LowCodeService {
@@ -170,7 +171,7 @@ public class LowCodeService {
         }
     }
     private static Map<String, Object> vars(Document data) { return new HashMap<>(data); }
-    private static Object fromExpr(Object v, Document f) { if (v == null) return null; if (v instanceof BigDecimal b) return "NUMBER".equals(f.getString("type")) || "FORMULA".equals(f.getString("type")) ? dec(b.setScale(4, java.math.RoundingMode.HALF_UP)) : b.stripTrailingZeros().toPlainString(); return v; }
+    private static Object fromExpr(Object v0, Document f) { Object v = LcRelations.typed(f, v0); if (v == null) return null; if (v instanceof BigDecimal b) return "NUMBER".equals(f.getString("type")) || "FORMULA".equals(f.getString("type")) ? dec(b.setScale(4, java.math.RoundingMode.HALF_UP)) : b.stripTrailingZeros().toPlainString(); return v; }
 
     private Document build(OpsContext.Ctx c, Document a, String env, Document def, Document obj, Map<String, Object> in, Document existing) {
         Document data = new Document(); boolean mgr = c.manager(); Map<String, Document> uniques = new LinkedHashMap<>();
@@ -261,7 +262,7 @@ public class LowCodeService {
 
     /** Makes the values that depend on other objects current (they are worked out when shown, never trusted from storage). */
     private void refresh(OpsContext.Ctx c, String appId, String env, Document def, Document obj, List<Document> recs) {
-        List<Document> cross = docs(obj.get("fields")).stream().filter(LcRelations::isCrossFormula).toList(); if (cross.isEmpty() || recs.isEmpty()) return;
+        List<Document> cross = docs(obj.get("fields")).stream().filter(f -> LcRelations.isDerived(obj, f)).toList(); if (cross.isEmpty() || recs.isEmpty()) return;
         LcRelations.Run rel = new LcRelations.Run(store, c.org(), appId, env, def); rel.prefetch(obj, recs);
         for (Document r : recs) { Document d = (Document) r.get("data"); for (Document f : cross) { Object v = fromExpr(rel.valueOf(obj, r, f.getString("key"), 0), f); if (v == null) d.remove(f.getString("key")); else d.put(f.getString("key"), v); } }
     }

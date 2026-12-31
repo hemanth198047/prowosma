@@ -202,7 +202,7 @@ class BoardLiveApiTest extends TwoWorkspaceTestBase {
         assertThat(mongoTemplate.getCollection("brd_snapshots").countDocuments(new org.bson.Document("boardId", id).append("label", "Mine"))).isEqualTo(1);
     }
 
-    @Test void anImageItemNeedsAPictureThePersonCanSeeAndNothingElse() throws Exception {
+    @Test void anImageItemNeedsAPictureThePersonCanSeeAndEveryoneOnTheBoardSeesIt() throws Exception {
         String id = board();
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
         MvcResult up = mvc.perform(multipart("/api/files/items").file(new MockMultipartFile("file", "logo.png", "image/png", png)).header("Authorization", authHeader(ownerToken())).header("X-Workspace-Id", workspaceId)).andReturn();
@@ -211,13 +211,46 @@ class BoardLiveApiTest extends TwoWorkspaceTestBase {
         MvcResult txt = mvc.perform(multipart("/api/files/items").file(new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes())).header("Authorization", authHeader(ownerToken())).header("X-Workspace-Id", workspaceId)).andReturn();
         String tid = json(txt).get("id").asText();
         JsonNode img = owner(post(B + "/" + id + "/elements"), "{\"type\":\"IMAGE\",\"x\":1,\"y\":1,\"w\":200,\"h\":100,\"fileId\":\"" + fid + "\"}", 201);
+        String eid = img.get("id").asText();
         assertThat(img.get("fileId").asText()).isEqualTo(fid);
         assertThat(code(call(post(B + "/" + id + "/elements"), ownerToken(), "{\"type\":\"IMAGE\",\"x\":1,\"y\":1,\"fileId\":\"" + tid + "\"}"))).isEqualTo("NOT_AN_IMAGE");
         assertThat(code(call(post(B + "/" + id + "/elements"), ownerToken(), "{\"type\":\"IMAGE\",\"x\":1,\"y\":1,\"fileId\":\"ghost\"}"))).isEqualTo("FILE_NOT_FOUND");
-        // a colleague cannot put the owner's private file onto a board
+        // a colleague cannot put the owner's private file onto a board...
         assertThat(code(call(post(B + "/" + id + "/elements"), memberToken(), "{\"type\":\"IMAGE\",\"x\":1,\"y\":1,\"fileId\":\"" + fid + "\"}"))).isEqualTo("FILE_NOT_FOUND");
-        // a picture in the bin cannot be added
+        // ...but once the owner has placed it, everyone who can open the board sees the picture, through the board
+        MvcResult asMember = call(get(B + "/" + id + "/elements/" + eid + "/image"), memberToken(), null);
+        assertThat(st(asMember)).isEqualTo(200);
+        assertThat(asMember.getResponse().getContentType()).isEqualTo("image/png");
+        assertThat(asMember.getResponse().getContentAsByteArray()).isEqualTo(png);
+        assertThat(st(call(get("/api/files/items/" + fid + "/download"), memberToken(), null))).as("the file itself stays private").isIn(403, 404);
+        // not across workspaces
+        assertThat(st(mvc.perform(get(B + "/" + id + "/elements/" + eid + "/image").header("Authorization", authHeader(otherOwnerToken())).header("X-Workspace-Id", otherWorkspaceId)).andReturn())).isEqualTo(404);
+        // an image item that never passed the placement check (older boards) is not served
+        mongoTemplate.getCollection("brd_elements").updateOne(new org.bson.Document("_id", eid), new org.bson.Document("$unset", new org.bson.Document("picOk", "")));
+        assertThat(st(call(get(B + "/" + id + "/elements/" + eid + "/image"), memberToken(), null))).isEqualTo(404);
+        mongoTemplate.getCollection("brd_elements").updateOne(new org.bson.Document("_id", eid), new org.bson.Document("$set", new org.bson.Document("picOk", true)));
+        assertThat(st(call(get(B + "/" + id + "/elements/" + eid + "/image"), memberToken(), null))).isEqualTo(200);
+        // an item that isn't a picture, or belongs to another board, is not a way to read files
+        String note = add(id, "").get("id").asText();
+        assertThat(st(call(get(B + "/" + id + "/elements/" + note + "/image"), memberToken(), null))).isEqualTo(404);
+        assertThat(st(call(get(B + "/" + board() + "/elements/" + eid + "/image"), memberToken(), null))).isEqualTo(404);
+        // a picture in the bin is no longer served
         assertThat(st(call(delete("/api/files/items/" + fid), ownerToken(), null))).isEqualTo(204);
+        assertThat(st(call(get(B + "/" + id + "/elements/" + eid + "/image"), memberToken(), null))).isEqualTo(404);
         assertThat(code(call(post(B + "/" + id + "/elements"), ownerToken(), "{\"type\":\"IMAGE\",\"x\":1,\"y\":1,\"fileId\":\"" + fid + "\"}"))).isEqualTo("FILE_NOT_FOUND");
+    }
+
+    @Test void aChangeSavedAfterALaterOneIsStillPickedUpByBrowsersThatAlreadyMovedOn() throws Exception {
+        String id = board();
+        add(id, ""); add(id, "");
+        long top = owner(get(B + "/" + id + "/changes?since=0"), null, 200).get("rev").asLong();
+        // a slow writer took revision top-1... and saved after others had already moved to higher revisions: simulate a late arrival below the browser's position
+        long late = Math.max(1, top + 5 - 20);
+        mongoTemplate.getCollection("brd_elements").insertOne(new org.bson.Document("_id", "late").append("organizationId", workspaceId).append("boardId", id).append("type", "STICKY").append("x", 1.0).append("y", 1.0).append("w", 160.0).append("h", 120.0).append("deleted", false).append("layer", 0).append("rev", late));
+        mongoTemplate.getCollection("brd_boards").updateOne(new org.bson.Document("_id", id), new org.bson.Document("$set", new org.bson.Document("rev", top + 5)));
+        JsonNode c = owner(get(B + "/" + id + "/changes?since=" + (top + 5)), null, 200);
+        List<String> ids = new ArrayList<>(); for (JsonNode e : c.get("elements")) ids.add(e.get("id").asText());
+        assertThat(ids).as("a browser at the latest revision still gets the late arrival").contains("late");
+        assertThat(owner(get(B + "/" + id + "/changes?since=" + (top + 5 + BoardService.OVERLAP + 50)), null, 200).path("resync").asBoolean()).as("a browser beyond the board is told to start again").isTrue();
     }
 }

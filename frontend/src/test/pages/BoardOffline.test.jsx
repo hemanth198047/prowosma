@@ -81,14 +81,32 @@ describe("board page, live and offline", () => {
     expect(screen.queryByText("old note")).toBeNull();
   }, 15000);
 
-  it("shows a real picture from the file library, and says so plainly when it cannot be loaded", async () => {
-    api.brdImageBlob.mockImplementation((id) => (id === "good" ? Promise.resolve(new Blob(["x"], { type: "image/png" })) : Promise.reject(new Error("no"))));
+  it("shows a real picture through the board, not the uploader's file library, and says so plainly when it cannot be loaded", async () => {
+    api.brdImageBlob.mockImplementation((boardId, elementId) => (elementId === "i1" ? Promise.resolve(new Blob(["x"], { type: "image/png" })) : Promise.reject(new Error("no"))));
     api.brdOpen.mockResolvedValue({ ...board, elements: [
       { id: "i1", type: "IMAGE", fileId: "good", x: 1, y: 1, w: 100, h: 80, rev: 1, layer: 0 },
       { id: "i2", type: "IMAGE", fileId: "gone", x: 300, y: 1, w: 100, h: 80, rev: 2, layer: 1 }] });
     await open();
     await waitFor(() => expect(document.querySelector("image")?.getAttribute("href")).toMatch(/^data:/));
     expect(await screen.findByText("Picture not available")).toBeInTheDocument();
-    expect(api.brdImageBlob).toHaveBeenCalledWith("good");
+    expect(api.brdImageBlob).toHaveBeenCalledWith("b1", "i1");
   });
+
+  it("never lets an older answer replace a newer version of a note", async () => {
+    api.brdOpen.mockResolvedValue({ ...board, elements: [{ id: "n1", type: "STICKY", x: 1, y: 1, w: 100, h: 100, color: "#fef08a", text: "newer", rev: 9, layer: 0 }] });
+    await open();
+    expect(await screen.findByText("newer")).toBeInTheDocument();
+    api.brdChanges.mockResolvedValue({ rev: 9, elements: [{ id: "n1", type: "STICKY", x: 1, y: 1, w: 100, h: 100, color: "#fef08a", text: "older", rev: 7, layer: 0 }], voting: { open: false }, live: true });
+    await act(async () => { await new Promise((r) => setTimeout(r, 3300)); });
+    expect(screen.queryByText("older")).toBeNull();
+    expect(screen.getByText("newer")).toBeInTheDocument();
+  }, 15000);
+
+  it("counts a timer down every second even when the board is live and polling slowly", async () => {
+    api.brdOpen.mockResolvedValue({ ...board, timerEndsAt: new Date(Date.now() + 90000).toISOString() });
+    await open();
+    const before = document.body.textContent;
+    await act(async () => { await new Promise((r) => setTimeout(r, 2200)); });
+    expect(document.body.textContent).not.toBe(before);
+  }, 15000);
 });

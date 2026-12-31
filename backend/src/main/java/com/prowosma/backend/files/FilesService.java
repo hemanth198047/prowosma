@@ -376,6 +376,20 @@ public class FilesService {
         try { return fileView(mongo.save(it), 2); } catch (OptimisticLockingFailureException e) { throw OpsException.conflict("BUSY", "Someone changed this file at the same moment. Try again."); }
     }
 
+    private static final Set<String> BOARD_IMAGES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
+
+    /**
+     * A picture placed on a whiteboard. The board decides who may see it (anyone who can open the board), after it checked, when the picture was placed, that the person placing it could see the file.
+     * Only picture types a browser can show safely are served this way, and a file in the bin is not.
+     */
+    public Download pictureForBoard(OpsContext.Ctx c, String id) {
+        FileItem it = mongo.findOne(Query.query(org(c).and("_id").is(id)), FileItem.class);
+        if (it == null || it.isDeleted()) throw OpsException.notFound("picture");
+        FileItem.Ver v = it.current();
+        if (v == null || !BOARD_IMAGES.contains(v.getContentType())) throw OpsException.notFound("picture");
+        return open(it, null, true);
+    }
+
     public Download download(OpsContext.Ctx c, String id, Integer versionNo, boolean inline) {
         FileItem it = item(c, id, 1, new HashMap<>());
         if (it.isDeleted()) throw OpsException.notFound("file");

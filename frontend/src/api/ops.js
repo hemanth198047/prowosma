@@ -282,7 +282,7 @@ export const brdToTask = (id, eid) => bd("post", `/boards/${id}/elements/${eid}/
 export const brdExport = (id) => bd("get", `/boards/${id}/export`);
 export const brdLive = () => bd("get", "/live");
 export const brdSetLive = (enabled) => bd("put", "/live", { enabled });
-export const brdImageBlob = (fileId) => client.get(`/files/items/${fileId}/download`, { params: { inline: true }, responseType: "blob" }).then(unwrap);
+export const brdImageBlob = (boardId, elementId) => client.get(`/board/boards/${boardId}/elements/${elementId}/image`, { responseType: "blob" }).then(unwrap);
 
 // ───────────── Shop and point of sale ─────────────
 const cm = (m, u, b) => client[m](`/commerce${u}`, b).then(unwrap);

@@ -595,3 +595,13 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,406 pass/0 fail; frontend 232 files, 2,353 tests pass; vite build OK.
 - Outstanding: KI-151; invoice workspace-check hotfix to main still awaits go-ahead.
 - Immediate next: BRD-010/LCD-010.
+
+## Checkpoint 2026-12-31 (BRD-010/LCD-010)
+- Phase: owner's 35-row batch. Module: Whiteboards (BRD-010) and Low-code (LCD-010). Both stay PARTIALLY_IMPLEMENTED; rows closed: 0. Last completed feature: BRD-010/LCD-010 phase 1. Next feature ID: FLW-010, then PERF-010, PAY-002 (testing), AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: board live switch/nudges/cursors/presence, offline queue with id/revision remapping, resync, auto versions, pictures via board; low-code layout designer, cross-object reads and totals, typed results, restricted-value protection, formula preview.
+- Files: board/BoardLive*, BoardService, BoardController, StompAccessPolicy, FilesService; lowcode/LcRelations, LowCodeService; frontend BoardPage, boardOffline, useBoardLive, LowCodePage, FormLayoutDesigner, lcLayout; matching tests and docs.
+- Database: new collection brd_settings; brd_elements gain picOk, opId-based ids; brd_snapshots gain auto.
+- Tests: backend 2,429/0 fail/2 skipped; frontend 237 files, 2,384 pass; vite build OK (in-memory and jsdom only).
+- Outstanding: KI-152. Invoice hotfix to main still NOT approved.
+- Decision: BRD-010 was first reported built, then five defects found in review and fixed.
+- Immediate next: FLW-010.

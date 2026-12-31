@@ -20,6 +20,12 @@ public class BoardController {
     public BoardController(OpsContext context, BoardService svc, BoardLive live) { this.context = context; this.svc = svc; this.live = live; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.BOARD); }
 
+    @GetMapping("/boards/{id}/elements/{eid}/image") public ResponseEntity<org.springframework.core.io.InputStreamResource> image(Authentication a, @PathVariable String id, @PathVariable String eid) {
+        var d = svc.image(ctx(a), id, eid);
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.parseMediaType(d.contentType())).contentLength(d.size())
+                .header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, max-age=60").header("Content-Security-Policy", "default-src 'none'; sandbox")
+                .body(new org.springframework.core.io.InputStreamResource(d.stream()));
+    }
     @GetMapping("/live") public Map<String, Object> liveSettings(Authentication a) { return live.settings(ctx(a)); }
     @PutMapping("/live") public Map<String, Object> setLive(Authentication a, @RequestBody Map<String, Object> b) { return live.setEnabled(ctx(a), Boolean.TRUE.equals(b.get("enabled"))); }
     @GetMapping("/boards") public List<Map<String, Object>> list(Authentication a) { return svc.list(ctx(a)); }

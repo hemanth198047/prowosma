@@ -31,7 +31,7 @@ class LowCodeRelationsApiTest extends OpsApiTestBase {
           "rules":[{"expr":"isEmpty({customer}) || {amount} <= {customer.creditLimit}","message":"Over the customer's credit limit."}]},
          {"key":"line","label":"Line","fields":[
            {"key":"sales_order","type":"LOOKUP","lookup":"sales_order"},{"key":"product","type":"LOOKUP","lookup":"product"},{"key":"qty","type":"NUMBER"},
-           {"key":"amount","type":"FORMULA","formula":"{qty} * {product.price}"},
+           {"key":"amount","type":"FORMULA","resultType":"NUMBER","formula":"{qty} * {product.price}"},
            {"key":"custRegion","type":"FORMULA","formula":"{sales_order.customer.region}"}]}],
          "dashboards":[]}
         """;
@@ -125,7 +125,11 @@ class LowCodeRelationsApiTest extends OpsApiTestBase {
         // a chain of five formulas, each reading the next, is too deep; four is allowed
         assertThat(msg(chain(0))).contains("chains through more than");
         String ok = app(chain(1));
-        assertThat(ok).isNotBlank();
+        String r5 = sb(ok, "o5", "{\"v\":\"10\"}");
+        String r4 = sb(ok, "o4", "{\"nx\":\"" + r5 + "\"}"), r3 = sb(ok, "o3", "{\"nx\":\"" + r4 + "\"}"), r2 = sb(ok, "o2", "{\"nx\":\"" + r3 + "\"}"), r1 = sb(ok, "o1", "{\"nx\":\"" + r2 + "\"}");
+        assertThat(one(ok, "o1", r1).get("f").asText()).as("four formulas deep, each adding one to the next").isEqualTo("14");
+        owner(put(L + "/apps/" + ok + "/record/" + r5 + "?env=SANDBOX"), "{\"v\":\"20\"}", 200);
+        assertThat(one(ok, "o1", r1).get("f").asText()).isEqualTo("24");
     }
 
     private static String chain(int from) {
@@ -210,6 +214,80 @@ class LowCodeRelationsApiTest extends OpsApiTestBase {
         member(post(L + "/apps/" + id + "/preview-formula"), "{\"object\":\"sales_order\",\"expr\":\"1\"}", 403);
         // the plain formula tester also accepts values for linked fields
         assertThat(owner(post(L + "/try-expression"), "{\"expr\":\"{customer.creditLimit} + 1\",\"values\":{\"customer.creditLimit\":5}}", 200).toString()).contains("6");
+    }
+
+
+    @Test void aFormulaBuiltOnAnotherDerivedFormulaIsAlsoCurrentAndAlsoHiddenWhenItsSourceIs() throws Exception {
+        String def = DEF.replace("{\"key\":\"biggest\",\"type\":\"FORMULA\",\"formula\":\"maxOf('line','sales_order','amount')\"}",
+            "{\"key\":\"biggest\",\"type\":\"FORMULA\",\"formula\":\"maxOf('line','sales_order','amount')\"},{\"key\":\"tax\",\"type\":\"FORMULA\",\"formula\":\"{total} * 0.18\"}");
+        String id = app(def);
+        String p = sb(id, "product", "{\"name\":\"Pen\",\"price\":\"100\"}");
+        String o = sb(id, "sales_order", "{\"ref\":\"O-1\"}");
+        assertThat(one(id, "sales_order", o).get("tax").asText()).isEqualTo("0");
+        sb(id, "line", "{\"sales_order\":\"" + o + "\",\"product\":\"" + p + "\",\"qty\":\"2\"}");
+        assertThat(one(id, "sales_order", o).get("tax").asText()).as("a total of 200 later, the stored copy would still say 0").isEqualTo("36");
+        // another object reading that formula gets the current value too
+        String d2 = """
+            {"objects":[{"key":"hidden_src","label":"S","readRoles":"MANAGER","fields":[{"key":"rate","type":"NUMBER"}]},
+             {"key":"deal","label":"Deal","fields":[{"key":"src","type":"LOOKUP","lookup":"hidden_src"},{"key":"rate","type":"FORMULA","formula":"{src.rate}"},{"key":"twice","type":"FORMULA","formula":"{rate} * 2"},{"key":"plain","type":"FORMULA","formula":"1 + 1"}]}],"dashboards":[]}
+            """;
+        String live = live(d2);
+        String s = owner(post(L + "/apps/" + live + "/records/hidden_src?env=LIVE"), "{\"rate\":\"21\"}", 201).get("id").asText();
+        member(post(L + "/apps/" + live + "/records/deal?env=LIVE"), "{\"src\":\"" + s + "\"}", 201);
+        JsonNode m = member(get(L + "/apps/" + live + "/records/deal?env=LIVE"), null, 200).get(0).get("data");
+        assertThat(m.has("rate")).isFalse();
+        assertThat(m.has("twice")).as("built on a hidden value, so hidden too").isFalse();
+        assertThat(m.get("plain").asText()).isEqualTo("2");
+        assertThat(owner(get(L + "/apps/" + live + "/records/deal?env=LIVE"), null, 200).get(0).get("data").get("twice").asText()).isEqualTo("42");
+        assertThat(member(get(L + "/apps/" + live + "/records/deal?env=LIVE&q=42"), null, 200)).isEmpty();
+    }
+
+    @Test void aCycleThroughAPlainFormulaIsStillACycleAndHiddenValuesCannotBeCopiedOutByRulesOrNotifications() throws Exception {
+        String loop = """
+            {"objects":[
+             {"key":"alpha","label":"A","fields":[{"key":"link","type":"LOOKUP","lookup":"beta"},{"key":"x","type":"FORMULA","formula":"{link.z} + 1"}]},
+             {"key":"beta","label":"B","fields":[{"key":"link","type":"LOOKUP","lookup":"alpha"},{"key":"y","type":"FORMULA","formula":"{link.x} + 1"},{"key":"z","type":"FORMULA","formula":"{y} * 2"}]}],"dashboards":[]}
+            """;
+        assertThat(msg(loop)).contains("circular");
+        String copy = """
+            {"objects":[{"key":"hidden_src","label":"S","readRoles":"MANAGER","fields":[{"key":"rate","type":"NUMBER"}]},
+             {"key":"deal","label":"Deal","fields":[{"key":"src","type":"LOOKUP","lookup":"hidden_src"},{"key":"open_copy","type":"NUMBER"},{"key":"mgr_copy","type":"NUMBER","managerOnly":true}],
+              "businessRules":[{"when":"true","set":{"open_copy":"{src.rate}"}}]}],"dashboards":[]}
+            """;
+        assertThat(msg(copy)).contains("can't copy a value");
+        String ok = copy.replace("\"open_copy\":\"{src.rate}\"", "\"mgr_copy\":\"{src.rate}\"");
+        app(ok);
+        String note = """
+            {"objects":[{"key":"hidden_src","label":"S","readRoles":"MANAGER","fields":[{"key":"rate","type":"NUMBER"}]},
+             {"key":"deal","label":"Deal","fields":[{"key":"src","type":"LOOKUP","lookup":"hidden_src"},{"key":"mail","type":"TEXT"},{"key":"rate","type":"FORMULA","formula":"{src.rate}"}],
+              "notifications":[{"when":"true","to":"mail","message":"The rate is {rate}"}]}],"dashboards":[]}
+            """;
+        assertThat(msg(note)).contains("can't include 'rate'");
+    }
+
+    @Test void formulaResultsHaveATypeAndTotalsNeedNumbers() throws Exception {
+        assertThat(msg(DEF.replace("sumOf('line','sales_order','amount')", "sumOf('line','sales_order','sales_order')"))).contains("needs a number");
+        assertThat(msg(DEF.replace("\"resultType\":\"NUMBER\"", "\"resultType\":\"NUMBER\"").replace("{\"key\":\"amount\",\"type\":\"FORMULA\",\"resultType\":\"NUMBER\"", "{\"key\":\"amount\",\"type\":\"FORMULA\""))).as("a total over a formula that doesn't say it is a number").contains("needs a number");
+        assertThat(bad("{\"objects\":[{\"key\":\"thing\",\"label\":\"T\",\"fields\":[{\"key\":\"n\",\"type\":\"NUMBER\"},{\"key\":\"f\",\"type\":\"FORMULA\",\"resultType\":\"BANANA\",\"formula\":\"{n}\"}]}],\"dashboards\":[]}")).isEqualTo("INVALID_FIELD");
+        assertThat(bad(DEF.replace("{\"key\":\"ref\",\"type\":\"TEXT\"}", "{\"key\":\"ref\",\"type\":\"TEXT\",\"resultType\":\"NUMBER\"}"))).as("only for formula fields").isEqualTo("INVALID_FIELD");
+        String typed = """
+            {"objects":[{"key":"thing","label":"T","fields":[{"key":"n","type":"NUMBER"},{"key":"label","type":"TEXT"},
+              {"key":"asNumber","type":"FORMULA","resultType":"NUMBER","formula":"{label}"},
+              {"key":"asText","type":"FORMULA","resultType":"TEXT","formula":"{n} + 1"},
+              {"key":"asBool","type":"FORMULA","resultType":"BOOL","formula":"{n}"},
+              {"key":"asDate","type":"FORMULA","resultType":"DATE","formula":"{label}"}]}],"dashboards":[]}
+            """;
+        String id = app(typed);
+        String r = sb(id, "thing", "{\"n\":\"4\",\"label\":\"12\"}");
+        JsonNode d = one(id, "thing", r);
+        assertThat(d.get("asNumber").asText()).isEqualTo("12");
+        assertThat(d.get("asText").asText()).isEqualTo("5");
+        assertThat(d.get("asText").isTextual()).isTrue();
+        assertThat(d.has("asBool")).as("4 is not true or false").isFalse();
+        assertThat(d.has("asDate")).as("12 is not a date").isFalse();
+        String r2 = sb(id, "thing", "{\"n\":\"1\",\"label\":\"2026-12-31\"}");
+        assertThat(one(id, "thing", r2).get("asDate").asText()).isEqualTo("2026-12-31");
+        assertThat(one(id, "thing", r2).has("asNumber")).as("a date is not a number").isFalse();
     }
 
     static final class LcRelationsLimit { static final int CHILDREN = 5000; }

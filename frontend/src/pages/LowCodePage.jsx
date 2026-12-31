@@ -127,7 +127,7 @@ function Build({ app, reload }) {
         <button className="btn btn-secondary" type="button" onClick={async () => { try { setRes(await api.lcTry(expr, JSON.parse(vals || "{}"))); } catch { setRes({ ok: false, error: "The sample values aren't valid JSON." }); } }}>Test</button>
         {res && <p role="status">{res.ok ? `Result: ${res.result}` : `Problem: ${res.error}`}</p>}</div>
       <div className="crm-panel"><h4>Try a formula that reads other objects</h4>
-        <p style={{ fontSize: 13 }}>Uses the saved draft and your sandbox records. Links are written {"{customer.creditLimit}"}; totals are sumOf('line','order','amount'), countOf, avgOf, minOf, maxOf. Save the draft first if you changed the definition.</p>
+        <p style={{ fontSize: 13 }}>Uses the saved draft and your sandbox records. Links are written {"{customer.creditLimit}"}; totals are sumOf('line','order','amount'), countOf, avgOf, minOf, maxOf. A total needs a number field (or a formula field with {"\"resultType\": \"NUMBER\""}). Save the draft first if you changed the definition.</p>
         <label>Object to try it on <select value={pv.object} onChange={(e) => setPv({ ...pv, object: e.target.value })}><option value="" />{(parsed?.objects || []).map((o) => <option key={o.key} value={o.key}>{o.label || o.key}</option>)}</select></label>{" "}
         <label>Sandbox record id (optional) <input value={pv.recordId} onChange={(e) => setPv({ ...pv, recordId: e.target.value })} /></label>
         <label>Formula to try with other objects <input value={pv.expr} onChange={(e) => setPv({ ...pv, expr: e.target.value })} style={{ width: "100%" }} /></label>

@@ -8,7 +8,7 @@ import { apiErrorMessage } from "../utils/apiError";
 import * as api from "../api/ops";
 import { useAuth } from "../hooks/useAuth";
 import { useBoardLive } from "../hooks/useBoardLive";
-import { flushQueue, isOffline, loadQueue, newOpId, saveQueue } from "../utils/boardOffline";
+import { flushQueue, isOffline, loadQueue, newOpId, saveQueue, withQid } from "../utils/boardOffline";
 
 const COLORS = ["#fef08a", "#fbcfe8", "#bbf7d0", "#bfdbfe", "#fed7aa", "#e0e7ff", "#ffffff"];
 const centre = (e) => ({ x: e.x + (e.w || 0) / 2, y: e.y + (e.h || 0) / 2 });
@@ -16,9 +16,11 @@ const centre = (e) => ({ x: e.x + (e.w || 0) / 2, y: e.y + (e.h || 0) / 2 });
 const colourOf = (who) => { let h = 0; for (const ch of String(who)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 70% 40%)`; };
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const pictures = new Map(); // file id -> promise of a data: URL, so each picture is fetched once per page load
-const pictureOf = (fileId) => {
-  if (!pictures.has(fileId)) pictures.set(fileId, api.brdImageBlob(fileId).then((blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); })).catch((e) => { pictures.delete(fileId); throw e; }));
-  return pictures.get(fileId);
+// Pictures are fetched through the board (so everyone who can open the board sees them), never through the uploader's private file library.
+const pictureOf = (boardId, elementId, fileId) => {
+  const k = `${boardId}/${elementId}/${fileId}`;
+  if (!pictures.has(k)) pictures.set(k, api.brdImageBlob(boardId, elementId).then((blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); })).catch((e) => { pictures.delete(k); throw e; }));
+  return pictures.get(k);
 };
 
 /** List of boards, and the board itself. With live boards switched on, changes, cursors and who is here arrive at once; otherwise (or if the connection drops) the page checks every few seconds. */
@@ -72,14 +74,26 @@ function Canvas({ id, onBack }) {
   const fileInput = useRef(null);
   const fail = useCallback((e) => show(apiErrorMessage(e), "error"), [show]);
 
-  const merge = useCallback((list) => setEls((cur) => { const n = { ...cur }; for (const e of list) { if (e.deleted) delete n[e.id]; else n[e.id] = e; } return n; }), []);
+  // An answer can arrive late or out of order (a slow poll, a nudge and a poll at once). Never let an older version replace a newer one, or bring back what was removed.
+  const gone = useRef(new Map());
+  const merge = useCallback((list) => setEls((cur) => {
+    const n = { ...cur };
+    for (const e of list) {
+      if (e.deleted) { delete n[e.id]; gone.current.set(e.id, Math.max(gone.current.get(e.id) || 0, e.rev || 0)); continue; }
+      const held = n[e.id];
+      if (held && !held.pending && (held.rev || 0) > (e.rev || 0)) continue;
+      if (gone.current.has(e.id) && (e.rev || 0) <= gone.current.get(e.id)) continue;
+      n[e.id] = e;
+    }
+    return n;
+  }), []);
   useEffect(() => { api.brdOpen(id).then((b) => { setBoard(b); merge(b.elements); revRef.current = b.rev; setRev(b.rev); }).catch(fail); }, [id, merge, fail]);
 
   // Asks what changed since the last revision we know. "resync" means the board can't be patched (a restore elsewhere, or too much missed): start again from the full list.
   const poll = useCallback(async () => {
     try {
       const c = await api.brdChanges(id, revRef.current);
-      if (c.resync) setEls({});
+      if (c.resync) { gone.current.clear(); setEls((cur) => Object.fromEntries(Object.entries(cur).filter(([, e]) => e.pending))); }
       merge(c.elements);
       if (c.resync || c.rev > revRef.current) { revRef.current = c.rev; setRev(c.rev); }
       setBoard((b) => b && { ...b, voting: c.voting, timerEndsAt: c.timerEndsAt, title: c.title, live: c.live ?? b.live });
@@ -94,7 +108,8 @@ function Canvas({ id, onBack }) {
     if (flushing.current || !queueRef.current.length) return;
     flushing.current = true;
     try {
-      const { left, applied, dropped } = await flushQueue(queueRef.current, sendOp);
+      const snapshot = queueRef.current;
+      const { left, applied, dropped } = await flushQueue(snapshot, sendOp);
       for (const a of applied) {
         if (a.op.kind === "add") setEls((cur) => { const n = { ...cur }; delete n[`local-${a.op.body.opId}`]; return n; });
         if (a.op.kind === "remove") setEls((cur) => { const n = { ...cur }; delete n[a.op.eid]; return n; });
@@ -104,20 +119,28 @@ function Canvas({ id, onBack }) {
         if (d.op.kind === "add") setEls((cur) => { const n = { ...cur }; delete n[`local-${d.op.body.opId}`]; return n; });
         if (d.current) merge([d.current]);
       }
-      if (dropped.length) show(`${dropped.length} change${dropped.length > 1 ? "s" : ""} made while offline could not be applied (someone else changed the same thing, or it no longer exists). The board now shows the latest version.`, "error");
-      else if (applied.length && !left.length) show("You are back online. Your changes were sent.", "success");
-      storeQueue(left);
+      // Only what was handled leaves the queue. Anything added while this was running stays, and what is left carries the real ids learned here.
+      const sent = new Set(snapshot.map((o) => o.qid)), keepLeft = new Map(left.map((o) => [o.qid, o]));
+      storeQueue([...left, ...queueRef.current.filter((o) => !sent.has(o.qid))].filter((o, i, all) => all.findIndex((x) => x.qid === o.qid) === i).map((o) => keepLeft.get(o.qid) || o));
+      if (dropped.length) {
+        show(`${dropped.length} change${dropped.length > 1 ? "s" : ""} made while offline could not be applied (someone else changed the same thing, or it no longer exists). The board now shows the latest version.`, "error");
+        gone.current.clear(); revRef.current = 0; // start again from the server's board so nothing stale is left on screen
+      } else if (applied.length && !left.length) show("You are back online. Your changes were sent.", "success");
       await poll();
     } finally { flushing.current = false; }
   }, [sendOp, merge, show, storeQueue, poll]);
-  const keep = useCallback((op) => { storeQueue([...queueRef.current, op]); show("You appear to be offline. The change is kept here and will be sent when the connection is back.", "info"); }, [storeQueue, show]);
+  const keep = useCallback((op0) => {
+    const op = withQid(op0);
+    storeQueue([...queueRef.current, op]);
+    if (op.kind === "patch") { const { baseRev: _b, ...fields } = op.body; setEls((cur) => (cur[op.eid] ? { ...cur, [op.eid]: { ...cur[op.eid], ...fields } } : cur)); } show("You appear to be offline. The change is kept here and will be sent when the connection is back.", "info"); }, [storeQueue, show]);
 
   const live = useBoardLive(id, !!board?.live, { onChanged: poll, onReconnect: () => { poll(); flush(); } });
   const pollMs = board?.live && live.connected ? 30000 : 3000; // the socket does the work when it is up; polling stays as the safety net
   useEffect(() => {
-    const t = setInterval(async () => { if (await poll()) flush(); setNow(Date.now()); }, pollMs);
+    const t = setInterval(async () => { if (await poll()) flush(); }, pollMs);
     return () => clearInterval(t);
   }, [poll, flush, pollMs]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []); // the countdown moves every second whatever the polling rate
   useEffect(() => { const on = () => { flush(); }; window.addEventListener("online", on); return () => window.removeEventListener("online", on); }, [flush]);
   const others = useMemo(() => Object.entries(live.people).filter(([who]) => who.toLowerCase() !== selfEmail), [live.people, selfEmail]);
   useEffect(() => { if (panel && sel) api.brdComments(id).then(setComments).catch(() => {}); }, [panel, sel, id, rev]);
@@ -125,11 +148,23 @@ function Canvas({ id, onBack }) {
   const world = (ev) => { const r = svg.current.getBoundingClientRect(); return { x: (ev.clientX - r.left - view.x) / view.k, y: (ev.clientY - r.top - view.y) / view.k }; };
   const list = useMemo(() => Object.values(els).sort((a, b) => (a.layer || 0) - (b.layer || 0)), [els]);
   const canEdit = board?.canEdit;
-  const save = async (fn, op) => { try { const r = await fn(); return r; } catch (e) { if (op && isOffline(e)) { keep(op); return null; } if (e?.response?.status === 409 && e.response.data?.current) merge([e.response.data.current]); fail(e); return null; } };
+  const save = async (fn, op) => {
+    // an item that has not been sent yet is changed by changing the waiting "new item" itself
+    if (op?.kind === "patch" && String(op.eid).startsWith("local-")) {
+      const { baseRev: _b, ...fields } = op.body; const opId = String(op.eid).slice(6);
+      storeQueue(queueRef.current.map((o) => (o.kind === "add" && o.body.opId === opId ? { ...o, body: { ...o.body, ...fields } } : o)));
+      setEls((cur) => (cur[op.eid] ? { ...cur, [op.eid]: { ...cur[op.eid], ...fields } } : cur));
+      return null;
+    }
+    // an item that already has changes waiting must not be overtaken by a newer one: they are sent in the order they were made
+    if (op?.eid && queueRef.current.some((o) => o.eid === op.eid || (o.body && (o.body.from === op.eid || o.body.to === op.eid)))) { keep(op); return null; }
+    try { const r = await fn(); return r; } catch (e) { if (op && isOffline(e)) { keep(op); return null; } if (e?.response?.status === 409 && e.response.data?.current) merge([e.response.data.current]); fail(e); return null; } };
   // A new item: shown at once. If we are offline it stays on screen (marked pending) and is sent later with the same operation id.
   const create = async (body) => {
     const withOp = { ...body, opId: newOpId() };
-    const e = await save(() => api.brdAdd(id, withOp), { kind: "add", body: withOp });
+    // a connector to an item that has not been sent yet cannot be sent before it: it waits in the queue, behind it
+    const waits = [body.from, body.to].some((x) => String(x || "").startsWith("local-"));
+    const e = waits ? (keep({ kind: "add", body: withOp }), null) : await save(() => api.brdAdd(id, withOp), { kind: "add", body: withOp });
     if (e) merge([e]);
     else if (isPendingKept(withOp)) setEls((cur) => ({ ...cur, [`local-${withOp.opId}`]: { ...withOp, id: `local-${withOp.opId}`, rev: 0, layer: 9999, pending: true, w: withOp.w || 160, h: withOp.h || 80 } }));
     return e;
@@ -186,7 +221,7 @@ function Canvas({ id, onBack }) {
   const editText = async (e) => { if (!canEdit || e.locked || e.type === "CONNECTOR" || e.type === "FREEHAND") return; const text = window.prompt("Text", e.text || ""); if (text === null) return; const body = { baseRev: e.rev, text }; const r = await save(() => api.brdChange(id, e.id, body), { kind: "patch", eid: e.id, body }); if (r) merge([r]); else if (queueRef.current.some((o) => o.kind === "patch" && o.eid === e.id && o.body.text === text)) setEls((c) => ({ ...c, [e.id]: { ...c[e.id], text } })); };
   const patch = async (e, body0) => { const body = { baseRev: e.rev, ...body0 }; const r = await save(() => api.brdChange(id, e.id, body), { kind: "patch", eid: e.id, body }); if (r) merge([r]); };
   const remove = async (e) => {
-    if (e.pending) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); storeQueue(queueRef.current.filter((o) => !(o.kind === "add" && `local-${o.body.opId}` === e.id))); setSel(null); return; }
+    if (e.pending) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); storeQueue(queueRef.current.filter((o) => !(o.kind === "add" && `local-${o.body.opId}` === e.id) && o.eid !== e.id && o.body?.from !== e.id && o.body?.to !== e.id)); setEls((c) => Object.fromEntries(Object.entries(c).filter(([, x]) => x.from !== e.id && x.to !== e.id))); setSel(null); return; }
     const r = await save(() => api.brdRemove(id, e.id), { kind: "remove", eid: e.id });
     if (r || queueRef.current.some((o) => o.kind === "remove" && o.eid === e.id)) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); setSel(null); }
   };
@@ -240,7 +275,7 @@ function Canvas({ id, onBack }) {
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onWheel={onWheel}>
           <defs><marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#475569" /></marker></defs>
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-            {list.map((e) => <Item key={e.id} e={e} els={els} selected={sel === e.id} votes={v && !v.open ? v.totals?.[e.id] : v?.mine?.[e.id]} onDown={(ev) => onElDown(ev, e)} onDouble={() => editText(e)} />)}
+            {list.map((e) => <Item key={e.id} boardId={id} e={e} els={els} selected={sel === e.id} votes={v && !v.open ? v.totals?.[e.id] : v?.mine?.[e.id]} onDown={(ev) => onElDown(ev, e)} onDouble={() => editText(e)} />)}
             {others.filter(([, p]) => p.x !== undefined).map(([who, p]) => <g key={who} transform={`translate(${p.x} ${p.y})`} style={{ pointerEvents: "none" }}><path d="M0,0 L0,16 L4,12 L8,20 L11,19 L7,11 L13,11 z" fill={colourOf(who)} /><text x="14" y="26" fontSize="12" fill={colourOf(who)}>{who.split("@")[0]}</text></g>)}
             {pen && <polyline points={pen.map((p) => p.join(",")).join(" ")} fill="none" stroke="#1e293b" strokeWidth="3" />}
           </g>
@@ -282,7 +317,7 @@ function Canvas({ id, onBack }) {
   );
 }
 
-function Item({ e, els, selected, votes, onDown, onDouble }) {
+function Item({ boardId, e, els, selected, votes, onDown, onDouble }) {
   const ring = selected ? { stroke: "#4f46e5", strokeWidth: 3 } : { stroke: "#94a3b8", strokeWidth: 1 };
   const label = (x, y, w, h, text) => <foreignObject x={x} y={y} width={w} height={h} style={{ pointerEvents: "none" }}><div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", fontSize: 14, overflow: "hidden", wordBreak: "break-word", padding: 6, boxSizing: "border-box", color: "#0f172a" }}>{text}</div></foreignObject>;
   const badge = votes ? <g><circle cx={e.x + (e.w || 0)} cy={e.y} r="13" fill="#4f46e5" /><text x={e.x + (e.w || 0)} y={e.y + 5} textAnchor="middle" fill="#fff" fontSize="13">{votes}</text></g> : null;
@@ -294,7 +329,7 @@ function Item({ e, els, selected, votes, onDown, onDouble }) {
   if (e.type === "FREEHAND") return <polyline onPointerDown={onDown} points={(e.points || []).map((q) => q.join(",")).join(" ")} fill="none" stroke={selected ? "#4f46e5" : e.color || "#1e293b"} strokeWidth="3" style={{ cursor: "pointer" }} />;
   const common = { onPointerDown: onDown, onDoubleClick: onDouble, style: { cursor: e.locked ? "not-allowed" : "move" } };
   if (e.type === "FRAME") return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill={e.color || "#f1f5f9"} fillOpacity="0.5" {...ring} rx="6" /><text x={e.x + 8} y={e.y - 6} fontSize="14" fontWeight="600">{e.text}</text></g>;
-  if (e.type === "IMAGE") return <ImageItem e={e} common={common} ring={ring} label={label} />;
+  if (e.type === "IMAGE") return <ImageItem boardId={boardId} e={e} common={common} ring={ring} label={label} />;
   if (e.type === "SHAPE") {
     const s = e.shape === "ELLIPSE" ? <ellipse cx={e.x + e.w / 2} cy={e.y + e.h / 2} rx={e.w / 2} ry={e.h / 2} fill={e.color} {...ring} /> : e.shape === "DIAMOND" ? <polygon points={`${e.x + e.w / 2},${e.y} ${e.x + e.w},${e.y + e.h / 2} ${e.x + e.w / 2},${e.y + e.h} ${e.x},${e.y + e.h / 2}`} fill={e.color} {...ring} /> : <rect x={e.x} y={e.y} width={e.w} height={e.h} rx="6" fill={e.color} {...ring} />;
     return <g {...common}>{s}{label(e.x, e.y, e.w, e.h, e.text)}{badge}</g>;
@@ -303,12 +338,17 @@ function Item({ e, els, selected, votes, onDown, onDouble }) {
   return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill={e.color} {...ring} />{label(e.x, e.y, e.w, e.h, e.text)}{badge}</g>;
 }
 
-function ImageItem({ e, common, ring, label }) {
+function ImageItem({ boardId, e, common, ring, label }) {
   const [src, setSrc] = useState(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => { let off = false; setFailed(false); pictureOf(e.fileId).then((u) => { if (!off) setSrc(u); }).catch(() => { if (!off) setFailed(true); }); return () => { off = true; }; }, [e.fileId]);
+  useEffect(() => {
+    if (e.pending) return undefined;
+    let off = false; setFailed(false);
+    pictureOf(boardId, e.id, e.fileId).then((u) => { if (!off) setSrc(u); }).catch(() => { if (!off) setFailed(true); });
+    return () => { off = true; };
+  }, [boardId, e.id, e.fileId, e.pending]);
   return <g {...common}>
     <rect x={e.x} y={e.y} width={e.w} height={e.h} fill="#e2e8f0" {...ring} />
-    {src ? <image href={src} x={e.x} y={e.y} width={e.w} height={e.h} preserveAspectRatio="xMidYMid meet" /> : label(e.x, e.y, e.w, e.h, failed ? "Picture not available" : "Loading picture…")}
+    {src ? <image href={src} x={e.x} y={e.y} width={e.w} height={e.h} preserveAspectRatio="xMidYMid meet" /> : label(e.x, e.y, e.w, e.h, e.pending ? "Waiting to be sent" : failed ? "Picture not available" : "Loading picture…")}
   </g>;
 }
