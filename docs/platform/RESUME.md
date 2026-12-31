@@ -624,3 +624,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,444/0 fail/2 skipped. Frontend not changed or re-run.
 - Outstanding: KI-154 (no cache, index review, partitioning, capacity figure; nothing on real infrastructure). Invoice hotfix to main still NOT approved.
 - Immediate next: PAY-002 (testing only), then AST-010.
+
+## Checkpoint 2026-12-31 (PAY-002, AST-010)
+- Module: Payroll (PAY-002 testing only) and Assets (AST-010). Rows closed: 0.
+- Completed: PAY-002 concurrency/retry/rollback/audit-field tests; AST-010 accounts per asset class (depreciation and disposal), approved acquisition journal with original currency/amount/rate kept, screens.
+- Files: assets/AssetService, AssetLinks, AssetController; frontend AssetsPage, api/ops.js; tests HrPayrollApiTest, AssetLinksApiTest, AssetDepreciation.test.jsx; docs.
+- Database: new collection ast_class_accounts; assets gain acquisition.*.
+- Tests: backend 2,451/0 fail/2 skipped; frontend 237 files, 2,387 pass; vite build OK. In-memory and jsdom only.
+- Outstanding: KI-155 (accountant approval of class accounts/FX/corrections; real MongoDB concurrency run; real scanner). Invoice hotfix to main still NOT approved.
+- Immediate next: EXP-010.

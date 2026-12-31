@@ -39,6 +39,11 @@ public class AssetController {
 
     @GetMapping("/depreciation/accounts") public Map<String, Object> depAccounts(Authentication a) { return svc.depreciationAccounts(ctx(a)); }
     @PutMapping("/depreciation/accounts") public Map<String, Object> saveDepAccounts(Authentication a, @RequestBody Map<String, Object> b) { return svc.saveDepreciationAccounts(ctx(a), b); }
+    @GetMapping("/depreciation/class-accounts") public List<Map<String, Object>> classAccounts(Authentication a) { return svc.classAccounts(ctx(a)); }
+    @PutMapping("/depreciation/class-accounts") public Map<String, Object> saveClassAccounts(Authentication a, @RequestBody Map<String, Object> b) { return svc.saveClassAccounts(ctx(a), b); }
+    @DeleteMapping("/depreciation/class-accounts") public ResponseEntity<Void> deleteClassAccounts(Authentication a, @RequestParam String category) { svc.deleteClassAccounts(ctx(a), category); return ResponseEntity.noContent().build(); }
+    @PostMapping("/items/{id}/acquisition/approve") public Map<String, Object> approveAcquisition(Authentication a, @PathVariable String id, @RequestBody(required = false) Map<String, Object> b) { return links.approveAcquisition(ctx(a), id, b == null ? Map.of() : b); }
+    @PostMapping("/items/{id}/acquisition/post") public Map<String, Object> postAcquisition(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return links.postAcquisition(ctx(a), id, b); }
     @GetMapping("/depreciation") public List<Map<String, Object>> depreciation(Authentication a, @RequestParam String month) { return svc.depreciationFor(ctx(a), month); }
     @PostMapping("/depreciation/run") public Map<String, Object> runDepreciation(Authentication a, @RequestBody Map<String, Object> b) { return svc.postDepreciation(ctx(a), String.valueOf(b.get("month"))); }
     @GetMapping("/audits") public List<Map<String, Object>> audits(Authentication a) { return svc.audits(ctx(a)); }

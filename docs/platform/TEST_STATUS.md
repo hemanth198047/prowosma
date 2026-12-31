@@ -334,3 +334,6 @@ Full backend suite: 2,439 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSF
 
 ## 2026-12-31 PERF-010 (in-memory Mongo only; no real MongoDB, Redis, second instance, collector, load or security run)
 Full backend suite: 2,444 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). New: JobLockApiTest (4), AttendanceReportFiltersTest streamed export (1). Frontend untouched in this batch, so its suite was not re-run (last full run: 2,384 pass, 1 flaky unrelated CrmTools test, see FLW-010 entry).
+
+## 2026-12-31 PAY-002 and AST-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Full backend suite: 2,451 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 237 files, 2,387 tests passed (the CrmTools flake from the FLW-010 run did not recur); `vite build` OK. New: HrPayrollApiTest +5 (parallel approvers, approve/reject race, failed apply then retry, rejected record kept, effective month and audit fields), AssetLinksApiTest +2 (class accounts; acquisition journal), AssetDepreciation.test.jsx +2.

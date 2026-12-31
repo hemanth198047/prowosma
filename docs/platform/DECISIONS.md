@@ -217,3 +217,6 @@ Owner decision: proceed incrementally, event-driven where capabilities exist, de
 
 ## 2026-12-31 PERF-010
 Owner decision: streaming exports, query/index review, measured profiling first; self-hosted Redis-compatible cache; OpenTelemetry with local collector; real MongoDB staging. Built the streaming attendance export, a Mongo job lock for all scheduled jobs, and database command timing with slow log. Cache deliberately not built until timing shows what to cache. Row stays PARTIALLY_IMPLEMENTED.
+
+## 2026-12-31 PAY-002 and AST-010
+PAY-002: decision was to proceed to testing; added concurrency, retry, rollback, effective-date and audit-field tests (in-memory Mongo only; real MongoDB run still outstanding). Row unchanged. AST-010: built accounts per asset class and an approved acquisition journal with original currency, amount and rate kept and base-currency posting; accountant approval of mappings and FX/correction rules is still needed (KI-155). Row stays as before (no status change claimed).

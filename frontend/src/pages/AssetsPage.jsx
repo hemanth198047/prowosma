@@ -74,6 +74,8 @@ function AssetPanel({ id, me, run, busy, onClose }) {
         {!["DISPOSED", "DISPOSAL_PENDING", "LOST"].includes(a.status) && <button className="btn btn-secondary" type="button" onClick={() => { const reason = window.prompt("Reason for marking it lost or retired?"); const status = reason && window.prompt("RETIRED or LOST", "RETIRED"); if (status) run2(() => api.astAction(id, "status", { status, reason }), "Updated."); }}>Retire or mark lost</button>}
       </div>}
       {a.disposal && <p>Disposal: {a.disposal.method?.toLowerCase()}, proceeds {a.disposal.proceeds}{a.disposal.buyer ? `, to ${a.disposal.buyer}` : ""}{a.disposal.entryLabel ? `. Posted as ${a.disposal.entryLabel} (book value ${a.disposal.bookValue}, ${Number(a.disposal.gainLoss) >= 0 ? "gain" : "loss"} ${Math.abs(Number(a.disposal.gainLoss))})` : ""}</p>}
+      {me.manager && a.purchaseCost != null && !a.poNumber && !a.acquisition?.entryId && !["DISPOSED", "DISPOSAL_PENDING"].includes(a.status) && <AcquisitionBox id={id} a={a} run2={run2} />}
+      {a.acquisition?.entryLabel && <p>Acquisition posted as {a.acquisition.entryLabel}{a.acquisition.sourceCurrency ? ` (originally ${a.acquisition.sourceAmount} ${a.acquisition.sourceCurrency} at ${a.acquisition.rate})` : ""}.</p>}
       {me.manager && a.status === "DISPOSED" && a.disposal && !a.disposal.entryId && <button className="btn" type="button" onClick={() => run2(() => api.astPostDisposal(id), "Disposal posted to accounting.")}>Post disposal to accounting</button>}
       {a.poNumber && <p>Bought on purchase order {a.poNumber}.</p>}
       <AssetRelations id={id} manager={me.manager} />
@@ -81,6 +83,30 @@ function AssetPanel({ id, me, run, busy, onClose }) {
       <Table title="Check-out history" rows={a.history} cols={[["at", "When"], ["to", "Person"], ["kind", "Kind"], ["dueBack", "Due"], ["returnedAt", "Returned"], ["returnCondition", "Condition"]]} />
       <Table title="Log" rows={a.log} cols={[["at", "When"], ["by", "Who"], ["action", "What"], ["note", "Note"]]} />
     </div>
+  );
+}
+
+/** Approve the acquisition (optionally noting the original currency, amount and rate), then post it once to the cost account and the account paid from. */
+function AcquisitionBox({ id, a, run2 }) {
+  const [open, setOpen] = useState(false), [list, setList] = useState([]), [f, setF] = useState({ sourceCurrency: "", sourceAmount: "", rate: "", creditAccountId: "" });
+  useEffect(() => { if (!open) return; let live = true; getAccounts().then((r) => { if (live) setList(r.filter((x) => !x.group)); }).catch(() => {}); return () => { live = false; }; }, [open]);
+  if (!open) return <button className="btn btn-secondary" type="button" onClick={() => setOpen(true)}>Record acquisition in accounting</button>;
+  const approved = !!a.acquisition?.approvedBy;
+  return (
+    <form aria-label="Acquisition" onSubmit={(e) => e.preventDefault()}>
+      <p className="muted">For an asset bought without a purchase order. The cost of {a.purchaseCost} is posted in the books' currency on the purchase date. If it was paid in another currency, note it for the record; the amount times the rate must equal the cost.</p>
+      {!approved && <>
+        <label>Original currency (optional)<input value={f.sourceCurrency} maxLength={3} onChange={(e) => setF({ ...f, sourceCurrency: e.target.value })} /></label>
+        <label>Original amount<input value={f.sourceAmount} onChange={(e) => setF({ ...f, sourceAmount: e.target.value })} /></label>
+        <label>Rate to the books' currency<input value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} /></label>
+        <button className="btn" type="button" onClick={() => run2(() => api.astApproveAcquisition(id, f.sourceCurrency ? { sourceCurrency: f.sourceCurrency, sourceAmount: f.sourceAmount, rate: f.rate } : {}), "Acquisition approved.")}>Approve acquisition</button>
+      </>}
+      {approved && <>
+        <p>Approved by {a.acquisition.approvedBy}.</p>
+        <label>Account paid from, or payable account<select value={f.creditAccountId} onChange={(e) => setF({ ...f, creditAccountId: e.target.value })}><option value="">Choose</option>{list.map((x) => <option key={x.id} value={x.id}>{x.code} {x.name}</option>)}</select></label>
+        <button className="btn" type="button" disabled={!f.creditAccountId} onClick={() => run2(() => api.astPostAcquisition(id, { creditAccountId: f.creditAccountId }), "Acquisition posted to accounting.")}>Post acquisition</button>
+      </>}
+    </form>
   );
 }
 
@@ -111,6 +137,8 @@ function DepreciationTab() {
   const [accts, setAccts] = useState(null), [list, setList] = useState([]), [pick, setPick] = useState({ expenseAccountId: "", accumulatedAccountId: "", costAccountId: "", proceedsAccountId: "", gainLossAccountId: "" });
   const [month, setMonth] = useState(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString().slice(0, 7));
   const [rows, setRows] = useState([]), [msg, setMsg] = useState(""), [err, setErr] = useState(""), [working, setWorking] = useState(false);
+  const [classes, setClasses] = useState([]), [cls, setCls] = useState({ category: "", costAccountId: "", accumulatedAccountId: "", expenseAccountId: "", gainLossAccountId: "" });
+  useEffect(() => { let live = true; api.astClassAccounts().then((r) => { if (live) setClasses(Array.isArray(r) ? r : []); }).catch(() => { if (live) setClasses([]); }); return () => { live = false; }; }, [msg]);
   useEffect(() => {
     let live = true;
     Promise.all([api.astDepAccounts(), getAccounts()]).then(([cur, a]) => { if (!live) return; setPick({ expenseAccountId: cur.expenseAccountId || "", accumulatedAccountId: cur.accumulatedAccountId || "", costAccountId: cur.costAccountId || "", proceedsAccountId: cur.proceedsAccountId || "", gainLossAccountId: cur.gainLossAccountId || "" }); setList(a.filter((x) => !x.group)); setAccts(true); })
@@ -133,6 +161,14 @@ function DepreciationTab() {
         <h3>Accounts</h3>{sel("expenseAccountId", "Depreciation expense account")}{sel("accumulatedAccountId", "Accumulated depreciation account")}{sel("costAccountId", "Asset cost account (for disposals)")}{sel("proceedsAccountId", "Account that receives sale proceeds (bank or cash)")}{sel("gainLossAccountId", "Gain or loss on disposal account")}
         <button className="btn" type="submit">Save accounts</button>
       </form>
+      <form aria-label="Accounts per asset class" onSubmit={async (e) => { e.preventDefault(); setErr(""); try { await api.astSaveClassAccounts(cls); setMsg(`Accounts saved for ${cls.category}.`); setCls({ category: "", costAccountId: "", accumulatedAccountId: "", expenseAccountId: "", gainLossAccountId: "" }); } catch (x) { setErr(x?.response?.data?.message || "The class accounts weren't saved."); } }}>
+        <h3>Accounts per asset class</h3>
+        <p className="muted">Name the class exactly as it is in each asset's category. A class uses its own accounts where you choose them and the accounts above for the rest. Journals already posted are not changed. Your accountant should approve this mapping.</p>
+        <label>Asset class (category)<input value={cls.category} onChange={(e) => setCls({ ...cls, category: e.target.value })} maxLength={80} required /></label>
+        {[["costAccountId", "Cost account"], ["accumulatedAccountId", "Accumulated depreciation account"], ["expenseAccountId", "Depreciation expense account"], ["gainLossAccountId", "Gain or loss on disposal account"]].map(([k, label]) => <label key={k}>{label}<select value={cls[k]} onChange={(e) => setCls({ ...cls, [k]: e.target.value })}><option value="">Same as the company's</option>{list.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></label>)}
+        <button className="btn" type="submit">Save class accounts</button>
+      </form>
+      {classes.length > 0 && <ul aria-label="Asset classes with their own accounts">{classes.map((c) => <li key={c.category}>{c.category} <button className="btn btn-secondary" type="button" onClick={async () => { try { await api.astDeleteClassAccounts(c.category); setMsg(`${c.category} uses the company's accounts again.`); } catch (x) { setErr(x?.response?.data?.message || "Not removed."); } }}>Remove {c.category}</button></li>)}</ul>}
       <form aria-label="Post depreciation" onSubmit={post}>
         <h3>Post a month</h3>
         <p className="muted">Straight line from the month after purchase, over the useful life, down to the salvage value. Only a finished month can be posted, and posting it again changes nothing. Amounts are in the books' currency.</p>

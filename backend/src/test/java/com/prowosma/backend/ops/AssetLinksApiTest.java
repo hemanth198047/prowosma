@@ -24,7 +24,7 @@ class AssetLinksApiTest extends OpsApiTestBase {
 
     @BeforeEach
     void clean() throws Exception {
-        for (String c : new String[]{"ast_assets", "ast_assignments", "ast_depreciation", "ast_settings", "ast_relations", "ast_discovered", "prc_orders", "prc_suppliers", "inv_items", "inv_warehouses", "inv_stock", "inv_movements", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts"})
+        for (String c : new String[]{"ast_assets", "ast_assignments", "ast_depreciation", "ast_settings", "ast_class_accounts", "ast_relations", "ast_discovered", "prc_orders", "prc_suppliers", "inv_items", "inv_warehouses", "inv_stock", "inv_movements", "acc_accounts", "acc_fiscal_years", "acc_settings", "acc_journal_entries", "acc_counters", "acc_audit", "acc_member_roles", "acc_drafts"})
             mongoTemplate.remove(new Query(), c);
         ids.clear();
         owner(post(ACC + "/accounts/seed-default"), null, 201);
@@ -321,5 +321,86 @@ class AssetLinksApiTest extends OpsApiTestBase {
     @Test void anOrderNotYetReceivedCannotBeRegistered() throws Exception {
         order("APPROVED", "0", "INR");
         assertThat(code(owner(post(A + "/purchase-orders/register"), "{\"number\":\"PO-0001\",\"line\":0,\"count\":1}", 409))).isEqualTo("NOT_RECEIVED");
+    }
+
+    // ───────── accounts per asset class and the acquisition journal ─────────
+    void vehicleAccounts() throws Exception {
+        for (String[] a : new String[][]{{"1510", "Vehicles cost", "ASSET"}, {"1511", "Vehicles accumulated", "ASSET"}, {"5810", "Vehicle depreciation", "EXPENSE"}, {"4910", "Vehicle disposals", "INCOME"}})
+            ids.put(a[0], owner(post(ACC + "/accounts"), "{\"code\":\"" + a[0] + "\",\"name\":\"" + a[1] + "\",\"rootType\":\"" + a[2] + "\",\"postable\":true}", 201).get("id").asText());
+    }
+    String vehicleClass() { return "{\"category\":\"Vehicles\",\"costAccountId\":\"" + ids.get("1510") + "\",\"accumulatedAccountId\":\"" + ids.get("1511") + "\",\"expenseAccountId\":\"" + ids.get("5810") + "\",\"gainLossAccountId\":\"" + ids.get("4910") + "\"}"; }
+
+    @Test void eachAssetClassPostsToItsOwnAccountsAndOthersKeepTheCompanyOnes() throws Exception {
+        vehicleAccounts();
+        // validation: manager only, accounts must be this workspace's, the two must differ, something must be chosen
+        member(put(A + "/depreciation/class-accounts"), vehicleClass(), 403);
+        assertThat(code(owner(put(A + "/depreciation/class-accounts"), "{\"category\":\"Vehicles\",\"expenseAccountId\":\"nope\"}", 400))).isEqualTo("UNKNOWN_ACCOUNT");
+        mongoTemplate.getCollection("acc_accounts").insertOne(new Document("_id", "other-ws-acc").append("organizationId", otherWorkspaceId).append("code", "9999"));
+        assertThat(code(owner(put(A + "/depreciation/class-accounts"), "{\"category\":\"Vehicles\",\"expenseAccountId\":\"other-ws-acc\"}", 400))).as("another workspace's account").isEqualTo("UNKNOWN_ACCOUNT");
+        assertThat(code(owner(put(A + "/depreciation/class-accounts"), "{\"category\":\"Vehicles\",\"expenseAccountId\":\"" + ids.get("5810") + "\",\"accumulatedAccountId\":\"" + ids.get("5810") + "\"}", 400))).isEqualTo("SAME_ACCOUNT");
+        assertThat(code(owner(put(A + "/depreciation/class-accounts"), "{\"category\":\"Vehicles\"}", 400))).isEqualTo("NOTHING_CHOSEN");
+        owner(put(A + "/depreciation/class-accounts"), vehicleClass(), 200);
+        assertThat(owner(get(A + "/depreciation/class-accounts"), null, 200)).hasSize(1);
+        // an asset without a class and no company accounts: refused by name; the Vehicles asset alone would post
+        String car = asset("CAR-1", ",\"category\":\"Vehicles\",\"purchaseCost\":\"1200.00\",\"usefulLifeMonths\":12,\"purchaseDate\":\"2025-01-15\"");
+        String pc = asset("PC-1", ",\"category\":\"Laptops\",\"purchaseCost\":\"600.00\",\"usefulLifeMonths\":12,\"purchaseDate\":\"2025-01-15\"");
+        String refused = owner(post(A + "/depreciation/run"), "{\"month\":\"2025-02\"}", 409).toString();
+        assertThat(refused).contains("ACCOUNTS_MISSING").contains("Laptops");
+        owner(put(A + "/depreciation/accounts"), "{\"expenseAccountId\":\"" + ids.get("5800") + "\",\"accumulatedAccountId\":\"" + ids.get("1300") + "\",\"costAccountId\":\"" + ids.get("1500") + "\",\"proceedsAccountId\":\"" + ids.get("1120") + "\",\"gainLossAccountId\":\"" + ids.get("4900") + "\"}", 200);
+        owner(post(A + "/depreciation/run"), "{\"month\":\"2025-02\"}", 200);
+        assertThat(bal("5810")).as("the vehicle's own expense account").isEqualByComparingTo("100.00");
+        assertThat(bal("1511")).isEqualByComparingTo("-100.00");
+        assertThat(bal("5800")).as("the laptop uses the company's accounts").isEqualByComparingTo("50.00");
+        assertThat(bal("1300")).isEqualByComparingTo("-50.00");
+        // a disposal removes the vehicle from its own accounts
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", car), new Document("$set", new Document("category", "Vehicles")));
+        owner(post(A + "/items/" + car + "/dispose"), "{\"method\":\"SOLD\",\"reason\":\"Replaced\",\"proceeds\":\"1000.00\"}", 200);
+        admin(post(A + "/items/" + car + "/dispose/approve"), "{}", 200);
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", car), new Document("$set", new Document("disposedAt", java.sql.Timestamp.valueOf("2025-02-20 10:00:00"))));
+        owner(post(A + "/items/" + car + "/dispose/post"), null, 200);
+        assertThat(bal("1511")).as("the vehicle's accumulated depreciation is cleared").isEqualByComparingTo("0.00");
+        assertThat(bal("1510")).isEqualByComparingTo("-1200.00");
+        assertThat(bal("4910")).as("book value 1100, proceeds 1000: loss of 100 in the vehicle's own gain/loss account").isEqualByComparingTo("100.00");
+        assertThat(bal("1300")).as("the laptop's accumulated depreciation is untouched").isEqualByComparingTo("-50.00");
+        owner(delete(A + "/depreciation/class-accounts?category=Vehicles"), null, 204);
+        assertThat(owner(get(A + "/depreciation/class-accounts"), null, 200)).isEmpty();
+        assertThat(pc).isNotBlank();
+    }
+
+    @Test void anAssetBoughtWithoutAnOrderIsPostedOnceAfterApprovalKeepingTheOriginalCurrencyAndRate() throws Exception {
+        vehicleAccounts();
+        owner(put(A + "/depreciation/class-accounts"), vehicleClass(), 200);
+        String id = asset("VAN-1", ",\"category\":\"Vehicles\",\"purchaseCost\":\"1000.00\",\"usefulLifeMonths\":24,\"purchaseDate\":\"2025-03-01\"");
+        String bank = ids.get("1120");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"" + bank + "\"}", 409))).isEqualTo("NOT_APPROVED");
+        member(post(A + "/items/" + id + "/acquisition/approve"), "{}", 403);
+        // the original amount times the rate must give the cost to the cent
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/approve"), "{\"sourceCurrency\":\"USD\",\"sourceAmount\":\"12.00\",\"rate\":\"80\"}", 409))).isEqualTo("RATE_MISMATCH");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/approve"), "{\"sourceCurrency\":\"INR\",\"sourceAmount\":\"1000\",\"rate\":\"1\"}", 400))).isEqualTo("SAME_CURRENCY");
+        owner(post(A + "/items/" + id + "/acquisition/approve"), "{\"sourceCurrency\":\"USD\",\"sourceAmount\":\"12.50\",\"rate\":\"80\"}", 200);
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/post"), "{}", 400))).isEqualTo("CREDIT_ACCOUNT");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"other-ws-acc\"}", 400))).isEqualTo("CREDIT_ACCOUNT");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"" + ids.get("1510") + "\"}", 400))).isEqualTo("SAME_ACCOUNT");
+        member(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"" + bank + "\"}", 403);
+        owner(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"" + bank + "\"}", 200);
+        assertThat(bal("1510")).as("posted in the books' currency to the vehicle class's cost account").isEqualByComparingTo("1000.00");
+        assertThat(bal("1120")).isEqualByComparingTo("-1000.00");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/post"), "{\"creditAccountId\":\"" + bank + "\"}", 409))).isEqualTo("ALREADY_POSTED");
+        assertThat(code(owner(post(A + "/items/" + id + "/acquisition/approve"), "{}", 409))).isEqualTo("ALREADY_POSTED");
+        assertThat(bal("1510")).as("not posted twice").isEqualByComparingTo("1000.00");
+        Document stored = mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), Document.class, "ast_assets");
+        Document acq = stored.get("acquisition", Document.class);
+        assertThat(acq.getString("sourceCurrency")).isEqualTo("USD");
+        assertThat(acq.getString("entryId")).isNotBlank();
+        assertThat(acq.getString("approvedBy")).isEqualTo(ownerEmail);
+        // an asset that came in on a purchase order, or with an opening figure, is already in the books
+        String po = asset("PO-1", ",\"purchaseCost\":\"500.00\",\"purchaseDate\":\"2025-03-01\"");
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", po), new Document("$set", new Document("poNumber", "PO-7")));
+        assertThat(code(owner(post(A + "/items/" + po + "/acquisition/approve"), "{}", 409))).isEqualTo("BOUGHT_ON_ORDER");
+        String old = asset("OLD-1", ",\"purchaseCost\":\"500.00\",\"purchaseDate\":\"2020-03-01\"");
+        mongoTemplate.getCollection("ast_assets").updateOne(new Document("_id", old), new Document("$set", new Document("openingThrough", "2024-12")));
+        assertThat(code(owner(post(A + "/items/" + old + "/acquisition/approve"), "{}", 409))).isEqualTo("HAS_OPENING_FIGURE");
+        String nocost = asset("NC-1", "");
+        assertThat(code(owner(post(A + "/items/" + nocost + "/acquisition/approve"), "{}", 409))).isEqualTo("NO_COST");
     }
 }

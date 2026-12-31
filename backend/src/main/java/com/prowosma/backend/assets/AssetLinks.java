@@ -247,7 +247,7 @@ public class AssetLinks {
         if (!"DISPOSED".equals(d.getString("status")) || disp == null) throw OpsException.conflict("NOT_DISPOSED", "Only an asset whose disposal has been approved can be posted.");
         if (disp.getString("entryId") != null) throw OpsException.conflict("ALREADY_POSTED", "This disposal has already been posted.");
         if (d.get("purchaseCost") == null) throw OpsException.conflict("NO_COST", "Give the asset its purchase cost first, so the journal has a cost to remove.");
-        Map<String, Object> acc = assets.depreciationAccounts(c);
+        Map<String, Object> acc = assets.accountsFor(c, assets.depreciationAccounts(c), d);
         String cost = (String) acc.get("costAccountId"), accumulated = (String) acc.get("accumulatedAccountId"), proceedsAcc = (String) acc.get("proceedsAccountId"), gl = (String) acc.get("gainLossAccountId");
         if (cost == null || accumulated == null || gl == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the asset cost, accumulated depreciation and gain or loss accounts first.");
         BigDecimal proceeds = bd(disp.get("proceeds")).setScale(2, RoundingMode.HALF_UP);
@@ -293,6 +293,67 @@ public class AssetLinks {
         store.audit(c, "assets", "asset", id, "DISPOSAL_POSTED", "gain/loss " + gainLoss.toPlainString());
         Map<String, Object> out = new LinkedHashMap<>(); out.put("entryId", entryId); out.put("bookValue", book); out.put("proceeds", proceeds); out.put("gainLoss", gainLoss);
         return out;
+    }
+
+    // ───────────── acquisition journal (an asset bought without stock or a purchase order) ─────────────
+    /**
+     * A manager approves the acquisition (cost and date as recorded), optionally noting the original currency, amount and rate. The books stay in the base
+     * currency: the cost is what is posted, and the original amount and rate are kept on the asset and in the journal text. The source amount times the rate
+     * must equal the cost to the cent, so the record can be checked.
+     */
+    public Map<String, Object> approveAcquisition(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireManager();
+        Document d = store.get(c, ASSETS, id, "asset");
+        refuseIfNotAcquirable(d);
+        Document existing = d.get("acquisition", Document.class);
+        if (existing != null && existing.getString("entryId") != null) throw OpsException.conflict("ALREADY_POSTED", "This acquisition has already been posted.");
+        Document acq = new Document("approvedBy", c.email()).append("approvedAt", new Date());
+        String cur = str(b.get("sourceCurrency")).toUpperCase(Locale.ROOT);
+        if (!cur.isEmpty()) {
+            if (!cur.matches("[A-Z]{3}")) throw OpsException.invalid("INVALID_CURRENCY", "Use a three-letter currency code such as USD.");
+            BigDecimal amt = num(b.get("sourceAmount"), "Original amount", 2, true, true), rate = num(b.get("rate"), "Rate", 8, true, true);
+            if (amt.multiply(rate).setScale(2, RoundingMode.HALF_UP).compareTo(bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP)) != 0)
+                throw OpsException.conflict("RATE_MISMATCH", "The original amount times the rate is " + amt.multiply(rate).setScale(2, RoundingMode.HALF_UP).toPlainString() + ", not the asset's cost of " + bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP).toPlainString() + ". Correct one of them.");
+            if (cur.equalsIgnoreCase(baseCurrency(c))) throw OpsException.invalid("SAME_CURRENCY", "That is the books' own currency; leave the original currency empty.");
+            acq.append("sourceCurrency", cur).append("sourceAmount", dec(amt)).append("rate", dec(rate));
+        }
+        store.mongo().updateFirst(Query.query(org(c).and("_id").is(id)), new Update().set("acquisition", acq), ASSETS);
+        store.audit(c, "assets", "asset", id, "ACQUISITION_APPROVED", cur.isEmpty() ? null : cur);
+        return Map.of("approvedBy", c.email(), "sourceCurrency", cur.isEmpty() ? "" : cur);
+    }
+
+    private void refuseIfNotAcquirable(Document d) {
+        if (d.get("purchaseCost") == null || bd(d.get("purchaseCost")).signum() <= 0) throw OpsException.conflict("NO_COST", "Give the asset its purchase cost and purchase date first.");
+        if (d.getString("purchaseDate") == null) throw OpsException.conflict("NO_DATE", "Give the asset its purchase date first.");
+        if (d.getString("poNumber") != null && !d.getString("poNumber").isBlank()) throw OpsException.conflict("BOUGHT_ON_ORDER", "This asset was registered from a purchase order, so its cost is already in the books through Procurement. Posting it again would count it twice.");
+        if (d.getString("openingThrough") != null) throw OpsException.conflict("HAS_OPENING_FIGURE", "This asset carries an opening figure from before the books, so its cost is already in the opening balances.");
+    }
+
+    /** Posts the approved acquisition once: cost account debited, the account the money or the debt sits in (chosen now) credited, dated the purchase date. */
+    public Map<String, Object> postAcquisition(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireManager();
+        Document d = store.get(c, ASSETS, id, "asset");
+        refuseIfNotAcquirable(d);
+        Document acq = d.get("acquisition", Document.class);
+        if (acq == null || acq.getString("approvedBy") == null) throw OpsException.conflict("NOT_APPROVED", "Approve the acquisition first.");
+        if (acq.getString("entryId") != null) throw OpsException.conflict("ALREADY_POSTED", "This acquisition has already been posted.");
+        String credit = str(b.get("creditAccountId"));
+        if (credit.isEmpty() || !store.mongo().exists(Query.query(Criteria.where("_id").is(credit).and("organizationId").is(c.org())), "acc_accounts"))
+            throw OpsException.invalid("CREDIT_ACCOUNT", "Choose the account that was paid from, or the payable account, from this workspace's chart of accounts.");
+        String cost = (String) assets.accountsFor(c, assets.depreciationAccounts(c), d).get("costAccountId");
+        if (cost == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the asset cost account (for the asset's class, or the company's) first.");
+        if (cost.equals(credit)) throw OpsException.invalid("SAME_ACCOUNT", "The cost account and the account paid from must be different.");
+        BigDecimal amount = bd(d.get("purchaseCost")).setScale(2, RoundingMode.HALF_UP);
+        String label = "Acquisition of " + d.getString("tag") + (acq.getString("sourceCurrency") == null ? "" : " (" + bd(acq.get("sourceAmount")).toPlainString() + " " + acq.getString("sourceCurrency") + " at " + bd(acq.get("rate")).toPlainString() + ")");
+        String entryId, entryLabel;
+        try {
+            var e = journals.postSystem(accCtx.of(c.email()), "ASSET_ACQUISITION", d.getString("purchaseDate"), label, d.getString("tag"), "asset-acq:" + c.org() + ":" + id,
+                    List.of(new com.prowosma.backend.accounting.core.JournalRules.LineIn(cost, amount, BigDecimal.ZERO, label), new com.prowosma.backend.accounting.core.JournalRules.LineIn(credit, BigDecimal.ZERO, amount, label)));
+            entryId = e.getId(); entryLabel = e.getLabel();
+        } catch (com.prowosma.backend.accounting.core.AccException ex) { throw new OpsException(ex.getStatus(), ex.getCode(), ex.getMessage()); }
+        store.mongo().updateFirst(Query.query(org(c).and("_id").is(id).and("acquisition.entryId").is(null)), new Update().set("acquisition.entryId", entryId).set("acquisition.entryLabel", entryLabel).set("acquisition.postedBy", c.email()).set("acquisition.postedAt", new Date()).set("acquisition.creditAccountId", credit), ASSETS);
+        store.audit(c, "assets", "asset", id, "ACQUISITION_POSTED", amount.toPlainString());
+        return Map.of("entryId", entryId, "amount", amount);
     }
 
     // ───────────── purchase orders ─────────────

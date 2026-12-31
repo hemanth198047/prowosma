@@ -1621,4 +1621,124 @@ class HrPayrollApiTest extends TwoWorkspaceTestBase {
         assertThat(v.get("gradeId").asText()).isEqualTo(g); assertThat(v.get("structureId").asText()).isEqualTo(st); assertThat(v.get("items").size()).isEqualTo(1);
         assertThat(v.get("placementRuleId").asText()).isEqualTo(rule.get("id").asText());
     }
+
+    // ── PAY-002: approvals of pay revisions under concurrency, retry and rollback (in-memory Mongo; the threads share one JVM) ──
+    String proposeRevision(String emp, String month, String basic) throws Exception {
+        return owner(post(BASE + "/payroll/employees/" + emp + "/assignments"), "{\"effectiveMonth\":\"" + month + "\",\"monthlyBasic\":\"" + basic + "\",\"items\":[]}", 201).get("id").asText();
+    }
+    org.bson.Document changeDoc(String id) {
+        return mongoTemplate.findOne(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), org.bson.Document.class, "pay_changes");
+    }
+    void approvalOn() throws Exception {
+        owner(put(BASE + "/payroll/admins"), "{\"email\":\"" + memberEmail + "\",\"admin\":true}", 200);
+        owner(put(BASE + "/payroll/settings"), "{\"requireSeparateApprover\":false,\"requirePayChangeApproval\":true}", 200);
+    }
+    MvcResult callQuiet(MockHttpServletRequestBuilder b, String token, String ws) { return callQuiet(b, token, ws, null); }
+    MvcResult callQuiet(MockHttpServletRequestBuilder b, String token, String ws, String body) {
+        try { return call(b, token, ws, body); } catch (Exception e) { throw new RuntimeException(e); }
+    }
+    java.util.List<Integer> inParallel(int n, java.util.function.IntFunction<Integer> job) throws Exception {
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(n);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<Integer>> fs = new java.util.ArrayList<>();
+        for (int k = 0; k < n; k++) { final int kk = k; fs.add(ex.submit(() -> { go.await(); return job.apply(kk); })); }
+        go.countDown();
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (var f : fs) out.add(f.get(60, java.util.concurrent.TimeUnit.SECONDS));
+        ex.shutdown();
+        return out;
+    }
+
+    @Test void manyReviewersApprovingTheSameRevisionApplyItExactlyOnce() throws Exception {
+        String x = hire("Ann", "ann.c1@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        approvalOn();
+        String id = proposeRevision(x, "2025-06", "36000");
+        java.util.List<Integer> codes = inParallel(8, k -> status(callQuiet(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId)));
+        assertThat(codes.stream().filter(c -> c == 200).count()).as("exactly one reviewer applies it: " + codes).isEqualTo(1);
+        assertThat(codes.stream().filter(c -> c != 200)).allMatch(c -> c == 409);
+        assertThat(versions(x)).as("one new version, not eight").isEqualTo(2);
+        assertThat(changeDoc(id).getString("status")).isEqualTo("APPLIED");
+        // a later repeat (a double click, a retried request) changes nothing
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).contains("WRONG_STATE");
+        assertThat(versions(x)).isEqualTo(2);
+    }
+
+    @Test void approveAndRejectRacingEndInOneConsistentOutcome() throws Exception {
+        String x = hire("Ann", "ann.c2@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        approvalOn();
+        for (int round = 0; round < 5; round++) {
+            String month = "2025-" + String.format("%02d", 6 + round);
+            String id = proposeRevision(x, month, String.valueOf(31000 + round * 1000));
+            int before = versions(x);
+            java.util.List<Integer> codes = inParallel(4, k -> k % 2 == 0
+                    ? status(callQuiet(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId))
+                    : status(callQuiet(post(BASE + "/payroll/pay-changes/" + id + "/reject"), memberToken(), workspaceId, "{\"reason\":\"No\"}")));
+            assertThat(codes.stream().filter(c -> c == 200).count()).as("round " + round + ": " + codes).isEqualTo(1);
+            String st = changeDoc(id).getString("status");
+            assertThat(st).isIn("APPLIED", "REJECTED");
+            assertThat(versions(x)).as("a version exists only if it was approved").isEqualTo("APPLIED".equals(st) ? before + 1 : before);
+        }
+    }
+
+    @Test void aFailedApplyPutsTheRevisionBackWaitingAndALaterRetryAppliesItOnce() throws Exception {
+        String x = hire("Ann", "ann.c3@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        approvalOn();
+        String id = proposeRevision(x, "2025-06", "36000");
+        // something makes the apply fail (here: a grade that no longer exists)
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().set("gradeId", "gone-grade"), "pay_changes");
+        int code = status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null));
+        assertThat(code).isGreaterThanOrEqualTo(400);
+        org.bson.Document d = changeDoc(id);
+        assertThat(d.getString("status")).as("nothing is lost: it is waiting again").isEqualTo("PENDING");
+        assertThat(d.get("decidedBy")).isNull();
+        assertThat(versions(x)).as("no half-written version").isEqualTo(1);
+        // fixed, retried: applied once
+        mongoTemplate.updateFirst(new Query(org.springframework.data.mongodb.core.query.Criteria.where("_id").is(id)), new org.springframework.data.mongodb.core.query.Update().unset("gradeId"), "pay_changes");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        assertThat(versions(x)).isEqualTo(2);
+    }
+
+    @Test void rejectedRevisionLeavesPayUntouchedAndCanBeProposedAgainWithTheRecordKept() throws Exception {
+        String x = hire("Ann", "ann.c4@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        approvalOn();
+        String id = proposeRevision(x, "2025-06", "99000");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/reject"), memberToken(), workspaceId, "{\"reason\":\"Too high\"}"))).isEqualTo(200);
+        assertThat(versions(x)).isEqualTo(1);
+        assertThat(changeDoc(id).getString("decisionNote")).isEqualTo("Too high");
+        assertThat(changeDoc(id).getString("decidedBy")).isEqualTo(memberEmail);
+        assertThat(raw(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).as("a rejected change cannot be approved later").contains("WRONG_STATE");
+        String again = proposeRevision(x, "2025-06", "34000");          // the month is free again
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + again + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        JsonNode versions = owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200);
+        assertThat(versions).hasSize(2);
+        assertThat(changeDoc(id).getString("status")).as("the rejected record is kept for the audit trail").isEqualTo("REJECTED");
+    }
+
+    @Test void anApprovedRevisionTakesEffectFromItsMonthOnlyAndKeepsEveryEarlierVersionAndWhoDecided() throws Exception {
+        String x = hire("Ann", "ann.c5@corp.test", "2020-01-05");
+        assign(x, "2025-01", "30000.00", "[]");
+        approvalOn();
+        String id = proposeRevision(x, "2025-10", "45000");
+        assertThat(status(call(post(BASE + "/payroll/pay-changes/" + id + "/approve"), memberToken(), workspaceId, null))).isEqualTo(200);
+        JsonNode list = owner(get(BASE + "/payroll/employees/" + x + "/assignments"), null, 200);
+        assertThat(list).hasSize(2);
+        JsonNode newest = list.get(0), oldest = list.get(1);
+        assertThat(newest.get("effectiveFrom").asText()).isEqualTo("2025-10-01");
+        assertThat(new java.math.BigDecimal(newest.get("monthlyBasic").asText())).isEqualByComparingTo("45000");
+        assertThat(oldest.get("effectiveFrom").asText()).isEqualTo("2025-01-01");
+        assertThat(new java.math.BigDecimal(oldest.get("monthlyBasic").asText())).as("the earlier version is not rewritten").isEqualByComparingTo("30000");
+        assertThat(newest.get("proposedBy").asText()).isEqualTo(ownerEmail);
+        assertThat(newest.get("createdBy").asText()).isEqualTo(memberEmail);
+        assertThat(newest.get("changeId").asText()).isEqualTo(id);
+        org.bson.Document d = changeDoc(id);
+        assertThat(d.getString("decidedBy")).isEqualTo(memberEmail);
+        assertThat(d.get("decidedAt")).isNotNull();
+        assertThat(d.get("proposedAt")).isNotNull();
+        // a second version for the same month can't be added any other way
+        assertThat(raw(call(post(BASE + "/payroll/employees/" + x + "/assignments"), ownerToken(), workspaceId, "{\"effectiveMonth\":\"2025-10\",\"monthlyBasic\":\"1\",\"items\":[]}"))).contains("REVISION_EXISTS");
+    }
 }

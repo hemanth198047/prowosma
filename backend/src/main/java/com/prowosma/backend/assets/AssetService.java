@@ -310,6 +310,61 @@ public class AssetService {
         return depreciationAccounts(c);
     }
 
+    // ───────────── accounts per asset class (category) ─────────────
+    static final String CLASS_ACCOUNTS = "ast_class_accounts";
+    static final String[] ACCOUNT_KEYS = {"costAccountId", "accumulatedAccountId", "expenseAccountId", "gainLossAccountId"};
+
+    private static String classKey(String org, String category) { return org + ":" + category.trim().toLowerCase(java.util.Locale.ROOT); }
+
+    /** The accounts chosen for each asset class. A class only needs the accounts that differ from the company's own (set under the depreciation accounts). */
+    public List<Map<String, Object>> classAccounts(OpsContext.Ctx c) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Document d : store.mongo().find(Query.query(Criteria.where("organizationId").is(c.org())).with(Sort.by("category")).limit(500), Document.class, CLASS_ACCOUNTS)) {
+            Map<String, Object> m = new LinkedHashMap<>(); m.put("category", d.getString("category"));
+            for (String k : ACCOUNT_KEYS) m.put(k, d.getString(k));
+            m.put("updatedBy", d.getString("updatedBy"));
+            out.add(m);
+        }
+        return out;
+    }
+
+    public Map<String, Object> saveClassAccounts(OpsContext.Ctx c, Map<String, Object> b) {
+        c.requireManager();
+        String category = str(b.get("category"));
+        if (category.isEmpty() || category.length() > 80) throw OpsException.invalid("INVALID_CATEGORY", "Give the asset class (the category on the asset), up to 80 characters.");
+        Document d = new Document("_id", classKey(c.org(), category)).append("organizationId", c.org()).append("category", category);
+        for (String k : ACCOUNT_KEYS) {
+            String v = str(b.get(k));
+            if (v.length() > 80) throw OpsException.invalid("INVALID_ACCOUNT", "That account isn't valid.");
+            if (!v.isEmpty() && !store.mongo().exists(Query.query(Criteria.where("_id").is(v).and("organizationId").is(c.org())), "acc_accounts"))
+                throw OpsException.invalid("UNKNOWN_ACCOUNT", "One of those accounts isn't in this workspace's chart of accounts.");
+            d.put(k, v.isEmpty() ? null : v);
+        }
+        if (d.getString("expenseAccountId") != null && d.getString("expenseAccountId").equals(d.getString("accumulatedAccountId")))
+            throw OpsException.invalid("SAME_ACCOUNT", "The expense and accumulated depreciation accounts must be different.");
+        if (ACCOUNT_KEYS.length == java.util.Arrays.stream(ACCOUNT_KEYS).filter(k -> d.getString(k) == null).count()) throw OpsException.invalid("NOTHING_CHOSEN", "Choose at least one account for this class.");
+        d.put("updatedBy", c.email());
+        store.mongo().save(d, CLASS_ACCOUNTS);
+        store.audit(c, "assets", "class-accounts", category, "SAVED", null);
+        return classAccounts(c).stream().filter(m -> category.equalsIgnoreCase(String.valueOf(m.get("category")))).findFirst().orElse(Map.of());
+    }
+
+    public void deleteClassAccounts(OpsContext.Ctx c, String category) {
+        c.requireManager();
+        store.mongo().remove(Query.query(Criteria.where("_id").is(classKey(c.org(), category)).and("organizationId").is(c.org())), CLASS_ACCOUNTS);
+        store.audit(c, "assets", "class-accounts", category, "REMOVED", null);
+    }
+
+    /** The accounts that apply to one asset: its class's own where chosen, the company's for the rest. Already-posted journals are never re-pointed. */
+    Map<String, Object> accountsFor(OpsContext.Ctx c, Map<String, Object> company, Document asset) {
+        Map<String, Object> m = new LinkedHashMap<>(company);
+        String cat = asset.getString("category");
+        if (cat == null || cat.isBlank()) return m;
+        Document k = store.mongo().findOne(Query.query(Criteria.where("_id").is(classKey(c.org(), cat))), Document.class, CLASS_ACCOUNTS);
+        if (k != null) for (String key : ACCOUNT_KEYS) if (k.getString(key) != null) m.put(key, k.getString(key));
+        return m;
+    }
+
     /** What was posted for a month: one line per asset. */
     public List<Map<String, Object>> depreciationFor(OpsContext.Ctx c, String month) {
         YearMonth.parse(month);
@@ -331,7 +386,8 @@ public class AssetService {
         if (!month.atEndOfMonth().isBefore(LocalDate.now())) throw OpsException.conflict("MONTH_NOT_OVER", "Depreciation can only be posted for a month that has ended.");
         Map<String, Object> acc = depreciationAccounts(c);
         String expense = (String) acc.get("expenseAccountId"), accumulated = (String) acc.get("accumulatedAccountId");
-        if (expense == null || accumulated == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the depreciation expense and accumulated depreciation accounts first.");
+        boolean hasClasses = store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org())), CLASS_ACCOUNTS);
+        if ((expense == null || accumulated == null) && !hasClasses) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the depreciation expense and accumulated depreciation accounts first.");
         int posted = 0, already = 0, skipped = 0; BigDecimal total = BigDecimal.ZERO;
         try {
             com.prowosma.backend.accounting.app.AccContext.Ctx ac = accCtx.of(c.email());
@@ -355,9 +411,12 @@ public class AssetService {
                 BigDecimal room = base.subtract(charged).max(BigDecimal.ZERO);
                 if (amount.compareTo(room) > 0) amount = room;
                 if (amount.signum() <= 0) { skipped++; continue; }
+                Map<String, Object> mine = accountsFor(c, acc, a);
+                String exp = (String) mine.get("expenseAccountId"), accu = (String) mine.get("accumulatedAccountId");
+                if (exp == null || accu == null) throw OpsException.conflict("ACCOUNTS_MISSING", "Choose the depreciation expense and accumulated depreciation accounts for " + (a.getString("category") == null ? "assets without a class" : "the \"" + a.getString("category") + "\" class") + " first." + (posted > 0 ? " (" + posted + " asset(s) were already posted; run the month again to continue.)" : ""));
                 String label = "Depreciation " + a.getString("tag") + " " + month;
                 var e = journals.postSystem(ac, "DEPRECIATION", month.atEndOfMonth().toString(), label, a.getString("tag"), "asset-dep:" + recordId,
-                        List.of(new com.prowosma.backend.accounting.core.JournalRules.LineIn(expense, amount, BigDecimal.ZERO, label), new com.prowosma.backend.accounting.core.JournalRules.LineIn(accumulated, BigDecimal.ZERO, amount, label)));
+                        List.of(new com.prowosma.backend.accounting.core.JournalRules.LineIn(exp, amount, BigDecimal.ZERO, label), new com.prowosma.backend.accounting.core.JournalRules.LineIn(accu, BigDecimal.ZERO, amount, label)));
                 store.save(DEP, new Document("_id", recordId).append("organizationId", c.org()).append("assetId", a.getString("_id")).append("tag", a.getString("tag")).append("month", month.toString())
                         .append("amount", dec(amount)).append("entryId", e.getId()).append("entryLabel", e.getLabel()).append("postedBy", c.email()).append("postedAt", now()));
                 posted++; total = total.add(amount);

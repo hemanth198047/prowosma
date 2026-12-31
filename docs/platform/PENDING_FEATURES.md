@@ -105,3 +105,6 @@ See the chat reply of 2026-12-30 for the feature-by-feature wording; the invento
 | FLW-010 | Workflows | partial | Built 2026-12-31 (KI-153): many steps proven from real records, 10-minute catch-up. Not built: true event triggers, proofs for resignation, department objective, OCR, policy check, demand, material planning, finished goods, delivery, meeting recording/transcript/decisions/follow-ups, profitability, inventory accounting; no real scheduler test. |
 
 | PERF-010 | Performance | partial | Built 2026-12-31 (KI-154): streaming attendance export, job lock across instances, database timing and slow log. Not built: cache, index review, partitioning, any capacity figure; nothing run on real MongoDB/Redis/collector. |
+
+| AST-010 | Assets | partial | Built 2026-12-31 (KI-155): per-class accounts, acquisition journal with original currency kept. Waiting on accountant approval of mappings/FX/corrections; no real scanner test. |
+| PAY-002 | Pay revisions | tests added | 2026-12-31 (KI-155): concurrency/retry/rollback tests passed on in-memory Mongo; real MongoDB run outstanding. |
