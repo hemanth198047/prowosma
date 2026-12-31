@@ -38,5 +38,6 @@ public class LowCodeController {
     @PostMapping("/apps/{id}/record/{rid}/{action:submit|approve|reject}") public Map<String, Object> approval(Authentication a, @PathVariable String id, @PathVariable String rid, @PathVariable String action, @RequestParam(defaultValue = "LIVE") String env, @RequestBody(required = false) Map<String, Object> b) { return svc.approval(ctx(a), id, env, rid, action, b == null ? null : String.valueOf(b.get("note"))); }
     @GetMapping("/apps/{id}/dashboards/{name}") public List<Map<String, Object>> dash(Authentication a, @PathVariable String id, @PathVariable String name, @RequestParam(defaultValue = "LIVE") String env) { return svc.dashboard(ctx(a), id, env, name); }
     @GetMapping("/notifications") public List<Map<String, Object>> notes(Authentication a) { return svc.myNotifications(ctx(a)); }
+    @PostMapping("/apps/{id}/preview-formula") public Map<String, Object> preview(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.previewFormula(ctx(a), id, b); }
     @PostMapping("/try-expression") public Map<String, Object> tryIt(Authentication a, @RequestBody Map<String, Object> b) { ctx(a); return svc.tryExpression(b); }
 }

@@ -485,6 +485,7 @@ export const lcApproval = (id, rid, env, action, note) => client.post(`/lowcode/
 export const lcDashboard = (id, name, env) => client.get(`/lowcode/apps/${id}/dashboards/${encodeURIComponent(name)}`, { params: { env } }).then(unwrap);
 export const lcNotifications = () => lc("get", "/notifications");
 export const lcTry = (expr, values) => lc("post", "/try-expression", { expr, values });
+export const lcPreviewFormula = (id, body) => lc("post", `/apps/${id}/preview-formula`, body);
 
 // ───────────── Security and governance ─────────────
 const sg = (m, u, b) => client[m](`/secgov${u}`, b).then(unwrap);

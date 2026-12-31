@@ -10,6 +10,7 @@ import java.util.Map;
 /**
  * The safe expression language for tenant-built applications. It can only read the record's own fields and do arithmetic, comparison, text and date helpers.
  * It cannot call code, read other data, loop, or reach the network. Length, depth and step counts are capped.
+ * A name with dots, such as {customer.creditLimit}, or {$agg0} is a value that LcRelations looked up beforehand; this class never reads anything itself.
  * Values: numbers (BigDecimal), text, true/false, empty. Fields are written {fieldKey}; text in single quotes.
  * Functions: if(c,a,b) len(x) lower(x) upper(x) contains(x,y) isEmpty(x) round(x,n) min(a,b) max(a,b) today() daysBetween(a,b).
  */
@@ -68,7 +69,7 @@ public final class LcExpr {
         try {
             char ch = s.charAt(p);
             if (ch == '(') { p++; Object v = or(); if (!eat(")")) throw new ExprException("A bracket isn't closed."); return v; }
-            if (ch == '{') { int e = s.indexOf('}', p); if (e < 0) throw new ExprException("A { isn't closed."); String k = s.substring(p + 1, e).trim(); p = e + 1; if (!k.matches("[A-Za-z][A-Za-z0-9_]{0,39}")) throw new ExprException("Bad field name {" + k + "}."); return norm(vars.get(k)); }
+            if (ch == '{') { int e = s.indexOf('}', p); if (e < 0) throw new ExprException("A { isn't closed."); String k = s.substring(p + 1, e).trim(); p = e + 1; if (!k.matches("[A-Za-z][A-Za-z0-9_]{0,39}(\\.[A-Za-z][A-Za-z0-9_]{0,39}){0,3}|\\$agg[0-9]{1,2}")) throw new ExprException("Bad field name {" + k + "}."); return norm(vars.get(k)); }
             if (ch == '\'') { int e = s.indexOf('\'', p + 1); if (e < 0) throw new ExprException("A text value isn't closed."); String t = s.substring(p + 1, e); p = e + 1; return t; }
             if (Character.isDigit(ch) || ch == '.') { int st = p; while (p < s.length() && (Character.isDigit(s.charAt(p)) || s.charAt(p) == '.')) p++; try { return new BigDecimal(s.substring(st, p)); } catch (NumberFormatException e) { throw new ExprException("Bad number."); } }
             if (Character.isLetter(ch)) {

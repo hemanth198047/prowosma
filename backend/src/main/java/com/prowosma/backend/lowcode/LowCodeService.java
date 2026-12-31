@@ -90,10 +90,26 @@ public class LowCodeService {
             for (Document r : docs(o.get("businessRules"))) { exprOk(str(r.get("when")), ok + " business rule"); if (r.get("set") instanceof Document sd) for (String k : sd.keySet()) { if (!seen.contains(k)) throw OpsException.invalid("INVALID_RULE", ok + ": rule sets unknown field " + k + "."); exprOk(str(sd.get(k)), ok + " rule " + k); } }
             for (Document n : docs(o.get("notifications"))) { exprOk(str(n.get("when")), ok + " notification"); if (str(n.get("to")).isBlank() || str(n.get("message")).isBlank()) throw OpsException.invalid("INVALID_RULE", ok + ": a notification needs a recipient and a message."); }
             for (Document v : docs(o.get("views"))) if (str(v.get("name")).isBlank()) throw OpsException.invalid("INVALID_VIEW", ok + ": a view needs a name.");
+            validateLayout(o, seen);
+        }
+        LcRelations.validate(def);
+    }
+
+    /** A layout arranges an object's fields into titled sections with 1 to 3 columns. Fields left out are shown after the sections, so adding a field never hides it. */
+    private static void validateLayout(Document o, Set<String> fieldKeys) {
+        Object lo = o.get("layout"); if (lo == null) return; String ok = o.getString("key");
+        if (!(lo instanceof Document ld)) throw OpsException.invalid("INVALID_LAYOUT", ok + ": the layout isn't valid.");
+        List<Document> secs = docs(ld.get("sections")); if (secs.size() > 12) throw OpsException.invalid("INVALID_LAYOUT", ok + ": at most 12 sections.");
+        Set<String> placed = new HashSet<>();
+        for (Document sec : secs) {
+            if (str(sec.get("title")).length() > 80) throw OpsException.invalid("INVALID_LAYOUT", ok + ": a section title is at most 80 characters.");
+            Object cols = sec.get("columns"); if (cols != null && !(cols instanceof Number n && n.intValue() >= 1 && n.intValue() <= 3)) throw OpsException.invalid("INVALID_LAYOUT", ok + ": a section has 1, 2 or 3 columns.");
+            Object fl = sec.get("fields"); if (fl != null && !(fl instanceof List<?>)) throw OpsException.invalid("INVALID_LAYOUT", ok + ": a section's fields must be a list.");
+            for (Object f : fl == null ? List.of() : (List<?>) fl) { String k = str(f); if (!fieldKeys.contains(k)) throw OpsException.invalid("INVALID_LAYOUT", ok + ": the layout uses a field '" + k + "' that doesn't exist."); if (!placed.add(k)) throw OpsException.invalid("INVALID_LAYOUT", ok + ": field '" + k + "' is placed twice."); }
         }
     }
-    private static void exprOk(String e, String where) { try { LcExpr.check(e); } catch (LcExpr.ExprException x) { throw OpsException.invalid("INVALID_EXPRESSION", where + ": " + x.getMessage()); } }
-    private static Set<String> refs(String e) { Set<String> r = new HashSet<>(); int i = 0; while ((i = e.indexOf('{', i)) >= 0) { int j = e.indexOf('}', i); if (j < 0) break; r.add(e.substring(i + 1, j).trim()); i = j; } return r; }
+    private static void exprOk(String e, String where) { try { LcExpr.check(LcRelations.rewrite(e)); } catch (LcExpr.ExprException x) { throw OpsException.invalid("INVALID_EXPRESSION", where + ": " + x.getMessage()); } }
+    private static Set<String> refs(String e) { Set<String> r = new HashSet<>(); int i = 0; while ((i = e.indexOf('{', i)) >= 0) { int j = e.indexOf('}', i); if (j < 0) break; String k = e.substring(i + 1, j).trim(); if (!k.contains(".") && !k.startsWith("$")) r.add(k); i = j; } return r; }
 
     // ───────────── versions and publishing (maker and checker) ─────────────
     public Map<String, Object> requestPublish(OpsContext.Ctx c, String id) {
@@ -158,9 +174,10 @@ public class LowCodeService {
 
     private Document build(OpsContext.Ctx c, Document a, String env, Document def, Document obj, Map<String, Object> in, Document existing) {
         Document data = new Document(); boolean mgr = c.manager(); Map<String, Document> uniques = new LinkedHashMap<>();
+        LcRelations.Run rel = new LcRelations.Run(store, c.org(), a.getString("_id"), env, def); String recId = existing == null ? null : existing.getString("_id");
         for (Document f : docs(obj.get("fields"))) {
             String k = f.getString("key"), t = f.getString("type"); Object val;
-            if (t.equals("FORMULA")) { try { val = fromExpr(LcExpr.eval(f.getString("formula"), vars(data)), f); } catch (LcExpr.ExprException e) { val = null; } }
+            if (t.equals("FORMULA")) { try { val = fromExpr(rel.eval(obj, data, recId, f.getString("formula"), 0), f); } catch (LcExpr.ExprException e) { val = null; } }
             else if (Boolean.TRUE.equals(f.getBoolean("managerOnly")) && !mgr) val = existing == null ? null : ((Document) existing.get("data")).get(k);
             else if (in.containsKey(k)) val = coerce(f, in.get(k), c, a, env); else val = existing == null ? null : ((Document) existing.get("data")).get(k);
             boolean visible = f.get("showIf") == null || LcExpr.truthy(safe(f.getString("showIf"), data));
@@ -169,9 +186,9 @@ public class LowCodeService {
             if (val != null) data.put(k, val);
             if (val != null && Boolean.TRUE.equals(f.getBoolean("unique"))) uniques.put(k, f);
         }
-        for (Document r : docs(obj.get("businessRules"))) if (LcExpr.truthy(safe(r.getString("when"), data)) && r.get("set") instanceof Document sd) for (String k : sd.keySet()) { Document f = docs(obj.get("fields")).stream().filter(x -> x.getString("key").equals(k)).findFirst().get(); Object v = fromExpr(safe(sd.getString(k), data), f); if (v == null) data.remove(k); else data.put(k, "NUMBER".equals(f.getString("type")) || "FORMULA".equals(f.getString("type")) ? (v instanceof Decimal128 ? v : coerce(f, v, c, a, env)) : v); }
-        for (Document f : docs(obj.get("fields"))) if ("FORMULA".equals(f.getString("type"))) { Object v = fromExpr(safe(f.getString("formula"), data), f); if (v == null) data.remove(f.getString("key")); else data.put(f.getString("key"), v); }
-        for (Document r : docs(obj.get("rules"))) if (!LcExpr.truthy(safe(r.getString("expr"), data))) throw OpsException.invalid("RULE_FAILED", r.getString("message"));
+        for (Document r : docs(obj.get("businessRules"))) if (LcExpr.truthy(rel.eval(obj, data, recId, r.getString("when"), 0)) && r.get("set") instanceof Document sd) for (String k : sd.keySet()) { Document f = docs(obj.get("fields")).stream().filter(x -> x.getString("key").equals(k)).findFirst().get(); Object v = fromExpr(rel.eval(obj, data, recId, sd.getString(k), 0), f); if (v == null) data.remove(k); else data.put(k, "NUMBER".equals(f.getString("type")) || "FORMULA".equals(f.getString("type")) ? (v instanceof Decimal128 ? v : coerce(f, v, c, a, env)) : v); }
+        for (Document f : docs(obj.get("fields"))) if ("FORMULA".equals(f.getString("type"))) { Object v = fromExpr(rel.eval(obj, data, recId, f.getString("formula"), 0), f); if (v == null) data.remove(f.getString("key")); else data.put(f.getString("key"), v); }
+        for (Document r : docs(obj.get("rules"))) if (!LcExpr.truthy(rel.eval(obj, data, recId, r.getString("expr"), 0))) throw OpsException.invalid("RULE_FAILED", r.getString("message"));
         Document rec = existing != null ? existing : new Document("appId", a.getString("_id")).append("env", env).append("objectKey", obj.getString("key")).append("approvalStatus", "NONE").append("rev", 0);
         rec.put("data", data); rec.put("_uniques", uniques.keySet().stream().toList()); return rec;
     }
@@ -191,7 +208,7 @@ public class LowCodeService {
         if (store.mongo().count(Query.query(Criteria.where("organizationId").is(c.org()).and("appId").is(appId).and("env").is(env)), RECS) >= MAX_RECORDS) throw OpsException.conflict("LIMIT", "This app has reached " + MAX_RECORDS + " records.");
         Document rec = build(c, a, env, def, obj, in, null); rec.put("_id", UUID.randomUUID().toString()); rec.put("organizationId", c.org()); rec.put("createdAt", new Date()); rec.put("createdBy", c.email());
         claimUniques(c, rec, null); try { store.mongo().insert(rec, RECS); } catch (RuntimeException e) { releaseUniques(c, rec); throw e; }
-        notifications(c, a, obj, rec); return recView(c, obj, rec);
+        notifications(c, a, obj, rec); return recView(c, obj, rec, hid(c, def, obj));
     }
     private void releaseUniques(OpsContext.Ctx c, Document rec) { Document d = (Document) rec.get("data"); for (Object fo : (List<?>) rec.get("_uniques")) if (d.get(str(fo)) != null) store.mongo().remove(Query.query(Criteria.where("_id").is(uniqKey(c, rec, str(fo), d.get(str(fo))))), UNIQ); }
 
@@ -205,7 +222,7 @@ public class LowCodeService {
         Document nr = build(c, a, env, def, obj, in, rec); claimUniques(c, nr, old);
         nr.put("rev", rev + 1); nr.put("updatedAt", new Date());
         if (store.mongo().replace(Query.query(Criteria.where("_id").is(recId).and("rev").is(rev)), nr, RECS).getModifiedCount() != 1) { releaseUniquesNew(c, nr, old); throw OpsException.conflict("ALREADY_CHANGED", "Someone else changed this record. Reload and try again."); }
-        notifications(c, a, obj, nr); return recView(c, obj, nr);
+        notifications(c, a, obj, nr); return recView(c, obj, nr, hid(c, def, obj));
     }
     private void releaseUniquesNew(OpsContext.Ctx c, Document nr, Document old) { Document nd = (Document) nr.get("data"), od = (Document) old.get("data"); for (Object fo : (List<?>) nr.get("_uniques")) { String f = str(fo); if (nd.get(f) != null && (od.get(f) == null || !uniqKey(c, nr, f, od.get(f)).equals(uniqKey(c, nr, f, nd.get(f))))) store.mongo().remove(Query.query(Criteria.where("_id").is(uniqKey(c, nr, f, nd.get(f)))), UNIQ); } }
 
@@ -236,13 +253,23 @@ public class LowCodeService {
             default -> throw OpsException.invalid("UNKNOWN_ACTION", "Unknown action.");
         }
         if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(recId).and("approvalStatus").in(from)), u, RECS).getModifiedCount() != 1) throw OpsException.conflict("WRONG_STATE", "That isn't possible from the current state.");
-        return recView(c, obj, store.mongo().findOne(Query.query(Criteria.where("_id").is(recId)), Document.class, RECS));
+        Document fresh = store.mongo().findOne(Query.query(Criteria.where("_id").is(recId)), Document.class, RECS); refresh(c, appId, env, def, obj, List.of(fresh));
+        return recView(c, obj, fresh, hid(c, def, obj));
     }
 
-    private Map<String, Object> recView(OpsContext.Ctx c, Document obj, Document rec) {
+    private Set<String> hid(OpsContext.Ctx c, Document def, Document obj) { return c.manager() ? Set.of() : LcRelations.hiddenFromMembers(def, obj); }
+
+    /** Makes the values that depend on other objects current (they are worked out when shown, never trusted from storage). */
+    private void refresh(OpsContext.Ctx c, String appId, String env, Document def, Document obj, List<Document> recs) {
+        List<Document> cross = docs(obj.get("fields")).stream().filter(LcRelations::isCrossFormula).toList(); if (cross.isEmpty() || recs.isEmpty()) return;
+        LcRelations.Run rel = new LcRelations.Run(store, c.org(), appId, env, def); rel.prefetch(obj, recs);
+        for (Document r : recs) { Document d = (Document) r.get("data"); for (Document f : cross) { Object v = fromExpr(rel.valueOf(obj, r, f.getString("key"), 0), f); if (v == null) d.remove(f.getString("key")); else d.put(f.getString("key"), v); } }
+    }
+
+    private Map<String, Object> recView(OpsContext.Ctx c, Document obj, Document rec, Set<String> hidden) {
         Map<String, Object> out = new LinkedHashMap<>(); out.put("id", rec.getString("_id")); out.put("objectKey", rec.getString("objectKey")); out.put("approvalStatus", rec.getString("approvalStatus")); out.put("createdBy", rec.getString("createdBy")); out.put("createdAt", rec.get("createdAt") instanceof Date d ? d.toInstant().toString() : null);
         Map<String, Object> data = new LinkedHashMap<>(); Document d = (Document) rec.get("data");
-        for (Document f : docs(obj.get("fields"))) { if (Boolean.TRUE.equals(f.getBoolean("managerOnly")) && !c.manager()) continue; Object v = d.get(f.getString("key")); if (v instanceof Decimal128 dd) v = dd.bigDecimalValue().stripTrailingZeros().toPlainString(); if (v != null) data.put(f.getString("key"), v); }
+        for (Document f : docs(obj.get("fields"))) { if ((Boolean.TRUE.equals(f.getBoolean("managerOnly")) && !c.manager()) || hidden.contains(f.getString("key"))) continue; Object v = d.get(f.getString("key")); if (v instanceof Decimal128 dd) v = dd.bigDecimalValue().stripTrailingZeros().toPlainString(); if (v != null) data.put(f.getString("key"), v); }
         out.put("data", data); return out;
     }
 
@@ -256,10 +283,11 @@ public class LowCodeService {
         Document def = defFor(c, a, env), obj = object(def, objKey); if (!canRead(c, obj)) throw OpsException.forbidden("You can't see these records.");
         Criteria cr = Criteria.where("organizationId").is(c.org()).and("appId").is(appId).and("env").is(env).and("objectKey").is(objKey); if (!c.manager() && Boolean.TRUE.equals(obj.getBoolean("ownOnly"))) cr = cr.and("createdBy").is(c.email());
         List<Document> recs = store.mongo().find(Query.query(cr).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(5000), Document.class, RECS);
+        refresh(c, appId, env, def, obj, recs); Set<String> hidden = hid(c, def, obj);
         Document view = viewName == null || viewName.isBlank() ? null : docs(obj.get("views")).stream().filter(v -> viewName.equals(v.getString("name"))).findFirst().orElseThrow(() -> OpsException.notFound("view"));
         if (view != null) { List<Document> kept = new ArrayList<>(); outer: for (Document r : recs) { for (Document f : docs(view.get("filters"))) if (!match(f, ((Document) r.get("data")).get(f.getString("field")), f.get("value"))) continue outer; kept.add(r); } recs = kept; if (view.get("sortField") != null) { String sf = view.getString("sortField"); boolean desc = "DESC".equals(view.getString("sortDir")); recs.sort((x, y) -> { Object xv = ((Document) x.get("data")).get(sf), yv = ((Document) y.get("data")).get(sf); int cmpv = cmpv(xv, yv); return desc ? -cmpv : cmpv; }); } }
-        if (q != null && !q.isBlank()) { String lq = q.toLowerCase(Locale.ROOT); recs = recs.stream().filter(r -> ((Document) r.get("data")).values().stream().anyMatch(v -> String.valueOf(v instanceof Decimal128 dd ? dd.bigDecimalValue().toPlainString() : v).toLowerCase(Locale.ROOT).contains(lq))).toList(); }
-        List<Map<String, Object>> out = new ArrayList<>(); for (Document r : recs.stream().limit(2000).toList()) out.add(recView(c, obj, r)); return out;
+        if (q != null && !q.isBlank()) { String lq = q.toLowerCase(Locale.ROOT); recs = recs.stream().filter(r -> ((Map<?, ?>) recView(c, obj, r, hidden).get("data")).values().stream().anyMatch(v -> String.valueOf(v).toLowerCase(Locale.ROOT).contains(lq))).toList(); } // only what this person can see is searched
+        List<Map<String, Object>> out = new ArrayList<>(); for (Document r : recs.stream().limit(2000).toList()) out.add(recView(c, obj, r, hidden)); return out;
     }
     private static int cmpv(Object a, Object b) { if (a == null || b == null) return a == b ? 0 : a == null ? 1 : -1; if (a instanceof Decimal128 x && b instanceof Decimal128 y) return x.bigDecimalValue().compareTo(y.bigDecimalValue()); return String.valueOf(a).compareTo(String.valueOf(b)); }
 
@@ -280,6 +308,19 @@ public class LowCodeService {
     public Map<String, Object> tryExpression(Map<String, Object> b) {
         try { Object v = LcExpr.eval(str(b.get("expr")), b.get("values") instanceof Map<?, ?> m ? new HashMap<String, Object>((Map<String, Object>) m) : new HashMap<>()); return Map.of("ok", true, "result", v == null ? "(empty)" : String.valueOf(v)); }
         catch (LcExpr.ExprException e) { return Map.of("ok", false, "error", e.getMessage()); }
+    }
+
+    /** Works out a formula for the draft, against an existing sandbox record (or an empty one), reading other objects for real. Nothing is stored. */
+    public Map<String, Object> previewFormula(OpsContext.Ctx c, String appId, Map<String, Object> b) {
+        c.requireManager(); Document a = app(c, appId); Document def = (Document) a.get("draft");
+        Document obj = object(def, str(b.get("object"))); String expr = str(b.get("expr"));
+        if (expr.length() > 400) throw OpsException.invalid("INVALID_EXPRESSION", "The expression is longer than 400 characters.");
+        LcRelations.checkExpr(def, obj, expr, "preview"); // refuses anything that doesn't exist, with a plain reason
+        Document rec = null; String rid = str(b.get("recordId"));
+        if (!rid.isEmpty()) { rec = store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.org()).and("appId").is(appId).and("env").is("SANDBOX").and("objectKey").is(obj.getString("key")).and("_id").is(rid)), Document.class, RECS); if (rec == null) throw OpsException.notFound("sandbox record"); }
+        LcRelations.Run rel = new LcRelations.Run(store, c.org(), appId, "SANDBOX", def);
+        Object v = rel.eval(obj, rec == null ? new Document() : (Document) rec.get("data"), rec == null ? null : rec.getString("_id"), expr, 0);
+        return Map.of("ok", true, "result", v == null ? "(empty)" : v instanceof BigDecimal n ? n.stripTrailingZeros().toPlainString() : String.valueOf(v), "reads", rel.queries());
     }
 
     // ───────────── templates ─────────────
