@@ -28,7 +28,13 @@ public class OutboundHttp {
     public interface Dns { InetAddress[] resolve(String host) throws UnknownHostException; }
     public record Request(InetAddress address, String host, int port, String method, String path, Map<String, String> headers, byte[] body) {}
     /** Sends one prepared request to the given, already-checked address. */
-    public interface Transport { int send(Request r) throws java.io.IOException; }
+    public interface Transport {
+        int send(Request r) throws java.io.IOException;
+        /** Sends a GET and returns the status with at most {@link #MAX_REPLY} bytes of the body (DEV-010 read-only provider reads). */
+        default Reply get(Request r) throws java.io.IOException { throw new java.io.IOException("Reading a response is not supported by this transport."); }
+    }
+    public record Reply(int status, String body) {}
+    public static final int MAX_REPLY = 512 * 1024;
 
     private final MongoTemplate mongo; private final AutomationVault vault; private final Dns dns; private final Transport transport;
     public OutboundHttp(MongoTemplate mongo, AutomationVault vault, Dns dns, Transport transport) { this.mongo = mongo; this.vault = vault; this.dns = dns; this.transport = transport; }
@@ -92,6 +98,42 @@ public class OutboundHttp {
         if (status >= 300 && status < 400) throw new IllegalStateException(method + " to '" + d.getName() + "' was answered with a redirect (" + status + "). Redirects are never followed.");
         if (status < 200 || status >= 300) throw new IllegalStateException(method + " to '" + d.getName() + "' returned status " + status + ".");
         return method + " to '" + d.getName() + "' returned " + status;
+    }
+
+    /**
+     * A read-only GET to a registered destination, returning the body (capped). Same gates as {@link #call}: registered, enabled, verified, GET allowed,
+     * path under the destination's prefix and without a query, public addresses only, no redirects, 60 calls an hour, secret added last.
+     * Only used by code in this application that parses the answer itself; automations still never see a response body.
+     */
+    public Reply fetch(String org, String destinationId, String path) {
+        Destination d = dest(org, destinationId);
+        if (!d.isEnabled()) throw new IllegalStateException("The destination '" + d.getName() + "' is switched off.");
+        if (d.getVerifiedAt() == null) throw new IllegalStateException("The destination '" + d.getName() + "' hasn't been verified.");
+        if (!d.getMethods().contains("GET")) throw new IllegalStateException("The destination '" + d.getName() + "' doesn't allow GET.");
+        checkPath(path);
+        if (!AutomationVault.under(path, d.getPathPrefix())) throw new IllegalStateException("The path must be under " + d.getPathPrefix() + " for the destination '" + d.getName() + "'.");
+        takeCall(d);
+        InetAddress target = resolvePublic(d.getHost());
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Accept", "application/json");
+        if (d.getSecretId() != null) {
+            String value = vault.use(org, d);
+            if ("BEARER".equals(d.getAuthType())) headers.put("Authorization", "Bearer " + value); else headers.put(d.getHeaderName(), value);
+        }
+        Reply r;
+        try { r = transport.get(new Request(target, d.getHost(), d.getPort(), "GET", path, headers, new byte[0])); }
+        catch (java.io.IOException e) { throw new IllegalStateException("GET to '" + d.getName() + "' failed: could not connect or no answer in time."); }
+        if (r == null) throw new IllegalStateException("GET to '" + d.getName() + "' gave no answer.");
+        if (r.status() >= 300 && r.status() < 400) throw new IllegalStateException("GET to '" + d.getName() + "' was answered with a redirect (" + r.status() + "). Redirects are never followed.");
+        if (r.status() < 200 || r.status() >= 300) throw new IllegalStateException("GET to '" + d.getName() + "' returned status " + r.status() + ".");
+        return r;
+    }
+
+    private void takeCall(Destination d) {
+        Instant now = Instant.now();
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(d.getId()).orOperator(Criteria.where("windowStart").is(null), Criteria.where("windowStart").lt(now.minusSeconds(3600)))), new Update().set("windowStart", now).set("callsThisHour", 0), Destination.class);
+        var inc = mongo.updateFirst(Query.query(Criteria.where("_id").is(d.getId()).and("callsThisHour").lt(MAX_PER_HOUR)), new Update().inc("callsThisHour", 1), Destination.class);
+        if (inc.getModifiedCount() == 0) throw new IllegalStateException("The destination '" + d.getName() + "' has reached its limit of " + MAX_PER_HOUR + " calls an hour.");
     }
 
     /** Every address the host resolves to must be public; returns the one to connect to. */

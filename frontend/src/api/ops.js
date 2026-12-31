@@ -442,6 +442,11 @@ export const dqSaveCase = (id, b) => (id ? dq("put", `/cases/${id}`, b) : dq("po
 export const dqRuns = (projectId) => dqGet("/runs", { projectId });
 export const dqStartRun = (b) => dq("post", "/runs", b);
 export const dqResult = (id, caseId, b) => dq("post", `/runs/${id}/results/${caseId}`, b);
+export const dqCi = (projectId) => dqGet(`/projects/${projectId}/ci`);
+export const dqSaveCi = (b) => dq("put", "/ci", b);
+export const dqUnlinkCi = (projectId) => client.delete(`/devqa/projects/${projectId}/ci`);
+export const dqSyncCi = (projectId) => dq("post", `/projects/${projectId}/ci/sync`, {});
+export const dqImportPlaywright = (runId, report) => dq("post", `/runs/${runId}/import/playwright`, { report });
 export const dqFinishRun = (id) => dq("post", `/runs/${id}/finish`, {});
 export const dqTrace = (projectId) => dqGet("/traceability", { projectId });
 export const dqBuilds = (projectId) => dqGet("/builds", { projectId });
@@ -567,6 +572,17 @@ export const pxSettings = () => px("get", "/settings");
 export const pxSave = (b) => px("put", "/settings", b);
 export const pxBundle = (lang) => px("get", `/translations/${lang}`);
 export const pxSetText = (lang, key, value) => px("put", `/translations/${lang}`, { key, value });
+export const pxI18nStatus = () => px("get", "/i18n/status");
+export const pxI18nItems = (lang, status) => client.get(`/prefs/i18n/${lang}/items`, { params: status ? { status } : {} }).then(unwrap);
+export const pxI18nSubmit = (lang, items, origin) => px("post", `/i18n/${lang}/submit`, { items, origin });
+export const pxI18nDecide = (lang, body) => px("post", `/i18n/${lang}/decision`, body);
+export const pxI18nCertify = (lang, body) => px("post", `/i18n/${lang}/certify`, body);
+export const pxI18nReviewers = (lang) => px("get", `/i18n/${lang}/reviewers`);
+export const pxI18nAddReviewer = (lang, body) => px("post", `/i18n/${lang}/reviewers`, body);
+export const pxI18nRemoveReviewer = (lang, email) => client.delete(`/prefs/i18n/${lang}/reviewers`, { params: { email } }).then(unwrap);
+export const pxI18nGlossary = (lang) => px("get", `/i18n/${lang}/glossary`);
+export const pxI18nSaveTerm = (lang, body) => px("post", `/i18n/${lang}/glossary`, body);
+export const pxI18nRemoveTerm = (lang, term) => client.delete(`/prefs/i18n/${lang}/glossary`, { params: { term } }).then(unwrap);
 export const pxClearText = (lang, key) => px("delete", `/translations/${lang}/${encodeURIComponent(key)}`);
 
 // ───────────── Integration hub ─────────────

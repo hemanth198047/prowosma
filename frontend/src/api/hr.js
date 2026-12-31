@@ -420,6 +420,7 @@ export const requestLoanChange = (body) => client.post("/hr/loan-changes", body)
 export const cancelLoanChange = (id) => client.post(`/hr/loan-changes/${id}/cancel`).then(unwrap);
 export const retryLoanChange = (id) => client.post(`/hr/loan-changes/${id}/retry`).then(unwrap);
 export const getLoanCorrections = () => client.get("/hr/loan-changes/corrections").then(unwrap);
+export const signOffCorrections = (body) => client.post("/hr/loan-changes/correction-sign-off", body).then(unwrap);
 export const signOffLoanInterest = (body) => client.post("/hr/loan-changes/interest-sign-off", body).then(unwrap);
 
 // Versioned file layouts and checked exports (PAY-020, PAY-021, PAY-027). Nothing is transmitted.

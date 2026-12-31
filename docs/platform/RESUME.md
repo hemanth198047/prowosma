@@ -643,3 +643,12 @@ Database changes: new collection exp_receipt_reads; new fields on exp_claims lin
 Tests: backend full 2,458 pass/0 fail/2 skipped; frontend 238 files 2,391 pass; vite build OK (in-memory/jsdom only).
 Outstanding defects: none known beyond KI-156. Decision: see DECISIONS.md. Invoice workspace-check hotfix to main still NOT approved or pushed.
 Immediate next task: DEV-010.
+
+## Checkpoint 2026-12-31 (DEV-010, KI-116/117, I18N-010)
+Phase: owner's batch of 35 decision rows: all rows now worked through (rows closed: 0). Modules: Software development and QA; Payroll corrections; Internationalization. Last completed feature IDs: DEV-010 (PARTIALLY_IMPLEMENTED, KI-157), KI-116/117 (open, KI-158), I18N-010 (PARTIALLY_IMPLEMENTED, KI-159). Next feature ID: none from the owner's order; waiting on the inputs listed in KNOWN_ISSUES.
+Completed: DEV-010 read-only GitHub Actions sync (DevQaIntegrations, OutboundHttp.fetch, SocketTransport.get) and Playwright report import; KI-116/117 correction sign-off, posting date, correctsId link; I18N-010 PrefsReview workflow and TranslationReview screen.
+Files modified: backend devqa/DevQaIntegrations (new), DevQaController, automationx/vault/OutboundHttp and SocketTransport, hr/payroll/HrPayroll, HrLoanChanges, PaySettings, hr/web/HrLoanChangeController, accounting/model/AccJournalEntry, prefs/PrefsReview (new), PrefsController; tests DevQaIntegrationsApiTest, SocketTransportParseTest, PrefsReviewApiTest (new), HrPayrollPostingApiTest; frontend api/ops.js, api/hr.js, pages/DevQaPage, pages/PreferencesPage, pages/TranslationReview (new), pages/hr/PayrollCompliance, tests; docs.
+Database changes: new collections dq_ci_links, px_i18n_items, px_i18n_reviewers, px_i18n_glossary, px_i18n_certs; new fields dq_builds.externalId/syncedAt, pay_settings correctionSignedOff*, acc_journal_entries.correctsId.
+Tests: backend full 2,471 pass/0 fail/2 skipped; frontend 240 files, 2,408 tests pass; vite build OK (in-memory/jsdom only).
+Outstanding defects: KI-157, KI-158, KI-159 (and earlier open items). Invoice workspace-check hotfix to main still NOT approved or pushed.
+Immediate next task: none until the owner supplies inputs (GitHub destination and token, accountant confirmation, native reviewers, official statutory documents, staging services).

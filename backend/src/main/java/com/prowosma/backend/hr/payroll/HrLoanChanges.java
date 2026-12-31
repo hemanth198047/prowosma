@@ -72,6 +72,10 @@ public class HrLoanChanges implements ApprovalHandler {
         if (b.get("params") instanceof Map<?, ?> raw) for (Map.Entry<?, ?> en : raw.entrySet()) p.put(String.valueOf(en.getKey()), t(en.getValue()));
         ch.setParams(p);
         if ("CORRECTION".equals(kind)) {
+            if (!pay.correctionsSignedOff(c.org())) throw HrException.conflict("ACCOUNTANT_SIGNOFF_MISSING", "An accountant has to confirm the correcting entries (posting date, accounts, tax and loan effect) before a correction can be requested. Record the sign-off first.");
+            String d = p.getOrDefault("date", "");
+            if (!d.isEmpty()) { try { if (java.time.LocalDate.parse(d).isAfter(java.time.LocalDate.now())) throw new RuntimeException(); } catch (RuntimeException e) { throw HrException.invalid("INVALID_DATE", "Give the posting date as yyyy-mm-dd, not in the future. Leave it empty to post today."); } }
+            else p.put("date", java.time.LocalDate.now().toString());
             String adj = p.get("adjustmentId");
             Map<String, Object> cand = pay.correctionCandidates(c).stream().filter(m -> String.valueOf(m.get("adjustmentId")).equals(adj)).findFirst().orElseThrow(() -> HrException.conflict("NOT_A_CANDIDATE", "That settlement line isn't one posted before the fix, or it was already corrected."));
             if (Boolean.TRUE.equals(cand.get("corrected"))) throw HrException.conflict("ALREADY_CORRECTED", "That line was already corrected.");
@@ -176,7 +180,7 @@ public class HrLoanChanges implements ApprovalHandler {
 
     private void apply(PayLoanChange ch) {
         try {
-            if ("CORRECTION".equals(ch.getKind())) pay.postCorrection(ch.getOrganizationId(), ch.getId(), ch.getRequestedBy(), ch.getParams().get("adjustmentId"));
+            if ("CORRECTION".equals(ch.getKind())) pay.postCorrection(ch.getOrganizationId(), ch.getId(), ch.getRequestedBy(), ch.getParams().get("adjustmentId"), ch.getParams().get("date"));
             else if ("REVERSE_PAYOUT".equals(ch.getKind())) pay.reverseLoanPayout(ch.getOrganizationId(), ch.getId(), ch.getRequestedBy(), ch.getLoanId(), ch.getParams().get("date"));
             else pay.applyLoanChange(ch.getOrganizationId(), ch.getId(), ch.getRequestedBy(), pay.loanOf(ch.getOrganizationId(), ch.getLoanId()), ch.getKind(), ch.getParams(), fromPlan(ch.getPlan()));
             mongo.updateFirst(Query.query(Criteria.where("_id").is(ch.getId())), new Update().set("status", "APPLIED").unset("applyError").unset("slotKey"), PayLoanChange.class);
@@ -187,4 +191,5 @@ public class HrLoanChanges implements ApprovalHandler {
 
     public List<Map<String, Object>> corrections(HrContext.Ctx c) { return pay.correctionCandidates(c); }
     public Map<String, Object> signOff(HrContext.Ctx c, Map<String, Object> b) { return pay.signOffLoanInterest(c, b); }
+    public Map<String, Object> signOffCorrections(HrContext.Ctx c, Map<String, Object> b) { return pay.signOffCorrections(c, b); }
 }

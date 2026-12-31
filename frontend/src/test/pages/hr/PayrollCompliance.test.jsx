@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({
-  getPayLoans: vi.fn(), getLoanChanges: vi.fn(), previewLoanChange: vi.fn(), requestLoanChange: vi.fn(), cancelLoanChange: vi.fn(), retryLoanChange: vi.fn(), getLoanCorrections: vi.fn(), signOffLoanInterest: vi.fn(),
+  getPayLoans: vi.fn(), getLoanChanges: vi.fn(), previewLoanChange: vi.fn(), requestLoanChange: vi.fn(), cancelLoanChange: vi.fn(), retryLoanChange: vi.fn(), getLoanCorrections: vi.fn(), signOffLoanInterest: vi.fn(), signOffCorrections: vi.fn(),
   getExportFields: vi.fn(), getExportFormats: vi.fn(), addExportFormat: vi.fn(), signOffExportFormat: vi.fn(), getExports: vi.fn(), prepareExport: vi.fn(), approveExport: vi.fn(), voidExport: vi.fn(), downloadExport: vi.fn(),
   getBonusSurplus: vi.fn(), previewBonusSurplus: vi.fn(), createBonusSurplus: vi.fn(), signOffBonusSurplus: vi.fn(), voidBonusSurplus: vi.fn(),
   getDeclRules: vi.fn(), addDeclRule: vi.fn(), acceptDeclRule: vi.fn(), voidDeclRule: vi.fn(), getDeclReconciliation: vi.fn(), listEmployees: vi.fn(),
@@ -50,5 +50,19 @@ describe("PayrollCompliance", () => {
     await screen.findByLabelText("Accept HOUSING");
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(show).toHaveBeenCalledWith("A second person must accept it.", "error"));
+  });
+
+  it("requests a correction with the chosen posting date, and records the accountant's sign-off for corrections", async () => {
+    api.getLoanCorrections.mockResolvedValue([{ adjustmentId: "adj1", name: "Loan and advance balance recovered at exit", amount: "700.00", month: "2026-11", corrected: false }]);
+    api.requestLoanChange.mockResolvedValue({}); api.signOffCorrections.mockResolvedValue({});
+    render(<PayrollCompliance />);
+    fireEvent.change(await screen.findByLabelText("Correction posting date"), { target: { value: "2026-12-30" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Request correction" }));
+    await waitFor(() => expect(api.requestLoanChange).toHaveBeenCalled());
+    expect(api.requestLoanChange.mock.calls[0][0]).toMatchObject({ kind: "CORRECTION", params: { adjustmentId: "adj1", date: "2026-12-30" } });
+    fireEvent.change(screen.getByLabelText("Correction sign-off name"), { target: { value: "A. Rao and Co" } });
+    fireEvent.click(screen.getByLabelText(/accountant reviewed the correcting entries/));
+    fireEvent.click(screen.getByRole("button", { name: "Record correction sign-off" }));
+    await waitFor(() => expect(api.signOffCorrections).toHaveBeenCalledWith({ role: "ACCOUNTANT", name: "A. Rao and Co", confirmReviewed: true }));
   });
 });

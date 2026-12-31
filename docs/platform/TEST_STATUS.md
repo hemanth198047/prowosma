@@ -340,3 +340,6 @@ Full backend suite: 2,451 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSF
 
 ## 2026-12-31 EXP-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run; real local Tesseract was used for one generated image only)
 Full backend suite: 2,458 tests, 0 failures, 0 errors, 2 skipped (BUILD SUCCESSFUL). Full frontend suite: 238 files, 2,391 tests passed; `vite build` OK. New: ExpenseForeignReceiptApiTest (7: table rate and kept original, typed-rate validation and flags with second approver, posting in reporting currency, receipt reading with confidence and correction record, review/unreadable cases, local Tesseract image read, trip links and booking record) and ExpenseForeignReceipt.test.jsx (4).
+
+## 2026-12-31 DEV-010, KI-116/117, I18N-010 (in-memory Mongo and jsdom only; no real GitHub call, MongoDB, browser, load or security run)
+Full backend suite: 2,471 tests, 0 failures, 0 errors, 2 skipped. Full frontend suite: 240 files, 2,408 tests passed; `vite build` OK. New: DevQaIntegrationsApiTest (6), SocketTransportParseTest (2), PrefsReviewApiTest (5), HrPayrollPostingApiTest correction test extended (sign-off gate, date, entry link), DevQaIntegrations.test.jsx (3), TranslationReview.test.jsx (5), PayrollCompliance.test.jsx +1.

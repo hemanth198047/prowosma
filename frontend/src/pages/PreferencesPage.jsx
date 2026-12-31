@@ -6,6 +6,7 @@ import { Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsK
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import { SUPPORTED_LANGUAGES } from "../i18n";
 import * as api from "../api/ops";
+import TranslationReview from "./TranslationReview";
 import { financialYear, formatDateTime, formatMoney, formatNumber, loadPrefs, recordVisit, savePrefs, setDensity, toggleFavorite } from "../utils/prefs";
 
 /** Records every page visited, for the recent-pages list. Mounted once near the top of the app. */
@@ -85,6 +86,7 @@ function Texts({ manager }) {
       <label>Language <select value={lang} onChange={(e) => setLang(e.target.value)}>{SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></label>
       {manager && <Form title="Set a wording" fields={[{ k: "key", label: "Key (e.g. prefs.title)", req: true }, { k: "value", label: "Text", req: true }]} submit="Save" busy={busy} onSubmit={(b) => run(() => api.pxSetText(lang, b.key, b.value), "Saved.")} />}
       <Table rows={Object.entries(s.data || {}).map(([key, value]) => ({ id: key, key, value }))} cols={[["key", "Key"], ["value", "Text"]]} actions={(r) => manager ? <button type="button" className="btn btn-secondary" onClick={() => run(() => api.pxClearText(lang, r.key), "Removed.")}>Remove</button> : null} />
+      {lang !== "en" && <TranslationReview lang={lang} manager={manager} onChanged={reload} />}
     </div>
   );
 }

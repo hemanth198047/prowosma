@@ -120,7 +120,7 @@ public class HrPayroll {
         requireAdmin(c);
         PaySettings s = settings(c.org());
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("requireSettlementApproval", s.isRequireSettlementApproval()); m.put("settlementAcknowledgement", s.isSettlementAcknowledgement()); m.put("loanInterestSignedOff", s.getLoanInterestSignedOffBy() != null); m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireExceptionApproval", s.isRequireExceptionApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
+        m.put("requireSettlementApproval", s.isRequireSettlementApproval()); m.put("settlementAcknowledgement", s.isSettlementAcknowledgement()); m.put("loanInterestSignedOff", s.getLoanInterestSignedOffBy() != null); m.put("correctionSignedOff", s.getCorrectionSignedOffBy() != null); m.put("currency", s.getCurrency() == null ? "" : s.getCurrency()); m.put("requireSeparateApprover", s.isRequireSeparateApprover()); m.put("requirePayChangeApproval", s.isRequirePayChangeApproval()); m.put("requireExceptionApproval", s.isRequireExceptionApproval()); m.put("benefitsInPayroll", s.isBenefitsInPayroll()); m.put("requireOneOffApproval", s.isRequireOneOffApproval()); m.put("inputCutoffDay", s.getInputCutoffDay());
         m.put("expenseAccountId", s.getExpenseAccountId()); m.put("netPayableAccountId", s.getNetPayableAccountId()); m.put("deductionsPayableAccountId", s.getDeductionsPayableAccountId()); m.put("loanRecoveryAccountId", s.getLoanRecoveryAccountId()); m.put("loanInterestAccountId", s.getLoanInterestAccountId()); m.put("payDay", s.getPayDay()); m.put("paidInNextMonth", s.isPaidInNextMonth()); m.put("standardMonthlyHours", s.getStandardMonthlyHours());
         m.put("declarationProofRequired", s.isDeclarationProofRequired()); m.put("declarationLockedYears", s.getDeclarationLockedYears() == null ? List.of() : s.getDeclarationLockedYears()); m.put("epfOn", s.isEpfOn()); m.put("esiOn", s.isEsiOn()); m.put("ptOn", s.isPtOn()); m.put("tdsOn", s.isTdsOn()); m.put("employerContribExpenseAccountId", s.getEmployerContribExpenseAccountId());
         m.put("bankLayout", layoutView(s.getBankLayout())); m.put("bankColumns", BANK_COLUMNS); m.put("bankDateFormats", BANK_DATE_FORMATS);
@@ -1162,6 +1162,18 @@ public class HrPayroll {
         Map<String, Object> m = new LinkedHashMap<>(); m.put("signedOffBy", c.email()); m.put("name", name); m.put("role", role); return m;
     }
 
+    /** KI-116/117: an accountant confirms the posting date, tax and loan treatment of correcting entries for earlier settlements. Until then no correction can be requested. */
+    public Map<String, Object> signOffCorrections(HrContext.Ctx c, Map<String, Object> b) {
+        requireAdmin(c);
+        String role = b.get("role") == null ? "" : String.valueOf(b.get("role")).trim().toUpperCase(Locale.ROOT), name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+        if (!Set.of("CHARTERED_ACCOUNTANT", "ACCOUNTANT", "FINANCE_HEAD").contains(role)) throw HrException.invalid("INVALID_ROLE", "role is CHARTERED_ACCOUNTANT, ACCOUNTANT or FINANCE_HEAD.");
+        if (name.length() < 2 || name.length() > 120) throw HrException.invalid("INVALID_NAME", "Give the name of the accountant or firm.");
+        if (!Boolean.parseBoolean(String.valueOf(b.get("confirmReviewed")))) throw HrException.invalid("CONFIRM_REQUIRED", "Confirm the accountant reviewed the correcting entries: the accounts used, the posting date, and any tax or loan-agreement effect of moving these amounts.");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(c.org())), new Update().set("correctionSignedOffBy", c.email()).set("correctionSignedOffName", name).set("correctionSignedOffRole", role).set("correctionSignedOffAt", Instant.now()), PaySettings.class);
+        Map<String, Object> m = new LinkedHashMap<>(); m.put("signedOffBy", c.email()); m.put("name", name); m.put("role", role); return m;
+    }
+    public boolean correctionsSignedOff(String org) { return settings(org).getCorrectionSignedOffBy() != null; }
+
     public boolean loanInterestSignedOff(String org) { return settings(org).getLoanInterestSignedOffBy() != null; }
 
     private List<PayLoanInstalment> pending(String loanId) { return mongo.find(Query.query(Criteria.where("loanId").is(loanId).and("status").is("PENDING")).with(Sort.by("month")), PayLoanInstalment.class); }
@@ -1284,7 +1296,7 @@ public class HrPayroll {
             PayrollRun r = mongo.findOne(Query.query(org(c.org()).and("month").is(a.getMonth()).and("status").is("POSTED")), PayrollRun.class);
             if (r == null || r.getPostedAt() == null || !r.getPostedAt().isBefore(SETTLEMENT_FIX_DATE)) continue;
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("adjustmentId", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("type", type); m.put("amount", a.getAmount()); m.put("runId", r.getId()); m.put("entryId", r.getEntryId());
+            m.put("adjustmentId", a.getId()); m.put("employeeId", a.getEmployeeId()); m.put("month", a.getMonth()); m.put("type", type); m.put("amount", a.getAmount()); m.put("runId", r.getId()); m.put("entryId", r.getEntryId()); m.put("name", a.getName());
             m.put("debit", s.getDeductionsPayableAccountId()); m.put("credit", "LOAN".equals(type) ? s.getLoanRecoveryAccountId() : s.getExpenseAccountId());
             m.put("corrected", mongo.exists(Query.query(org(c.org()).and("kind").is("CORRECTION").and("status").is("APPLIED").and("params.adjustmentId").is(a.getId())), PayLoanChange.class));
             out.add(m);
@@ -1292,16 +1304,20 @@ public class HrPayroll {
         return out;
     }
 
-    public void postCorrection(String org, String changeId, String by, String adjustmentId) {
+    public void postCorrection(String org, String changeId, String by, String adjustmentId, String date) {
         PayAdjustment a = mongo.findOne(Query.query(org(org).and("_id").is(adjustmentId)), PayAdjustment.class);
         if (a == null) throw HrException.notFound("settlement line");
         PaySettings s = settings(org);
         boolean loan = SETTLEMENT_LOAN_LINE.equals(a.getName());
         String credit = loan ? s.getLoanRecoveryAccountId() : s.getExpenseAccountId();
         if (s.getDeductionsPayableAccountId() == null || credit == null) throw HrException.conflict("ACCOUNTS_MISSING", "Choose the payroll accounts in settings first.");
-        String label = "Correction: " + (loan ? "loan recovery at exit" : "notice recovery at exit") + " posted to deductions payable (" + a.getMonth() + ")";
-        journals.postSystem(accCtx.of(by), "PAYROLL", java.time.LocalDate.now().toString(), label, "settlement:" + a.getEmployeeId().substring(0, Math.min(8, a.getEmployeeId().length())), "payroll-correction:" + adjustmentId,
+        PayrollRun run = mongo.findOne(Query.query(org(org).and("month").is(a.getMonth()).and("status").is("POSTED")), PayrollRun.class);
+        AccJournalEntry orig = run == null || run.getEntryId() == null ? null : mongo.findOne(Query.query(org(org).and("_id").is(run.getEntryId())), AccJournalEntry.class);
+        String label = "Correction: " + (loan ? "loan recovery at exit" : "notice recovery at exit") + " posted to deductions payable (" + a.getMonth() + ")" + (orig == null ? "" : ", corrects entry " + (orig.getLabel() == null ? orig.getNumber() : orig.getLabel()));
+        String when = date == null || date.isBlank() ? java.time.LocalDate.now().toString() : date;
+        AccJournalEntry e = journals.postSystem(accCtx.of(by), "PAYROLL", when, label, "settlement:" + a.getEmployeeId().substring(0, Math.min(8, a.getEmployeeId().length())), "payroll-correction:" + adjustmentId,
                 List.of(new JournalRules.LineIn(s.getDeductionsPayableAccountId(), a.getAmount(), BigDecimal.ZERO, label), new JournalRules.LineIn(credit, BigDecimal.ZERO, a.getAmount(), label)));
+        if (orig != null && e != null) mongo.updateFirst(Query.query(Criteria.where("_id").is(e.getId())), new Update().set("correctsId", orig.getId()), AccJournalEntry.class);
     }
 
     // ───────────────────────── expense claims ─────────────────────────

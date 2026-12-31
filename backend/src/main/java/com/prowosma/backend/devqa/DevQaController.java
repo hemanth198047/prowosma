@@ -15,7 +15,8 @@ public class DevQaController {
     private final OpsContext context;
     private final DevQaService svc;
 
-    public DevQaController(OpsContext context, DevQaService svc) { this.context = context; this.svc = svc; }
+    private final DevQaIntegrations integ;
+    public DevQaController(OpsContext context, DevQaService svc, DevQaIntegrations integ) { this.context = context; this.svc = svc; this.integ = integ; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.DEVQA); }
     private static <T> ResponseEntity<T> created(T b) { return ResponseEntity.status(201).body(b); }
 
@@ -55,4 +56,9 @@ public class DevQaController {
     @PostMapping("/incidents") public ResponseEntity<Map<String, Object>> incident(Authentication a, @RequestBody Map<String, Object> b) { return created(svc.openIncident(ctx(a), b)); }
     @PostMapping("/incidents/{id}/{action:note|mitigate|resolve|rca|postmortem|close}") public Map<String, Object> incidentAct(Authentication a, @PathVariable String id, @PathVariable String action, @RequestBody(required = false) Map<String, Object> b) { return svc.incidentUpdate(ctx(a), id, action, b == null ? Map.of() : b); }
     @GetMapping("/metrics") public Map<String, Object> metrics(Authentication a, @RequestParam String projectId) { return svc.metrics(ctx(a), projectId); }
+    @GetMapping("/projects/{id}/ci") public Map<String, Object> ci(Authentication a, @PathVariable String id) { return integ.link(ctx(a), id); }
+    @PutMapping("/ci") public Map<String, Object> saveCi(Authentication a, @RequestBody Map<String, Object> b) { return integ.saveLink(ctx(a), b); }
+    @DeleteMapping("/projects/{id}/ci") public ResponseEntity<Void> unlinkCi(Authentication a, @PathVariable String id) { integ.unlink(ctx(a), id); return ResponseEntity.noContent().build(); }
+    @PostMapping("/projects/{id}/ci/sync") public Map<String, Object> syncCi(Authentication a, @PathVariable String id) { return integ.syncBuilds(ctx(a), id); }
+    @PostMapping("/runs/{id}/import/playwright") public Map<String, Object> playwright(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return integ.importPlaywright(ctx(a), id, b); }
 }

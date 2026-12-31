@@ -43,6 +43,8 @@ public class AccJournalEntry {
     /** MANUAL or REVERSAL. Later modules add their own sources (INVOICE, BILL, PAYROLL …). */
     private String kind = "MANUAL";
     private String reversesId;
+    /** Set on a correcting entry: the posted entry it corrects (that entry itself is never edited). */
+    private String correctsId;
     private String createdBy;
     private Instant createdAt;
 

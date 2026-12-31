@@ -2028,11 +2028,11 @@
    "name": "Projects, epics/stories/tasks/bugs with defect lifecycle, sprints, releases with readiness, test cases, runs, regression, traceability, environments, test data without secrets, build and deployment records, incidents with root cause and postmortem, quality metrics",
    "status": "PARTIALLY_IMPLEMENTED",
    "verification": null,
-   "evidence": "DevQaApiTest (5) passed 2026-12-24 (in-memory Mongo): defects, sprints, release readiness, secret refusal, incident lifecycle.",
+   "evidence": "DevQaApiTest (5) passed 2026-12-24 (in-memory Mongo): defects, sprints, release readiness, secret refusal, incident lifecycle.; 2026-12-31: DevQaIntegrationsApiTest 6, SocketTransportParseTest 2, DevQaIntegrations.test.jsx 3 passed (in-memory Mongo, faked network/DNS, jsdom)",
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no screenshot upload in the screen. A Roadmap tab (sprints and release target dates on a timeline; undated items listed apart; epics not drawn because they have no dates) was added 2026-12-25 with 3 unit tests; never viewed on a display. Reviewed 2026-12-29 for Batch 4: nothing built here. What is left is mostly large or needs an outside system or a decision (BRD: live cursors and real images; DEV: Git host, CI and browser-runner connections; LCD: drag-and-drop layout and formulas that read other objects)."
+   "limitations": "No live GitHub/GitLab/Bitbucket/Jenkins connection (links and records are entered by hand), no browser-automation runner, no screenshot upload in the screen. A Roadmap tab (sprints and release target dates on a timeline; undated items listed apart; epics not drawn because they have no dates) was added 2026-12-25 with 3 unit tests; never viewed on a display. Reviewed 2026-12-29 for Batch 4: nothing built here. What is left is mostly large or needs an outside system or a decision (BRD: live cursors and real images; DEV: Git host, CI and browser-runner connections; LCD: drag-and-drop layout and formulas that read other objects). | 2026-12-31 (KI-157): read-only GitHub Actions sync through an approved destination and Playwright report import built; NOT done: any real GitHub call, GitLab/Bitbucket/Jenkins, write/deployment access, browser runner, scheduled/webhook sync, browser check."
   },
   {
    "id": "SUB-010",
@@ -2140,11 +2140,11 @@
    "name": "Hindi, Telugu, Kannada and Tamil packs (first drafts for common and preferences strings only), RTL direction switch, shared number/money/date/time formatters with Indian or international grouping and time zones, financial-year helper, workspace regional settings, workspace translation overrides",
    "status": "PARTIALLY_IMPLEMENTED",
    "verification": null,
-   "evidence": "regional.test.js (8 unit tests) passed 2026-12-25 for phone/postal/address helpers; earlier translation code only, not tested",
+   "evidence": "regional.test.js (8 unit tests) passed 2026-12-25 for phone/postal/address helpers; earlier translation code only, not tested; 2026-12-31: PrefsReviewApiTest 5 and TranslationReview.test.jsx 5 passed (in-memory Mongo, jsdom)",
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "Translations cover only a few dozen strings and need native review; login strings exist in English and Spanish only; most screens are not translated. Overrides are stored but few screens read them. Not built: localized invoice templates, address formats, phone validation per country, regional tax and payroll, localized notifications and reports, RTL stylesheet review. Added 2026-12-25: per-country phone and postal-code format checks and address ordering (IN, US, CA, GB, DE, AU, SG, AE; format only, rules written from general knowledge and not checked against official numbering/postal sources) with 8 unit tests; the phone check (length only, no mobile-prefix rule) is shown on the people card only. Address formatting is not yet used by any screen. RTL review and the other items above remain not built."
+   "limitations": "Translations cover only a few dozen strings and need native review; login strings exist in English and Spanish only; most screens are not translated. Overrides are stored but few screens read them. Not built: localized invoice templates, address formats, phone validation per country, regional tax and payroll, localized notifications and reports, RTL stylesheet review. Added 2026-12-25: per-country phone and postal-code format checks and address ordering (IN, US, CA, GB, DE, AU, SG, AE; format only, rules written from general knowledge and not checked against official numbering/postal sources) with 8 unit tests; the phone check (length only, no mobile-prefix rule) is shown on the people card only. Address formatting is not yet used by any screen. RTL review and the other items above remain not built. | 2026-12-31 (KI-159): native-reviewer list, glossary, per-string review states, lapsing certification and fallback report built; NOT done: any native review (no language is certified), machine-draft generation, most screens untranslated, localized invoices/notifications/RTL review."
   },
   {
    "id": "INT-010",

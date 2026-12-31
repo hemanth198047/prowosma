@@ -83,3 +83,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: PERF-010 phase 1 built (KI-154); stays PARTIALLY_IMPLEMENTED. Next in the owner's order: PAY-002 (testing only), AST-010.
 2026-12-31: PAY-002 tests added and AST-010 per-class accounts and acquisition journal built (KI-155). Next in the owner's order: EXP-010.
 2026-12-31: EXP-010 foreign-currency lines, receipt reading and travel links/booking records built (KI-156); stays PARTIALLY_IMPLEMENTED. Next in the owner's order: DEV-010.
+2026-12-31: DEV-010 (read-only GitHub Actions sync, Playwright import; KI-157), KI-116/117 (accountant sign-off, posting date, entry link; KI-158) and I18N-010 (native review workflow; KI-159) built. DEV-010 and I18N-010 stay PARTIALLY_IMPLEMENTED; KI-116/117 stay open. The owner's list of 35 rows is now fully worked through (rows closed: 0).

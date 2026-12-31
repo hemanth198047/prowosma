@@ -30,6 +30,10 @@ public class PaySettings {
     /** When on, the leaver (or HR for them) records in the system that they have received the statement. This is a record of receipt, not a qualified electronic signature. */
     private boolean settlementAcknowledgement = false;
     /** An accountant has confirmed the loan interest basis (reducing balance, part-payment and deferral treatment). Interest-affecting loan changes are refused until this is recorded. */
+    private String correctionSignedOffBy;
+    private String correctionSignedOffName;
+    private String correctionSignedOffRole;
+    private java.time.Instant correctionSignedOffAt;
     private String loanInterestSignedOffBy;
     private String loanInterestSignedOffName;
     private String loanInterestSignedOffRole;

@@ -3,7 +3,7 @@ import { useToast } from "../../components/ToastContext";
 import { saveBlob } from "../crm/download";
 import { getAccounts } from "../../api/accounting";
 import {
-  getPayLoans, getLoanChanges, previewLoanChange, requestLoanChange, cancelLoanChange, retryLoanChange, getLoanCorrections, signOffLoanInterest,
+  getPayLoans, getLoanChanges, previewLoanChange, requestLoanChange, cancelLoanChange, retryLoanChange, getLoanCorrections, signOffLoanInterest, signOffCorrections,
   getExportFields, getExportFormats, addExportFormat, signOffExportFormat, getExports, prepareExport, approveExport, voidExport, downloadExport,
   getBonusSurplus, previewBonusSurplus, createBonusSurplus, signOffBonusSurplus, voidBonusSurplus,
   getDeclRules, addDeclRule, acceptDeclRule, voidDeclRule, getDeclReconciliation, listEmployees,
@@ -26,6 +26,8 @@ export function LoanChangesPanel() {
   const [f, setF] = useState({ kind: "RESCHEDULE", loanId: "", instalmentId: "", accrueInterest: false, amount: "", effect: "REDUCE", accountId: "", date: new Date().toISOString().slice(0, 10), reason: "" });
   const [plan, setPlan] = useState(null);
   const [so, setSo] = useState({ role: "ACCOUNTANT", name: "", confirmReviewed: false });
+  const [cso, setCso] = useState({ role: "ACCOUNTANT", name: "", confirmReviewed: false });
+  const [corrDate, setCorrDate] = useState("");
   const load = useCallback(async () => {
     try { setLoans(await getPayLoans()); } catch { setLoans([]); }
     try { setChanges(await getLoanChanges()); } catch { setChanges([]); }
@@ -58,8 +60,16 @@ export function LoanChangesPanel() {
         {["PENDING_APPROVAL", "SUBMITTING"].includes(c.status) && <button className="btn btn-secondary" type="button" onClick={() => act(() => cancelLoanChange(c.id), "Cancelled.")}>Cancel</button>}
         {c.status === "APPLY_FAILED" && <button className="btn btn-secondary" type="button" onClick={() => act(() => retryLoanChange(c.id), "Retried.")}>Retry</button>}</td></tr>)}</tbody></table>}
     <h5>Earlier settlement lines that need a correcting entry</h5>
+    <p className="muted">A correction is a new, linked entry; the original posting is never edited. It needs the accountant sign-off below and a second payroll administrator, and posts on the date you give (today if empty) in an open period.</p>
+    <label>Posting date (optional)<input type="date" aria-label="Correction posting date" value={corrDate} onChange={(e) => setCorrDate(e.target.value)} /></label>
     {cands.length === 0 ? <p className="muted">None found.</p> : <table className="crm-table" aria-label="Correction candidates"><thead><tr><th>Line</th><th>Amount</th><th>Month</th><th /></tr></thead>
-      <tbody>{cands.map((c) => <tr key={c.adjustmentId}><td>{c.name}</td><td>{c.amount}</td><td>{c.month}</td><td>{c.corrected ? "Corrected" : <button className="btn btn-secondary" type="button" onClick={() => act(() => requestLoanChange({ kind: "CORRECTION", reason: "Correct the posting of " + c.name, params: { adjustmentId: c.adjustmentId } }), "Requested.")}>Request correction</button>}</td></tr>)}</tbody></table>}
+      <tbody>{cands.map((c) => <tr key={c.adjustmentId}><td>{c.name}</td><td>{c.amount}</td><td>{c.month}</td><td>{c.corrected ? "Corrected" : <button className="btn btn-secondary" type="button" onClick={() => act(() => requestLoanChange({ kind: "CORRECTION", reason: "Correct the posting of " + c.name, params: { adjustmentId: c.adjustmentId, ...(corrDate ? { date: corrDate } : {}) } }), "Requested.")}>Request correction</button>}</td></tr>)}</tbody></table>}
+    <form className="crm-panel acc-form-grid" aria-label="Accountant sign-off on correcting entries" onSubmit={async (e) => { e.preventDefault(); await act(() => signOffCorrections(cso), "Recorded."); }}>
+      <label>Role<select aria-label="Correction sign-off role" value={cso.role} onChange={(e) => setCso({ ...cso, role: e.target.value })}><option value="ACCOUNTANT">Accountant</option><option value="CHARTERED_ACCOUNTANT">Chartered accountant</option><option value="FINANCE_HEAD">Finance head</option></select></label>
+      <label>Name or firm<input aria-label="Correction sign-off name" value={cso.name} onChange={(e) => setCso({ ...cso, name: e.target.value })} /></label>
+      <label><input type="checkbox" checked={cso.confirmReviewed} onChange={(e) => setCso({ ...cso, confirmReviewed: e.target.checked })} /> The accountant reviewed the correcting entries (accounts, posting date, tax and loan effect)</label>
+      <button className="btn" type="submit">Record correction sign-off</button>
+    </form>
     <form className="crm-panel acc-form-grid" aria-label="Accountant sign-off on loan interest" onSubmit={async (e) => { e.preventDefault(); await act(() => signOffLoanInterest(so), "Recorded."); }}>
       <label>Role<select aria-label="Sign-off role" value={so.role} onChange={(e) => setSo({ ...so, role: e.target.value })}><option value="ACCOUNTANT">Accountant</option><option value="CHARTERED_ACCOUNTANT">Chartered accountant</option><option value="FINANCE_HEAD">Finance head</option></select></label>
       <label>Name or firm<input aria-label="Sign-off name" value={so.name} onChange={(e) => setSo({ ...so, name: e.target.value })} /></label>

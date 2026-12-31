@@ -30,6 +30,7 @@ public class HrLoanChangeController {
     @PostMapping("/{id}/cancel") public Map<String, Object> cancel(Authentication a, @PathVariable String id) { return svc.cancel(ctx(a), id); }
     @PostMapping("/{id}/retry") public Map<String, Object> retry(Authentication a, @PathVariable String id) { return svc.retry(ctx(a), id); }
     @GetMapping("/corrections") public List<Map<String, Object>> corrections(Authentication a) { return svc.corrections(ctx(a)); }
+    @PostMapping("/correction-sign-off") public Map<String, Object> signOffCorrection(Authentication a, @RequestBody Map<String, Object> b) { return svc.signOffCorrections(ctx(a), b); }
     @PostMapping("/interest-sign-off") public Map<String, Object> signOff(Authentication a, @RequestBody Map<String, Object> b) { return svc.signOff(ctx(a), b); }
 
     @ExceptionHandler(HrException.class)

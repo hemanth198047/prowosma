@@ -547,8 +547,22 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         assertThat(cands).hasSize(1); assertThat(cands.get(0).get("type").asText()).isEqualTo("LOAN");
         owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);   // corrections and reversals post on the day they are approved
         String req = "{\"kind\":\"CORRECTION\",\"reason\":\"KI-116 correction\",\"params\":{\"adjustmentId\":\"adj-legacy-1\"}}";
+        assertThat(lc(req, 409).path("code").asText()).as("no correction before an accountant has signed off").isEqualTo("ACCOUNTANT_SIGNOFF_MISSING");
+        owner(post(LC + "/correction-sign-off"), "{\"role\":\"ACCOUNTANT\",\"name\":\"A. Rao & Co\"}", 400);
+        owner(post(LC + "/correction-sign-off"), "{\"role\":\"CLERK\",\"name\":\"A. Rao & Co\",\"confirmReviewed\":true}", 400);
+        assertThat(status(asMember(post(LC + "/correction-sign-off"), "{\"role\":\"ACCOUNTANT\",\"name\":\"A. Rao & Co\",\"confirmReviewed\":true}"))).isEqualTo(403);
+        owner(post(LC + "/correction-sign-off"), "{\"role\":\"ACCOUNTANT\",\"name\":\"A. Rao & Co\",\"confirmReviewed\":true}", 200);
+        assertThat(owner(get(BASE + "/payroll/settings"), null, 200).get("correctionSignedOff").asBoolean()).isTrue();
+        assertThat(lc("{\"kind\":\"CORRECTION\",\"reason\":\"KI-116 correction\",\"params\":{\"adjustmentId\":\"adj-legacy-1\",\"date\":\"2999-01-01\"}}", 400).path("code").asText()).isEqualTo("INVALID_DATE");
+        assertThat(lc("{\"kind\":\"CORRECTION\",\"reason\":\"KI-116 correction\",\"params\":{\"adjustmentId\":\"adj-legacy-1\",\"date\":\"yesterday\"}}", 400).path("code").asText()).isEqualTo("INVALID_DATE");
         JsonNode ch = lc(req, 201);
         applied(approveLc(ch));
+        org.bson.Document link = mongoTemplate.getCollection("acc_journal_entries").find(new org.bson.Document("correctsId", new org.bson.Document("$ne", null))).first();
+        assertThat(link).as("the correcting entry points at the posted entry it corrects").isNotNull();
+        assertThat(link.getString("correctsId")).isEqualTo(mongoTemplate.getCollection("pay_runs").find(new org.bson.Document("month", M)).first().getString("entryId"));
+        assertThat(link.getString("memo")).contains("corrects entry");
+        com.prowosma.backend.accounting.model.AccJournalEntry original = mongoTemplate.findById(link.getString("correctsId"), com.prowosma.backend.accounting.model.AccJournalEntry.class);
+        assertThat(original).as("the original entry is still there and untouched").isNotNull(); assertThat(original.getCorrectsId()).isNull(); assertThat(original.getReversesId()).isNull();
         JsonNode corrected = null;
         for (JsonNode j : owner(get(ACC + "/journals"), null, 200)) if (j.toString().contains("Correction")) corrected = j;
         assertThat(corrected).isNotNull();

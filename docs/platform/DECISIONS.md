@@ -223,3 +223,6 @@ PAY-002: decision was to proceed to testing; added concurrency, retry, rollback,
 
 ## 2026-12-31 EXP-010
 Foreign-currency expense lines convert to the reporting currency with a dated, sourced rate (Accounting table preferred; typed rates need date and source and are flagged); flagged claims need a second, different approver. Receipt reading is local-only (Tesseract) and suggestion-only with confidence and a correction trail; no paid provider without separate approval. Travel booking is request, approval, links and a recorded reference; no purchasing.
+
+## 2026-12-31 DEV-010 / KI-116-117 / I18N-010
+DEV-010: GitHub is the first Git host and Actions the first CI adapter, read-only, through the existing approved-destination vault; Playwright results come in as an imported report (no runner in Prowosma); write/deploy access is separate and not built. KI-116/117: posted journals stay immutable; corrections are linked adjusting entries needing an accountant sign-off, a reason, a second administrator and an open period. I18N-010: a language is never marked certified without a listed native reviewer's recorded review of every string at its current wording; missing strings fall back to English.
