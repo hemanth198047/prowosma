@@ -16,5 +16,7 @@ public class RecJob {
     private String employmentType = "FULL_TIME";
     /** OPEN or CLOSED. */
     private String status = "OPEN";
+    /** Internal jobs are shown to employees only and never on the public careers page. */
+    private boolean internal;
     private java.time.Instant createdAt;
 }

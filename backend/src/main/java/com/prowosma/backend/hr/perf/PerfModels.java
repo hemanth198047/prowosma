@@ -55,6 +55,8 @@ public final class PerfModels {
         private String status = "SCHEDULED";
         private List<Item> agenda = new ArrayList<>(); private List<Item> actions = new ArrayList<>();
         private String sharedNotes; private String managerPrivateNotes; private Instant updatedAt;
+        /** REGULAR or CAREER (a career conversation, with prompts about direction and growth). */
+        private String kind = "REGULAR";
     }
     @Data public static class Item { private String id; private String text; private String byId; private String ownerId; private String due; private boolean done; }
 
@@ -63,6 +65,8 @@ public final class PerfModels {
         @Id private String id; private String organizationId; private String employeeId;
         /** DEVELOPMENT | IMPROVEMENT */
         private String kind; private String title; private String reason; private String reviewOn;
+        /** Set when the plan was started from a career path: the role level it works towards. Guidance only. */
+        private String targetLevelId;
         private List<Step> steps = new ArrayList<>();
         /** ACTIVE | COMPLETED | CANCELLED */
         private String status = "ACTIVE"; private String createdBy; private Instant createdAt; private Instant acknowledgedAt; private String outcomeNote;

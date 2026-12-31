@@ -541,3 +541,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,346 (2 date-edge failures fixed and re-run); frontend 2,319 pass; vite build OK.
 - Outstanding: KI-145.
 - Immediate next: PRF-010.
+
+## Checkpoint 2026-12-31 (PRF-010)
+- Module: Performance / career paths. Last completed: PRF-010 (now IMPLEMENTED_UNVERIFIED: every code item in the decision exists; HR's real structure and wording sign-off missing; rows closed 0). Next: DOC-010, then SUP-010, AUT-010, AI-010, CMD-010, BRD-010/LCD-010, FLW-010, PERF-010, PAY-002, AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: job families, role levels (IC/manager tracks), HR-owned competency matrix, personal paths and gaps, level from designation or HR-set with reason, growth plans from gaps, internal-only openings with employee apply/withdraw, career conversations, aspiration sharing controls.
+- Files: backend hr/perf/{PerfCareers (new),PerfController,PerfModels,PerfService}, hr/recruit/{RecJob,HrRecruitment,RecCareers}, hr/app/HrIndexes; frontend api/hr.js, pages/hr/{CareerPaths (new),PerformanceView}; tests HrCareerPathsApiTest (7), CareerPaths.test.jsx (5).
+- Database: new collections hr_job_families, hr_role_levels, hr_career_profiles; RecJob.internal; Plan.targetLevelId; OneOnOne.kind; events type CAREER_LEVEL_SET.
+- Tests: backend 2,353 pass/0 fail; frontend 2,324 pass (1 pre-existing unhandled error from the error-boundary test); vite build OK.
+- Outstanding: KI-146; invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
+- Immediate next: DOC-010.

@@ -304,3 +304,6 @@ Backend full run on final code: 2,336 tests, 0 failures (new TimeAttributionApiT
 
 ## 2026-12-31 REC-001 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
 Backend full run: 2,346 tests; 2 failures (AssetLinksApiTest, HrCommissionApiTest) caused by the last-day-of-period rule, fixed, and those classes plus Asset* re-run: 48 pass. New RecHiringApiTest 10. Frontend full run: 226 files, 2,319 tests pass (new HiringRecords.test.jsx 3); vite build OK. Not run: real ClamAV, mail delivery, real MongoDB, browser.
+
+## 2026-12-31 PRF-010 (in-memory Mongo and jsdom only; no real MongoDB, browser, load or security run)
+Backend full run on the final code: 2,353 tests, 0 failures (new HrCareerPathsApiTest 7; HrPerformanceApiTest 4 and HrCompetencyApiTest unchanged and passing). Frontend full run: 227 files, 2,324 tests passed; vitest reports 1 unhandled error from the existing PageErrorBoundary test (a deliberate thrown "boom"; not from this change). New CareerPaths.test.jsx 5. vite build OK.

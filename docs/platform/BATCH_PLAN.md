@@ -70,3 +70,5 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-30: TIM-010 built within limits in KNOWN_ISSUES KI-144 (stays IMPLEMENTED_UNVERIFIED). Next in the owner's order: REC-001.
 
 2026-12-31: REC-001 built within limits in KNOWN_ISSUES KI-145 (still PARTIALLY_IMPLEMENTED). Next in the owner's order: PRF-010.
+
+2026-12-31: PRF-010 built within limits in KNOWN_ISSUES KI-146 (IMPLEMENTED_UNVERIFIED: every code item exists; HR's real structure and sign-off missing). Next in the owner's order: DOC-010.

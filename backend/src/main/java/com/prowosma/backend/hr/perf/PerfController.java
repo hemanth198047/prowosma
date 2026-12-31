@@ -14,8 +14,8 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/hr/perf")
 public class PerfController {
-    private final HrContext context; private final PerfService perf;
-    public PerfController(HrContext context, PerfService perf) { this.context = context; this.perf = perf; }
+    private final HrContext context; private final PerfService perf; private final PerfCareers careers;
+    public PerfController(HrContext context, PerfService perf, PerfCareers careers) { this.context = context; this.perf = perf; this.careers = careers; }
     private HrContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
 
     @GetMapping("/cycles") public List<Cycle> cycles(Authentication a) { return perf.cycles(ctx(a)); }
@@ -49,6 +49,24 @@ public class PerfController {
     @GetMapping("/roles/{designationId}") public RoleCompetencies role(Authentication a, @PathVariable String designationId) { return perf.role(ctx(a), designationId); }
     @PutMapping("/roles/{designationId}") public RoleCompetencies saveRole(Authentication a, @PathVariable String designationId, @RequestBody Map<String, Object> b) { return perf.saveRole(ctx(a), designationId, b); }
     @GetMapping("/gaps/{employeeId}") public Map<String, Object> gaps(Authentication a, @PathVariable String employeeId) { return perf.gaps(ctx(a), employeeId); }
+    @GetMapping("/careers/families") public List<Map<String, Object>> careerFamilies(Authentication a) { return careers.families(ctx(a)); }
+    @PostMapping("/careers/families") public ResponseEntity<Map<String, Object>> addFamily(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(careers.saveFamily(ctx(a), null, b)); }
+    @PutMapping("/careers/families/{id}") public Map<String, Object> saveFamily(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return careers.saveFamily(ctx(a), id, b); }
+    @GetMapping("/careers/levels") public List<Map<String, Object>> careerLevels(Authentication a, @RequestParam(required = false) String familyId) { return careers.levels(ctx(a), familyId); }
+    @PostMapping("/careers/levels") public ResponseEntity<Map<String, Object>> addLevel(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(careers.saveLevel(ctx(a), null, b)); }
+    @PutMapping("/careers/levels/{id}") public Map<String, Object> saveLevel(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return careers.saveLevel(ctx(a), id, b); }
+    @DeleteMapping("/careers/levels/{id}") public Map<String, Object> deleteLevel(Authentication a, @PathVariable String id) { return careers.deleteLevel(ctx(a), id); }
+    @GetMapping("/careers/matrix") public Map<String, Object> careerMatrix(Authentication a, @RequestParam(required = false) String familyId) { return careers.matrix(ctx(a), familyId); }
+    @GetMapping("/careers/me") public Map<String, Object> careerMe(Authentication a) { return careers.me(ctx(a)); }
+    @PutMapping("/careers/me") public Map<String, Object> saveCareerMe(Authentication a, @RequestBody Map<String, Object> b) { return careers.saveMyProfile(ctx(a), b); }
+    @GetMapping("/careers/employees/{id}") public Map<String, Object> careerOf(Authentication a, @PathVariable String id) { return careers.employeeView(ctx(a), id); }
+    @PutMapping("/careers/employees/{id}/level") public Map<String, Object> setCareerLevel(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return careers.setLevel(ctx(a), id, b); }
+    @PostMapping("/careers/growth-plans") public ResponseEntity<Plan> growthPlan(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(careers.growthPlan(ctx(a), b)); }
+    @GetMapping("/careers/openings") public List<Map<String, Object>> openings(Authentication a) { return careers.openings(ctx(a)); }
+    @PostMapping("/careers/openings/{jobId}/apply") public ResponseEntity<Map<String, Object>> applyInternal(Authentication a, @PathVariable String jobId, @RequestBody(required = false) Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(careers.applyInternal(ctx(a), jobId, b)); }
+    @PostMapping("/careers/openings/{jobId}/withdraw") public Map<String, Object> withdrawInternal(Authentication a, @PathVariable String jobId) { return careers.withdrawInternal(ctx(a), jobId); }
+    @GetMapping("/careers/my-applications") public List<Map<String, Object>> myApplications(Authentication a) { return careers.myApplications(ctx(a)); }
+
     @GetMapping("/succession") public List<Map<String, Object>> succession(Authentication a) { return perf.succession(ctx(a)); }
     @PostMapping("/succession") public ResponseEntity<Succession> createSuccession(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(perf.saveSuccession(ctx(a), null, b)); }
     @PutMapping("/succession/{id}") public Succession updateSuccession(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return perf.saveSuccession(ctx(a), id, b); }

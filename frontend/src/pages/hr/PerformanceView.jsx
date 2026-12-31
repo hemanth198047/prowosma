@@ -4,9 +4,10 @@ import { listEmployees } from "../../api/hr";
 import { pfAcknowledge, pfAdvance, pfAnalytics, pfCalibrate, pfCreatePlan, pfCycles, pfFeedback, pfGaps, pfGive, pfManager, pfMeetings, pfPeerFeedback, pfPeerSummary, pfPeers, pfPlans, pfReviews, pfSaveCycle, pfSchedule, pfSelf, pfShare, pfUpdateMeeting, pfUpdatePlan } from "../../api/hr";
 import { useToast } from "../../components/ToastContext";
 import ReviewGoalLinks from "./ReviewGoalLinks";
+import CareerPaths from "./CareerPaths";
 import { apiErrorMessage } from "../../utils/apiError";
 
-const TABS = [["reviews", "Reviews"], ["feedback", "Feedback"], ["meetings", "One-on-ones"], ["plans", "Plans and gaps"]];
+const TABS = [["reviews", "Reviews"], ["feedback", "Feedback"], ["meetings", "One-on-ones"], ["plans", "Plans and gaps"], ["careers", "Career paths"]];
 
 export default function PerformanceView() {
   const [tab, setTab] = useState("reviews");
@@ -14,7 +15,7 @@ export default function PerformanceView() {
     <div className="crm-page" style={{ display: "grid", gap: 16 }}>
       <p className="crm-muted">Every rating here is typed by a person. Nothing scores, ranks or decides anything about pay, promotion or employment.</p>
       <div role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "btn" : "btn-secondary"} onClick={() => setTab(k)} style={{ marginRight: 6 }}>{l}</button>)}</div>
-      {tab === "reviews" && <Reviews />}{tab === "feedback" && <Feedback />}{tab === "meetings" && <Meetings />}{tab === "plans" && <Plans />}
+      {tab === "reviews" && <Reviews />}{tab === "feedback" && <Feedback />}{tab === "meetings" && <Meetings />}{tab === "plans" && <Plans />}{tab === "careers" && <CareerPaths />}
     </div>
   );
 }

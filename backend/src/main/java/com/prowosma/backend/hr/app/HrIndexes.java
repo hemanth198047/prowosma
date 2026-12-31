@@ -119,6 +119,9 @@ public class HrIndexes {
             mongo.indexOps("hr_headcount_plans").ensureIndex(on(true, "organizationId", "departmentId", "year"));
             mongo.indexOps("rec_requisitions").ensureIndex(on(false, "organizationId", "status"));
             mongo.indexOps("rec_jobs").ensureIndex(on(false, "organizationId", "status"));
+            mongo.indexOps("hr_job_families").ensureIndex(on(false, "organizationId", "name"));
+            mongo.indexOps("hr_role_levels").ensureIndex(on(true, "organizationId", "familyId", "track", "level"));
+            mongo.indexOps("hr_role_levels").ensureIndex(on(false, "organizationId", "designationId"));
             mongo.indexOps("rec_candidates").ensureIndex(on(true, "organizationId", "email"));
             mongo.indexOps("rec_costs").ensureIndex(on(false, "organizationId", "incurredOn"));
             mongo.indexOps("rec_career_sites").ensureIndex(on(false, "key"));

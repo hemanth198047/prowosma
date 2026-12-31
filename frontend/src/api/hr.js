@@ -446,3 +446,19 @@ export const addDeclRule = (body) => client.post("/hr/payroll/declaration-rules"
 export const acceptDeclRule = (id, body) => client.post(`/hr/payroll/declaration-rules/${id}/accept`, body).then(unwrap);
 export const voidDeclRule = (id) => client.post(`/hr/payroll/declaration-rules/${id}/void`).then(unwrap);
 export const getDeclReconciliation = (employeeId, taxYear) => client.get("/hr/payroll/declaration-rules/reconciliation", { params: { employeeId, taxYear } }).then(unwrap);
+
+// Career paths (guidance only)
+export const cpFamilies = () => client.get("/hr/perf/careers/families").then(unwrap);
+export const cpSaveFamily = (id, b) => (id ? client.put(`/hr/perf/careers/families/${id}`, b) : client.post("/hr/perf/careers/families", b)).then(unwrap);
+export const cpLevels = (familyId) => client.get("/hr/perf/careers/levels", { params: familyId ? { familyId } : {} }).then(unwrap);
+export const cpSaveLevel = (id, b) => (id ? client.put(`/hr/perf/careers/levels/${id}`, b) : client.post("/hr/perf/careers/levels", b)).then(unwrap);
+export const cpDeleteLevel = (id) => client.delete(`/hr/perf/careers/levels/${id}`).then(unwrap);
+export const cpMatrix = (familyId) => client.get("/hr/perf/careers/matrix", { params: familyId ? { familyId } : {} }).then(unwrap);
+export const cpMe = () => client.get("/hr/perf/careers/me").then(unwrap);
+export const cpSaveMe = (b) => client.put("/hr/perf/careers/me", b).then(unwrap);
+export const cpEmployee = (id) => client.get(`/hr/perf/careers/employees/${encodeURIComponent(id)}`).then(unwrap);
+export const cpSetLevel = (id, b) => client.put(`/hr/perf/careers/employees/${encodeURIComponent(id)}/level`, b).then(unwrap);
+export const cpGrowthPlan = (b) => client.post("/hr/perf/careers/growth-plans", b).then(unwrap);
+export const cpOpenings = () => client.get("/hr/perf/careers/openings").then(unwrap);
+export const cpApply = (jobId, b) => client.post(`/hr/perf/careers/openings/${encodeURIComponent(jobId)}/apply`, b || {}).then(unwrap);
+export const cpWithdraw = (jobId) => client.post(`/hr/perf/careers/openings/${encodeURIComponent(jobId)}/withdraw`).then(unwrap);

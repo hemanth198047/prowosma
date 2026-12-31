@@ -103,7 +103,7 @@ public class HrRecruitment {
     private Map<String, Object> jobView(RecJob j) {
         long apps = mongo.count(Query.query(org(j.getOrganizationId()).and("jobId").is(j.getId())), RecApplication.class);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", j.getId()); m.put("requisitionId", j.getRequisitionId()); m.put("title", j.getTitle()); m.put("description", j.getDescription()); m.put("location", j.getLocation()); m.put("employmentType", j.getEmploymentType()); m.put("status", j.getStatus()); m.put("applications", apps);
+        m.put("id", j.getId()); m.put("requisitionId", j.getRequisitionId()); m.put("title", j.getTitle()); m.put("description", j.getDescription()); m.put("location", j.getLocation()); m.put("employmentType", j.getEmploymentType()); m.put("status", j.getStatus()); m.put("internal", j.isInternal()); m.put("applications", apps);
         return m;
     }
 
@@ -116,7 +116,7 @@ public class HrRecruitment {
         j.setTitle(text(b.get("title") == null ? r.getTitle() : b.get("title"), "INVALID_TITLE", 120, true)); j.setDescription(text(b.get("description"), "INVALID_DESCRIPTION", 10000, true)); j.setLocation(text(b.get("location"), "INVALID_LOCATION", 120, false));
         String t = b.get("employmentType") == null ? "FULL_TIME" : str(b.get("employmentType"));
         if (!Set.of("FULL_TIME", "PART_TIME", "CONTRACT", "INTERN").contains(t)) throw HrException.invalid("INVALID_EMPLOYMENTTYPE", "Choose a valid employment type.");
-        j.setEmploymentType(t); j.setCreatedAt(Instant.now());
+        j.setEmploymentType(t); j.setInternal(Boolean.TRUE.equals(b.get("internal"))); j.setCreatedAt(Instant.now());
         mongo.insert(j);
         return jobView(j);
     }

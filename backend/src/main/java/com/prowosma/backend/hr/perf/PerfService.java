@@ -290,7 +290,7 @@ public class PerfService {
 
     private Map<String, Object> view(HrContext.Ctx c, OneOnOne m) {
         Map<String, Object> o = new LinkedHashMap<>(); o.put("id", m.getId()); o.put("employeeId", m.getEmployeeId()); o.put("employeeName", name(emp(c.org(), m.getEmployeeId()))); o.put("managerId", m.getManagerId()); o.put("managerName", name(emp(c.org(), m.getManagerId())));
-        o.put("scheduledFor", m.getScheduledFor()); o.put("status", m.getStatus()); o.put("agenda", m.getAgenda()); o.put("actions", m.getActions()); o.put("sharedNotes", m.getSharedNotes());
+        o.put("scheduledFor", m.getScheduledFor()); o.put("kind", m.getKind() == null ? "REGULAR" : m.getKind()); o.put("status", m.getStatus()); o.put("agenda", m.getAgenda()); o.put("actions", m.getActions()); o.put("sharedNotes", m.getSharedNotes());
         o.put("privateNotes", c.employeeId() != null && c.employeeId().equals(m.getManagerId()) ? m.getManagerPrivateNotes() : null); // only the manager who wrote them
         return o;
     }
@@ -302,6 +302,7 @@ public class PerfService {
         if (e.getManagerId() == null) throw HrException.conflict("NO_MANAGER", "This person has no manager recorded.");
         LocalDate d = date(b.get("scheduledFor"), "The date");
         OneOnOne m = new OneOnOne(); m.setOrganizationId(c.org()); m.setEmployeeId(empId); m.setManagerId(e.getManagerId()); m.setScheduledFor(d.toString()); m.setUpdatedAt(Instant.now());
+        if ("CAREER".equalsIgnoreCase(s(b.get("kind")))) { m.setKind("CAREER"); for (String q : List.of("Where would you like to be in two to three years?", "Which of your strengths would you like to use more?", "What would you need to learn or experience to get there?", "Which roles or teams are you curious about?")) { Item i = new Item(); i.setId(id8()); i.setText(q); i.setById(c.employeeId()); m.getAgenda().add(i); } }
         mongo.insert(m); return view(c, m);
     }
 

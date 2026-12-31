@@ -82,7 +82,7 @@ public class RecCareers {
     public Map<String, Object> publicJobs(String key) {
         RecCareerSite s = open(key);
         List<Map<String, Object>> jobs = new ArrayList<>();
-        for (RecJob j : mongo.find(Query.query(org(s.getId()).and("status").is("OPEN")).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), RecJob.class)) {
+        for (RecJob j : mongo.find(Query.query(org(s.getId()).and("status").is("OPEN").and("internal").ne(true)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), RecJob.class)) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", j.getId()); m.put("title", j.getTitle()); m.put("description", j.getDescription()); m.put("location", j.getLocation()); m.put("employmentType", j.getEmploymentType());
             jobs.add(m);
@@ -95,7 +95,7 @@ public class RecCareers {
     public Map<String, Object> publicApply(String key, String jobId, Map<String, Object> b) {
         RecCareerSite s = open(key);
         if (!str(b.get("website")).isEmpty()) return Map.of("received", true);          // hidden field only bots fill in
-        if (!mongo.exists(Query.query(org(s.getId()).and("_id").is(jobId).and("status").is("OPEN")), RecJob.class)) throw HrException.conflict("JOB_CLOSED", "This job is no longer open.");
+        if (!mongo.exists(Query.query(org(s.getId()).and("_id").is(jobId).and("status").is("OPEN").and("internal").ne(true)), RecJob.class)) throw HrException.conflict("JOB_CLOSED", "This job is no longer open.");
         String first = str(b.get("firstName")), last = str(b.get("lastName")), email = str(b.get("email")).toLowerCase(Locale.ROOT), phone = str(b.get("phone")), note = str(b.get("note"));
         if (first.isEmpty() || first.length() > 80 || last.isEmpty() || last.length() > 80) throw HrException.invalid("INVALID_NAME", "Enter your first and last name.");
         if (!EMAIL.matcher(email).matches() || email.length() > 254) throw HrException.invalid("INVALID_EMAIL", "Enter a valid email address.");
