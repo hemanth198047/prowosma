@@ -122,7 +122,9 @@ public final class AccessGatePolicy {
 
         if (!m.equals("GET") && isMeetingPlanningWrite(path) && !scope.has(AccessConstants.CAP_MANAGE_PLANNING)) return false;
         boolean meeting = (matchesPrefix(path, MEETING_ASSISTANT) || matchesPrefix(path, MEETINGS_V2)) && scope.has(AccessConstants.CAP_USE_MEETING_ASSISTANT);
-        boolean listed = meeting || isGanttDatePatch(path, m) || matchesAny(path, ANY_METHOD) || (m.equals("GET") && (matchesAny(path, GET_ONLY) || GET_EXACT.contains(stripTrailingSlash(path))));
+        // Invoices from time (KI-144, decided 2026-12-31): a restricted profile that was given VIEW_FINANCIALS on purpose reaches them; the controller still checks the money rule on every call.
+        boolean invoices = matchesPrefix(path, "/api/time/invoices") && scope.has(AccessConstants.CAP_VIEW_FINANCIALS);
+        boolean listed = meeting || invoices || isGanttDatePatch(path, m) || matchesAny(path, ANY_METHOD) || (m.equals("GET") && (matchesAny(path, GET_ONLY) || GET_EXACT.contains(stripTrailingSlash(path))));
         if (!listed) return false;
 
         if (matchesPrefix(path, "/api/projects") && !scope.has(AccessConstants.CAP_VIEW_FINANCIALS)) {

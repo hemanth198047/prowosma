@@ -185,6 +185,9 @@ class AccessScopeTest {
         assertFalse(AccessGatePolicy.isAllowed("/api/projects/roi/portfolio", "GET", editor));
         AccessScope finance = AccessScope.of("f@x.com", "m11", MODE_DEPARTMENTS, SALES, false, Set.of(CAP_VIEW_FINANCIALS), "Finance");
         assertTrue(AccessGatePolicy.isAllowed("/api/projects/p1/roi", "GET", finance));
+        assertTrue(AccessGatePolicy.isAllowed("/api/time/invoices", "GET", finance), "KI-144: financials capability reaches invoices");
+        assertFalse(AccessGatePolicy.isAllowed("/api/time/invoicesX", "GET", finance));
+        assertFalse(AccessGatePolicy.isAllowed("/api/time/invoices", "GET", assignedOnly("e@x.com", "m7")));
     }
 
     @Test void gateNeverAffectsUnrestrictedCallersOrNonApiPaths() {

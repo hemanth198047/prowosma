@@ -156,8 +156,10 @@ class TimeAttributionApiTest extends OpsApiTestBase {
             assertThat(call(get("/api/time/report"), adminToken(), workspaceId, null).getResponse().getContentAsString()).as("the report hides rates and amounts from them").contains("\"totalAmount\":0.0");
             tm.setAccessProfileId(fin.getId()); teamMemberRepository.save(tm);
             var gated = call(get("/api/time/invoices"), adminToken(), workspaceId, null).getResponse();
-            assertThat(gated.getStatus()).as("today the access gate keeps every restricted person out of invoices, even with the financials capability (KI-144): " + gated.getContentAsString()).isEqualTo(403);
-            assertThat(gated.getContentAsString()).contains("ACCESS_RESTRICTED");
+            assertThat(gated.getStatus()).as("a restricted profile that includes VIEW_FINANCIALS reaches invoices (KI-144, decided 2026-12-31): " + gated.getContentAsString()).isEqualTo(200);
+            tm.setAccessProfileId(plain.getId()); teamMemberRepository.save(tm);
+            assertThat(call(get("/api/time/invoices"), adminToken(), workspaceId, null).getResponse().getContentAsString()).as("without the capability the gate still refuses").contains("ACCESS_RESTRICTED");
+            tm.setAccessProfileId(fin.getId()); teamMemberRepository.save(tm);
             com.prowosma.backend.model.AccessProfile all = new com.prowosma.backend.model.AccessProfile(); all.setOrganizationId(workspaceId); all.setName("Everything"); all.setScope("ALL"); all = profiles.save(all);
             tm.setAccessProfileId(all.getId()); teamMemberRepository.save(tm);
             assertThat(call(get("/api/time/invoices"), adminToken(), workspaceId, null).getResponse().getStatus()).as("a profile with scope ALL is not restricted").isEqualTo(200);
