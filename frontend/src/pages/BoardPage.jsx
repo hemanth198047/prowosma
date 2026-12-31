@@ -6,20 +6,38 @@ import { Form, Gate, Table, usePage, useRun } from "../components/OpsKit";
 import { useToast } from "../components/ToastContext";
 import { apiErrorMessage } from "../utils/apiError";
 import * as api from "../api/ops";
+import { useAuth } from "../hooks/useAuth";
+import { useBoardLive } from "../hooks/useBoardLive";
+import { flushQueue, isOffline, loadQueue, newOpId, saveQueue } from "../utils/boardOffline";
 
 const COLORS = ["#fef08a", "#fbcfe8", "#bbf7d0", "#bfdbfe", "#fed7aa", "#e0e7ff", "#ffffff"];
 const centre = (e) => ({ x: e.x + (e.w || 0) / 2, y: e.y + (e.h || 0) / 2 });
 
-/** List of boards, and the board itself. Changes by other people appear within a few seconds (polling, not live cursors). */
+const colourOf = (who) => { let h = 0; for (const ch of String(who)) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 70% 40%)`; };
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const pictures = new Map(); // file id -> promise of a data: URL, so each picture is fetched once per page load
+const pictureOf = (fileId) => {
+  if (!pictures.has(fileId)) pictures.set(fileId, api.brdImageBlob(fileId).then((blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); })).catch((e) => { pictures.delete(fileId); throw e; }));
+  return pictures.get(fileId);
+};
+
+/** List of boards, and the board itself. With live boards switched on, changes, cursors and who is here arrive at once; otherwise (or if the connection drops) the page checks every few seconds. */
 export default function BoardPage() {
   const [openId, setOpenId] = useState(null);
   const [state, reload] = usePage(async () => ({ boards: await api.brdList(), templates: await api.brdTemplates() }));
   const [run, busy] = useRun(reload);
+  const [live, setLive] = useState(null);
+  useEffect(() => { let off = false; Promise.resolve(api.brdLive?.()).then((l) => { if (!off && l && typeof l.enabled === "boolean") setLive(l); }).catch(() => {}); return () => { off = true; }; }, []);
   if (openId) return <Canvas id={openId} onBack={() => { setOpenId(null); reload(); }} />;
   return (
     <Gate state={state} name="Whiteboards" flag="board" onRetry={reload}>{({ boards, templates }) => (
       <div className="acc-page">
-        <PageHeader title="Whiteboards" description="An open canvas for notes, shapes, connectors and drawings. Others see your changes within a few seconds; there are no live cursors." />
+        <PageHeader title="Whiteboards" description="An open canvas for notes, shapes, connectors, drawings and pictures. With live boards on, others see changes and cursors at once; otherwise within a few seconds." />
+        {live && <section className="crm-panel" aria-label="Live boards">
+          <strong>Live boards: {live.enabled ? "on" : "off"}</strong>
+          <p>{live.enabled ? "Changes, cursors and who is here arrive at once. If the connection drops, boards go back to checking every few seconds." : "Boards check for changes every few seconds. A manager can switch live boards on."}</p>
+          {live.canChange && <button className="btn btn-secondary" type="button" onClick={async () => { const r = await run(() => api.brdSetLive(!live.enabled), live.enabled ? "Live boards switched off." : "Live boards switched on."); if (r) setLive(r); }}>{live.enabled ? "Switch off" : "Switch on"}</button>}
+        </section>}
         <Form title="New board" fields={[{ k: "title", label: "Title", req: true }, { k: "template", label: "Start from", type: "select", options: templates.map((t) => [t.id, t.name]) }, { k: "projectId", label: "Project id (optional)" }]} submit="Create board" busy={busy} onSubmit={async (b) => { const r = await run(() => api.brdCreate(b), "Board created."); if (r && r.id) setOpenId(r.id); return !!r; }} />
         <Table rows={boards} cols={[["title", "Board"], ["owner", "Owner"], ["updatedAt", "Last change"], ["canEdit", "You can edit"]]} actions={(b) => <button className="btn" type="button" onClick={() => setOpenId(b.id)}>Open</button>} />
       </div>
@@ -46,23 +64,77 @@ function Canvas({ id, onBack }) {
   const [now, setNow] = useState(Date.now());
   const svg = useRef(null);
   const revRef = useRef(0);
+  const { user } = useAuth() || {};
+  const selfEmail = (user?.email || "").toLowerCase();
+  const [queue, setQueue] = useState(() => loadQueue(id));
+  const queueRef = useRef(queue);
+  const flushing = useRef(false);
+  const fileInput = useRef(null);
   const fail = useCallback((e) => show(apiErrorMessage(e), "error"), [show]);
 
   const merge = useCallback((list) => setEls((cur) => { const n = { ...cur }; for (const e of list) { if (e.deleted) delete n[e.id]; else n[e.id] = e; } return n; }), []);
   useEffect(() => { api.brdOpen(id).then((b) => { setBoard(b); merge(b.elements); revRef.current = b.rev; setRev(b.rev); }).catch(fail); }, [id, merge, fail]);
-  useEffect(() => {
-    const t = setInterval(async () => {
-      try { const c = await api.brdChanges(id, revRef.current); merge(c.elements); if (c.rev > revRef.current) { revRef.current = c.rev; setRev(c.rev); } setBoard((b) => b && { ...b, voting: c.voting, timerEndsAt: c.timerEndsAt, title: c.title }); } catch { /* next tick */ }
-      setNow(Date.now());
-    }, 3000);
-    return () => clearInterval(t);
+
+  // Asks what changed since the last revision we know. "resync" means the board can't be patched (a restore elsewhere, or too much missed): start again from the full list.
+  const poll = useCallback(async () => {
+    try {
+      const c = await api.brdChanges(id, revRef.current);
+      if (c.resync) setEls({});
+      merge(c.elements);
+      if (c.resync || c.rev > revRef.current) { revRef.current = c.rev; setRev(c.rev); }
+      setBoard((b) => b && { ...b, voting: c.voting, timerEndsAt: c.timerEndsAt, title: c.title, live: c.live ?? b.live });
+      return true;
+    } catch { return false; }
   }, [id, merge]);
+
+  const storeQueue = useCallback((q) => { queueRef.current = q; setQueue(q); saveQueue(id, q); }, [id]);
+  const sendOp = useCallback((op) => (op.kind === "add" ? api.brdAdd(id, op.body) : op.kind === "patch" ? api.brdChange(id, op.eid, op.body) : api.brdRemove(id, op.eid)), [id]);
+  // Sends what was kept while offline, in order. A change someone else got in front of is not forced: it is dropped and their version is shown.
+  const flush = useCallback(async () => {
+    if (flushing.current || !queueRef.current.length) return;
+    flushing.current = true;
+    try {
+      const { left, applied, dropped } = await flushQueue(queueRef.current, sendOp);
+      for (const a of applied) {
+        if (a.op.kind === "add") setEls((cur) => { const n = { ...cur }; delete n[`local-${a.op.body.opId}`]; return n; });
+        if (a.op.kind === "remove") setEls((cur) => { const n = { ...cur }; delete n[a.op.eid]; return n; });
+        else if (a.result?.id) merge([a.result]);
+      }
+      for (const d of dropped) {
+        if (d.op.kind === "add") setEls((cur) => { const n = { ...cur }; delete n[`local-${d.op.body.opId}`]; return n; });
+        if (d.current) merge([d.current]);
+      }
+      if (dropped.length) show(`${dropped.length} change${dropped.length > 1 ? "s" : ""} made while offline could not be applied (someone else changed the same thing, or it no longer exists). The board now shows the latest version.`, "error");
+      else if (applied.length && !left.length) show("You are back online. Your changes were sent.", "success");
+      storeQueue(left);
+      await poll();
+    } finally { flushing.current = false; }
+  }, [sendOp, merge, show, storeQueue, poll]);
+  const keep = useCallback((op) => { storeQueue([...queueRef.current, op]); show("You appear to be offline. The change is kept here and will be sent when the connection is back.", "info"); }, [storeQueue, show]);
+
+  const live = useBoardLive(id, !!board?.live, { onChanged: poll, onReconnect: () => { poll(); flush(); } });
+  const pollMs = board?.live && live.connected ? 30000 : 3000; // the socket does the work when it is up; polling stays as the safety net
+  useEffect(() => {
+    const t = setInterval(async () => { if (await poll()) flush(); setNow(Date.now()); }, pollMs);
+    return () => clearInterval(t);
+  }, [poll, flush, pollMs]);
+  useEffect(() => { const on = () => { flush(); }; window.addEventListener("online", on); return () => window.removeEventListener("online", on); }, [flush]);
+  const others = useMemo(() => Object.entries(live.people).filter(([who]) => who.toLowerCase() !== selfEmail), [live.people, selfEmail]);
   useEffect(() => { if (panel && sel) api.brdComments(id).then(setComments).catch(() => {}); }, [panel, sel, id, rev]);
 
   const world = (ev) => { const r = svg.current.getBoundingClientRect(); return { x: (ev.clientX - r.left - view.x) / view.k, y: (ev.clientY - r.top - view.y) / view.k }; };
   const list = useMemo(() => Object.values(els).sort((a, b) => (a.layer || 0) - (b.layer || 0)), [els]);
   const canEdit = board?.canEdit;
-  const save = async (fn) => { try { const r = await fn(); return r; } catch (e) { if (e?.response?.status === 409 && e.response.data?.current) merge([e.response.data.current]); fail(e); return null; } };
+  const save = async (fn, op) => { try { const r = await fn(); return r; } catch (e) { if (op && isOffline(e)) { keep(op); return null; } if (e?.response?.status === 409 && e.response.data?.current) merge([e.response.data.current]); fail(e); return null; } };
+  // A new item: shown at once. If we are offline it stays on screen (marked pending) and is sent later with the same operation id.
+  const create = async (body) => {
+    const withOp = { ...body, opId: newOpId() };
+    const e = await save(() => api.brdAdd(id, withOp), { kind: "add", body: withOp });
+    if (e) merge([e]);
+    else if (isPendingKept(withOp)) setEls((cur) => ({ ...cur, [`local-${withOp.opId}`]: { ...withOp, id: `local-${withOp.opId}`, rev: 0, layer: 9999, pending: true, w: withOp.w || 160, h: withOp.h || 80 } }));
+    return e;
+  };
+  const isPendingKept = (b) => queueRef.current.some((o) => o.kind === "add" && o.body.opId === b.opId);
 
   const addAt = async (p) => {
     const base = { x: p.x, y: p.y };
@@ -70,7 +142,7 @@ function Canvas({ id, onBack }) {
       : tool === "TEXT" ? { type: "TEXT", ...base, w: 200, h: 40, text: "Text", color: "#ffffff" }
       : tool === "FRAME" ? { type: "FRAME", ...base, w: 500, h: 350, text: "Frame", color: "#f1f5f9" }
       : { type: "SHAPE", shape: tool, ...base, w: 160, h: 80, color, text: "" };
-    const e = await save(() => api.brdAdd(id, body)); if (e) { merge([e]); setSel(e.id); setTool("select"); }
+    const e = await create(body); if (e) { setSel(e.id); setTool("select"); }
   };
 
   const onDown = (ev) => {
@@ -81,20 +153,21 @@ function Canvas({ id, onBack }) {
     if (tool === "select" && ev.target === svg.current) { setSel(null); setDrag({ pan: true, sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }); }
   };
   const onMove = (ev) => {
+    if (board?.live && svg.current) { const w = world(ev); live.sendCursor(w.x, w.y); }
     if (pen) setPen((a) => [...a, [world(ev).x, world(ev).y]]);
     else if (drag?.pan) setView({ ...view, x: drag.vx + ev.clientX - drag.sx, y: drag.vy + ev.clientY - drag.sy });
     else if (drag?.id) { const p = world(ev); setEls((c) => ({ ...c, [drag.id]: { ...c[drag.id], x: p.x - drag.dx, y: p.y - drag.dy } })); setDrag({ ...drag, moved: true }); }
   };
   const onUp = async () => {
-    if (pen) { const pts = pen.filter((_, i) => i % 2 === 0 || i === pen.length - 1).slice(0, 800); setPen(null); if (pts.length >= 2) { const e = await save(() => api.brdAdd(id, { type: "FREEHAND", points: pts.map(([x, y]) => [Math.round(x), Math.round(y)]), color: "#1e293b" })); if (e) merge([e]); } return; }
-    if (drag?.id && drag.moved) { const e = els[drag.id]; const r = await save(() => api.brdChange(id, e.id, { baseRev: drag.baseRev, x: e.x, y: e.y })); if (r) merge([r]); }
+    if (pen) { const pts = pen.filter((_, i) => i % 2 === 0 || i === pen.length - 1).slice(0, 800); setPen(null); if (pts.length >= 2) { await create({ type: "FREEHAND", points: pts.map(([x, y]) => [Math.round(x), Math.round(y)]), color: "#1e293b" }); } return; }
+    if (drag?.id && drag.moved) { const e = els[drag.id]; const body = { baseRev: drag.baseRev, x: e.x, y: e.y }; const r = await save(() => api.brdChange(id, e.id, body), { kind: "patch", eid: e.id, body }); if (r) merge([r]); }
     setDrag(null);
   };
   const onElDown = (ev, e) => {
     ev.stopPropagation();
     if (tool === "CONNECTOR" && canEdit) {
       if (!from) setFrom(e.id);
-      else if (from !== e.id) { save(() => api.brdAdd(id, { type: "CONNECTOR", from, to: e.id, color: "#475569" })).then((r) => r && merge([r])); setFrom(null); setTool("select"); }
+      else if (from !== e.id) { create({ type: "CONNECTOR", from, to: e.id, color: "#475569" }); setFrom(null); setTool("select"); }
       return;
     }
     setSel(e.id);
@@ -110,16 +183,35 @@ function Canvas({ id, onBack }) {
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   }, [present, frames, goFrame]);
 
-  const editText = async (e) => { if (!canEdit || e.locked || e.type === "CONNECTOR" || e.type === "FREEHAND") return; const text = window.prompt("Text", e.text || ""); if (text === null) return; const r = await save(() => api.brdChange(id, e.id, { baseRev: e.rev, text })); if (r) merge([r]); };
-  const patch = async (e, body) => { const r = await save(() => api.brdChange(id, e.id, { baseRev: e.rev, ...body })); if (r) merge([r]); };
-  const remove = async (e) => { const r = await save(() => api.brdRemove(id, e.id)); if (r) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); setSel(null); } };
+  const editText = async (e) => { if (!canEdit || e.locked || e.type === "CONNECTOR" || e.type === "FREEHAND") return; const text = window.prompt("Text", e.text || ""); if (text === null) return; const body = { baseRev: e.rev, text }; const r = await save(() => api.brdChange(id, e.id, body), { kind: "patch", eid: e.id, body }); if (r) merge([r]); else if (queueRef.current.some((o) => o.kind === "patch" && o.eid === e.id && o.body.text === text)) setEls((c) => ({ ...c, [e.id]: { ...c[e.id], text } })); };
+  const patch = async (e, body0) => { const body = { baseRev: e.rev, ...body0 }; const r = await save(() => api.brdChange(id, e.id, body), { kind: "patch", eid: e.id, body }); if (r) merge([r]); };
+  const remove = async (e) => {
+    if (e.pending) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); storeQueue(queueRef.current.filter((o) => !(o.kind === "add" && `local-${o.body.opId}` === e.id))); setSel(null); return; }
+    const r = await save(() => api.brdRemove(id, e.id), { kind: "remove", eid: e.id });
+    if (r || queueRef.current.some((o) => o.kind === "remove" && o.eid === e.id)) { setEls((c) => { const n = { ...c }; delete n[e.id]; return n; }); setSel(null); }
+  };
+  // A picture: uploaded to the file library (so it keeps the library's permissions), then placed on the board at the middle of the view.
+  const addPicture = async (file) => {
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type)) { show("Choose a PNG, JPEG, GIF or WebP picture.", "error"); return; }
+    if (file.size > 10 * 1024 * 1024) { show("Pictures can be at most 10 MB.", "error"); return; }
+    try {
+      const up = await api.uploadFile(file, { description: `Whiteboard picture: ${board.title}` });
+      const r = svg.current.getBoundingClientRect();
+      const x = (r.width / 2 - view.x) / view.k, y = (r.height / 2 - view.y) / view.k;
+      const dims = await new Promise((resolve) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { resolve([im.naturalWidth, im.naturalHeight]); URL.revokeObjectURL(u); }; im.onerror = () => { resolve([240, 160]); URL.revokeObjectURL(u); }; im.src = u; });
+      const k = Math.min(1, 400 / Math.max(dims[0] || 240, dims[1] || 160));
+      const e = await create({ type: "IMAGE", fileId: up.id, x: Math.round(x - 100), y: Math.round(y - 70), w: Math.max(20, Math.round((dims[0] || 240) * k)), h: Math.max(20, Math.round((dims[1] || 160) * k)) });
+      if (e) setSel(e.id);
+    } catch (e) { fail(e); }
+  };
   const exportSvg = () => { const s = svg.current.cloneNode(true); s.setAttribute("xmlns", "http://www.w3.org/2000/svg"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.outerHTML], { type: "image/svg+xml" })); a.download = `${board.title}.svg`; a.click(); };
   const exportPng = async () => { try { const blob = await svgToPng(svg.current); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${board.title}.png`; a.click(); } catch (e) { show(e?.message || "The picture could not be made.", "error"); } };
   const tidy = async () => {
     if (!selected || selected.type === "CONNECTOR") { show("Select the box to start from, then tidy.", "error"); return; }
     const moves = treeLayout(els, selected.id);
     if (!moves.length) { show("Nothing connected to this box needs moving.", "info"); return; }
-    for (const m of moves) { const cur = els[m.id]; const r = await save(() => api.brdChange(id, m.id, { baseRev: cur.rev, x: m.x, y: m.y })); if (r) merge([r]); }
+    for (const m of moves) { const cur = els[m.id]; const body = { baseRev: cur.rev, x: m.x, y: m.y }; const r = await save(() => api.brdChange(id, m.id, body), { kind: "patch", eid: m.id, body }); if (r) merge([r]); }
     show(`Arranged ${moves.length} boxes as a tree.`, "success");
   };
   const exportJson = async () => { const d = await api.brdExport(id); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = `${board.title}.json`; a.click(); };
@@ -133,9 +225,13 @@ function Canvas({ id, onBack }) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0" }} role="toolbar" aria-label="Board tools">
         <button className="btn btn-secondary" type="button" onClick={onBack}>All boards</button>
         {canEdit && [["select", "Select"], ["STICKY", "Note"], ["RECT", "Box"], ["ELLIPSE", "Oval"], ["DIAMOND", "Diamond"], ["TEXT", "Text"], ["FRAME", "Frame"], ["CONNECTOR", "Connector"], ["PEN", "Pen"]].map(([t, l]) => <button key={t} type="button" aria-pressed={tool === t} className={tool === t ? "btn" : "btn btn-secondary"} onClick={() => { setTool(t); setFrom(null); }}>{l}</button>)}
+        {canEdit && <><button type="button" className="btn btn-secondary" onClick={() => fileInput.current?.click()}>Picture</button><input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} aria-label="Choose a picture" style={{ display: "none" }} onChange={(ev) => { addPicture(ev.target.files?.[0]); ev.target.value = ""; }} /></>}
         {canEdit && COLORS.map((c) => <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => { setColor(c); if (selected && selected.type !== "CONNECTOR") patch(selected, { color: c }); }} style={{ width: 24, height: 24, background: c, border: color === c ? "2px solid #000" : "1px solid #94a3b8", borderRadius: 4 }} />)}
         <button className="btn btn-secondary" type="button" onClick={() => setPanel(!panel)}>{panel ? "Hide panel" : "More"}</button>
         {frames.length > 0 && <button className="btn btn-secondary" type="button" onClick={() => goFrame(0)}>Present</button>}
+        {board.live && <span role="status" style={{ alignSelf: "center", fontSize: 13 }}>{live.connected ? "Live" : "Live (reconnecting; checking every few seconds)"}</span>}
+        {others.length > 0 && <span aria-label="People here" style={{ display: "inline-flex", gap: 4, alignSelf: "center" }}>{others.map(([who]) => <span key={who} title={who} style={{ background: colourOf(who), color: "#fff", borderRadius: 12, padding: "1px 8px", fontSize: 12 }}>{who.split("@")[0]}</span>)}</span>}
+        {queue.length > 0 && <strong role="status" style={{ alignSelf: "center", color: "#b45309" }}>{queue.length} change{queue.length > 1 ? "s" : ""} waiting to be sent</strong>}
         {left !== null && <strong role="timer" aria-live="off">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</strong>}
       </div>
       {from && <p role="status">Now click the item to connect to.</p>}
@@ -145,6 +241,7 @@ function Canvas({ id, onBack }) {
           <defs><marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#475569" /></marker></defs>
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
             {list.map((e) => <Item key={e.id} e={e} els={els} selected={sel === e.id} votes={v && !v.open ? v.totals?.[e.id] : v?.mine?.[e.id]} onDown={(ev) => onElDown(ev, e)} onDouble={() => editText(e)} />)}
+            {others.filter(([, p]) => p.x !== undefined).map(([who, p]) => <g key={who} transform={`translate(${p.x} ${p.y})`} style={{ pointerEvents: "none" }}><path d="M0,0 L0,16 L4,12 L8,20 L11,19 L7,11 L13,11 z" fill={colourOf(who)} /><text x="14" y="26" fontSize="12" fill={colourOf(who)}>{who.split("@")[0]}</text></g>)}
             {pen && <polyline points={pen.map((p) => p.join(",")).join(" ")} fill="none" stroke="#1e293b" strokeWidth="3" />}
           </g>
         </svg>
@@ -197,11 +294,21 @@ function Item({ e, els, selected, votes, onDown, onDouble }) {
   if (e.type === "FREEHAND") return <polyline onPointerDown={onDown} points={(e.points || []).map((q) => q.join(",")).join(" ")} fill="none" stroke={selected ? "#4f46e5" : e.color || "#1e293b"} strokeWidth="3" style={{ cursor: "pointer" }} />;
   const common = { onPointerDown: onDown, onDoubleClick: onDouble, style: { cursor: e.locked ? "not-allowed" : "move" } };
   if (e.type === "FRAME") return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill={e.color || "#f1f5f9"} fillOpacity="0.5" {...ring} rx="6" /><text x={e.x + 8} y={e.y - 6} fontSize="14" fontWeight="600">{e.text}</text></g>;
-  if (e.type === "IMAGE") return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill="#e2e8f0" {...ring} />{label(e.x, e.y, e.w, e.h, "Image from the file library")}</g>;
+  if (e.type === "IMAGE") return <ImageItem e={e} common={common} ring={ring} label={label} />;
   if (e.type === "SHAPE") {
     const s = e.shape === "ELLIPSE" ? <ellipse cx={e.x + e.w / 2} cy={e.y + e.h / 2} rx={e.w / 2} ry={e.h / 2} fill={e.color} {...ring} /> : e.shape === "DIAMOND" ? <polygon points={`${e.x + e.w / 2},${e.y} ${e.x + e.w},${e.y + e.h / 2} ${e.x + e.w / 2},${e.y + e.h} ${e.x},${e.y + e.h / 2}`} fill={e.color} {...ring} /> : <rect x={e.x} y={e.y} width={e.w} height={e.h} rx="6" fill={e.color} {...ring} />;
     return <g {...common}>{s}{label(e.x, e.y, e.w, e.h, e.text)}{badge}</g>;
   }
   if (e.type === "TEXT") return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill="transparent" stroke={selected ? "#4f46e5" : "none"} />{label(e.x, e.y, e.w, e.h, e.text)}{badge}</g>;
   return <g {...common}><rect x={e.x} y={e.y} width={e.w} height={e.h} fill={e.color} {...ring} />{label(e.x, e.y, e.w, e.h, e.text)}{badge}</g>;
+}
+
+function ImageItem({ e, common, ring, label }) {
+  const [src, setSrc] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { let off = false; setFailed(false); pictureOf(e.fileId).then((u) => { if (!off) setSrc(u); }).catch(() => { if (!off) setFailed(true); }); return () => { off = true; }; }, [e.fileId]);
+  return <g {...common}>
+    <rect x={e.x} y={e.y} width={e.w} height={e.h} fill="#e2e8f0" {...ring} />
+    {src ? <image href={src} x={e.x} y={e.y} width={e.w} height={e.h} preserveAspectRatio="xMidYMid meet" /> : label(e.x, e.y, e.w, e.h, failed ? "Picture not available" : "Loading picture…")}
+  </g>;
 }

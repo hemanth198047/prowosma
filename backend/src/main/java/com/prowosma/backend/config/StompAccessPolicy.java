@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
  *   <li>SUBSCRIBE {@code /topic/workspace/{id}} — the user must belong to that workspace.</li>
  *   <li>SUBSCRIBE {@code /topic/doc/{id}} — the user must belong to the document's workspace.</li>
  *   <li>SEND {@code /app/doc/{id}/(join|leave|edit|cursor)} — same as the document topic.</li>
+ *   <li>SUBSCRIBE {@code /topic/board/{id}} and SEND {@code /app/board/{id}/(cursor|presence)} — the user must belong to the board's workspace.
+ *       What a board shows is still decided by the HTTP side; the socket only carries small "changed" nudges, cursors and presence.</li>
  *   <li>Everything else is denied. To add a new destination, add it here on purpose.</li>
  * </ul>
  *
@@ -48,6 +50,9 @@ public final class StompAccessPolicy {
          * Defaults to yes, which is the behaviour before department access control existed.
          */
         default boolean canAccessDoc(String email, String docId, boolean write) { return true; }
+
+        /** The workspace a whiteboard belongs to; empty if there is no such board (or boards are not served here). */
+        default Optional<String> workspaceOfBoard(String boardId) { return Optional.empty(); }
     }
 
     public static final long ALLOW_CACHE_MILLIS = 30_000L;
@@ -56,6 +61,8 @@ public final class StompAccessPolicy {
     private static final String ID = "([A-Za-z0-9_-]{1,64})";
     private static final Pattern WORKSPACE_TOPIC = Pattern.compile("^/topic/workspace/" + ID + "$");
     private static final Pattern DOC_TOPIC       = Pattern.compile("^/topic/doc/" + ID + "$");
+    private static final Pattern BOARD_TOPIC     = Pattern.compile("^/topic/board/" + ID + "$");
+    private static final Pattern BOARD_APP       = Pattern.compile("^/app/board/" + ID + "/(?:cursor|presence)$");
     private static final Pattern DOC_APP         = Pattern.compile("^/app/doc/" + ID + "/(?:join|leave|edit|cursor)$");
 
     private final Directory directory;
@@ -81,6 +88,9 @@ public final class StompAccessPolicy {
         Matcher doc = DOC_TOPIC.matcher(destination);
         if (doc.matches()) return canUseDoc(email, doc.group(1), false);
 
+        Matcher board = BOARD_TOPIC.matcher(destination);
+        if (board.matches()) return canUseBoard(email, board.group(1));
+
         return false;
     }
 
@@ -90,7 +100,15 @@ public final class StompAccessPolicy {
         Matcher doc = DOC_APP.matcher(destination);
         if (doc.matches()) return canUseDoc(email, doc.group(1), destination.endsWith("/edit"));
 
+        Matcher board = BOARD_APP.matcher(destination);
+        if (board.matches()) return canUseBoard(email, board.group(1));
+
         return false;
+    }
+
+    private boolean canUseBoard(String email, String boardId) {
+        Optional<String> workspaceId = directory.workspaceOfBoard(boardId);
+        return workspaceId.isPresent() && isMember(email, workspaceId.get());
     }
 
     private boolean canUseDoc(String email, String docId, boolean write) {

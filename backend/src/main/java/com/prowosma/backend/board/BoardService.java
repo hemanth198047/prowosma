@@ -36,6 +36,10 @@ public class BoardService {
     private static final int MAX_ELEMENTS = 3000;
     private final OpsStore store;
     @Autowired(required = false) @Lazy private TaskService tasks;
+    @Autowired(required = false) @Lazy private BoardLive live;
+    @Autowired(required = false) @Lazy private com.prowosma.backend.files.FilesService files;
+    private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
+    static final int AUTO_EVERY = 100, AUTO_KEEP = 20;
 
     public BoardService(OpsStore store) { this.store = store; }
 
@@ -54,6 +58,25 @@ public class BoardService {
         Document d = store.mongo().findAndModify(Query.query(Criteria.where("_id").is(boardId).and("organizationId").is(c.org())), new Update().inc("rev", 1).set("updatedAt", new Date()), FindAndModifyOptions.options().returnNew(true), Document.class, BOARDS);
         if (d == null) throw OpsException.notFound("board");
         return ((Number) d.get("rev")).longValue();
+    }
+
+    /** After a change is saved: tell live viewers, and keep an automatic saved version every AUTO_EVERY changes. Neither can fail the change itself. */
+    private void done(OpsContext.Ctx c, String boardId, long rev) {
+        try { autoSnapshot(c, boardId, rev); } catch (RuntimeException e) { /* the change is saved; a missed automatic version is retried at the next threshold */ }
+        if (live != null) live.changed(c.org(), boardId, rev, c.email());
+    }
+
+    private void autoSnapshot(OpsContext.Ctx c, String boardId, long rev) {
+        Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(boardId).and("organizationId").is(c.org())), Document.class, BOARDS);
+        long last = d == null || d.get("lastAutoRev") == null ? 0 : ((Number) d.get("lastAutoRev")).longValue();
+        if (rev - last < AUTO_EVERY) return;
+        // claim this threshold first, so two people crossing it together make one version
+        Criteria claim = Criteria.where("_id").is(boardId).and("organizationId").is(c.org());
+        claim = last == 0 ? claim.and("lastAutoRev").is(null) : claim.and("lastAutoRev").is(last);
+        if (store.mongo().updateFirst(Query.query(claim), new Update().set("lastAutoRev", rev), BOARDS).getModifiedCount() != 1) return;
+        takeSnapshot(c, boardId, "Automatic save", true, rev);
+        List<Document> autos = store.list(c, SNAPS, Criteria.where("boardId").is(boardId).and("auto").is(true), Sort.by(Sort.Direction.DESC, "createdAt"), 500);
+        for (int i = AUTO_KEEP; i < autos.size(); i++) store.mongo().remove(Query.query(Criteria.where("_id").is(autos.get(i).getString("_id"))), SNAPS);
     }
 
     public Map<String, Object> create(OpsContext.Ctx c, Map<String, Object> b) {
@@ -110,14 +133,29 @@ public class BoardService {
         v.put("canEdit", canEdit(c, d));
         v.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10)));
         v.put("voting", votingView(c, d));
+        v.put("live", live != null && live.enabled(c.org()));
         return v;
     }
 
+    /** What changed since revision {@code since}. A browser that is ahead of the board (it was restored, or the browser is stale) or that missed too much is told to start again from the full list. */
     public Map<String, Object> changes(OpsContext.Ctx c, String id, long since) {
         Document d = board(c, id);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("rev", d.get("rev")); out.put("title", d.getString("title")); out.put("timerEndsAt", d.get("timerEndsAt") instanceof Date t ? t.toInstant().toString() : null); out.put("voting", votingView(c, d));
-        out.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("rev").gt(since), Sort.by("rev"), 2000)));
+        long current = ((Number) d.get("rev")).longValue();
+        out.put("live", live != null && live.enabled(c.org()));
+        if (since > current) { // the browser claims to know a revision the board never reached
+            out.put("resync", true);
+            out.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10)));
+            return out;
+        }
+        List<Document> list = store.list(c, ELS, Criteria.where("boardId").is(id).and("rev").gt(since), Sort.by("rev"), 2001);
+        if (list.size() > 2000) { // too much to send as a patch: tell the browser to reload the whole board
+            out.put("resync", true);
+            out.put("elements", OpsStore.views(store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10)));
+            return out;
+        }
+        out.put("elements", OpsStore.views(list));
         return out;
     }
 
@@ -147,6 +185,13 @@ public class BoardService {
         if (type.equals("IMAGE") && (creating || b.containsKey("fileId"))) {
             String f = str(b.get("fileId"));
             if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").is(f)), "file_items")) throw OpsException.invalid("FILE_NOT_FOUND", "Choose an image from the file library.");
+            // the person must be allowed to see the file themselves, it must not be in the bin, and it must be a picture a browser can show safely
+            if (files != null) {
+                Map<String, Object> fv;
+                try { fv = files.file(c, f); } catch (OpsException ex) { throw OpsException.invalid("FILE_NOT_FOUND", "Choose an image from the file library."); }
+                if (Boolean.TRUE.equals(fv.get("deleted"))) throw OpsException.invalid("FILE_NOT_FOUND", "That file is in the bin.");
+                if (!IMAGE_TYPES.contains(String.valueOf(fv.get("contentType")))) throw OpsException.invalid("NOT_AN_IMAGE", "Pick a PNG, JPEG, GIF or WebP picture.");
+            }
             base.put("fileId", f);
         }
         return base;
@@ -161,9 +206,25 @@ public class BoardService {
         Document bd = board(c, id); requireEdit(c, bd);
         if (store.mongo().count(Query.query(Criteria.where("boardId").is(id).and("deleted").is(false)), ELS) >= MAX_ELEMENTS) throw OpsException.conflict("BOARD_FULL", "A board holds at most " + MAX_ELEMENTS + " items.");
         Document e = new Document("boardId", id).append("deleted", false).append("layer", 0);
+        // A browser that was offline, or whose answer got lost, may send the same new item again. With an operation id the item gets a fixed
+        // identity, so the second send finds the first instead of making a duplicate (and two sends at once cannot both be saved).
+        String opId = b.get("opId") == null ? null : str(b.get("opId"));
+        if (opId != null && !opId.matches("^[A-Za-z0-9_-]{8,64}$")) throw OpsException.invalid("INVALID_OPERATION", "The operation id is 8 to 64 letters, digits, - or _.");
+        if (opId != null) { e.put("_id", "op:" + id + ":" + c.email() + ":" + opId); e.put("opId", opId); }
         clean(c, e, b, true);
-        e.put("rev", bump(c, id));
-        store.insert(c, ELS, e);
+        if (opId != null) {
+            Document already = store.mongo().findOne(Query.query(Criteria.where("_id").is(e.getString("_id")).and("organizationId").is(c.org())), Document.class, ELS);
+            if (already != null) { Map<String, Object> v = OpsStore.view(already); v.put("replayed", true); return v; }
+        }
+        long rev = bump(c, id);
+        e.put("rev", rev);
+        try { store.insert(c, ELS, e); }
+        catch (DuplicateKeyException dup) {
+            Document already = store.mongo().findOne(Query.query(Criteria.where("_id").is(e.getString("_id")).and("organizationId").is(c.org())), Document.class, ELS);
+            if (already == null) throw dup;
+            Map<String, Object> v = OpsStore.view(already); v.put("replayed", true); return v;
+        }
+        done(c, id, rev);
         return OpsStore.view(e);
     }
 
@@ -177,7 +238,12 @@ public class BoardService {
         Document n = new Document(e); clean(c, n, b, false);
         long rev = bump(c, id); n.put("rev", rev); n.put("updatedAt", new Date());
         long hit = store.mongo().replace(Query.query(Criteria.where("_id").is(eid).and("organizationId").is(c.org()).and("rev").is(e.get("rev"))), n, ELS).getModifiedCount();
-        if (hit != 1) throw OpsException.conflict("STALE", "Someone changed this item just now. Reload it.");
+        if (hit != 1) {
+            Document latest = store.find(c, ELS, eid);
+            OpsException stale = OpsException.conflict("STALE", "Someone changed this item just now. Reloading it.");
+            throw latest == null ? stale : stale.with("current", OpsStore.view(latest));
+        }
+        done(c, id, rev);
         return OpsStore.view(n);
     }
 
@@ -187,6 +253,7 @@ public class BoardService {
         if (Boolean.TRUE.equals(e.getBoolean("locked"))) throw OpsException.conflict("LOCKED", "That item is locked.");
         long rev = bump(c, id);
         store.mongo().updateMulti(Query.query(Criteria.where("boardId").is(id).and("organizationId").is(c.org()).and("deleted").is(false).orOperator(Criteria.where("_id").is(eid), Criteria.where("from").is(eid), Criteria.where("to").is(eid))), new Update().set("deleted", true).set("rev", rev), ELS);
+        done(c, id, rev);
         return Map.of("rev", rev);
     }
 
@@ -237,7 +304,15 @@ public class BoardService {
             if (cur == null || !Boolean.TRUE.equals(cur.getBoolean("open"))) throw OpsException.conflict("NOT_OPEN", "Voting isn't open.");
             store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org())), new Update().set("voting.open", false), BOARDS);
         }
+        nudge(c, id);
         return votingView(c, board(c, id));
+    }
+
+    /** A change that does not move the revision (votes) still tells live viewers to look again. */
+    private void nudge(OpsContext.Ctx c, String id) {
+        if (live == null) return;
+        Document d = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org())), Document.class, BOARDS);
+        if (d != null) live.changed(c.org(), id, ((Number) d.get("rev")).longValue(), c.email());
     }
 
     public Map<String, Object> vote(OpsContext.Ctx c, String id, String eid) {
@@ -252,6 +327,7 @@ public class BoardService {
             store.mongo().upsert(Query.query(Criteria.where("_id").is(voterId).and("used").lt(dots)), new Update().inc("used", 1).set("boardId", id).set("organizationId", c.org()), VOTERS);
         } catch (DuplicateKeyException e) { throw OpsException.conflict("OUT_OF_DOTS", "You've used all your dots."); }
         store.mongo().upsert(Query.query(Criteria.where("_id").is(id + ":" + round + ":" + eid + ":" + c.email())), new Update().inc("count", 1).set("boardId", id).set("round", round).set("elementId", eid).set("voter", c.email()).set("organizationId", c.org()), VOTES);
+        nudge(c, id);
         return votingView(c, board(c, id));
     }
 
@@ -260,15 +336,19 @@ public class BoardService {
         Object m = b.get("minutes");
         Date ends = m == null || str(m).isEmpty() ? null : Date.from(Instant.now().plus(num(m, "Minutes", 0, false, true).intValue() > 120 ? 120 : num(m, "Minutes", 0, false, true).intValue(), ChronoUnit.MINUTES));
         store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org())), ends == null ? new Update().unset("timerEndsAt") : new Update().set("timerEndsAt", ends), BOARDS);
-        bump(c, id);
+        done(c, id, bump(c, id));
         return Map.of("timerEndsAt", ends == null ? "" : ends.toInstant().toString());
     }
 
     // ───────────── version history ─────────────
     public Map<String, Object> snapshot(OpsContext.Ctx c, String id, String label) {
         Document d = board(c, id); requireEdit(c, d);
+        return takeSnapshot(c, id, label, false, ((Number) d.get("rev")).longValue());
+    }
+
+    private Map<String, Object> takeSnapshot(OpsContext.Ctx c, String id, String label, boolean auto, long rev) {
         List<Document> els = store.list(c, ELS, Criteria.where("boardId").is(id).and("deleted").is(false), Sort.by("layer"), MAX_ELEMENTS + 10);
-        Document s = new Document("boardId", id).append("label", label == null || label.isBlank() ? "Saved version" : label.trim().substring(0, Math.min(100, label.trim().length()))).append("elements", els).append("count", els.size()).append("rev", d.get("rev"));
+        Document s = new Document("boardId", id).append("label", label == null || label.isBlank() ? "Saved version" : label.trim().substring(0, Math.min(100, label.trim().length()))).append("elements", els).append("count", els.size()).append("rev", rev).append("auto", auto);
         store.insert(c, SNAPS, s);
         return Map.of("id", s.getString("_id"), "label", s.getString("label"), "count", els.size());
     }
@@ -276,7 +356,7 @@ public class BoardService {
     public List<Map<String, Object>> snapshots(OpsContext.Ctx c, String id) {
         board(c, id);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Document s : store.list(c, SNAPS, Criteria.where("boardId").is(id), Sort.by(Sort.Direction.DESC, "createdAt"), 100)) out.add(Map.of("id", s.getString("_id"), "label", s.getString("label"), "count", s.get("count"), "by", s.getString("createdBy"), "at", ((Date) s.get("createdAt")).toInstant().toString()));
+        for (Document s : store.list(c, SNAPS, Criteria.where("boardId").is(id), Sort.by(Sort.Direction.DESC, "createdAt"), 100)) out.add(Map.of("id", s.getString("_id"), "label", s.getString("label"), "count", s.get("count"), "by", s.getString("createdBy"), "auto", Boolean.TRUE.equals(s.getBoolean("auto")), "at", ((Date) s.get("createdAt")).toInstant().toString()));
         return out;
     }
 
@@ -291,6 +371,7 @@ public class BoardService {
         store.mongo().updateMulti(Query.query(Criteria.where("boardId").is(id).and("organizationId").is(c.org()).and("deleted").is(false)), new Update().set("deleted", true).set("rev", rev), ELS);
         for (Document e : (List<Document>) s.get("elements")) { e.put("deleted", false); e.put("rev", rev); e.put("organizationId", c.org()); store.mongo().save(e, ELS); }
         store.audit(c, "board", "board", id, "RESTORED", s.getString("label"));
+        done(c, id, rev);
         return open(c, id);
     }
 
@@ -309,6 +390,7 @@ public class BoardService {
             String tid = tasks.create(task).getId();
             long rev = bump(c, id);
             store.mongo().updateFirst(Query.query(Criteria.where("_id").is(eid)), new Update().set("taskId", tid).set("rev", rev), ELS);
+            done(c, id, rev);
             return Map.of("taskId", tid);
         } catch (RuntimeException ex) {
             store.mongo().updateFirst(Query.query(Criteria.where("_id").is(eid).and("taskId").is("PENDING")), new Update().unset("taskId"), ELS);

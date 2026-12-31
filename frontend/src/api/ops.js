@@ -280,6 +280,9 @@ export const brdSaveVersion = (id, label) => bd("post", `/boards/${id}/versions`
 export const brdRestore = (id, sid) => bd("post", `/boards/${id}/versions/${sid}/restore`, {});
 export const brdToTask = (id, eid) => bd("post", `/boards/${id}/elements/${eid}/task`, {});
 export const brdExport = (id) => bd("get", `/boards/${id}/export`);
+export const brdLive = () => bd("get", "/live");
+export const brdSetLive = (enabled) => bd("put", "/live", { enabled });
+export const brdImageBlob = (fileId) => client.get(`/files/items/${fileId}/download`, { params: { inline: true }, responseType: "blob" }).then(unwrap);
 
 // ───────────── Shop and point of sale ─────────────
 const cm = (m, u, b) => client[m](`/commerce${u}`, b).then(unwrap);

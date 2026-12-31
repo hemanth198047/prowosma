@@ -15,9 +15,13 @@ public class BoardController {
     private final OpsContext context;
     private final BoardService svc;
 
-    public BoardController(OpsContext context, BoardService svc) { this.context = context; this.svc = svc; }
+    private final BoardLive live;
+
+    public BoardController(OpsContext context, BoardService svc, BoardLive live) { this.context = context; this.svc = svc; this.live = live; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.BOARD); }
 
+    @GetMapping("/live") public Map<String, Object> liveSettings(Authentication a) { return live.settings(ctx(a)); }
+    @PutMapping("/live") public Map<String, Object> setLive(Authentication a, @RequestBody Map<String, Object> b) { return live.setEnabled(ctx(a), Boolean.TRUE.equals(b.get("enabled"))); }
     @GetMapping("/boards") public List<Map<String, Object>> list(Authentication a) { return svc.list(ctx(a)); }
     @GetMapping("/templates") public List<Map<String, String>> templates(Authentication a) { ctx(a); return svc.templates().stream().map(t -> Map.of("id", t[0], "name", t[1])).toList(); }
     @PostMapping("/boards") public ResponseEntity<Map<String, Object>> create(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(201).body(svc.create(ctx(a), b)); }

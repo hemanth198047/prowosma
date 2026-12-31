@@ -52,12 +52,19 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
                                        DocRepository docRepository,
                                        WorkspaceRepository workspaceRepository,
                                        TeamMemberRepository teamMemberRepository,
-                                       com.prowosma.backend.service.VisibilityService visibilityService) {
+                                       com.prowosma.backend.service.VisibilityService visibilityService,
+                                       org.springframework.beans.factory.ObjectProvider<com.prowosma.backend.board.BoardLive> boardLive) {
         this.jwtUtil = jwtUtil;
         this.policy = new StompAccessPolicy(new StompAccessPolicy.Directory() {
             @Override
             public Optional<String> workspaceOfDoc(String docId) {
                 return docRepository.findById(docId).map(Doc::getWorkspaceId);
+            }
+
+            @Override
+            public Optional<String> workspaceOfBoard(String boardId) {
+                com.prowosma.backend.board.BoardLive live = boardLive.getIfAvailable();
+                return live == null ? Optional.empty() : live.workspaceOf(boardId);
             }
 
             // Same rule WorkspaceFilter applies to the X-Workspace-Id header on HTTP requests:
