@@ -1832,11 +1832,11 @@
       "name": "AI governance: usage records per call, monthly token cap, optional masking of personal data, answer ratings, usage report with admin-entered prices",
       "status": "PARTIALLY_IMPLEMENTED",
       "verification": null,
-      "evidence": "AiGovernanceApiTest (4): masking, monthly cap, counts-only records, admin-entered prices, feedback, isolation; pass; embedded in-memory database, no browser run",
+      "evidence": "AiGovernanceApiTest (4): masking, monthly cap, counts-only records, admin-entered prices, feedback, isolation; pass; embedded in-memory database, no browser run; 2026-12-31 AiGovernanceControlsTest 19 and AiGovernanceControls.test.jsx 7 passed; backend full run 2,400/0 fail (in-memory Mongo, jsdom, fake model provider; no real model, no browser)",
       "source": null,
       "authors_status": null,
       "research_confidence": null,
-      "limitations": "Covers every call through the central LLM client. Per-person monthly token limit added 2026-12-29 (calls from background jobs with no signed-in user are not counted per person). No prompt-injection guard, response cache, model routing, prompt library or evaluation sets. Masking is pattern-based and can miss things. Costs shown only from prices an admin types in."
+      "limitations": "Updated 2026-12-31 (KI-150). Built: kill switch, money budget, per-person/per-service/attributed quotas, injection guard, opt-in per-person encrypted cache, free-first routing with approved paid fallback, versioned prompt library, evaluation sets. NOT built: permission-aware masking (masking is per workspace, pattern-based, user message only). Unverified with a real model. Quotas approximate (30-60 s cache, per instance). Older assistant path token counts are estimates. Other direct model callers (self-hosted Uma model etc.) not covered. Evaluation runs synchronous, no automatic regression run. Costs only from admin-entered prices."
     },
     {
       "id": "SUP-010",

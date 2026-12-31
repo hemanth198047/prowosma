@@ -679,3 +679,20 @@ export const tpAttributionHistory = () => client.get("/timeplan/unassigned/histo
 export const tpPreviewMapping = (b) => client.post("/timeplan/unassigned/preview", b).then(unwrap);
 export const tpApplyMapping = (b) => client.post("/timeplan/unassigned/apply", b).then(unwrap);
 export const tpUndoMapping = (batch, b) => client.post(`/timeplan/unassigned/undo/${encodeURIComponent(batch)}`, b).then(unwrap);
+
+// AI governance controls (kill switch, paid fallback, cache, prompt library, evaluation sets)
+export const setAiKillSwitch = (body) => client.post("/ai-governance/kill-switch", body).then(unwrap);
+export const setAiPaidFallback = (body) => client.post("/ai-governance/routing/paid-fallback", body).then(unwrap);
+export const getAiCache = () => client.get("/ai-governance/cache").then(unwrap);
+export const clearAiCache = () => client.delete("/ai-governance/cache").then(unwrap);
+export const getAiPrompts = () => client.get("/ai-governance/prompts").then(unwrap);
+export const createAiPrompt = (b) => client.post("/ai-governance/prompts", b).then(unwrap);
+export const addAiPromptVersion = (id, b) => client.post(`/ai-governance/prompts/${id}/versions`, b).then(unwrap);
+export const approveAiPromptVersion = (id, n) => client.post(`/ai-governance/prompts/${id}/versions/${n}/approve`).then(unwrap);
+export const deactivateAiPrompt = (id) => client.post(`/ai-governance/prompts/${id}/deactivate`).then(unwrap);
+export const deleteAiPrompt = (id) => client.delete(`/ai-governance/prompts/${id}`);
+export const getAiEvalSets = () => client.get("/ai-governance/eval-sets").then(unwrap);
+export const createAiEvalSet = (b) => client.post("/ai-governance/eval-sets", b).then(unwrap);
+export const deleteAiEvalSet = (id) => client.delete(`/ai-governance/eval-sets/${id}`);
+export const runAiEvalSet = (id, b) => client.post(`/ai-governance/eval-sets/${id}/run`, b || {}).then(unwrap);
+export const getAiEvalRuns = (id) => client.get(`/ai-governance/eval-sets/${id}/runs`).then(unwrap);

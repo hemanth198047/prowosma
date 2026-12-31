@@ -19,6 +19,8 @@ public class AIService {
     private final WorkspaceContext workspaceContext;
     private final FieldEncryptionService crypto;
     private final ConfiguredLlmClient llm;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.prowosma.backend.aigov.AiGovernance governance;
     private AISettings getSettings() {
         return aiSettingsRepository.findByOrganizationId(workspaceContext.getWorkspaceId()).stream()
                 .findFirst()
@@ -53,6 +55,13 @@ public class AIService {
             return generateFallbackResponse(userMessage, systemPrompt);
         }
         final String apiKey = crypto.decrypt(settings.getApiKey()).trim();      // saved encrypted since this fix; older plaintext keys still work
+
+        // This older path talks to the provider itself, so it is put under the same governance as the central client: kill switch, limits, masking and the injection guard.
+        final String org = workspaceContext.getWorkspaceId();
+        if (governance != null && org != null) {
+            var plan = governance.begin(org, "ai_assistant", systemPrompt, userMessage);       // throws when AI is switched off or a limit is reached
+            systemPrompt = plan.system(); userMessage = plan.user();
+        }
 
         try {
             RestTemplate rest = new RestTemplate();
@@ -111,7 +120,7 @@ public class AIService {
             Map<String, Object> responseBody = response.getBody();
 
             // Parse response based on provider
-            return switch (provider) {
+            String answer = switch (provider) {
                 case "OPENAI", "CUSTOM" -> {
                     List<Map<String, Object>> choices = (List<Map<String, Object>>) responseBody.get("choices");
                     Map<String, Object> msg = (Map<String, Object>) choices.get(0).get("message");
@@ -128,6 +137,8 @@ public class AIService {
                     yield (String) content.get(0).get("text");
                 }
             };
+            if (governance != null && org != null && answer != null) governance.recordEstimated(org, "ai_assistant", provider, settings.getModel(), systemPrompt, userMessage, answer);
+            return answer;
         } catch (org.springframework.web.client.HttpClientErrorException e) {
             // 401/403 = bad/missing API key — return helpful fallback instead of crashing
             if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {

@@ -26,7 +26,9 @@ public class ExtractActionsHandler implements MeetingJobHandler {
         if (s == null || s.getSegmentCount() <= 0 || s.getTranscriptPurgedAt() != null) return JobOutcome.done();
         String reason = llm.notReadyReason(s.getOrganizationId());
         if (reason != null) return JobOutcome.fail("AI_NOT_CONFIGURED", reason, "Ask an admin to finish AI Settings, then press Extract actions again.");
-        actions.run(job, s, job.getPayload(), () -> jobs.extendLease(job));
+        try (AutoCloseable who = com.prowosma.backend.aigov.AiGovernance.attributeTo(job.getRequestedBy())) {      // the person who asked is charged too
+            actions.run(job, s, job.getPayload(), () -> jobs.extendLease(job));
+        } catch (RuntimeException e) { throw e; } catch (Exception e) { throw new IllegalStateException(e); }
         store.find(s.getOrganizationId(), s.getId()).ifPresent(fresh -> creation.scheduleAutoIfEnabled(fresh, job.getRequestedBy()));   // only queues work if an admin enabled it
         return JobOutcome.done();
     }

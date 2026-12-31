@@ -20,6 +20,12 @@ public class AiUsage {
     private String model;
     private int inputTokens;
     private int outputTokens;
+    /** user:email for a signed-in person, service:feature for background work. */
+    private String actor;
+    private boolean cached;
+    /** Token counts were estimated from text length because the provider gave none (older assistant path). */
+    private boolean estimated;
+    private boolean flagged;
     private boolean ok;
     private String failure;
 }

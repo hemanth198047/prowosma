@@ -577,3 +577,12 @@ Next: finish PAY-017, then decide PAY-020/021/027 with the user (sources), then 
 - Tests: backend 2,381 pass/0 fail; frontend full run 230 files, 2,342 tests pass; vite build OK.
 - Outstanding: KI-149 (real hosts and credentials, ENCRYPTION_KEY on the server, real-server test); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
 - Immediate next: AI-010.
+
+## Checkpoint 2026-12-31 (AI-010)
+- Module: AI platform. Last completed: AI-010 governance controls (stays PARTIALLY_IMPLEMENTED, rows closed 0). Next: CMD-010, then BRD-010/LCD-010, FLW-010, PERF-010, PAY-002 (testing only), AST-010, EXP-010, DEV-010, I18N-010, KI-116/117.
+- Completed: kill switch; money budget; per-service and attributed quotas; injection guard (FLAG default); answer cache (opt-in, per person, encrypted); free-first routing with human-approved paid fallback; prompt library (versioned, approved); evaluation sets (draft testing, regressions, history); older assistant path under the same checks; admin screens.
+- Files: backend aigov/{AiGovernance, AiGovController, AiGovAdminController, PromptGuard, AiLimits, AiUsage, AiCacheEntry, AiPrompt, AiEval, AiEvalRun}, service/{ConfiguredLlmClient, AIService, ExtractActionsHandler, GenerateOutputsHandler}, build.gradle (test heap 2 GB); frontend api/ops.js, components/aigov/{AiSafetyControls, AiPromptsAndEvals}, pages/AiGovernancePage.jsx; tests AiGovernanceControlsTest (19), AiGovernanceControls.test.jsx (7).
+- Database: new collections ai_cache, ai_prompts, ai_eval_sets, ai_eval_runs; ai_limits and ai_usage gained fields (existing rows read with defaults).
+- Tests: backend 2,400 pass/0 fail; frontend 231 files, 2,349 tests pass; vite build OK.
+- Outstanding: KI-150 (permission-aware masking not built; nothing tried with a real model); invoice hotfix to main still awaits the owner's go-ahead; KI-144 decision.
+- Immediate next: CMD-010.

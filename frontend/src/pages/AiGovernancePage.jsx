@@ -3,6 +3,8 @@ import PageHeader from "../components/PageHeader";
 import { useToast } from "../components/ToastContext";
 import { apiErrorMessage } from "../utils/apiError";
 import { getAiLimits, saveAiLimits, getAiUsage, getAiFeedbackSummary } from "../api/ops";
+import AiSafetyControls from "../components/aigov/AiSafetyControls";
+import AiPromptsAndEvals from "../components/aigov/AiPromptsAndEvals";
 import "../styles/pages/crm.css";
 import "../styles/pages/accounting.css";
 
@@ -71,6 +73,8 @@ export default function AiGovernancePage() {
           <button className="btn btn-primary" disabled={busy}>Save</button>
         </form>
       ) : <p>Only owners and admins can change these settings or see detailed usage.</p>}
+      {limits.manager && <AiSafetyControls key={JSON.stringify([limits.killSwitch, limits.paidFallbackApproved, limits.routingMode, limits.injectionMode, limits.cacheEnabled])} limits={limits} onChanged={load} />}
+      {limits.manager && <AiPromptsAndEvals />}
       {limits.manager && usage && (
         <>
           <div style={{ marginTop: 24, display: "flex", gap: 8, alignItems: "end" }}>

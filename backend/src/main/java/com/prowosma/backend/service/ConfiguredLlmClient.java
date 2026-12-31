@@ -157,22 +157,53 @@ public class ConfiguredLlmClient implements LlmClient {
 
     public Result complete(String org, String system, String user, int maxOutputTokens, String featureKey) {
         if (governance == null) return completeUngoverned(org, system, user, maxOutputTokens, featureKey);
-        String sent = governance.prepare(org, user);
+        com.prowosma.backend.aigov.AiGovernance.Plan plan = governance.begin(org, featureKey, system, user);
+        var kept = governance.cached(org, plan);
+        if (kept.isPresent()) { governance.recordCacheHit(org, featureKey, plan, kept.get()); return kept.get(); }
+        Result r;
         try {
-            Result r = completeUngoverned(org, system, sent, maxOutputTokens, featureKey);
-            governance.record(org, featureKey, r);
-            return r;
+            r = completeUngoverned(org, plan.system(), plan.user(), maxOutputTokens, featureKey);
         } catch (LlmException e) {
             governance.recordFailure(org, featureKey, e.getKind().name());
             throw e;
         }
+        return governance.finish(org, featureKey, plan, r);
+    }
+
+    private static boolean labelIs(Target t, String label) { return label != null && t.label().equalsIgnoreCase(label.trim()); }
+
+    /** Applies the workspace's routing: a feature's pinned provider first, and in free-first mode the free providers before any paid one (paid only once approved). */
+    private List<Target> route(String org, String featureKey, List<Target> in) {
+        if (governance == null || org == null) return in;
+        com.prowosma.backend.aigov.AiLimits l = governance.limits(org);
+        boolean freeFirst = "FREE_FIRST".equals(l.getRoutingMode());
+        String pin = featureKey == null || l.getFeatureRoutes() == null ? null : l.getFeatureRoutes().get(featureKey);
+        if (!freeFirst && pin == null) return in;
+        List<String> free = l.getFreeTargets() == null ? List.of() : l.getFreeTargets();
+        List<Target> kept = new ArrayList<>();
+        for (Target t : in) {
+            boolean isFree = free.stream().anyMatch(f -> labelIs(t, f));
+            if (freeFirst && !isFree && !l.isPaidFallbackApproved()) continue;
+            kept.add(t);
+        }
+        if (kept.isEmpty())
+            throw new LlmException(Kind.NOT_CONFIGURED, "AI routing is set to use free providers first, none of them is available, and paid fallback has not been approved. An admin can change this under AI governance.");
+        final String pinned = pin;
+        java.util.function.ToIntFunction<Target> rank = t -> {
+            if (labelIs(t, pinned)) return 0;
+            if (!freeFirst) return 1;
+            return free.stream().anyMatch(f -> labelIs(t, f)) ? 1 : 2;
+        };
+        List<Target> sorted = new ArrayList<>(kept);
+        sorted.sort(Comparator.comparingInt(rank));      // stable: the admin's own order is kept inside each group
+        return sorted;
     }
 
     private Result completeUngoverned(String org, String system, String user, int maxOutputTokens, String featureKey) {
         String reason = notReadyReason(org, featureKey);
         if (reason != null) throw new LlmException(Kind.NOT_CONFIGURED, reason);
         AISettings s = settings(org);
-        List<Target> all = targets(s);
+        List<Target> all = route(org, featureKey, targets(s));
         if (all.size() == 1) return completeOn(org, all.get(0), system, user, maxOutputTokens, MAX_OTHER_MODELS);
 
         // Targets that failed recently go to the back of the line; the rest keep the order the admin chose.
@@ -180,6 +211,7 @@ public class ConfiguredLlmClient implements LlmClient {
         List<Target> order = new ArrayList<>(), later = new ArrayList<>();
         for (Target t : all) (cooling.getOrDefault(coolKey(org, t), 0L) > now ? later : order).add(t);
         order.addAll(later);
+        order = route(org, featureKey, order);          // free-first and pinned providers stay ahead even when one of them is cooling
 
         LlmException firstFailure = null;
         for (Target t : order) {

@@ -32,7 +32,10 @@ public class GenerateOutputsHandler implements MeetingJobHandler {
         String reason = llm.notReadyReason(s.getOrganizationId());
         if (reason != null) return JobOutcome.fail("AI_NOT_CONFIGURED", reason, "Ask an admin to finish AI Settings, then press Generate again.");
 
-        MeetingOutputService.Outcome o = outputs.generate(job, s, job.getPayload(), () -> jobs.extendLease(job));   // keeps the lease alive between model calls
+        MeetingOutputService.Outcome o;
+        try (AutoCloseable who = com.prowosma.backend.aigov.AiGovernance.attributeTo(job.getRequestedBy())) {      // the person who asked is charged too
+            o = outputs.generate(job, s, job.getPayload(), () -> jobs.extendLease(job));   // keeps the lease alive between model calls
+        } catch (RuntimeException e) { throw e; } catch (Exception e) { throw new IllegalStateException(e); }
         s.setOutputsGeneratedAt(Instant.now());
         StringBuilder detail = new StringBuilder("Summary, minutes and notes are ready for review.");
         if (o.dropped() > 0) detail.append(' ').append(o.dropped()).append(" statement(s) were removed because they didn't point to the transcript.");
