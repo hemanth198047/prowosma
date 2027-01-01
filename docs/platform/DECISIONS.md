@@ -241,3 +241,6 @@ Gateways, card terminals and e-signature providers sit behind interfaces with TE
 
 ## 2027-01-01 Menu follows module switches
 The sidebar hides a module (and a group left empty) when an admin has switched it off under Admin Centre -> Feature flags. Members read the switches from GET /api/features/switches (on/off only). Nothing is hidden while the answer is loading or if it fails; a module page still says plainly when it is off. Hiding is cosmetic: the server checks every module's own switch regardless.
+
+## 2027-01-01 Module presets
+Admin Centre has "Project management only" (business modules off) and "All modules" (on), POST /api/admin/features/preset (admin only). New workspaces start with everything on unless the server setting app.workspace.default-preset=PROJECTS. Data is never deleted by a preset.

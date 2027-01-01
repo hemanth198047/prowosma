@@ -22,6 +22,11 @@ public class WorkspaceService {
     private final RegionConfig regionConfig;
     private final TeamMemberRepository teamMemberRepository;
     private final UserRepository userRepository;
+    private final ModulePresets modulePresets;
+
+    /** ALL (default) leaves every module on for a new workspace; PROJECTS starts new workspaces with the business modules off (an admin can switch them on). */
+    @org.springframework.beans.factory.annotation.Value("${app.workspace.default-preset:ALL}")
+    private String defaultPreset;
 
     @org.springframework.beans.factory.annotation.Value("${data-region.allow-unenforced:false}")
     private boolean allowUnenforcedDataRegion;
@@ -54,6 +59,7 @@ public class WorkspaceService {
         Workspace saved = workspaceRepository.save(workspace);
         saved.setOrganizationId(saved.getId());
         Workspace finalSaved = workspaceRepository.save(saved);
+        if ("PROJECTS".equalsIgnoreCase(defaultPreset)) modulePresets.apply(finalSaved.getId(), "PROJECTS");
         activityLogService.log("WORKSPACE", finalSaved.getId(), finalSaved.getName(),
                 "CREATED", null, finalSaved.getName(), null);
 

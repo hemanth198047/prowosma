@@ -44,6 +44,7 @@ const getSessions       = ()     => client.get("/security/sessions/all", wsHeade
 const revokeSession     = (id)   => client.delete(`/security/sessions/${id}`, wsHeader());
 const getFeatureFlags   = ()     => client.get("/admin/features", wsHeader());
 const saveFeatureFlag   = (data) => client.post("/admin/features", data, wsHeader());
+const applyModulePreset = (preset) => client.post("/admin/features/preset", { preset }, wsHeader());
 const getUsageStats     = ()     => client.get("/admin/usage", wsHeader());
 const getRetentionPolicy= ()     => client.get("/admin/retention", wsHeader());
 const saveRetention     = (data) => client.post("/admin/retention", data, wsHeader());
@@ -727,6 +728,14 @@ function FeatureFlags() {
           </div>
         </div>
       )}
+
+      {/* Module presets */}
+      <div className="admin-card" aria-label="Module presets">
+        <div className="admin-card-title">Modules for this workspace</div>
+        <p className="admin-flag-desc">Choose what this workspace uses. "Project management only" switches off the business modules (CRM, Accounting, HR, Inventory, Shop and the rest) so they leave the menu; "All modules" switches them back on. Your data is kept either way. You can still switch single modules below.</p>
+        <button type="button" className="btn-secondary" disabled={saving} onClick={async () => { if (!window.confirm("Switch off all business modules for this workspace? Their data is kept and you can switch them back on.")) return; try { const r = await applyModulePreset("PROJECTS"); setFlags(r.data?.flags || {}); resetModuleSwitches(); toast("Business modules switched off", "success"); } catch { toast("Save failed", "error"); } }}>Project management only</button>{" "}
+        <button type="button" className="btn-secondary" disabled={saving} onClick={async () => { try { const r = await applyModulePreset("ALL"); setFlags(r.data?.flags || {}); resetModuleSwitches(); toast("All modules switched on", "success"); } catch { toast("Save failed", "error"); } }}>All modules</button>
+      </div>
 
       {/* Feature flags grouped */}
       {groups.map(group => (

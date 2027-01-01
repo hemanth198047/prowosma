@@ -44,6 +44,7 @@ public class AdminController {
     private final EmailService              emailService;
     private final WorkspaceRepository       workspaceRepository;
     private final RegionConfig              regionConfig;
+    private final com.prowosma.backend.service.ModulePresets modulePresets;
     private final FieldEncryptionService    fieldEncryptionService;
 
     @Value("${app.deployment.region:US}")
@@ -75,6 +76,18 @@ public class AdminController {
                 enabled ? "ENABLED" : "DISABLED", String.valueOf(!enabled), String.valueOf(enabled), null);
 
         return ResponseEntity.ok(Map.of("key", key, "enabled", enabled, "persisted", true));
+    }
+
+    @PostMapping("/features/preset")
+    @Operation(summary = "Apply a module preset: PROJECTS (business modules off) or ALL (business modules on)")
+    public ResponseEntity<?> applyPreset(@RequestBody Map<String, Object> body) {
+        String orgId = workspaceContext.getWorkspaceId();
+        String preset = String.valueOf(body.get("preset")).toUpperCase(Locale.ROOT);
+        if (orgId == null || !com.prowosma.backend.service.ModulePresets.known(preset))
+            return ResponseEntity.badRequest().body(Map.of("error", "Preset must be PROJECTS or ALL."));
+        Map<String, Boolean> flags = modulePresets.apply(orgId, preset).getFeatureFlags();
+        activityLogService.log("FEATURE_FLAG", "preset", "preset", "PRESET_" + preset, null, preset, null);
+        return ResponseEntity.ok(Map.of("preset", preset, "flags", flags));
     }
 
     @DeleteMapping("/features/{key}")
