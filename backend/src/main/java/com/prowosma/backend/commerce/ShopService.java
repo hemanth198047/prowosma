@@ -77,7 +77,7 @@ public class ShopService {
             }
             if (ms.size() > 20) throw OpsException.invalid("TOO_MANY", "At most 20 shipping methods."); d.put("shipping", ms);
         }
-        if (b.containsKey("paymentMethods")) { List<String> pm = new ArrayList<>(); for (Object o : (b.get("paymentMethods") instanceof List<?> l ? l : List.of())) { String s = str(o).toUpperCase(Locale.ROOT); if (Set.of("CASH_ON_DELIVERY", "BANK_TRANSFER", "PAY_AT_STORE").contains(s) && !pm.contains(s)) pm.add(s); } d.put("paymentMethods", pm); }
+        if (b.containsKey("paymentMethods")) { List<String> pm = new ArrayList<>(); for (Object o : (b.get("paymentMethods") instanceof List<?> l ? l : List.of())) { String s = str(o).toUpperCase(Locale.ROOT); if (Set.of("CASH_ON_DELIVERY", "BANK_TRANSFER", "PAY_AT_STORE", "CARD").contains(s) && !pm.contains(s)) pm.add(s); } d.put("paymentMethods", pm); }
         if (b.containsKey("loyaltyEarnPerUnit")) d.put("loyaltyEarnPerUnit", dec(Optional.ofNullable(num(b.get("loyaltyEarnPerUnit"), "Points per currency unit", 4, true, false)).orElse(BigDecimal.ZERO)));
         if (b.containsKey("loyaltyValuePerPoint")) d.put("loyaltyValuePerPoint", dec(Optional.ofNullable(num(b.get("loyaltyValuePerPoint"), "Value of a point", 4, true, false)).orElse(BigDecimal.ZERO)));
         if (b.containsKey("status")) d.put("status", oneOf(b, "status", Set.of("DRAFT", "ACTIVE", "PAUSED"), null));
@@ -87,7 +87,7 @@ public class ShopService {
 
     public List<Map<String, Object>> stores(OpsContext.Ctx c) { return OpsStore.views(store.list(c, STORES, null, Sort.by("name"), 100)); }
 
-    private Document storeBySlug(String slug) {
+    Document storeBySlug(String slug) {
         if (slug == null || slug.length() > 60) throw OpsException.notFound("shop");
         Document s = store.mongo().findOne(Query.query(Criteria.where("slug").is(slug).and("status").is("ACTIVE")), Document.class, STORES);
         if (s == null || !context.isOn(s.getString("organizationId"), OpsContext.COMMERCE)) throw OpsException.notFound("shop");
@@ -269,6 +269,7 @@ public class ShopService {
         Document s = storeBySlug(slug);
         Map<String, Object> v = new LinkedHashMap<>();
         for (String k : new String[]{"name", "slug", "currency", "theme", "primaryColor", "seoTitle", "seoDescription", "taxPercent", "taxInclusive", "paymentMethods"}) v.put(k, s.get(k) instanceof org.bson.types.Decimal128 d ? d.bigDecimalValue() : s.get(k));
+        v.put("cardPayments", s.getString("cardGateway") != null && !"NONE".equals(s.getString("cardGateway")));
         List<Map<String, Object>> ship = new ArrayList<>(); for (Document m : docs(s.get("shipping"))) ship.add(OpsStore.view(m)); v.put("shipping", ship);
         v.put("pages", OpsStore.views(store.mongo().find(Query.query(Criteria.where("storeId").is(s.getString("_id")).and("status").is("PUBLISHED")).with(Sort.by("title")), Document.class, PAGES).stream().map(p -> new Document("slug", p.getString("slug")).append("title", p.getString("title")).append("kind", p.getString("kind"))).toList()));
         return v;
@@ -361,6 +362,11 @@ public class ShopService {
         Document o = new Document("_id", UUID.randomUUID().toString()).append("organizationId", org).append("storeId", s.getString("_id")).append("channel", "WEB").append("customer", customer).append("lines", p.lines()).append("subtotal", dec(p.subtotal())).append("discount", dec(p.discount())).append("shipping", dec(p.shipping()))
                 .append("tax", dec(p.tax())).append("total", dec(p.total())).append("currency", s.getString("currency")).append("coupons", p.applied()).append("couponId", p.coupon() == null ? null : p.coupon().getString("_id")).append("status", "PLACED").append("paymentMethod", pay).append("paymentStatus", "UNPAID").append("refunded", dec(BigDecimal.ZERO)).append("paid", dec(BigDecimal.ZERO))
                 .append("shippingMethod", str(b.get("shipping")).toUpperCase(Locale.ROOT)).append("warehouseId", s.getString("warehouseId")).append("marketingConsent", Boolean.TRUE.equals(b.get("marketingConsent"))).append("_h_track", sha(tracking)).append("createdAt", new Date()).append("number", "W-" + String.format("%06d", store.next(system(org), "weborder")));
+        String sessionTok = str(b.get("session"));
+        if (!sessionTok.isEmpty()) {
+            Document ses = store.mongo().findOne(Query.query(Criteria.where("_id").is(sha(sessionTok)).and("storeId").is(s.getString("_id")).and("expiresAt").gt(new Date())), Document.class, "cm_customer_sessions");
+            if (ses != null) o.append("customerId", ses.getString("customerId"));
+        }
         store.mongo().insert(o, ORDERS);
         if (b.get("cartId") != null) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(str(b.get("cartId"))).and("organizationId").is(org)), new Update().set("converted", true), CARDS_COLL);
         Map<String, Object> out = new LinkedHashMap<>(); out.put("number", o.getString("number")); out.put("total", p.total()); out.put("currency", s.getString("currency")); out.put("trackingCode", tracking); out.put("paymentMethod", pay);

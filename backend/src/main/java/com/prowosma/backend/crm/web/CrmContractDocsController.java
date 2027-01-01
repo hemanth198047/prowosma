@@ -16,7 +16,21 @@ import java.util.*;
 public class CrmContractDocsController {
     private final CrmContext context;
     private final CrmContractDocs docs;
-    public CrmContractDocsController(CrmContext context, CrmContractDocs docs) { this.context = context; this.docs = docs; }
+    private final CrmSigningExtras extras;
+    public CrmContractDocsController(CrmContext context, CrmContractDocs docs, CrmSigningExtras extras) { this.context = context; this.docs = docs; this.extras = extras; }
+
+    @GetMapping("/api/crm/signature-providers") public List<Map<String, Object>> providers(Authentication a) { return extras.providers(ctx(a)); }
+    @GetMapping("/api/crm/contract-docs/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(Authentication a, @PathVariable String id) {
+        CrmContractDoc d = docs.get(ctx(a), id);
+        String name = ("Contract-" + (d.getNumber() == null ? id : d.getNumber())).replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf";
+        return ResponseEntity.ok().header("Content-Type", "application/pdf").header("Content-Disposition", "attachment; filename=\"" + name + "\"").body(extras.contractPdf(ctx(a), id));
+    }
+    @PostMapping("/api/crm/contract-docs/{id}/remind-email") public Map<String, Object> remindEmail(Authentication a, @PathVariable String id) { return extras.emailReminders(ctx(a), id); }
+    @PostMapping("/api/crm/contract-docs/{id}/send-provider") public Map<String, Object> sendProvider(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return extras.sendViaProvider(ctx(a), id, b); }
+    @PostMapping("/api/crm/contract-docs/{id}/provider-sync") public CrmContractDoc providerSync(Authentication a, @PathVariable String id) { return extras.syncContract(ctx(a), id); }
+    @PostMapping("/api/crm/quotes/{id}/provider-signature") public Map<String, Object> quoteProvider(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return extras.requestQuoteSignature(ctx(a), id, b); }
+    @PostMapping("/api/crm/quotes/{id}/provider-sync") public Map<String, Object> quoteProviderSync(Authentication a, @PathVariable String id) { return extras.syncQuoteSignature(ctx(a), id); }
     private CrmContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
     private static String str(Map<String, ?> b, String k) { return b.get(k) == null ? null : String.valueOf(b.get(k)); }
 

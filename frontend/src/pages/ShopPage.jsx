@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
+import ShopAccount from "../components/ShopAccount";
+import ShopCardPay from "../components/ShopCardPay";
 import { shopCheckout, shopPage, shopProducts, shopQuote, shopSaveCart, shopStore, shopTrack } from "../api/ops";
 
 const THEMES = { LIGHT: { bg: "#ffffff", fg: "#0f172a" }, DARK: { bg: "#0f172a", fg: "#f8fafc" }, WARM: { bg: "#fff7ed", fg: "#431407" } };
@@ -14,6 +16,7 @@ export default function ShopPage() {
   const [products, setProducts] = useState([]);
   const [q, setQ] = useState("");
   const [cart, setCart] = useState([]);
+  const [session, setSession] = useState(null);
   useEffect(() => { shopStore(slug).then(setStore).catch(() => setErr("This shop isn't open.")); }, [slug]);
   useEffect(() => { if (store) shopProducts(slug, q).then(setProducts).catch(() => setProducts([])); }, [store, slug, q]);
   useEffect(() => { if (store) document.title = store.seoTitle || store.name; }, [store]);
@@ -27,6 +30,7 @@ export default function ShopPage() {
       <header style={{ display: "flex", gap: 16, alignItems: "center", padding: "12px 24px", borderBottom: `3px solid ${accent}`, flexWrap: "wrap" }}>
         <h1 style={{ margin: 0, cursor: "pointer" }} onClick={() => setView({ name: "home" })}>{store.name}</h1>
         <nav aria-label="Shop" style={{ display: "flex", gap: 12, flex: 1, flexWrap: "wrap" }}>{(store.pages || []).map((p) => <a key={p.slug} href="#page" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "page", slug: p.slug }); }}>{p.title}</a>)}<a href="#track" style={{ color: accent }} onClick={(e) => { e.preventDefault(); setView({ name: "track" }); }}>Track an order</a></nav>
+        <button type="button" onClick={() => setView({ name: "account" })}>{session ? "My account" : "Sign in"}</button>
         <button style={btn} type="button" onClick={() => setView({ name: "cart" })}>Basket ({cart.reduce((s, l) => s + l.quantity, 0)})</button>
       </header>
       <main style={{ maxWidth: 960, margin: "0 auto", padding: 24 }}>
@@ -39,8 +43,9 @@ export default function ShopPage() {
           {products.length === 0 && <p>No products found.</p>}
         </>}
         {view.name === "page" && <PageView slug={slug} page={view.slug} accent={accent} />}
-        {view.name === "cart" && <Cart slug={slug} store={store} cart={cart} setCart={setCart} btn={btn} onDone={(r) => setView({ name: "done", r })} />}
-        {view.name === "done" && <div role="status"><h2>Thank you</h2><p>Your order <strong>{view.r.number}</strong> for {view.r.total} {view.r.currency} is placed. Pay by {String(view.r.paymentMethod).replace(/_/g, " ").toLowerCase()}.</p><p><strong>Tracking code: <code>{view.r.trackingCode}</code></strong><br />{view.r.message}</p></div>}
+        {view.name === "cart" && <Cart slug={slug} store={store} cart={cart} setCart={setCart} session={session} btn={btn} onDone={(r) => setView({ name: "done", r })} />}
+        {view.name === "done" && <div role="status"><h2>Thank you</h2><p>Your order <strong>{view.r.number}</strong> for {view.r.total} {view.r.currency} is placed. Pay by {String(view.r.paymentMethod).replace(/_/g, " ").toLowerCase()}.</p><p><strong>Tracking code: <code>{view.r.trackingCode}</code></strong><br />{view.r.message}</p>{String(view.r.paymentMethod) === "CARD" && store.cardPayments && <ShopCardPay slug={slug} order={view.r} email={view.r.email} btn={btn} />}</div>}
+        {view.name === "account" && <ShopAccount slug={slug} session={session} setSession={setSession} btn={btn} resetToken={new URLSearchParams(window.location.search).get("reset") || ""} />}
         {view.name === "track" && <Track slug={slug} btn={btn} />}
       </main>
     </div>
@@ -55,7 +60,7 @@ function PageView({ slug, page, accent }) {
   return <article><h2>{p.title}</h2>{(p.blocks || []).map((b, i) => b.type === "HEADING" ? <h3 key={i}>{b.text}</h3> : b.type === "TEXT" ? <p key={i} style={{ whiteSpace: "pre-wrap" }}>{b.text}</p> : b.type === "BUTTON" ? <p key={i}><a href={b.link} style={{ color: accent }}>{b.text}</a></p> : b.type === "DIVIDER" ? <hr key={i} /> : null)}</article>;
 }
 
-function Cart({ slug, store, cart, setCart, btn, onDone }) {
+function Cart({ slug, store, cart, setCart, session = null, btn, onDone }) {
   const [form, setForm] = useState({ name: "", email: "", phone: "", address: "", shipping: store.shipping[0]?.code || "", paymentMethod: store.paymentMethods[0] || "", coupon: "", marketingConsent: false, saveCart: false });
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState("");
@@ -65,7 +70,7 @@ function Cart({ slug, store, cart, setCart, btn, onDone }) {
   if (!cart.length) return <p>Your basket is empty.</p>;
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); try { const r = await shopCheckout(slug, { ...form, items, website: hp }); setCart([]); onDone(r); } catch (x) { setError(msg(x)); } }}>
+    <form onSubmit={async (e) => { e.preventDefault(); try { const r = await shopCheckout(slug, { ...form, items, website: hp, ...(session?.session ? { session: session.session } : {}) }); setCart([]); onDone({ ...r, email: form.email }); } catch (x) { setError(msg(x)); } }}>
       <h2>Your basket</h2>
       {cart.map((l) => <p key={l.variantId}>{l.title} × <input type="number" min="1" max="100" aria-label={`Quantity of ${l.title}`} style={{ width: 60 }} value={l.quantity} onChange={(e) => setCart(cart.map((x) => (x.variantId === l.variantId ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) } : x)))} /> <button type="button" onClick={() => setCart(cart.filter((x) => x.variantId !== l.variantId))}>Remove</button></p>)}
       <label>Coupon code <input value={form.coupon} onChange={set("coupon")} /></label>

@@ -76,7 +76,7 @@ public class SubsService {
         if (days.isEmpty()) throw OpsException.invalid("DAYS_REQUIRED", "Give at least one retry day.");
         store.mongo().upsert(Query.query(Criteria.where("_id").is(c.org())), new Update().set("retryDays", days).set("organizationId", c.org()), CFG); return Map.of("retryDays", days);
     }
-    private List<Integer> retryDays(OpsContext.Ctx c) { Document x = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, CFG); List<Integer> r = new ArrayList<>(); if (x != null) for (Object o : (List<?>) x.get("retryDays")) r.add(((Number) o).intValue()); return r.isEmpty() ? List.of(3, 5, 7) : r; }
+    private List<Integer> retryDays(OpsContext.Ctx c) { Document x = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org())), Document.class, CFG); List<Integer> r = new ArrayList<>(); if (x != null && x.get("retryDays") instanceof List<?> rl) for (Object o : rl) r.add(((Number) o).intValue()); return r.isEmpty() ? List.of(3, 5, 7) : r; }
 
     // ───────────── pricing ─────────────
     static BigDecimal price(Document plan, int qty, Map<String, Integer> addons) {
@@ -164,7 +164,7 @@ public class SubsService {
         c.requireManager(); Document s = sub(c, id);
         if (!"ACTIVE".equals(s.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "Only an active subscription can be changed.");
         Document oldPlan = store.get(c, PLANS, s.getString("planId"), "plan"), newPlan = b.get("planId") == null ? oldPlan : store.get(c, PLANS, str(b.get("planId")), "plan");
-        if (!oldPlan.getString("interval").equals(newPlan.getString("interval")) || !oldPlan.getString("currency").equals(newPlan.getString("currency"))) throw OpsException.invalid("INTERVAL_MISMATCH", "Switching between monthly and yearly or between currencies isn't supported here. Cancel and start a new subscription.");
+        if (!oldPlan.getString("interval").equals(newPlan.getString("interval")) || !oldPlan.getString("currency").equals(newPlan.getString("currency"))) throw OpsException.invalid("INTERVAL_MISMATCH", "Switching between monthly and yearly or between currencies is done with the Switch action (POST .../switch), which credits the unused paid part and starts the new plan today.");
         BigDecimal oldMonthly = monthly(c, s), oldPrice = subPrice(c, s);
         s.put("planId", newPlan.getString("_id")); if (b.get("quantity") != null) s.put("quantity", num(b.get("quantity"), "Quantity", 0, false, true).intValue());
         if (b.get("addons") != null) { Document ad = new Document(); for (Map<String, Object> a : maps(b.get("addons"))) ad.put(str(a.get("code")).toUpperCase(Locale.ROOT), num(a.get("quantity"), "Add-on quantity", 0, false, true).intValue()); s.put("addons", ad); }
@@ -176,6 +176,41 @@ public class SubsService {
         else if (diff.signum() < 0) store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("credit", dec(bd(s.get("credit")).add(diff.negate()))), SUBS);
         BigDecimal delta = newMonthly.subtract(oldMonthly); if (delta.signum() != 0) event(c, s, delta.signum() > 0 ? "EXPANSION" : "CONTRACTION", delta);
         store.audit(c, "subscriptions", "subscription", id, "CHANGED", "proration " + diff); return OpsStore.view(sub(c, id));
+    }
+
+    /**
+     * Move a running subscription to a plan with a different interval (monthly/yearly) or currency. The unused, already paid part of the current period becomes credit,
+     * the new plan starts today and is billed at once (credit is applied). A different currency needs an exchange rate that you state; it is applied to the credit and recorded.
+     * Not offered for metered plans (their usage would be lost) and not while a coupon with limited cycles is running on an unpaid period.
+     */
+    public Map<String, Object> switchTerms(OpsContext.Ctx c, String id, Map<String, Object> b) {
+        c.requireManager(); Document s = sub(c, id);
+        if (!"ACTIVE".equals(s.getString("status"))) throw OpsException.conflict("NOT_ACTIVE", "Only an active subscription can be switched.");
+        Document oldPlan = store.get(c, PLANS, s.getString("planId"), "plan"), newPlan = store.get(c, PLANS, text(b, "planId", 80, true), "plan");
+        if (!Boolean.TRUE.equals(newPlan.getBoolean("active"))) throw OpsException.conflict("PLAN_OFF", "That plan isn't open for new subscriptions.");
+        boolean curChange = !oldPlan.getString("currency").equals(newPlan.getString("currency")), intChange = !oldPlan.getString("interval").equals(newPlan.getString("interval"));
+        if (!curChange && !intChange) throw OpsException.invalid("NOTHING_TO_SWITCH", "That plan has the same interval and currency. Use the normal change instead.");
+        if ("METERED".equals(oldPlan.getString("model")) || "METERED".equals(newPlan.getString("model"))) throw OpsException.conflict("METERED_SWITCH", "Metered plans can't be switched here: unbilled usage would be lost.");
+        BigDecimal rate = BigDecimal.ONE;
+        if (curChange) { rate = num(b.get("exchangeRate"), "Exchange rate", 6, false, true); if (rate.signum() <= 0) throw OpsException.invalid("RATE_REQUIRED", "Give the exchange rate from " + oldPlan.getString("currency") + " to " + newPlan.getString("currency") + "."); }
+        LocalDate ps = d(s.getString("currentPeriodStart")), pe = d(s.getString("currentPeriodEnd")), today = LocalDate.now();
+        long total = Math.max(1, ChronoUnit.DAYS.between(ps, pe)), left = Math.max(0, Math.min(total, ChronoUnit.DAYS.between(today, pe)));
+        BigDecimal paidCur = BigDecimal.ZERO;
+        for (Document ci : store.list(c, INV, Criteria.where("subId").is(id).and("periodStart").is(ps.toString()).and("status").in("OPEN", "PAID"), null, 20)) {
+            paidCur = paidCur.add(bd(ci.get("paid"))); for (Document ln : docs(ci.get("lines"))) if ("Credit applied".equals(ln.getString("description"))) paidCur = paidCur.add(bd(ln.get("amount")).negate());
+        }
+        BigDecimal unused = m2(subPrice(c, s).multiply(BigDecimal.valueOf(left)).divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)).min(paidCur);
+        BigDecimal creditOld = bd(s.get("credit")).add(unused), creditNew = m2(creditOld.multiply(rate));
+        BigDecimal oldMonthly = monthly(c, s);
+        if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(id).and("organizationId").is(c.org()).and("status").is("ACTIVE").and("currentPeriodEnd").is(pe.toString())),
+                new Update().set("planId", newPlan.getString("_id")).set("credit", dec(creditNew)).set("currentPeriodStart", today.toString()).set("currentPeriodEnd", plus(today, newPlan.getString("interval")).toString()), SUBS).getModifiedCount() != 1)
+            throw OpsException.conflict("CHANGED_MEANWHILE", "The subscription changed while switching. Reload and try again.");
+        s = sub(c, id);
+        Document inv = invoiceFor(c, s, newPlan, today, plus(today, newPlan.getString("interval")), "SWITCH");
+        BigDecimal newMonthly = monthly(c, s);
+        if (!curChange && newMonthly.subtract(oldMonthly).signum() != 0) event(c, s, newMonthly.compareTo(oldMonthly) > 0 ? "EXPANSION" : "CONTRACTION", newMonthly.subtract(oldMonthly));
+        store.audit(c, "subscriptions", "subscription", id, "SWITCHED", oldPlan.getString("interval") + " " + oldPlan.getString("currency") + " to " + newPlan.getString("interval") + " " + newPlan.getString("currency") + "; credit " + creditOld + " -> " + creditNew + (curChange ? " at rate " + rate.toPlainString() : ""));
+        Map<String, Object> out = new LinkedHashMap<>(OpsStore.view(sub(c, id))); out.put("switchInvoice", OpsStore.view(inv)); out.put("creditCarried", creditNew); return out;
     }
 
     public Map<String, Object> pause(OpsContext.Ctx c, String id) { c.requireManager(); Document s = sub(c, id); BigDecimal m = monthly(c, s); if (!store.claim(c, SUBS, id, List.of("ACTIVE"), new Update().set("status", "PAUSED").set("pausedOn", LocalDate.now().toString()))) throw OpsException.conflict("NOT_ACTIVE", "Only an active subscription can be paused."); event(c, s, "CONTRACTION", m.negate()); return OpsStore.view(sub(c, id)); }

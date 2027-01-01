@@ -59,6 +59,10 @@ public class CrmCommercialController {
         return commercial.setSecondApproval(ctx(a), pct);
     }
 
+    /** Named approvers per step: {"firstApprovers":[...],"levels":[{"name":"...","fromDiscountPct":30,"approvers":[...]}]}. */
+    @PutMapping("/quote-chain")
+    public Map<String, Object> setQuoteChain(Authentication a, @RequestBody Map<String, Object> b) { return commercial.setQuoteChain(ctx(a), b); }
+
     /** The quote as a PDF to download. Same access as reading the quote; it prints what is stored and signs nothing. */
     @GetMapping("/quotes/{id}/pdf")
     public ResponseEntity<byte[]> quotePdf(Authentication a, @PathVariable String id) {

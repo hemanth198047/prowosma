@@ -5,6 +5,7 @@ import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
 import { saveBlob } from "./download";
+import QuoteProviderSign from "./QuoteProviderSign";
 
 const blankLine = () => ({ description: "", quantity: "1", unitPrice: "", discountPct: "0", taxPct: "0" });
 
@@ -106,7 +107,7 @@ export function QuoteRecord() {
       <h2>{q.number} <span className="crm-muted">{q.status.replace("_", " ")}</span></h2>
       {q.needsApproval && q.status !== "APPROVED" && q.status !== "SENT" && q.status !== "ACCEPTED" && <p role="status">Discount of up to {q.maxDiscountPct}% needs approval before this can be sent.</p>}
       {q.status === "PENDING_APPROVAL" && q.approvalsRequired > 1 && (
-        <p role="status">Approval {q.approvals?.length || 0} of {q.approvalsRequired}{q.approvals?.length ? ` · approved by ${q.approvals.map((a) => a.by).join(", ")}` : ""}. A second, different approver is needed for a discount this large.</p>
+        <p role="status">Approval {q.approvals?.length || 0} of {q.approvalsRequired}{q.approvals?.length ? ` · approved by ${q.approvals.map((a) => a.by).join(", ")}` : ""}. A second, different approver is needed for a discount this large.{(() => { const st = Array.isArray(q.approvalStages) ? q.approvalStages[q.approvals?.length || 0] : null; return st ? ` Next step: ${st.name}${Array.isArray(st.approvers) && st.approvers.length ? ` (${st.approvers.join(", ")})` : ""}.` : ""; })()}</p>
       )}
       {q.rejectionReason && <p role="status">Needs changes: {q.rejectionReason}</p>}
       {editing ? <QuoteBuilder quote={q} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); show("Quote saved", "success"); load(); }} /> : (
@@ -134,6 +135,7 @@ export function QuoteRecord() {
       {q.status === "APPROVED" && can("QUOTE", "UPDATE") && <EmailQuote quote={q} onSent={(r) => { setQ(r); show("E-mail sent and quote marked as sent", "success"); }} />}
       {q.status === "SENT" && <p className="crm-muted">"Mark as sent" only records that you sent it yourself. Use "Send by e-mail" on an approved quote to have Prowosma send it.</p>}
       {q.status === "SENT" && can("QUOTE", "UPDATE") && <AcceptanceLinks quoteId={q.id} onDecided={load} />}
+      {q.status === "SENT" && can("QUOTE", "UPDATE") && <QuoteProviderSign quoteId={q.id} onDecided={load} />}
       {ask && (
         <span className="crm-lost">
           <input aria-label="Reason" placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />

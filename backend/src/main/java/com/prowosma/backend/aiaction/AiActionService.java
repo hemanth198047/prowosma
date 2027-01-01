@@ -28,11 +28,13 @@ import java.util.*;
  */
 @Service
 public class AiActionService {
+    static final String SEND = "crm.lead.send_email";
     private static final Logger log = LoggerFactory.getLogger(AiActionService.class);
     static final String POLICY = "ai_action_policy", ACTIONS = "ai_actions";
     private final MongoTemplate mongo; private final ApprovalHub hub; private final CrmContext crm; private final com.prowosma.backend.crm.app.CrmAudit audit;
 
-    public AiActionService(MongoTemplate mongo, @Lazy ApprovalHub hub, CrmContext crm, com.prowosma.backend.crm.app.CrmAudit audit) { this.mongo = mongo; this.hub = hub; this.crm = crm; this.audit = audit; }
+    private final com.prowosma.backend.crm.app.CrmEmailing emailing;
+    public AiActionService(MongoTemplate mongo, @Lazy ApprovalHub hub, CrmContext crm, com.prowosma.backend.crm.app.CrmAudit audit, @Lazy com.prowosma.backend.crm.app.CrmEmailing emailing) { this.mongo = mongo; this.hub = hub; this.crm = crm; this.audit = audit; this.emailing = emailing; }
 
     /** Mongo doesn't allow dots in map keys. */
     static String enc(String key) { return key.replace('.', '~'); }
@@ -163,6 +165,7 @@ public class AiActionService {
         AiActionPolicy.Rule r = p.getActions().get(enc(t.key()));
         int level = r != null && r.getLevel() != null ? r.getLevel() : t.defaultLevel();
         if (!t.readOnly()) level = Math.max(level, 2);
+        if (SEND.equals(t.key())) level = 4;   // sending to a person is never below two humans, whatever the policy says
         if (count > p.getBulkLimit()) level = Math.max(level, 3);
         if (r != null && r.getMonetaryThreshold() != null && changes != null && changes.get("amount") != null && new BigDecimal(String.valueOf(changes.get("amount"))).compareTo(r.getMonetaryThreshold()) >= 0) level = Math.max(level, 3);
         return Math.min(level, 4);
@@ -217,11 +220,18 @@ public class AiActionService {
                 if (!ctx.can(obj, t.readOnly() ? CrmAction.READ : CrmAction.UPDATE)) throw ApprovalException.forbidden("NO_PERMISSION", "You aren't allowed to " + (t.readOnly() ? "read" : "change") + " " + tg.name() + ".");
             }
         }
-        if (!t.readOnly()) ch = changes(t, params);
+        if (SEND.equals(type)) {
+            if (idList.size() != 1) throw ApprovalException.invalid("An e-mail goes to one lead at a time.");
+            String tid = params.get("templateId") == null ? "" : String.valueOf(params.get("templateId")).trim();
+            String ver = emailing.templateVersion(org, tid);
+            if (ver == null) throw ApprovalException.invalid("That e-mail template doesn't exist.");
+            params = new LinkedHashMap<>(params); params.put("templateId", tid); params.put("templateVersion", ver);
+        } else if (!t.readOnly()) ch = changes(t, params);
         // keep only what's needed, in a fixed shape, so the same proposal always has the same fingerprint
         Map<String, Object> clean = new LinkedHashMap<>();
         if (t.object() != null) clean.put("ids", idList);
         if (ch != null) clean.put("changes", ch);
+        if (SEND.equals(type)) { clean.put("templateId", params.get("templateId")); clean.put("templateVersion", params.get("templateVersion")); }
         if ("crm.draft.text".equals(type)) { String text = clip(params.get("text") == null ? "" : String.valueOf(params.get("text")), 4000); if (text.isEmpty()) throw ApprovalException.invalid("The draft is empty."); clean.put("text", text); }
         a.setParams(clean);
         int level = levelFor(policy, t, ch, targets.size());
@@ -257,6 +267,10 @@ public class AiActionService {
             if (ch != null) for (Map.Entry<String, Object> e : ch.entrySet()) { Map<String, Object> d = new LinkedHashMap<>(); d.put("record", tg.name()); d.put("field", e.getKey()); d.put("from", shown(tg.rec(), e.getKey())); d.put("to", e.getValue()); diff.add(d); }
         }
         p.put("records", recs); p.put("changes", diff);
+        if (SEND.equals(t.key())) {
+            p.put("impact", "One e-mail would be sent to " + (targets.isEmpty() ? "the lead" : targets.get(0).name()) + ". It is only sent if they agreed to marketing and haven't opted out. This can't be undone.");
+            return p;
+        }
         p.put("impact", t.readOnly() ? "Nothing is changed." : targets.size() + " record" + (targets.size() == 1 ? "" : "s") + " would be changed" + (t.reversible() ? "; this can be undone while nobody else has changed them since." : "; this can't be undone."));
         return p;
     }
@@ -375,6 +389,18 @@ public class AiActionService {
             CrmObject obj = "LEAD".equals(t.object()) ? CrmObject.LEAD : CrmObject.DEAL;
             if (!ctx.can(obj, CrmAction.UPDATE)) { finish(a, "BLOCKED_PERMISSION", "The person who asked is no longer allowed to make this change."); return; }
             if (!hash(a.getType(), a.getParams(), targets).equals(a.getPayloadHash())) { finish(a, "BLOCKED_CHANGED", "A record changed after approval, so nothing was done. A new proposal needs a new approval."); return; }
+            if (SEND.equals(a.getType())) {
+                String tid = String.valueOf(a.getParams().get("templateId"));
+                String ver = emailing.templateVersion(org, tid);
+                if (ver == null) { finish(a, "BLOCKED_CHANGED", "The e-mail template is gone, so nothing was sent."); return; }
+                if (!ver.equals(String.valueOf(a.getParams().get("templateVersion")))) { finish(a, "BLOCKED_CHANGED", "The e-mail template was edited after approval, so nothing was sent. A new proposal needs a new approval."); return; }
+                String out = emailing.sendToRecord(ctx, tid, "LEAD", targets.get(0).id(), "ai-action:" + actionId);
+                if (!out.startsWith("e-mailed")) { finish(a, "BLOCKED_POLICY", "Nothing was sent: " + out); return; }
+                mongo.updateFirst(Query.query(Criteria.where("_id").is(actionId)), new Update().set("status", "EXECUTED").set("executedAt", Instant.now()).set("result", out).push("history", hist("system", "EXECUTED", out)), AiAction.class, ACTIONS);
+                audit.record(ctx, "UPDATE", "AI_ACTION", targets.get(0).id(), Map.of("by AI action " + a.getId(), Arrays.asList(null, a.getType())), a.getJustification());
+                hub.tell(org, a.getRequestedBy(), "AI proposal done: " + t.title(), out);
+                return;
+            }
             List<Map<String, Object>> done = new ArrayList<>();
             for (Target tg : targets) {
                 Update u = new Update(); Map<String, Object> prev = new LinkedHashMap<>();

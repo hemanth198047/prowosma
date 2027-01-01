@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { cdAddObligation, cdAnalytics, cdClauses, cdCreate, cdDecide, cdGet, cdList, cdObligation, cdRedline, cdRemark, cdRemind, cdRequestApproval, cdResolve, cdRevise, cdRisk, cdSaveClause, cdSaveTemplate, cdSend, cdTemplates, cdUpcoming, cdVerify, cdVoid } from "../../api/crm";
+import ContractSigningExtras from "./ContractSigningExtras";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 
@@ -10,7 +11,7 @@ export default function ContractDocsView() {
   const [tab, setTab] = useState("docs");
   return (
     <div className="crm-page" style={{ display: "grid", gap: 16 }}>
-      <p className="crm-muted">Signing here is a basic electronic signature: typed name, agreement, time, network address and a fingerprint of the exact text. It is not certificate-backed or provider-backed, and nothing is e-mailed from this screen.</p>
+      <p className="crm-muted">Signing here is a basic electronic signature: typed name, agreement, time, network address and a fingerprint of the exact text. It is not certificate-backed. Reminders can be e-mailed from a contract; the only signature provider available is a TEST stand-in.</p>
       <div role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "btn" : "btn-secondary"} onClick={() => setTab(k)} style={{ marginRight: 6 }}>{l}</button>)}</div>
       {tab === "docs" && <Docs />}{tab === "library" && <Library />}{tab === "soon" && <Soon />}
     </div>
@@ -115,6 +116,8 @@ function Doc({ id, onBack }) {
       )}
       {links && <div role="status"><p><strong>Copy these now. They are shown only once, and nothing has been e-mailed.</strong></p><ul>{Object.entries(links).map(([em, p]) => <li key={em}>{em}: <code>{window.location.origin}{p}</code></li>)}</ul></div>}
       {d.signers.length > 0 && <><h3>Signers</h3><ul>{d.signers.map((s) => <li key={s.id}>{s.order}. {s.name} ({s.email}): {s.status}{s.at ? ` · ${new Date(s.at).toLocaleString()}` : ""}{s.declineReason ? ` · ${s.declineReason}` : ""}{d.status === "OUT_FOR_SIGNATURE" && s.status === "PENDING" && <> <button type="button" className="btn-secondary" onClick={async () => { const r = await act(() => cdRemind(id, s.id)); if (r?.link) setLinks({ [s.email]: r.link }); }}>New link / log reminder</button></>}</li>)}</ul></>}
+
+      <ContractSigningExtras doc={d} act={act} onChanged={() => cdGet(id).then(set)} />
 
       <h3>Obligations</h3>
       <ul>{d.obligations.length === 0 && <li className="crm-muted">None tracked.</li>}{d.obligations.map((o) => <li key={o.id}><input type="checkbox" aria-label={`Done: ${o.title}`} checked={o.status === "DONE"} onChange={(e) => act(() => cdObligation(id, o.id, e.target.checked))} /> {o.title}{o.dueDate ? ` · due ${o.dueDate}` : ""}</li>)}</ul>

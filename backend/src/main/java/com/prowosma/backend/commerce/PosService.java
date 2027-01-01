@@ -36,7 +36,8 @@ public class PosService {
     private final InventoryService inventory;
     private final ShopService shop;
 
-    public PosService(OpsStore store, InventoryService inventory, ShopService shop) { this.store = store; this.inventory = inventory; this.shop = shop; }
+    private final Map<String, CardTerminal> terminals = new LinkedHashMap<>();
+    public PosService(OpsStore store, InventoryService inventory, ShopService shop, List<CardTerminal> terminalList) { this.store = store; this.inventory = inventory; this.shop = shop; for (CardTerminal t : terminalList) terminals.put(t.id(), t); }
 
     // ───────────── registers and shifts ─────────────
     public Map<String, Object> saveRegister(OpsContext.Ctx c, String id, Map<String, Object> b) {
@@ -48,9 +49,17 @@ public class PosService {
             String w = text(b, "warehouseId", 80, true); if (!store.mongo().exists(Query.query(Criteria.where("organizationId").is(c.org()).and("_id").is(w)), "inv_warehouses")) throw OpsException.invalid("UNKNOWN_WAREHOUSE", "That warehouse doesn't exist in Inventory.");
             d.put("warehouseId", w);
         }
+        if (b.containsKey("terminal")) {
+            String t = str(b.get("terminal")).toUpperCase(Locale.ROOT); if (t.isEmpty()) t = "NONE";
+            if (!t.equals("NONE") && !terminals.containsKey(t)) throw OpsException.invalid("UNKNOWN_TERMINAL", "That card reader type isn't available.");
+            if (terminals.containsKey(t) && terminals.get(t).live()) throw OpsException.invalid("LIVE_NOT_ALLOWED", "A live card reader can't be switched on from here.");
+            d.put("terminal", t);
+        }
         if (id == null) store.insert(c, REGS, d); else store.save(REGS, d);
         return OpsStore.view(d);
     }
+
+    String registerName(OpsContext.Ctx c, String id) { c.requireManager(); return store.get(c, REGS, id, "register").getString("name"); }
 
     public List<Map<String, Object>> registers(OpsContext.Ctx c) { c.requireManager(); return OpsStore.views(store.list(c, REGS, null, Sort.by("name"), 100)); }
 
@@ -169,6 +178,11 @@ public class PosService {
             String m = oneOf(p, "method", METHODS, null); BigDecimal a = num(p.get("amount"), "Payment amount", 2, false, true);
             Document pd = new Document("method", m).append("amount", dec(a)).append("reference", text(p, "reference", 80, false));
             if (m.equals("GIFT_CARD")) pd.append("code", text(p, "code", 40, true));
+            if (Boolean.TRUE.equals(p.get("terminal"))) {
+                if (!m.equals("CARD")) throw OpsException.invalid("TERMINAL_CARD_ONLY", "Only a card payment can use the card reader.");
+                String tid = reg.getString("terminal"); if (tid == null || !terminals.containsKey(tid)) throw OpsException.conflict("NO_TERMINAL", "This register has no card reader switched on.");
+                pd.append("terminal", true);
+            }
             if ((m.equals("STORE_CREDIT") || m.equals("LOYALTY")) && email.isEmpty()) throw OpsException.invalid("CUSTOMER_REQUIRED", "Enter the customer's email to use store credit or points.");
             if (m.equals("LOYALTY") && bd(sh.get("loyaltyValuePerPoint")).signum() == 0) throw OpsException.invalid("LOYALTY_OFF", "Points can't be spent: no value per point is set for this store.");
             pays.add(pd); paid = paid.add(a); if (m.equals("CASH")) cash = cash.add(a);
@@ -189,6 +203,13 @@ public class PosService {
                     case "GIFT_CARD" -> { String h = codeHash(p.getString("code")); if (store.mongo().updateFirst(Query.query(Criteria.where("organizationId").is(c.org()).and("_h_code").is(h).and("status").is("ACTIVE").and("balance").gte(dec(a))), new Update().inc("balance", dec(a.negate())), GIFTS).getModifiedCount() != 1) throw OpsException.conflict("GIFT_CARD_FAILED", "That gift card isn't valid or doesn't have enough on it."); undo.add(() -> store.mongo().updateFirst(Query.query(Criteria.where("organizationId").is(c.org()).and("_h_code").is(h)), new Update().inc("balance", dec(a)), GIFTS)); p.remove("code"); p.append("codeLast4", "…"); }
                     case "STORE_CREDIT" -> { if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(c.org() + ":" + email).and("balance").gte(dec(a))), new Update().inc("balance", dec(a.negate())), CREDITS).getModifiedCount() != 1) throw OpsException.conflict("CREDIT_FAILED", "Not enough store credit."); undo.add(() -> store.mongo().updateFirst(Query.query(Criteria.where("_id").is(c.org() + ":" + email)), new Update().inc("balance", dec(a)), CREDITS)); }
                     case "LOYALTY" -> { BigDecimal pts = a.divide(bd(sh.get("loyaltyValuePerPoint")), 0, RoundingMode.UP); if (store.mongo().updateFirst(Query.query(Criteria.where("_id").is(c.org() + ":" + email).and("points").gte(dec(pts))), new Update().inc("points", dec(pts.negate())), LOYALTY).getModifiedCount() != 1) throw OpsException.conflict("POINTS_FAILED", "Not enough points."); p.append("points", dec(pts)); undo.add(() -> store.mongo().updateFirst(Query.query(Criteria.where("_id").is(c.org() + ":" + email)), new Update().inc("points", dec(pts)), LOYALTY)); }
+                    case "CARD" -> {
+                        if (Boolean.TRUE.equals(p.getBoolean("terminal"))) {
+                            CardTerminal.Result r = terminals.get(reg.getString("terminal")).collect(c.org(), reg.getString("_id"), a, sh.getString("currency"), sale.getString("_id") + ":" + pays.indexOf(p));
+                            if (!r.ok()) throw OpsException.conflict("CARD_DECLINED", r.reason() == null ? "The card was declined." : r.reason());
+                            p.put("reference", r.reference()); String rr = r.reference(); String tid = reg.getString("terminal"); undo.add(() -> terminals.get(tid).cancel(c.org(), rr));
+                        }
+                    }
                     default -> { }
                 }
             }
@@ -264,6 +285,9 @@ public class PosService {
         Document cr = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + e)), Document.class, CREDITS), lo = store.mongo().findOne(Query.query(Criteria.where("_id").is(c.org() + ":" + e)), Document.class, LOYALTY);
         return Map.of("email", e, "storeCredit", cr == null ? BigDecimal.ZERO : bd(cr.get("balance")), "points", lo == null ? BigDecimal.ZERO : bd(lo.get("points")));
     }
+
+    /** The same receipt as ESC/POS bytes for a thermal printer (ASCII only). */
+    public byte[] receiptBytes(OpsContext.Ctx c, String saleId) { return EscPos.render(String.valueOf(receipt(c, saleId).get("text"))); }
 
     /** A plain-text receipt, 42 characters wide, for any printer that prints text. Printer-specific commands (ESC/POS) are not built. */
     public Map<String, Object> receipt(OpsContext.Ctx c, String saleId) {

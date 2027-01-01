@@ -17,6 +17,7 @@ public final class AiActionCatalog {
         add(new Type("crm.deal.read_summary", "Summarise a deal", 1, true, true, "DEAL", List.of()));
         add(new Type("crm.lead.update_fields", "Change details on a lead", 2, false, true, "LEAD", List.of("notes", "jobTitle", "industry")));
         add(new Type("crm.deal.update_fields", "Change details on a deal", 2, false, true, "DEAL", List.of("amount", "expectedCloseDate", "nextStep", "description")));
+        add(new Type("crm.lead.send_email", "Send an approved e-mail template to a lead", 4, false, false, "LEAD", List.of()));
         add(new Type("crm.deal.bulk_update", "Change the same detail on several deals", 3, false, true, "DEAL", List.of("expectedCloseDate", "nextStep")));
     }
     private static void add(Type t) { TYPES.put(t.key(), t); }

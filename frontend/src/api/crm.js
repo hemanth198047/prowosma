@@ -207,6 +207,14 @@ export const createSuccessPlan = (companyId, body) => client.post(`/crm/success/
 export const updateSuccessPlan = (id, body) => client.patch(`/crm/success/plans/${id}`, body).then(unwrap);
 export const tickSuccessStep = (id, stepId, done) => client.post(`/crm/success/plans/${id}/steps/${stepId}`, { done }).then(unwrap);
 export const getQuoteSettings = () => client.get("/crm/quote-settings").then(unwrap);
+export const setQuoteChain = (b) => client.put("/crm/quote-chain", b).then(unwrap);
+export const downloadContractPdf = (id) => client.get(`/crm/contract-docs/${id}/pdf`, { responseType: "blob" }).then((r) => r.data);
+export const quoteProviderRequest = (id, b) => client.post(`/crm/quotes/${id}/provider-signature`, b).then(unwrap);
+export const quoteProviderSync = (id) => client.post(`/crm/quotes/${id}/provider-sync`).then(unwrap);
+export const signatureProviders = () => client.get("/crm/signature-providers").then(unwrap);
+export const contractRemindEmail = (id) => client.post(`/crm/contract-docs/${id}/remind-email`).then(unwrap);
+export const contractSendProvider = (id, b) => client.post(`/crm/contract-docs/${id}/send-provider`, b).then(unwrap);
+export const contractProviderSync = (id) => client.post(`/crm/contract-docs/${id}/provider-sync`).then(unwrap);
 export const setQuoteSettings = (secondApprovalDiscountPct) => client.put("/crm/quote-settings", { secondApprovalDiscountPct }).then(unwrap);
 export const mktJourneys = () => client.get("/crm/mkt/journeys").then(unwrap);
 export const mktSaveJourney = (id, b) => (id ? client.put(`/crm/mkt/journeys/${id}`, b) : client.post("/crm/mkt/journeys", b)).then(unwrap);

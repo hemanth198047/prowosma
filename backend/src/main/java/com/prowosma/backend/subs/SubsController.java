@@ -15,7 +15,8 @@ public class SubsController {
     private final OpsContext context;
     private final SubsService svc;
     private final SubsBilling billing;
-    public SubsController(OpsContext context, SubsService svc, SubsBilling billing) { this.context = context; this.svc = svc; this.billing = billing; }
+    private final SubsPayments pay;
+    public SubsController(OpsContext context, SubsService svc, SubsBilling billing, SubsPayments pay) { this.context = context; this.svc = svc; this.billing = billing; this.pay = pay; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.SUBS); }
 
     @GetMapping("/me") public Map<String, Object> me(Authentication a) { return Map.of("manager", ctx(a).manager()); }
@@ -42,4 +43,11 @@ public class SubsController {
     @PostMapping("/dunning/apply") public List<Map<String, Object>> applyDunning(Authentication a, @RequestParam(required = false) String asOf) { return svc.dunning(ctx(a), asOf, true); }
     @GetMapping("/revenue") public Map<String, Object> revenue(Authentication a, @RequestParam(required = false) String asOf) { return svc.revenue(ctx(a), asOf); }
     @GetMapping("/report") public Map<String, Object> report(Authentication a) { return svc.report(ctx(a)); }
+
+    @PostMapping("/subscriptions/{id}/switch") public Map<String, Object> switchTerms(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return svc.switchTerms(ctx(a), id, b); }
+    @GetMapping("/payments/settings") public Map<String, Object> paySettings(Authentication a) { return pay.settings(ctx(a)); }
+    @PutMapping("/payments/settings") public Map<String, Object> savePaySettings(Authentication a, @RequestBody Map<String, Object> b) { return pay.saveSettings(ctx(a), b); }
+    @PostMapping("/subscriptions/{id}/payment-method") public Map<String, Object> payMethod(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pay.setPaymentMethod(ctx(a), id, String.valueOf(b.get("ref"))); }
+    @PostMapping("/invoices/{id}/charge") public Map<String, Object> charge(Authentication a, @PathVariable String id) { return pay.charge(ctx(a), id); }
+    @PostMapping("/dunning/run") public Map<String, Object> runDunning(Authentication a, @RequestParam(required = false) String asOf) { return pay.runDunning(ctx(a), asOf); }
 }

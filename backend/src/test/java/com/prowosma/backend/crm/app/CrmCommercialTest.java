@@ -261,4 +261,34 @@ class CrmCommercialTest {
         assertThatThrownBy(() -> desk.article(reader, "a1")).extracting(e -> code(e)).isEqualTo("NOT_FOUND");
         assertThat(desk.article(agent, "a1")).isSameAs(a);
     }
+    // ── named approver chains (CRM-009) ──
+    @Test void aNamedStepOnlyAcceptsItsNamedApprovers() {
+        CrmQuote q = quote("PENDING_APPROVAL"); q.setApprovalsRequired(2);
+        CrmQuote.Stage s1 = new CrmQuote.Stage(); s1.setName("Approval"); s1.setApprovers(new java.util.ArrayList<>(java.util.List.of("mgr@a.com")));
+        CrmQuote.Stage s2 = new CrmQuote.Stage(); s2.setName("Director"); s2.setApprovers(new java.util.ArrayList<>(java.util.List.of("dir@a.com")));
+        q.setApprovalStages(new java.util.ArrayList<>(java.util.List.of(s1, s2))); stubQuote(q);
+        CrmContext.Ctx other = new CrmContext.Ctx("orgA", "other@a.com", CrmRole.SALES_MANAGER);
+        CrmContext.Ctx dir = new CrmContext.Ctx("orgA", "dir@a.com", CrmRole.SALES_MANAGER);
+        assertThatThrownBy(() -> commercial.approve(other, "q1")).isInstanceOf(CrmException.class).hasMessageContaining("mgr@a.com");
+        assertThat(commercial.approve(manager, "q1").getStatus()).isEqualTo("PENDING_APPROVAL");
+        assertThatThrownBy(() -> commercial.approve(manager, "q1")).isInstanceOf(CrmException.class);   // not the director, and already approved
+        CrmQuote done = commercial.approve(dir, "q1");
+        assertThat(done.getStatus()).isEqualTo("APPROVED");
+        assertThat(done.getApprovals()).extracting(CrmQuote.Approval::getStage).containsExactly(0, 1);
+    }
+    @Test void onlyAnAdminSetsTheChain_andLevelsMustRise() {
+        org.springframework.data.mongodb.core.MongoTemplate mongo = mock(org.springframework.data.mongodb.core.MongoTemplate.class);
+        when(store.mongo()).thenReturn(mongo);
+        CrmContext.Ctx admin = new CrmContext.Ctx("orgA", "admin@a.com", CrmRole.CRM_ADMIN);
+        Map<String, Object> ok = Map.of("firstApprovers", java.util.List.of("Mgr@a.com"), "levels", java.util.List.of(Map.of("name", "Director", "fromDiscountPct", 30, "approvers", java.util.List.of("dir@a.com"))));
+        assertThatThrownBy(() -> commercial.setQuoteChain(manager, ok)).extracting(e -> code(e)).isEqualTo("FORBIDDEN");
+        assertThatThrownBy(() -> commercial.setQuoteChain(admin, Map.of("levels", java.util.List.of(Map.of("name", "X", "fromDiscountPct", 10, "approvers", java.util.List.of("a@a.com")))))).extracting(e -> code(e)).isEqualTo("INVALID");
+        assertThatThrownBy(() -> commercial.setQuoteChain(admin, Map.of("levels", java.util.List.of(Map.of("name", "X", "fromDiscountPct", 40, "approvers", java.util.List.of()))))).extracting(e -> code(e)).isEqualTo("INVALID");
+        assertThatThrownBy(() -> commercial.setQuoteChain(admin, Map.of("firstApprovers", java.util.List.of("not-an-email")))).extracting(e -> code(e)).isEqualTo("INVALID");
+        commercial.setQuoteChain(admin, ok);
+        org.mockito.ArgumentCaptor<CrmSettings> saved = org.mockito.ArgumentCaptor.forClass(CrmSettings.class);
+        verify(mongo).save(saved.capture());
+        assertThat(saved.getValue().getQuoteFirstApprovers()).containsExactly("mgr@a.com");
+        assertThat(saved.getValue().getQuoteLevels()).hasSize(1);
+    }
 }

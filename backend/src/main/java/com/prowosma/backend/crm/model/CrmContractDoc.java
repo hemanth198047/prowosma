@@ -45,6 +45,11 @@ public class CrmContractDoc {
     private Instant signedAt;
     private String finalHash;
     private int remindersLogged;
+    /** Set when signing runs through an e-signature provider adapter instead of the built-in typed-name links. TEST is a stand-in, not a certified provider. */
+    private String providerId;
+    private String providerRef;
+    private String providerStatus;
+    private int remindersEmailed;
     private Instant lastReminderAt;
     private List<Obligation> obligations = new ArrayList<>();
     private String voidReason;

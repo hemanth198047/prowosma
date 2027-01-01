@@ -164,7 +164,62 @@ public class CrmCommercial {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("firstApprovalDiscountPct", QuoteMath.APPROVAL_DISCOUNT_PCT);
         m.put("secondApprovalDiscountPct", v);
+        CrmSettings st = settings(ctx.org());
+        m.put("firstApprovers", st == null ? List.of() : st.getQuoteFirstApprovers());
+        m.put("levels", st == null ? List.of() : st.getQuoteLevels());
         return m;
+    }
+
+    private CrmSettings settings(String orgId) {
+        return store.mongo().findOne(org.springframework.data.mongodb.core.query.Query.query(Criteria.where("organizationId").is(orgId)), CrmSettings.class);
+    }
+
+    private static final java.util.regex.Pattern MAIL = java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static List<String> people(Object o, String what) {
+        if (o == null) return new ArrayList<>();
+        if (!(o instanceof List<?> l) || l.size() > 10) throw CrmException.invalid(what + ": give up to 10 e-mail addresses.");
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (Object x : l) { String e = String.valueOf(x).trim().toLowerCase(Locale.ROOT); if (!MAIL.matcher(e).matches()) throw CrmException.invalid(what + ": \"" + e + "\" isn't an e-mail address."); out.add(e); }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * Named approvers per step. Body: {"firstApprovers":[...], "levels":[{"name":"Sales director","fromDiscountPct":30,"approvers":[...]}, ...]}.
+     * The first approval (discount above 15%) is given by the first approvers (or anyone with the approval right if none are named); every level a quote's discount is above adds one more step, in order, by a different person.
+     * When levels exist they replace the single "second approver" threshold. Quotes already waiting keep the chain they were submitted with.
+     */
+    public Map<String, Object> setQuoteChain(CrmContext.Ctx ctx, Map<String, Object> b) {
+        ctx.require(CrmObject.SETTINGS, CrmAction.CONFIGURE);
+        List<CrmSettings.QuoteLevel> levels = new ArrayList<>(); BigDecimal prev = QuoteMath.APPROVAL_DISCOUNT_PCT;
+        Object raw = b.get("levels");
+        if (raw != null && (!(raw instanceof List<?> rl) || rl.size() > 5)) throw CrmException.invalid("Give at most 5 extra approval levels.");
+        if (raw instanceof List<?> rl) for (Object o : rl) {
+            if (!(o instanceof Map<?, ?> m)) throw CrmException.invalid("A level isn't valid.");
+            CrmSettings.QuoteLevel lv = new CrmSettings.QuoteLevel(); lv.setName(String.valueOf(m.get("name") == null ? "" : m.get("name")).trim());
+            if (lv.getName().isEmpty() || lv.getName().length() > 60) throw CrmException.invalid("Each level needs a name of up to 60 characters.");
+            try { lv.setFromDiscountPct(new BigDecimal(String.valueOf(m.get("fromDiscountPct")).trim())); } catch (RuntimeException e) { throw CrmException.invalid("Enter each level's discount as a number."); }
+            if (lv.getFromDiscountPct().compareTo(prev) <= 0 || lv.getFromDiscountPct().compareTo(new BigDecimal("100")) > 0) throw CrmException.invalid("Each level's discount must be above the one before (and the first above " + QuoteMath.APPROVAL_DISCOUNT_PCT.stripTrailingZeros().toPlainString() + "%), and at most 100%.");
+            prev = lv.getFromDiscountPct(); lv.setApprovers(people(m.get("approvers"), lv.getName()));
+            if (lv.getApprovers().isEmpty()) throw CrmException.invalid(lv.getName() + ": name at least one approver.");
+            levels.add(lv);
+        }
+        List<String> first = people(b.get("firstApprovers"), "First approvers");
+        CrmSettings st = settings(ctx.org());
+        if (st == null) { st = new CrmSettings(); st.setId(java.util.UUID.randomUUID().toString()); st.setOrganizationId(ctx.org()); }
+        st.setQuoteFirstApprovers(first); st.setQuoteLevels(levels); st.setUpdatedAt(Instant.now()); st.setUpdatedBy(ctx.email());
+        store.mongo().save(st);
+        audit.record(ctx, "CONFIGURE", "SETTINGS", st.getId(), Map.of("quoteChain", Arrays.asList(null, levels.size() + " level(s)")), null);
+        return quoteSettings(ctx);
+    }
+
+    /** The steps a quote with this biggest discount must pass. Empty when no approval is needed. */
+    private List<CrmQuote.Stage> stagesFor(String org, BigDecimal maxDiscountPct) {
+        List<CrmQuote.Stage> out = new ArrayList<>();
+        if (maxDiscountPct == null || maxDiscountPct.compareTo(QuoteMath.APPROVAL_DISCOUNT_PCT) <= 0) return out;
+        CrmSettings st = settings(org);
+        CrmQuote.Stage f = new CrmQuote.Stage(); f.setName("Approval"); f.setApprovers(st == null ? new ArrayList<>() : new ArrayList<>(st.getQuoteFirstApprovers())); out.add(f);
+        if (st != null) for (CrmSettings.QuoteLevel lv : st.getQuoteLevels()) if (maxDiscountPct.compareTo(lv.getFromDiscountPct()) > 0) { CrmQuote.Stage s = new CrmQuote.Stage(); s.setName(lv.getName()); s.setApprovers(new ArrayList<>(lv.getApprovers())); out.add(s); }
+        return out;
     }
 
     /** Sets or, with null, clears the workspace's second-approver threshold. Quotes already waiting keep the number of approvals they were submitted with. */
@@ -187,7 +242,10 @@ public class CrmCommercial {
         CrmQuote q = store.load(CrmQuote.class, ctx, CrmObject.QUOTE, CrmAction.UPDATE, id, "quote");
         if (!"DRAFT".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "Only a draft quote can be submitted.");
         price(ctx, q);
-        q.setApprovalsRequired(QuoteMath.approvalsRequired(q.getMaxDiscountPct(), secondApprovalPct(ctx.org()))); q.setApprovals(new ArrayList<>());
+        CrmSettings cs = settings(ctx.org());
+        boolean chain = cs != null && (!cs.getQuoteLevels().isEmpty() || !cs.getQuoteFirstApprovers().isEmpty());
+        q.setApprovalStages(chain ? stagesFor(ctx.org(), q.getMaxDiscountPct()) : new ArrayList<>());
+        q.setApprovalsRequired(chain ? q.getApprovalStages().size() : QuoteMath.approvalsRequired(q.getMaxDiscountPct(), secondApprovalPct(ctx.org()))); q.setApprovals(new ArrayList<>());
         q.setStatus(q.isNeedsApproval() ? "PENDING_APPROVAL" : "APPROVED");
         q.setApprovalRequestedBy(ctx.email()); q.setApprovalRequestedAt(Instant.now());
         CrmQuote saved = store.save(q, ctx, null);
@@ -202,7 +260,12 @@ public class CrmCommercial {
         if (!"PENDING_APPROVAL".equals(q.getStatus())) throw CrmException.conflict("BAD_STATE", "This quote isn't waiting for approval.");
         if (ctx.email().equalsIgnoreCase(q.getApprovalRequestedBy())) throw CrmException.forbidden("You can't approve a quote you submitted. Ask another approver.");
         if (q.getApprovals() != null && q.getApprovals().stream().anyMatch(a -> ctx.email().equalsIgnoreCase(a.getBy()))) throw CrmException.forbidden("You have already approved this quote. A different approver has to give the next approval.");
-        CrmQuote.Approval a = new CrmQuote.Approval(); a.setBy(ctx.email()); a.setAt(Instant.now());
+        int stage = q.getApprovals() == null ? 0 : q.getApprovals().size();
+        if (q.getApprovalStages() != null && stage < q.getApprovalStages().size()) {
+            CrmQuote.Stage sg = q.getApprovalStages().get(stage);
+            if (!sg.getApprovers().isEmpty() && sg.getApprovers().stream().noneMatch(x -> x.equalsIgnoreCase(ctx.email()))) throw CrmException.forbidden("This step (" + sg.getName() + ") is for: " + String.join(", ", sg.getApprovers()) + ".");
+        }
+        CrmQuote.Approval a = new CrmQuote.Approval(); a.setBy(ctx.email()); a.setAt(Instant.now()); a.setStage(stage);
         if (q.getApprovals() == null) q.setApprovals(new ArrayList<>());
         q.getApprovals().add(a);
         q.setRejectionReason(null);
@@ -230,7 +293,7 @@ public class CrmCommercial {
         expireIfDue(q);
         if (!Set.of("REJECTED", "APPROVED", "PENDING_APPROVAL", "SENT", "EXPIRED", "DECLINED").contains(q.getStatus())) throw CrmException.conflict("BAD_STATE", "This quote can't be reopened.");
         String before = q.getStatus();
-        q.setStatus("DRAFT"); q.setApprovedBy(null); q.setApprovedAt(null); q.setApprovals(new ArrayList<>()); q.setApprovalRequestedBy(null); q.setApprovalRequestedAt(null); q.setSentAt(null);
+        q.setApprovalStages(new ArrayList<>()); q.setStatus("DRAFT"); q.setApprovedBy(null); q.setApprovedAt(null); q.setApprovals(new ArrayList<>()); q.setApprovalRequestedBy(null); q.setApprovalRequestedAt(null); q.setSentAt(null);
         CrmQuote saved = store.save(q, ctx, null);
         audit.record(ctx, "REOPEN", "QUOTE", id, Map.of("status", Arrays.asList(before, "DRAFT")), null);
         return saved;

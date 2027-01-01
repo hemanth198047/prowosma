@@ -2,6 +2,7 @@ import { useState } from "react";
 import PageHeader from "../components/PageHeader";
 import { Bars, Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import * as api from "../api/ops";
+import SubsPayments from "../components/SubsPayments";
 import InvoiceToAccounting from "../components/InvoiceToAccounting";
 import { useToast } from "../components/ToastContext";
 
@@ -17,9 +18,9 @@ export default function SubscriptionsPage() {
   return (
     <Gate state={state} name="Subscriptions" flag="subscriptions" onRetry={reload}>{({ me, plans, subs, invoices, coupons }) => (
       <div className="acc-page">
-        <PageHeader title="Customer subscriptions" description="Recurring plans you sell to your customers. This is separate from your own Prowosma plan. Payments are recorded by a person (no card gateway), reminders and retries are listed for you to act on (nothing is emailed), and nothing is posted to accounting." />
+        <PageHeader title="Customer subscriptions" description="Recurring plans you sell to your customers. This is separate from your own Prowosma plan. Payments are recorded by a person unless you switch on the TEST gateway (no real gateway is connected), reminders and retries are listed for you to act on (nothing is emailed), and nothing is posted to accounting." />
         {!me.manager && <p role="note">You can look but not change.</p>}
-        <Tabs tabs={[["subs", "Subscriptions"], ["invoices", "Invoices"], ["dunning", "Dunning"], ["plans", "Plans"], ["coupons", "Coupons"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["subs", "Subscriptions"], ["invoices", "Invoices"], ["dunning", "Dunning"], ["payments", "Payments"], ["plans", "Plans"], ["coupons", "Coupons"], ["reports", "Reports"]]} value={tab} onChange={setTab} />
         {tab === "plans" && <>
           {me.manager && <Form title="New plan" fields={[{ k: "code", label: "Code", req: true }, { k: "name", label: "Name", req: true }, { k: "model", label: "Pricing", type: "select", req: true, options: [["FLAT", "Flat price"], ["PER_USER", "Per user"], ["TIERED", "Graduated tiers"], ["VOLUME", "Volume tiers"], ["METERED", "Metered usage"]] }, { k: "interval", label: "Every", type: "select", options: [["MONTH", "Month"], ["YEAR", "Year"]] }, { k: "currency", label: "Currency", req: true }, { k: "price", label: "Price (flat, per user, or base fee)", type: "number" }, { k: "trialDays", label: "Free trial days", type: "number" }, { k: "tiers", label: "Tiers, one per line: up to, price per unit (leave 'up to' empty for the last)", type: "textarea" }, { k: "meterUnit", label: "Metered: unit name" }, { k: "includedUnits", label: "Metered: units included", type: "number" }, { k: "unitPrice", label: "Metered: price per extra unit", type: "number" }, { k: "addons", label: "Add-ons, one per line: code, name, price", type: "textarea" }]} submit="Create plan" busy={busy}
             onSubmit={(b) => run(() => api.sbSavePlan(null, { ...b, tiers: rows(b.tiers).map((l) => { const [upTo, unitPrice] = l.split(",").map((x) => x.trim()); return { upTo, unitPrice }; }), addons: rows(b.addons).map((l) => { const [code, name, price] = l.split(",").map((x) => x.trim()); return { code, name, price }; }) }), "Plan created.")} />}
@@ -36,6 +37,7 @@ export default function SubscriptionsPage() {
           <Table rows={subs} cols={[["number", "Number"], ["customerName", "Customer"], ["status", "Status"], ["quantity", "Qty"], ["periodPrice", "Per period"], ["currentPeriodEnd", "Renews / ends"], ["cancelAtPeriodEnd", "Ends then", (s) => (s.cancelAtPeriodEnd ? "Yes" : "")]]}
             actions={(s) => me.manager && <>
               {s.status === "ACTIVE" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const quantity = window.prompt("New quantity (blank = same)", s.quantity); const planId = window.prompt("New plan id (blank = same)"); run(() => api.sbAct(s.id, "change", { quantity: quantity || undefined, planId: planId || undefined }), "Changed. The unused part of the period was credited or charged."); }}>Change</button>}
+              {s.status === "ACTIVE" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const planId = window.prompt("Plan id to switch to (a different billing interval or currency)"); if (!planId) return; const exchangeRate = window.prompt("Exchange rate (only if the currency changes, else blank)"); run(() => api.sbSwitch(s.id, { planId, ...(exchangeRate ? { exchangeRate } : {}) }), "Switched. The unused part of the paid period was credited."); }}>Switch interval / currency</button>}
               {s.status === "ACTIVE" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.sbAct(s.id, "pause"), "Paused.")}>Pause</button>}
               {s.status === "PAUSED" && <button className="btn" type="button" disabled={busy} onClick={() => run(() => api.sbAct(s.id, "resume"), "Resumed and billed.")}>Resume</button>}
               {s.status === "ACTIVE" && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const key = window.prompt("Usage record key (a repeat of the same key counts once)"), quantity = key && window.prompt("Quantity used"); if (quantity) run(() => api.sbAct(s.id, "usage", { key, quantity }), "Recorded."); }}>Usage</button>}
@@ -44,10 +46,12 @@ export default function SubscriptionsPage() {
         {tab === "invoices" && <Table rows={invoices} cols={[["number", "Invoice"], ["customerName", "Customer"], ["kind", "Kind"], ["periodStart", "From"], ["periodEnd", "To"], ["total", "Total"], ["paid", "Paid"], ["status", "Status"]]}
           actions={(i) => me.manager && i.status === "OPEN" && <>
             <button className="btn" type="button" disabled={busy} onClick={() => { const owed = Number(i.total) - Number(i.paid); const amount = window.prompt(`Amount received (owed ${owed})`, owed), reference = amount && window.prompt("Payment reference"); if (reference) run(() => api.sbInvoiceAct(i.id, "pay", { amount, reference }), "Payment recorded."); }}>Record payment</button>
+            <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.sbCharge(i.id), "Charge attempted.")}>Charge by gateway</button>
             <button className="btn btn-secondary" type="button" onClick={() => setToAcc(i)}>Send to accounting</button>
             <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => run(() => api.sbInvoiceAct(i.id, "failed-attempt", { reason: window.prompt("What happened?") || "" }), "Failed attempt recorded.")}>Payment failed</button>
             <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const reason = window.prompt("Why void it?"); if (reason) run(() => api.sbInvoiceAct(i.id, "void", { reason }), "Voided."); }}>Void</button></>} />}
         {tab === "invoices" && toAcc && <InvoiceToAccounting invoice={toAcc} onClose={() => setToAcc(null)} onDone={(m) => { show(m, "success"); setToAcc(null); reload(); }} />}
+        {tab === "payments" && <SubsPayments manager={me.manager} subs={subs} />}
         {tab === "dunning" && <Dunning manager={me.manager} />}
         {tab === "reports" && <Reports />}
       </div>

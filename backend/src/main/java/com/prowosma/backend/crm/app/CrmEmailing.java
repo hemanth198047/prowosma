@@ -85,6 +85,12 @@ public class CrmEmailing {
         return store.mongo().find(Query.query(org(ctx.org())).with(Sort.by("name")).limit(MAX_TEMPLATES), CrmEmailTemplate.class);
     }
 
+    /** When the template was last edited, or null if it doesn't exist. No rights check: used by approved AI actions, where the approvers are the check. */
+    public String templateVersion(String org, String id) {
+        CrmEmailTemplate t = store.mongo().findOne(Query.query(org(org).and("_id").is(id)), CrmEmailTemplate.class);
+        return t == null ? null : String.valueOf(t.getUpdatedAt());
+    }
+
     public CrmEmailTemplate template(CrmContext.Ctx ctx, String id) {
         ctx.require(CrmObject.CAMPAIGN, CrmAction.READ);
         CrmEmailTemplate t = store.mongo().findOne(Query.query(org(ctx.org()).and("_id").is(id)), CrmEmailTemplate.class);

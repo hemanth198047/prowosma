@@ -235,3 +235,6 @@ Reset links are single-use, one hour, uniform answer, and end all sessions. Comp
 
 ## 2027-01-01 E-mailing
 Real mail only through the existing mail gateway, only to consenting unsuppressed people, only after the exact count is typed. Postal address mandatory. SMS/WhatsApp are record-only until a provider is chosen; social not connected. Tracking off unless a public address is configured. Bounces come from mailbox-read notices or manual reports; no provider webhook.
+
+## 2027-01-01 Batches 4 and 5
+Gateways, card terminals and e-signature providers sit behind interfaces with TEST stand-ins only; "live" is refused until a provider is chosen, configured by the owner and signed off. Card numbers are never accepted (tokens only). Reminders, dunning and unpaid-order expiry are manual actions, no timers. AI "send e-mail" proposals need level 4 (two humans), are irreversible and pin the template version. Quote chains are stored per quote at submit time.

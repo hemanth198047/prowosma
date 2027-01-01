@@ -3,6 +3,7 @@ import PageHeader from "../components/PageHeader";
 import { Form, Gate, Kv, Table, Tabs, usePage, useRun } from "../components/OpsKit";
 import { useToast } from "../components/ToastContext";
 import { apiErrorMessage } from "../utils/apiError";
+import { saveBlob } from "./crm/download";
 import * as api from "../api/ops";
 
 const QUEUE_KEY = "prowosma.pos.queue";
@@ -23,7 +24,7 @@ export default function PosPage() {
         {tab === "till" && <Till registers={registers} shifts={shifts} run={run} busy={busy} reload={reload} />}
         {tab === "shifts" && <Shifts shifts={shifts} run={run} busy={busy} />}
         {tab === "cards" && <Cards run={run} busy={busy} />}
-        {tab === "setup" && <><Form title="New register" fields={[{ k: "name", label: "Name", req: true }, { k: "storeId", label: "Store id", req: true }, { k: "warehouseId", label: "Warehouse id", req: true }]} submit="Add register" busy={busy} onSubmit={(b) => run(() => api.posAddRegister(b), "Register added.")} /><Table rows={registers} cols={[["name", "Register"], ["status", "Status"], ["storeId", "Store"], ["warehouseId", "Warehouse"]]} /></>}
+        {tab === "setup" && <><Form title="New register" fields={[{ k: "name", label: "Name", req: true }, { k: "storeId", label: "Store id", req: true }, { k: "warehouseId", label: "Warehouse id", req: true }]} submit="Add register" busy={busy} onSubmit={(b) => run(() => api.posAddRegister(b), "Register added.")} /><Table rows={registers} cols={[["name", "Register"], ["status", "Status"], ["storeId", "Store"], ["warehouseId", "Warehouse"], ["terminal", "Card machine", (r) => r.terminal || "NONE"]]} actions={(r) => <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { const t = window.prompt("Card machine for this register: NONE or TEST (TEST approves without moving money; a real machine isn't connected)", r.terminal || "NONE"); if (t) run(() => api.posTerminal(r.id, t.trim().toUpperCase()), "Saved."); }}>Card machine</button>} /></>}
       </div>
     )}</Gate>
   );
@@ -42,6 +43,7 @@ function Till({ registers, shifts, run, busy, reload }) {
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [receipt, setReceipt] = useState(null);
+  const [lastSale, setLastSale] = useState(null);
   const [queue, setQueue] = useState(readQueue);
   const input = useRef(null);
   const total = cart.reduce((s, l) => s + l.price * l.quantity * (1 - (Number(l.discountPercent) || 0) / 100), 0);
@@ -58,9 +60,9 @@ function Till({ registers, shifts, run, busy, reload }) {
   useEffect(() => { window.addEventListener("online", flush); const t = setInterval(flush, 30000); return () => { window.removeEventListener("online", flush); clearInterval(t); }; }, [flush]);
 
   const complete = async () => {
-    const body = { sessionId: sid, clientId: uid(), customerEmail: email || undefined, discountReason: reason || undefined, lines: cart.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, discountPercent: l.discountPercent || 0 })), payments: pays.map((p) => ({ method: p.method, amount: p.amount, code: p.code || undefined, reference: p.reference })) };
+    const body = { sessionId: sid, clientId: uid(), customerEmail: email || undefined, discountReason: reason || undefined, lines: cart.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, discountPercent: l.discountPercent || 0 })), payments: pays.map((p) => ({ method: p.method, amount: p.amount, code: p.code || undefined, reference: p.reference, ...(p.terminal ? { terminal: true } : {}) })) };
     try {
-      const r = await api.posSale(body); show(`Sale ${r.number} done.`, "success"); const rc = await api.posReceipt(r.id); setReceipt(rc.text); setCart([]); setPays([]); setEmail(""); setReason("");
+      const r = await api.posSale(body); show(`Sale ${r.number} done.`, "success"); const rc = await api.posReceipt(r.id); setReceipt(rc.text); setLastSale(r.id); setCart([]); setPays([]); setEmail(""); setReason("");
     } catch (e) {
       if (!e?.response) { const qn = [...readQueue(), { ...body, offline: true }]; writeQueue(qn); setQueue(qn); show("No connection. The sale is saved on this device and will be sent when you're back online. Stock and totals are checked then.", "success"); setCart([]); setPays([]); }
       else show(apiErrorMessage(e), "error");
@@ -88,11 +90,12 @@ function Till({ registers, shifts, run, busy, reload }) {
         <input aria-label="Amount" type="number" step="0.01" placeholder="Amount" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
         {pay.method === "GIFT_CARD" && <input aria-label="Gift card code" placeholder="Gift card code" value={pay.code} onChange={(e) => setPay({ ...pay, code: e.target.value })} />}
         {["CARD", "UPI"].includes(pay.method) && <input aria-label="Reference" placeholder="Terminal reference" value={pay.reference || ""} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />}
+        {pay.method === "CARD" && <label><input type="checkbox" checked={!!pay.terminal} onChange={(e) => setPay({ ...pay, terminal: e.target.checked })} /> Take it on the card machine</label>}
         <button className="btn btn-secondary" type="button" onClick={() => { if (pay.amount) { setPays([...pays, pay]); setPay({ method: "CASH", amount: "", code: "" }); } }}>Add payment</button>
       </div>
       {pays.map((p, i) => <p key={i}>{p.method}: {p.amount} <button className="btn btn-secondary" type="button" onClick={() => setPays(pays.filter((_, j) => j !== i))}>Remove</button></p>)}
       <button className="btn" type="button" disabled={!cart.length || !pays.length} onClick={complete}>Complete sale</button>
-      {receipt && <div className="crm-panel"><pre aria-label="Receipt" style={{ fontFamily: "monospace" }}>{receipt}</pre><button className="btn" type="button" onClick={() => { const w = window.open("", "_blank", "width=380,height=600"); if (w) { w.document.write(`<pre style="font:12px monospace">${receipt.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"))}</pre>`); w.document.close(); w.print(); } }}>Print</button> <button className="btn btn-secondary" type="button" onClick={() => setReceipt(null)}>Close</button></div>}
+      {receipt && <div className="crm-panel"><pre aria-label="Receipt" style={{ fontFamily: "monospace" }}>{receipt}</pre>{lastSale && <button className="btn btn-secondary" type="button" onClick={async () => { try { saveBlob(await api.posReceiptEscpos(lastSale), "receipt.escpos"); } catch (e) { show(apiErrorMessage(e), "error"); } }}>Download printer file (ESC/POS)</button>}<button className="btn" type="button" onClick={() => { const w = window.open("", "_blank", "width=380,height=600"); if (w) { w.document.write(`<pre style="font:12px monospace">${receipt.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"))}</pre>`); w.document.close(); w.print(); } }}>Print</button> <button className="btn btn-secondary" type="button" onClick={() => setReceipt(null)}>Close</button></div>}
     </div>
   );
 }

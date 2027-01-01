@@ -48,7 +48,18 @@ public class CrmQuote extends CrmBase {
     public static class Approval {
         private String by;
         private Instant at;
+        private int stage;
     }
+    /** One step of the approval chain this quote was submitted with. Empty approvers: anyone with the approval right. */
+    @Data
+    public static class Stage {
+        private String name;
+        private java.util.List<String> approvers = new java.util.ArrayList<>();
+    }
+    /** The chain as it stood when the quote was submitted. Empty on quotes submitted before chains existed (they use approvalsRequired alone). */
+    private java.util.List<Stage> approvalStages = new java.util.ArrayList<>();
+    /** The last request sent to an e-signature provider for this quote (provider, reference, status, test flag). The quote is not accepted by it. */
+    private java.util.Map<String, Object> providerSignature;
     private String rejectionReason;
     private Instant sentAt;
     private Instant decidedAt;

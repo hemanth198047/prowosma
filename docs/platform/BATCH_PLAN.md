@@ -87,3 +87,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: Batch 1 of the nine-row request: configurable mailbox connector (IMAP / web hook / off) feeding e-mail-to-ticket and e-mail-to-case (KI-160).
 2027-01-01: Batch 2 of the nine-row request: portal password reset, company-wide request view, chat hours, change freeze windows, asset links and clash checks (KI-161).
 2027-01-01: Batch 3 of the nine-row request: e-mail designer, consent-checked sends with confirmed count, A/B, tracking, bounces, journey e-mail step, SMS/WhatsApp record-only (KI-163).
+2027-01-01: Batches 4 and 5 of the nine-row request: CRM-009 approver chains + signature provider stand-in, CTR-010 PDF/reminders/provider, CRM-026 AI send action (KI-165); SUB-010 gateway/dunning/switch, COM-010 shop accounts/card/accounting/POS terminal (KI-166).

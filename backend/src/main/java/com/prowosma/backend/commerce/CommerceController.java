@@ -16,8 +16,11 @@ public class CommerceController {
     private final OpsContext context;
     private final ShopService shop;
     private final PosService pos;
+    private final ShopAccounts accounts;
+    private final ShopCardPayments cards;
+    private final ShopPosting posting;
 
-    public CommerceController(OpsContext context, ShopService shop, PosService pos) { this.context = context; this.shop = shop; this.pos = pos; }
+    public CommerceController(OpsContext context, ShopService shop, PosService pos, ShopAccounts accounts, ShopCardPayments cards, ShopPosting posting) { this.context = context; this.shop = shop; this.pos = pos; this.accounts = accounts; this.cards = cards; this.posting = posting; }
     private OpsContext.Ctx ctx(Authentication a) { return context.of(a.getName(), OpsContext.COMMERCE); }
     private static String note(Map<String, Object> b) { return b == null ? null : (b.get("note") == null ? null : String.valueOf(b.get("note"))); }
 
@@ -72,4 +75,26 @@ public class CommerceController {
     @PostMapping("/api/public/shop/{slug}/cart") public Map<String, Object> cart(@PathVariable String slug, @RequestBody Map<String, Object> b) { return shop.saveCart(slug, b); }
     @PostMapping("/api/public/shop/{slug}/track") public Map<String, Object> track(@PathVariable String slug, @RequestBody Map<String, Object> b) { return shop.track(slug, String.valueOf(b.get("number")), String.valueOf(b.get("email")), String.valueOf(b.get("code"))); }
     @GetMapping(value = "/api/public/shop/{slug}/sitemap.xml", produces = MediaType.APPLICATION_XML_VALUE) public String sitemap(@PathVariable String slug, HttpServletRequest req) { return shop.sitemap(slug, req.getScheme() + "://" + req.getServerName()); }
+
+    // card payments, posting, printing
+    @PutMapping("/api/commerce/stores/{id}/card-gateway") public Map<String, Object> cardGateway(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return cards.setCardGateway(ctx(a), id, String.valueOf(b.get("gateway"))); }
+    @PostMapping("/api/commerce/orders/expire-unpaid") public Map<String, Object> expire(Authentication a, @RequestBody Map<String, Object> b) { return cards.expireUnpaid(ctx(a), Integer.parseInt(String.valueOf(b.getOrDefault("minutes", 60)))); }
+    @PostMapping("/api/commerce/orders/{id}/draft-sales-invoice") public Map<String, Object> draftInvoice(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return posting.draftInvoice(ctx(a), id, b); }
+    @PostMapping("/api/commerce/orders/{id}/to-crm") public Map<String, Object> toCrm(Authentication a, @PathVariable String id) { return posting.toCrm(ctx(a), id); }
+    @GetMapping(value = "/api/commerce/pos/sales/{id}/receipt.escpos", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE) public byte[] escpos(Authentication a, @PathVariable String id) { return pos.receiptBytes(ctx(a), id); }
+
+    // public shopper accounts
+    private static final String SES = "X-Shop-Session";
+    @PostMapping("/api/public/shop/{slug}/pay") public Map<String, Object> payOrder(@PathVariable String slug, @RequestBody Map<String, Object> b) { return cards.pay(slug, b); }
+    @PostMapping("/api/public/shop/{slug}/account/register") public Map<String, Object> register(@PathVariable String slug, @RequestBody Map<String, Object> b) { return accounts.register(slug, b); }
+    @PostMapping("/api/public/shop/{slug}/account/login") public Map<String, Object> login(@PathVariable String slug, @RequestBody Map<String, Object> b) { return accounts.login(slug, b); }
+    @PostMapping("/api/public/shop/{slug}/account/logout") public Map<String, Object> logout(@PathVariable String slug, @RequestHeader(value = SES, required = false) String t) { return accounts.logout(slug, t); }
+    @GetMapping("/api/public/shop/{slug}/account") public Map<String, Object> me(@PathVariable String slug, @RequestHeader(value = SES, required = false) String t) { return accounts.me(slug, t); }
+    @PutMapping("/api/public/shop/{slug}/account") public Map<String, Object> updateMe(@PathVariable String slug, @RequestHeader(value = SES, required = false) String t, @RequestBody Map<String, Object> b) { return accounts.update(slug, t, b); }
+    @GetMapping("/api/public/shop/{slug}/account/orders") public List<Map<String, Object>> myOrders(@PathVariable String slug, @RequestHeader(value = SES, required = false) String t) { return accounts.orders(slug, t); }
+    @PostMapping("/api/public/shop/{slug}/account/wishlist/{productId}") public Map<String, Object> wishAdd(@PathVariable String slug, @PathVariable String productId, @RequestHeader(value = SES, required = false) String t) { return accounts.wishlist(slug, t, productId, true); }
+    @DeleteMapping("/api/public/shop/{slug}/account/wishlist/{productId}") public Map<String, Object> wishRemove(@PathVariable String slug, @PathVariable String productId, @RequestHeader(value = SES, required = false) String t) { return accounts.wishlist(slug, t, productId, false); }
+    @PostMapping("/api/public/shop/{slug}/account/forgot") public Map<String, Object> forgot(@PathVariable String slug, @RequestBody Map<String, Object> b) { return accounts.forgot(slug, String.valueOf(b.get("email"))); }
+    @PostMapping("/api/public/shop/{slug}/account/reset") public Map<String, Object> resetPw(@PathVariable String slug, @RequestBody Map<String, Object> b) { return accounts.reset(slug, String.valueOf(b.get("token")), String.valueOf(b.get("password"))); }
+    @PutMapping("/api/commerce/pos/registers/{id}/terminal") public Map<String, Object> terminal(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return pos.saveRegister(ctx(a), id, Map.of("name", pos.registerName(ctx(a), id), "terminal", b.get("terminal"))); }
 }
