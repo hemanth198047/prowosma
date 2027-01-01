@@ -31,8 +31,16 @@ public final class SupportModels {
         private List<String> allowedSendAs = new ArrayList<>();
         private List<String> changeApprovers = new ArrayList<>();
         private int highRiskApprovalsRequired = 2;
+        /** Times when no change may be planned (year-end close, a launch week). Emergency changes may override, with a reason and the high-risk number of approvals. */
+        private List<Freeze> freezeWindows = new ArrayList<>();
+        /** Live chat opening hours; empty means always open. */
+        private ChatHours chatHours;
         private String updatedBy;
     }
+
+    @Data public static class Freeze { private String start; private String end; private String reason; }
+    /** days 1 (Monday) to 7 (Sunday); from/to as HH:mm in the given time zone. */
+    @Data public static class ChatHours { private List<Integer> days = new ArrayList<>(); private String from; private String to; private String zone; private String closedMessage; }
 
     @Data @Document(collection = "crm_portal_users")
     public static class PortalUser {
@@ -45,6 +53,10 @@ public final class SupportModels {
         private String status = "INVITED";
         @JsonIgnore private String inviteHash;
         private Instant inviteExpiresAt;
+        @JsonIgnore private String resetHash;
+        private Instant resetExpiresAt, resetSentAt;
+        /** When on, this person also sees and answers the requests of colleagues at the same company. Off by default. */
+        private boolean seeCompany;
         private int failedLogins;
         private Instant lockedUntil;
         private Instant lastLoginAt;
@@ -103,6 +115,13 @@ public final class SupportModels {
         private String plannedEnd;
         private String rollbackPlan;
         private String testPlan;
+        /** Free-text names or asset numbers of what the change touches (servers, systems, assets). Used for clash checks. */
+        private List<String> affectedAssets = new ArrayList<>();
+        /** An emergency change may be planned inside a freeze window, needs a reason, and always needs the high-risk number of approvals. */
+        private boolean emergency;
+        private String emergencyReason;
+        /** Clashes found when it was submitted or scheduled (other changes on the same assets at overlapping times). */
+        private List<String> conflicts = new ArrayList<>();
         private List<Approval> approvals = new ArrayList<>();
         private List<Step> history = new ArrayList<>();
     }

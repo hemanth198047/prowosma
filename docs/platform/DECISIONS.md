@@ -229,3 +229,6 @@ DEV-010: GitHub is the first Git host and Actions the first CI adapter, read-onl
 
 ## 2026-12-31 Mailbox connector
 Provider choice is a workspace setting behind a MailboxProvider interface (IMAP now; web hook kept; Gmail API / Graph can be added as one class). The mailbox is created and authorised by the owner; the password is typed only on the settings screen and stored encrypted. Mail handled by the existing intake rules so every route behaves the same.
+
+## 2027-01-01 Support desk gaps
+Reset links are single-use, one hour, uniform answer, and end all sessions. Company view is opt-in per portal user. Freeze windows block planning unless emergency (with reason and extra approvals); clashes are flagged at submit and refused at scheduling. Asset links are free text until an asset register link is approved.

@@ -5,12 +5,22 @@ import { getSupportConfig, saveSupportConfig, supportPortalUsers, supportInvite,
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import MailboxPanel from "./MailboxPanel";
+import DeskRulesPanel from "./DeskRulesPanel";
+import { setCompanyView } from "../../api/crmMailbox";
 
 const NEXT = {
   INCIDENT: { NEW: ["INVESTIGATING", "MITIGATED", "RESOLVED"], INVESTIGATING: ["MITIGATED", "RESOLVED"], MITIGATED: ["INVESTIGATING", "RESOLVED"], RESOLVED: ["CLOSED", "INVESTIGATING"] },
   PROBLEM: { NEW: ["ANALYSIS"], ANALYSIS: ["KNOWN_ERROR", "RESOLVED"], KNOWN_ERROR: ["RESOLVED", "ANALYSIS"], RESOLVED: ["CLOSED", "ANALYSIS"] },
   CHANGE: { DRAFT: ["SUBMITTED", "CANCELLED"], SUBMITTED: ["DRAFT"], APPROVED: ["SCHEDULED", "CANCELLED"], SCHEDULED: ["IMPLEMENTING", "CANCELLED"], IMPLEMENTING: ["COMPLETED", "FAILED"], REJECTED: ["DRAFT"], COMPLETED: ["CLOSED"], FAILED: ["CLOSED"] },
 };
+
+const iso = (v) => (v ? new Date(v).toISOString() : "");
+/** Builds the request body; for a change the local date-times become UTC and the asset list is split. */
+function changeBody(type, nr) {
+  if (type !== "CHANGE") return { type, title: nr.title, description: nr.description };
+  const { assets, ...rest } = nr;
+  return { type, ...rest, plannedStart: iso(nr.plannedStart), plannedEnd: iso(nr.plannedEnd), affectedAssets: String(assets || "").split(",").map((x) => x.trim()).filter(Boolean) };
+}
 
 /** Support hub: customer portal, mail intake, service catalog, incident / problem / change records, and live chats. */
 export default function SupportHubView() {
@@ -29,7 +39,8 @@ export default function SupportHubView() {
   const [ni, setNi] = useState({ name: "", description: "", questions: "" });
   const [type, setType] = useState("INCIDENT");
   const [records, setRecords] = useState([]);
-  const [nr, setNr] = useState({ title: "", description: "" });
+  const EMPTY_NR = { title: "", description: "", risk: "LOW", plannedStart: "", plannedEnd: "", rollbackPlan: "", assets: "", emergency: false, emergencyReason: "" };
+  const [nr, setNr] = useState(EMPTY_NR);
   const [chats, setChats] = useState([]);
   const [openChat, setOpenChat] = useState(null);
   const [say, setSay] = useState("");
@@ -69,6 +80,7 @@ export default function SupportHubView() {
       {secret && <p role="status">Intake secret, shown only now: <code>{secret}</code></p>}
       {cfg.inboundEnabled && <button type="button" className="btn-secondary" onClick={() => save({ rotateInboundSecret: true }, "New secret made.")}>Make a new secret</button>}
       <MailboxPanel />
+      <DeskRulesPanel />
       <h2>Change approvals</h2>
       <label>People who approve changes (comma separated)<input value={approvers} onChange={(e) => setApprovers(e.target.value)} /></label>
       <button type="button" className="btn-secondary" onClick={() => save({ changeApprovers: approvers.split(",").map((x) => x.trim()).filter(Boolean) }, "Approvers saved.")}>Save approvers</button>
@@ -79,7 +91,8 @@ export default function SupportHubView() {
       <button type="button" className="btn-secondary" onClick={async () => { try { const r = await listRecords("contacts", { q: cq, size: 8 }); setFound(r.items || []); } catch (e) { fail(e, "Search failed."); } }}>Search</button>
       <ul>{found.map((c) => <li key={c.id}>{c.displayName || c.firstName} {(c.emails || [])[0]} <button type="button" className="btn-secondary" onClick={async () => { try { const r = await supportInvite(c.id); setInvited(r); setUsers(await supportPortalUsers()); } catch (e) { fail(e, "Couldn't invite."); } }}>Invite</button></li>)}</ul>
       {invited && <p role="status">{invited.emailed ? `Invitation e-mailed to ${invited.email}.` : `Not e-mailed to ${invited.email}.`} Link (shown only now): <code>{window.location.origin}{invited.path}</code></p>}
-      <table><thead><tr><th>E-mail</th><th>Status</th><th>Last sign-in</th><th /></tr></thead><tbody>{users.map((u) => <tr key={u.id}><td>{u.email}</td><td>{u.status}</td><td>{u.lastLoginAt || "never"}</td>
+      <table><thead><tr><th>E-mail</th><th>Status</th><th>Last sign-in</th><th>Company view</th><th /></tr></thead><tbody>{users.map((u) => <tr key={u.id}><td>{u.email}</td><td>{u.status}</td><td>{u.lastLoginAt || "never"}</td>
+        <td><label><input type="checkbox" checked={!!u.seeCompany} onChange={async (e) => { try { await setCompanyView(u.id, e.target.checked); setUsers(await supportPortalUsers()); } catch (x) { fail(x, "Couldn't change that."); } }} /> Sees colleagues' requests</label></td>
         <td><button type="button" className="btn-secondary" onClick={async () => { try { await supportUserEnabled(u.id, u.status === "DISABLED"); setUsers(await supportPortalUsers()); } catch (e) { fail(e, "Couldn't change that."); } }}>{u.status === "DISABLED" ? "Enable" : "Disable"}</button></td></tr>)}</tbody></table>
     </section>}
 
@@ -101,13 +114,24 @@ export default function SupportHubView() {
         {(NEXT[r.type][r.status] || []).map((s) => <button key={s} type="button" className="btn-secondary" onClick={async () => { try { await supportItsmMove(r.id, s); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't move it."); } }}>{s.replace("_", " ")}</button>)}
         {r.type === "CHANGE" && r.status === "SUBMITTED" && <> <button type="button" className="btn-primary" onClick={async () => { try { await supportItsmDecide(r.id, "APPROVE"); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't approve."); } }}>Approve</button>
           <button type="button" className="btn-secondary" onClick={async () => { const note = window.prompt("Why are you rejecting this change?"); if (!note) return; try { await supportItsmDecide(r.id, "REJECT", note); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't reject."); } }}>Reject</button></>}
+        {r.type === "CHANGE" && r.emergency && <small> emergency: {r.emergencyReason}</small>}
+        {r.type === "CHANGE" && Array.isArray(r.conflicts) && r.conflicts.length > 0 && <small role="alert"> clashes with {r.conflicts.join("; ")}</small>}
         {r.type === "CHANGE" && r.approvals.length > 0 && <small> approvals: {r.approvals.map((a) => `${a.email} ${a.decision.toLowerCase()}d`).join(", ")}</small>}
         {r.status !== "CLOSED" && <button type="button" className="btn-secondary" onClick={async () => { const t = window.prompt(r.type === "PROBLEM" ? "Root cause, then resolution separated by |" : "Resolution / note"); if (t == null) return; const [a, b] = t.split("|"); try { await supportItsmUpdate(r.id, r.type === "PROBLEM" ? { rootCause: (a || "").trim(), resolution: (b || "").trim() } : { resolution: t }); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't save."); } }}>Add details</button>}
       </li>)}</ul>
       <h2>New {type.toLowerCase()}</h2>
       <label>Title<input value={nr.title} onChange={(e) => setNr({ ...nr, title: e.target.value })} /></label>
       <label>Description<textarea value={nr.description} onChange={(e) => setNr({ ...nr, description: e.target.value })} /></label>
-      <button type="button" className="btn-primary" disabled={!nr.title.trim()} onClick={async () => { try { await supportItsmCreate({ type, ...nr }); setNr({ title: "", description: "" }); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't create it."); } }}>Create</button>
+      {type === "CHANGE" && <>
+        <label>Risk<select value={nr.risk} onChange={(e) => setNr({ ...nr, risk: e.target.value })}>{["LOW", "MEDIUM", "HIGH"].map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>Planned start<input type="datetime-local" value={nr.plannedStart} onChange={(e) => setNr({ ...nr, plannedStart: e.target.value })} /></label>
+        <label>Planned end<input type="datetime-local" value={nr.plannedEnd} onChange={(e) => setNr({ ...nr, plannedEnd: e.target.value })} /></label>
+        <label>Rollback plan<textarea value={nr.rollbackPlan} onChange={(e) => setNr({ ...nr, rollbackPlan: e.target.value })} /></label>
+        <label>What it touches (servers, systems or asset numbers, comma separated)<input value={nr.assets} onChange={(e) => setNr({ ...nr, assets: e.target.value })} /></label>
+        <label><input type="checkbox" checked={nr.emergency} onChange={(e) => setNr({ ...nr, emergency: e.target.checked })} /> Emergency change (may be planned inside a freeze; needs extra approvals)</label>
+        {nr.emergency && <label>Why it can't wait<input value={nr.emergencyReason} onChange={(e) => setNr({ ...nr, emergencyReason: e.target.value })} /></label>}
+      </>}
+      <button type="button" className="btn-primary" disabled={!nr.title.trim()} onClick={async () => { try { await supportItsmCreate(changeBody(type, nr)); setNr(EMPTY_NR); setRecords((await supportItsmList(type)).items || []); } catch (e) { fail(e, "Couldn't create it."); } }}>Create</button>
     </section>}
 
     {tab === "chats" && <section>

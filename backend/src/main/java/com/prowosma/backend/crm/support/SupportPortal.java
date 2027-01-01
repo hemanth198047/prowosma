@@ -28,7 +28,10 @@ public class SupportPortal {
     private final CrmServiceDesk desk;
     private final PasswordEncoder encoder;
 
-    public SupportPortal(CrmStore store, SupportAdmin admin, CrmServiceDesk desk, PasswordEncoder encoder) { this.store = store; this.admin = admin; this.desk = desk; this.encoder = encoder; }
+    private final MailGateway mail;
+    @org.springframework.beans.factory.annotation.Value("${app.frontend.url:http://localhost:5173}") private String frontendUrl;
+
+    public SupportPortal(CrmStore store, SupportAdmin admin, CrmServiceDesk desk, PasswordEncoder encoder, MailGateway mail) { this.store = store; this.admin = admin; this.desk = desk; this.encoder = encoder; this.mail = mail; }
 
     public record Who(String org, PortalUser user, Config config) {
         CrmContext.Ctx sys() { return new CrmContext.Ctx(org, "system", CrmRole.CRM_ADMIN); }
@@ -42,7 +45,7 @@ public class SupportPortal {
         return c;
     }
 
-    public Map<String, Object> info(String key) { Config c = byKey(key); return Map.of("chatEnabled", c.isChatEnabled(), "chatbotEnabled", c.isChatbotEnabled()); }
+    public Map<String, Object> info(String key) { Config c = byKey(key); return Map.of("chatEnabled", c.isChatEnabled(), "chatbotEnabled", c.isChatbotEnabled(), "chatOpen", SupportChat.open(c.getChatHours(), Instant.now())); }
 
     private static void checkPassword(String pw, String email) {
         if (pw.length() < 10 || pw.length() > 128) throw CrmException.invalid("Choose a password of 10 to 128 characters.");
@@ -56,6 +59,39 @@ public class SupportPortal {
         if (u == null || u.getInviteExpiresAt() == null || u.getInviteExpiresAt().isBefore(Instant.now()) || !"INVITED".equals(u.getStatus())) throw new CrmException(org.springframework.http.HttpStatus.GONE, "INVITE_INVALID", "This invitation has expired or was already used. Ask your support contact for a new one.");
         checkPassword(s(password), u.getEmail());
         u.setPasswordHash(encoder.encode(password)); u.setStatus("ACTIVE"); u.setInviteHash(null); u.setInviteExpiresAt(null); u.setFailedLogins(0);
+        return open(u);
+    }
+
+    /**
+     * Sends a password-reset link. The answer is always the same, so nobody can find out which addresses have a login. At most one link per person every
+     * 10 minutes; the link works for one hour and once.
+     */
+    public Map<String, Object> forgot(String key, String email) {
+        Config c = byKey(key);
+        String e = s(email).toLowerCase(Locale.ROOT);
+        PortalUser u = e.isEmpty() ? null : store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.getId()).and("email").is(e)), PortalUser.class);
+        if (u != null && "ACTIVE".equals(u.getStatus()) && (u.getResetSentAt() == null || u.getResetSentAt().isBefore(Instant.now().minus(10, ChronoUnit.MINUTES)))) {
+            CrmContact contact = store.mongo().findById(u.getContactId(), CrmContact.class);
+            if (contact == null || !contact.isUnsubscribed()) {
+                String tok = SupportAdmin.token();
+                u.setResetHash(SignatureRules.sha256(tok)); u.setResetExpiresAt(Instant.now().plus(1, ChronoUnit.HOURS)); u.setResetSentAt(Instant.now());
+                store.mongo().save(u);
+                String link = frontendUrl + "/support-portal/" + c.getPortalKey() + "?reset=" + tok;
+                String html = "<div style=\"font-family:sans-serif;max-width:560px\"><p>Someone asked to reset the password for your support portal login.</p><p><a href=\"" + link + "\">Choose a new password</a></p><p style=\"color:#666\">The link works for one hour. If you didn't ask for this, ignore this e-mail; your password has not changed.</p></div>";
+                try { mail.send(u.getEmail(), contact == null ? u.getEmail() : contact.getDisplayName(), "Reset your support portal password", html); } catch (RuntimeException ex) { /* the answer stays the same */ }
+            }
+        }
+        return Map.of("ok", true, "message", "If that address has a login, a reset link is on its way.");
+    }
+
+    /** Sets a new password from the reset link, ends every open session of that person and signs them in. */
+    public Map<String, Object> reset(String key, String token, String password) {
+        Config c = byKey(key);
+        PortalUser u = token == null || token.length() < 20 ? null : store.mongo().findOne(Query.query(Criteria.where("organizationId").is(c.getId()).and("resetHash").is(SignatureRules.sha256(token))), PortalUser.class);
+        if (u == null || u.getResetExpiresAt() == null || u.getResetExpiresAt().isBefore(Instant.now()) || !"ACTIVE".equals(u.getStatus())) throw new CrmException(org.springframework.http.HttpStatus.GONE, "RESET_INVALID", "This reset link has expired or was already used. Ask for a new one.");
+        checkPassword(s(password), u.getEmail());
+        u.setPasswordHash(encoder.encode(password)); u.setResetHash(null); u.setResetExpiresAt(null); u.setFailedLogins(0); u.setLockedUntil(null);
+        store.mongo().remove(Query.query(Criteria.where("portalUserId").is(u.getId())), Session.class);
         return open(u);
     }
 
@@ -99,32 +135,43 @@ public class SupportPortal {
     }
 
     // ── tickets ──────────────────────────────────────────────────────────────
-    private Map<String, Object> ticketView(CrmTicket t, boolean full) {
+    private Map<String, Object> ticketView(CrmTicket t, boolean full, Who w) {
+        String me = w.user().getEmail();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.getId()); m.put("number", t.getNumber()); m.put("subject", t.getSubject()); m.put("status", t.getStatus()); m.put("priority", t.getPriority()); m.put("category", t.getCategory()); m.put("createdAt", t.getCreatedAt()); m.put("updatedAt", t.getUpdatedAt());
         if (full) {
             m.put("description", t.getDescription());
             m.put("resolution", "RESOLVED".equals(t.getStatus()) || "CLOSED".equals(t.getStatus()) ? t.getResolution() : null);
             List<Map<String, Object>> cs = new ArrayList<>();
-            for (CrmTicket.Comment c : t.getComments()) if (!c.isInternal()) cs.add(Map.of("id", c.getId(), "from", s(c.getAuthor()).startsWith("customer:") ? "YOU" : "SUPPORT", "body", c.getBody(), "at", c.getAt()));
+            for (CrmTicket.Comment c : t.getComments()) if (!c.isInternal()) cs.add(Map.of("id", c.getId(), "from", s(c.getAuthor()).equalsIgnoreCase("customer:" + me) ? "YOU" : s(c.getAuthor()).startsWith("customer:") ? "COLLEAGUE" : "SUPPORT", "body", c.getBody(), "at", c.getAt()));
             m.put("comments", cs);
         }
         return m;
     }
 
+    /** The contacts whose requests this person may see: only their own, or all colleagues at their company when the admin allowed it. */
+    private List<String> visibleContacts(Who w) {
+        List<String> ids = new ArrayList<>(List.of(w.user().getContactId()));
+        if (!w.user().isSeeCompany()) return ids;
+        CrmContact me = store.mongo().findById(w.user().getContactId(), CrmContact.class);
+        if (me == null || me.getCompanyIds().isEmpty()) return ids;
+        for (CrmContact o : store.mongo().find(Query.query(Criteria.where("organizationId").is(w.org()).and("companyIds").in(me.getCompanyIds())).limit(2000), CrmContact.class)) if (!ids.contains(o.getId())) ids.add(o.getId());
+        return ids;
+    }
+
     private CrmTicket own(Who w, String id) {
-        CrmTicket t = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(w.org()).and("contactId").is(w.user().getContactId()).and("archived").is(false)), CrmTicket.class);
+        CrmTicket t = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(w.org()).and("contactId").in(visibleContacts(w)).and("archived").is(false)), CrmTicket.class);
         if (t == null) throw CrmException.notFound("request");
         return t;
     }
 
     public List<Map<String, Object>> tickets(Who w) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (CrmTicket t : store.mongo().find(Query.query(Criteria.where("organizationId").is(w.org()).and("contactId").is(w.user().getContactId()).and("archived").is(false)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), CrmTicket.class)) out.add(ticketView(t, false));
+        for (CrmTicket t : store.mongo().find(Query.query(Criteria.where("organizationId").is(w.org()).and("contactId").in(visibleContacts(w)).and("archived").is(false)).with(Sort.by(Sort.Direction.DESC, "createdAt")).limit(200), CrmTicket.class)) out.add(ticketView(t, false, w));
         return out;
     }
 
-    public Map<String, Object> ticket(Who w, String id) { return ticketView(own(w, id), true); }
+    public Map<String, Object> ticket(Who w, String id) { return ticketView(own(w, id), true, w); }
 
     private CrmTicket open(Who w, String subject, String description, String priority, String category, Map<String, Object> extra) {
         CrmContact contact = store.mongo().findById(w.user().getContactId(), CrmContact.class);
@@ -148,7 +195,7 @@ public class SupportPortal {
         if (msg.isEmpty() || msg.length() > 5000) throw CrmException.invalid("Describe the problem in up to 5,000 characters.");
         String pr = s(b.get("priority")).isEmpty() ? "MEDIUM" : s(b.get("priority")).toUpperCase(Locale.ROOT);
         if (!Set.of("LOW", "MEDIUM", "HIGH").contains(pr)) throw CrmException.invalid("Choose LOW, MEDIUM or HIGH. Urgent issues are set by the support team.");
-        return ticketView(open(w, subject, msg, pr, null, null), true);
+        return ticketView(open(w, subject, msg, pr, null, null), true, w);
     }
 
     /** A customer reply. It reopens a ticket that was waiting on them or already resolved, and is never counted as the agent's first response. */
@@ -161,7 +208,7 @@ public class SupportPortal {
         t.getComments().add(c);
         store.save(t, w.sys(), null);
         if (Set.of("WAITING_CUSTOMER", "RESOLVED").contains(t.getStatus())) desk.setStatus(w.sys(), id, "OPEN", null);
-        return ticketView(own(w, id), true);
+        return ticketView(own(w, id), true, w);
     }
 
     // ── catalog and articles ─────────────────────────────────────────────────
@@ -186,7 +233,7 @@ public class SupportPortal {
         }
         Map<String, Object> extra = new LinkedHashMap<>(); extra.put("catalogItemId", i.getId()); extra.put("catalogItem", i.getName()); extra.put("answers", kept);
         CrmTicket t = open(w, "Request: " + i.getName(), d.length() == 0 ? "Service request: " + i.getName() : d.toString().trim(), i.getDefaultPriority(), i.getCategory(), extra);
-        return ticketView(t, true);
+        return ticketView(t, true, w);
     }
 
     public List<Map<String, Object>> articles(Who w, String q) {

@@ -11,6 +11,8 @@ const store = { get: () => { try { return sessionStorage.getItem(KEY) || ""; } c
 export default function SupportPortalPage() {
   const { key } = useParams();
   const invite = new URLSearchParams(window.location.search).get("invite") || "";
+  const reset = new URLSearchParams(window.location.search).get("reset") || "";
+  const [forgot, setForgot] = useState(false);
   const [token, setToken] = useState(store.get());
   const [me, setMe] = useState(null);
   const [msg, setMsg] = useState("");
@@ -49,12 +51,20 @@ export default function SupportPortalPage() {
   const enter = (r) => { store.set(r.token); setToken(r.token); setMsg(""); };
   const login = async (e) => { e.preventDefault(); setMsg(""); try { enter(await call("post", "/login", f)); } catch (x) { setMsg(errText(x, "Couldn't sign in.")); } };
   const activate = async (e) => { e.preventDefault(); setMsg(""); try { enter(await call("post", "/activate", { invite, password: f.password })); } catch (x) { setMsg(errText(x, "Couldn't set the password.")); } };
+  const sendLink = async (e) => { e.preventDefault(); setMsg(""); try { const r = await call("post", "/forgot", { email: f.email }); setMsg(r.message || "If that address has a login, a reset link is on its way."); } catch (x) { setMsg(errText(x, "Couldn't send the link.")); } };
+  const doReset = async (e) => { e.preventDefault(); setMsg(""); try { enter(await call("post", "/reset", { token: reset, password: f.password })); } catch (x) { setMsg(errText(x, "Couldn't reset the password.")); } };
   const logout = async () => { try { await call("post", "/logout"); } catch { /* already gone */ } store.set(""); setToken(""); setMe(null); setChat(null); };
 
   const shell = (c) => <main style={{ maxWidth: 820, margin: "2rem auto", padding: "0 1rem" }}><h1>Support portal</h1>{msg && <p role="alert">{msg}</p>}{c}</main>;
 
   if (!token || !me) {
     if (token && !msg) return shell(<p role="status">Loading…</p>);
+    if (reset) return shell(<form onSubmit={doReset}><h2>Choose a new password</h2><p>Use at least 10 characters.</p>
+      <label>New password<input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+      <button className="btn-primary" type="submit">Set password and sign in</button></form>);
+    if (forgot && !invite) return shell(<form onSubmit={sendLink}><h2>Forgot your password?</h2><p>Enter your e-mail and we'll send a link to choose a new one.</p>
+      <label>E-mail<input type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      <button className="btn-primary" type="submit">Send link</button> <button type="button" className="btn-secondary" onClick={() => setForgot(false)}>Back to sign in</button></form>);
     return shell(invite
       ? <form onSubmit={activate}><h2>Choose your password</h2><p>Use at least 10 characters.</p>
           <label>Password<input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
@@ -63,6 +73,7 @@ export default function SupportPortalPage() {
           <label>E-mail<input type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
           <label>Password<input type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
           <button className="btn-primary" type="submit">Sign in</button>
+          <p><button type="button" className="btn-secondary" onClick={() => setForgot(true)}>Forgot your password?</button></p>
           <p>No login yet? Ask your support contact to invite you.</p></form>);
   }
 
@@ -81,7 +92,7 @@ export default function SupportPortalPage() {
       ? <section><button type="button" className="btn-secondary" onClick={() => setOpen(null)}>Back</button>
           <h2>{open.number}: {open.subject}</h2><p>Status: <strong>{open.status.replace("_", " ")}</strong></p><p>{open.description}</p>
           {open.resolution && <p>Resolution: {open.resolution}</p>}
-          {open.comments.map((c) => <p key={c.id}><strong>{c.from === "YOU" ? "You" : "Support"}:</strong> {c.body}</p>)}
+          {open.comments.map((c) => <p key={c.id}><strong>{c.from === "YOU" ? "You" : c.from === "COLLEAGUE" ? "A colleague" : "Support"}:</strong> {c.body}</p>)}
           {open.status !== "CLOSED" && <form onSubmit={send}><label>Add a message<textarea value={reply} onChange={(e) => setReply(e.target.value)} /></label><button className="btn-primary" type="submit" disabled={!reply.trim()}>Send</button></form>}</section>
       : <section>{tickets.length === 0 ? <p>You have no requests yet.</p> : <ul>{tickets.map((t) => <li key={t.id}><button type="button" className="link" onClick={() => view(t.id)}>{t.number}: {t.subject}</button> — {t.status.replace("_", " ")}</li>)}</ul>}</section>)}
 

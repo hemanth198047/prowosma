@@ -18,6 +18,8 @@ public class CrmSupportPublicController {
 
     @GetMapping(P) public Map<String, Object> info(@PathVariable String key) { return portal.info(key); }
     @PostMapping(P + "/activate") public Map<String, Object> activate(@PathVariable String key, @RequestBody Map<String, Object> b) { return portal.activate(key, s(b.get("invite")), s(b.get("password"))); }
+    @PostMapping(P + "/forgot") public Map<String, Object> forgot(@PathVariable String key, @RequestBody Map<String, Object> b) { return portal.forgot(key, s(b.get("email"))); }
+    @PostMapping(P + "/reset") public Map<String, Object> reset(@PathVariable String key, @RequestBody Map<String, Object> b) { return portal.reset(key, s(b.get("token")), s(b.get("password"))); }
     @PostMapping(P + "/login") public Map<String, Object> login(@PathVariable String key, @RequestBody Map<String, Object> b) { return portal.login(key, s(b.get("email")), s(b.get("password"))); }
     @PostMapping(P + "/logout") public ResponseEntity<Void> logout(@PathVariable String key, @RequestHeader(value = "X-Portal-Token", required = false) String t) { portal.logout(t); return ResponseEntity.noContent().build(); }
     @GetMapping(P + "/me") public Map<String, Object> me(@PathVariable String key, @RequestHeader(value = "X-Portal-Token", required = false) String t) { var w = who(key, t); return Map.of("email", w.user().getEmail(), "chatEnabled", w.config().isChatEnabled(), "chatbotEnabled", w.config().isChatbotEnabled()); }

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.*;
 
+import com.prowosma.backend.crm.support.SupportModels.Freeze;
 import static com.prowosma.backend.crm.support.SupportAdmin.s;
 
 /** Incident, problem and change records with their own workflows. A change can't be carried out until the configured approvers have approved it. */
@@ -26,7 +27,7 @@ public class SupportItsm {
         FLOW.put("CHANGE", Map.of("DRAFT", List.of("SUBMITTED", "CANCELLED"), "SUBMITTED", List.of("DRAFT"), "APPROVED", List.of("SCHEDULED", "CANCELLED"), "SCHEDULED", List.of("IMPLEMENTING", "CANCELLED"), "IMPLEMENTING", List.of("COMPLETED", "FAILED"), "REJECTED", List.of("DRAFT"), "COMPLETED", List.of("CLOSED"), "FAILED", List.of("CLOSED"), "CANCELLED", List.of(), "CLOSED", List.of()));
     }
     static final Set<String> COMMON = Set.of("title", "description", "priority", "problemId", "resolution", "rootCause", "workaround");
-    static final Set<String> CHANGE_FIELDS = Set.of("title", "description", "priority", "risk", "plannedStart", "plannedEnd", "rollbackPlan", "testPlan");
+    static final Set<String> CHANGE_FIELDS = Set.of("title", "description", "priority", "risk", "plannedStart", "plannedEnd", "rollbackPlan", "testPlan", "affectedAssets", "emergency", "emergencyReason");
 
     private final CrmStore store; private final CrmAudit audit; private final SupportAdmin admin;
     public SupportItsm(CrmStore store, CrmAudit audit, SupportAdmin admin) { this.store = store; this.audit = audit; this.admin = admin; }
@@ -67,6 +68,14 @@ public class SupportItsm {
         if (!CrmServiceDesk.PRIORITIES.contains(r.getPriority())) throw CrmException.invalid("Priority is LOW, MEDIUM, HIGH or URGENT.");
         if (s(r.getDescription()).length() > 10000) throw CrmException.invalid("The description is too long.");
         if ("CHANGE".equals(r.getType()) && !Set.of("LOW", "MEDIUM", "HIGH").contains(r.getRisk())) throw CrmException.invalid("Risk is LOW, MEDIUM or HIGH.");
+        if ("CHANGE".equals(r.getType())) {
+            List<String> as = new ArrayList<>();
+            for (String x : r.getAffectedAssets()) { String t = s(x).trim(); if (t.isEmpty()) continue; if (t.length() > 120) throw CrmException.invalid("An asset name is at most 120 characters."); if (as.stream().noneMatch(y -> y.equalsIgnoreCase(t))) as.add(t); }
+            if (as.size() > 50) throw CrmException.invalid("At most 50 assets per change.");
+            r.setAffectedAssets(as);
+            if (r.isEmergency() && s(r.getEmergencyReason()).isEmpty()) throw CrmException.invalid("An emergency change needs its reason written down.");
+            if (!r.isEmergency()) r.setEmergencyReason(null);
+        }
         if (!s(r.getProblemId()).isEmpty()) {
             if (!"INCIDENT".equals(r.getType())) throw CrmException.invalid("Only an incident can point at a problem.");
             Itsm p = store.mongo().findOne(Query.query(Criteria.where("_id").is(r.getProblemId()).and("organizationId").is(ctx.org()).and("type").is("PROBLEM")), Itsm.class);
@@ -104,7 +113,16 @@ public class SupportItsm {
                     Instant a, b;
                     try { a = Instant.parse(r.getPlannedStart()); b = Instant.parse(r.getPlannedEnd()); } catch (RuntimeException e) { throw CrmException.invalid("Planned start and end must be date-times such as 2027-01-15T09:00:00Z."); }
                     if (!b.isAfter(a)) throw CrmException.invalid("The planned end must be after the start.");
+                    checkWindow(ctx.org(), r, a, b);
+                    r.setConflicts(clashes(ctx.org(), r, a, b, false));
                     r.setApprovals(new ArrayList<>());
+                }
+                if ("SCHEDULED".equals(target)) {
+                    Instant a = Instant.parse(r.getPlannedStart()), b = Instant.parse(r.getPlannedEnd());
+                    checkWindow(ctx.org(), r, a, b);
+                    List<String> hard = clashes(ctx.org(), r, a, b, true);
+                    r.setConflicts(hard);
+                    if (!hard.isEmpty()) throw CrmException.conflict("CHANGE_CLASH", "Another scheduled change touches the same thing at the same time: " + String.join("; ", hard) + ". Move one of them.");
                 }
                 if ("DRAFT".equals(target)) r.setApprovals(new ArrayList<>());
             }
@@ -116,8 +134,35 @@ public class SupportItsm {
         return saved;
     }
 
-    /** How many approvals this change needs: one, or the configured number for a high-risk change. */
-    public int required(String org, Itsm r) { return "HIGH".equals(r.getRisk()) ? admin.config(org).getHighRiskApprovalsRequired() : 1; }
+    /** A change can't be planned inside a freeze window unless it is an emergency change with a reason. */
+    private void checkWindow(String org, Itsm r, Instant a, Instant b) {
+        for (Freeze f : admin.config(org).getFreezeWindows()) {
+            Instant fs = Instant.parse(f.getStart()), fe = Instant.parse(f.getEnd());
+            if (a.isBefore(fe) && b.isAfter(fs)) {
+                if (r.isEmergency() && !s(r.getEmergencyReason()).isEmpty()) continue;
+                throw CrmException.conflict("FREEZE_WINDOW", "This falls inside a change freeze (" + s(f.getReason()) + ", " + f.getStart() + " to " + f.getEnd() + "). Choose other dates, or mark it as an emergency change with a reason.");
+            }
+        }
+    }
+
+    /** Other live changes that overlap in time and share an asset. With {@code scheduledOnly} only changes already scheduled or being implemented count. */
+    private List<String> clashes(String org, Itsm r, Instant a, Instant b, boolean scheduledOnly) {
+        List<String> out = new ArrayList<>();
+        if (r.getAffectedAssets().isEmpty()) return out;
+        Set<String> mine = new HashSet<>(); for (String x : r.getAffectedAssets()) mine.add(s(x).toLowerCase(Locale.ROOT));
+        List<String> states = scheduledOnly ? List.of("SCHEDULED", "IMPLEMENTING") : List.of("SUBMITTED", "APPROVED", "SCHEDULED", "IMPLEMENTING");
+        for (Itsm o : store.mongo().find(Query.query(Criteria.where("organizationId").is(org).and("type").is("CHANGE").and("status").in(states).and("_id").ne(r.getId())).limit(500), Itsm.class)) {
+            try {
+                Instant oa = Instant.parse(o.getPlannedStart()), ob = Instant.parse(o.getPlannedEnd());
+                if (!(a.isBefore(ob) && b.isAfter(oa))) continue;
+                for (String x : o.getAffectedAssets()) if (mine.contains(s(x).toLowerCase(Locale.ROOT))) { out.add(o.getNumber() + " on " + x); break; }
+            } catch (RuntimeException ignored) { /* a record with unreadable dates can't clash */ }
+        }
+        return out;
+    }
+
+    /** How many approvals this change needs: one, or the configured number for a high-risk or emergency change. */
+    public int required(String org, Itsm r) { return "HIGH".equals(r.getRisk()) || r.isEmergency() ? admin.config(org).getHighRiskApprovalsRequired() : 1; }
 
     public Itsm decide(CrmContext.Ctx ctx, String id, String decision, String note) {
         Itsm r = store.load(Itsm.class, ctx, CrmObject.TICKET, CrmAction.READ, id, "record");

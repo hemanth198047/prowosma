@@ -46,6 +46,15 @@ public class SupportChat {
         return c;
     }
 
+    /** True when no hours are set, or when {@code now} falls on a chosen day between opening and closing in the configured zone. */
+    static boolean open(SupportModels.ChatHours h, Instant now) {
+        if (h == null || h.getDays().isEmpty()) return true;
+        java.time.ZonedDateTime z = now.atZone(java.time.ZoneId.of(h.getZone()));
+        if (!h.getDays().contains(z.getDayOfWeek().getValue())) return false;
+        java.time.LocalTime t = z.toLocalTime();
+        return !t.isBefore(java.time.LocalTime.parse(h.getFrom())) && t.isBefore(java.time.LocalTime.parse(h.getTo()));
+    }
+
     // ── customer side ────────────────────────────────────────────────────────
     public Map<String, Object> start(SupportPortal.Who w, boolean botOptIn, String first) {
         if (!w.config().isChatEnabled()) throw CrmException.conflict("CHAT_OFF", "Live chat isn't available right now.");
@@ -56,7 +65,9 @@ public class SupportChat {
         c.setCreatedAt(Instant.now());
         boolean bot = botOptIn && w.config().isChatbotEnabled();
         c.setBotOptIn(bot); c.setStatus(bot ? "BOT" : "WAITING");
-        msg(c, "SYSTEM", "System", bot ? "You're chatting with an automated helper that answers from our help articles. Type \"agent\" at any time to talk to a person." : "An agent will join shortly.");
+        boolean closed = !open(w.config().getChatHours(), Instant.now());
+        if (closed && !bot) msg(c, "SYSTEM", "System", w.config().getChatHours().getClosedMessage() != null ? w.config().getChatHours().getClosedMessage() : "We're outside chat hours (" + w.config().getChatHours().getFrom() + " to " + w.config().getChatHours().getTo() + ", " + w.config().getChatHours().getZone() + "). Leave your message and we'll reply by e-mail, or raise a request from the portal.");
+        else msg(c, "SYSTEM", "System", bot ? "You're chatting with an automated helper that answers from our help articles. Type \"agent\" at any time to talk to a person." : "An agent will join shortly.");
         store.mongo().save(c);
         if (!s(first).isEmpty()) return send(w, c.getId(), first);
         return view(c, 0);

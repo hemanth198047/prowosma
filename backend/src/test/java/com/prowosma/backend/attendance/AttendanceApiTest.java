@@ -340,9 +340,11 @@ class AttendanceApiTest extends TwoWorkspaceTestBase {
         JsonNode cal = json(call(get(BASE + "/calendar?from=" + leaveDay + "&to=" + leaveDay), token(viewerEmail), null, 200));
         assertThat(cal.at("/leave/0/name").asText()).isEqualTo("Test Member");
         assertThat(cal.at("/leave/0").has("reason")).isFalse();                          // reasons stay private
-        JsonNode bal = json(call(get(BASE + "/me/balances"), memberToken(), null, 200));
-        assertThat(bal.at("/SICK/used").asDouble()).isEqualTo(1.0);
-        assertThat(bal.at("/SICK/left").asDouble()).isEqualTo(11.0);
+        if (leaveDay.getYear() == LocalDate.now().getYear()) {   // balances are for the current year; in the first days of a year the past weekday is last year's
+            JsonNode bal = json(call(get(BASE + "/me/balances"), memberToken(), null, 200));
+            assertThat(bal.at("/SICK/used").asDouble()).isEqualTo(1.0);
+            assertThat(bal.at("/SICK/left").asDouble()).isEqualTo(11.0);
+        }
     }
 
     @Test

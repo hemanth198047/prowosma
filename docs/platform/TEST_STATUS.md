@@ -346,3 +346,6 @@ Full backend suite: 2,471 tests, 0 failures, 0 errors, 2 skipped. Full frontend 
 
 ## 2026-12-31 Batch 1 mailbox connector (in-memory Mongo, fake IMAP provider and jsdom only; no real mailbox, network, browser, load or security run)
 Full backend suite: 2,478 tests, 0 failures, 0 errors, 2 skipped. Full frontend suite: 241 files / 2,412 tests passed; `vite build` OK. New: SupportMailboxApiTest (7), MailboxPanel.test.jsx (4).
+
+## 2027-01-01 Batch 2 desk gaps (in-memory Mongo, fake mail gateway and jsdom only; no real e-mail, browser, load or security run)
+Full backend suite: 2,482 tests in the full run: 2,475 passed, 2 skipped, 7 failed in 4 older classes because the calendar rolled into 2027 (tests fixed: a missing FY 2027 in test set-up, a date that was 'today' on 1 January, a year-boundary balance check); those 4 classes plus the new one were re-run green, but the full suite was NOT re-run after the fix. Full frontend suite: 242 files / 2,418 tests passed (1 known unhandled error from the deliberate-crash resilience test); `vite build` OK. New: SupportDeskGapsApiTest (4), SupportDeskGaps.test.jsx (6).

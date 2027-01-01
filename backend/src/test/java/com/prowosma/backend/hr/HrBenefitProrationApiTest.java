@@ -66,6 +66,7 @@ class HrBenefitProrationApiTest extends TwoWorkspaceTestBase {
         owner(post(ACC + "/accounts/seed-default"), null, 201);
         owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2025\",\"startDate\":\"2025-01-01\",\"endDate\":\"2025-12-31\"}", 201);
         owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2027\",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-12-31\"}", 201);   // the tests run on today's date
         for (JsonNode a : owner(get(ACC + "/accounts"), null, 200)) ids.put(a.get("code").asText(), a.get("id").asText());
         owner(put(BASE + "/payroll/settings"), "{\"expenseAccountId\":\"" + ids.get("5200") + "\",\"netPayableAccountId\":\"" + ids.get("2300") + "\",\"deductionsPayableAccountId\":\"" + ids.get("2200") + "\"}", 200);
     }

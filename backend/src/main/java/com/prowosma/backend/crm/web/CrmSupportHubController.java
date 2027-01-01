@@ -29,6 +29,7 @@ public class CrmSupportHubController {
     @GetMapping("/portal/users") public List<Map<String, Object>> users(Authentication a) { return admin.portalUsers(ctx(a)); }
     @PostMapping("/portal/invite") public Map<String, Object> invite(Authentication a, @RequestBody Map<String, Object> b) { return admin.invite(ctx(a), String.valueOf(b.get("contactId")), b.get("email") == null ? null : String.valueOf(b.get("email"))); }
     @PostMapping("/portal/users/{id}/disable") public Map<String, Object> disable(Authentication a, @PathVariable String id) { return admin.disableUser(ctx(a), id, true); }
+    @PostMapping("/portal/users/{id}/company-view") public Map<String, Object> companyView(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return admin.companyView(ctx(a), id, Boolean.TRUE.equals(b.get("on"))); }
     @PostMapping("/portal/users/{id}/enable") public Map<String, Object> enable(Authentication a, @PathVariable String id) { return admin.disableUser(ctx(a), id, false); }
 
     @GetMapping("/catalog") public List<CatalogItem> catalog(Authentication a) { return admin.catalog(ctx(a)); }

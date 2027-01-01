@@ -54,6 +54,7 @@ public class SupportAdmin {
         m.put("mailboxAddress", c.getMailboxAddress()); m.put("mailboxProvider", c.getMailboxProvider());
         m.put("inboundEnabled", c.isInboundEnabled()); m.put("inboundPath", c.getInboundKey() == null ? null : "/api/public/crm/inbound/" + c.getInboundKey() + "/messages");
         m.put("allowedSendAs", c.getAllowedSendAs()); m.put("changeApprovers", c.getChangeApprovers()); m.put("highRiskApprovalsRequired", c.getHighRiskApprovalsRequired());
+        m.put("freezeWindows", c.getFreezeWindows()); m.put("chatHours", c.getChatHours());
         SupportMailbox.Conn mc = c.getId() == null ? null : store.mongo().findById(c.getId(), SupportMailbox.Conn.class);
         boolean imapOn = mc != null && mc.isEnabled() && "IMAP".equals(mc.getProvider());
         m.put("connectorStatus", imapOn ? (mc.getLastSuccessAt() != null && mc.getLastError() == null ? "CONNECTED" : "CONFIGURED") : "NOT_CONNECTED");
@@ -74,6 +75,39 @@ public class SupportAdmin {
         return out;
     }
 
+    @SuppressWarnings("unchecked")
+    private static List<Freeze> freezes(Object o) {
+        List<Freeze> out = new ArrayList<>();
+        if (o == null) return out;
+        if (!(o instanceof List<?> l)) throw CrmException.invalid("Freeze windows must be a list.");
+        if (l.size() > 50) throw CrmException.invalid("At most 50 freeze windows.");
+        for (Object x : l) {
+            if (!(x instanceof Map<?, ?> m)) throw CrmException.invalid("Each freeze window needs a start, an end and a reason.");
+            Freeze f = new Freeze(); f.setStart(s(m.get("start"))); f.setEnd(s(m.get("end"))); f.setReason(s(m.get("reason")));
+            try { if (!java.time.Instant.parse(f.getEnd()).isAfter(java.time.Instant.parse(f.getStart()))) throw CrmException.invalid("A freeze must end after it starts."); }
+            catch (java.time.format.DateTimeParseException e) { throw CrmException.invalid("Freeze start and end must be date-times such as 2027-03-28T00:00:00Z."); }
+            if (f.getReason().isEmpty() || f.getReason().length() > 200) throw CrmException.invalid("Give each freeze a reason of up to 200 characters.");
+            out.add(f);
+        }
+        return out;
+    }
+
+    static ChatHours hours(Object o) {
+        if (o == null || (o instanceof Map<?, ?> e && e.isEmpty())) return null;
+        if (!(o instanceof Map<?, ?> m)) throw CrmException.invalid("Chat hours must have days, from, to and a time zone.");
+        ChatHours h = new ChatHours();
+        if (!(m.get("days") instanceof List<?> ds) || ds.isEmpty()) throw CrmException.invalid("Pick at least one day (1 = Monday to 7 = Sunday).");
+        for (Object d : ds) { int n; try { n = Integer.parseInt(s(d)); } catch (NumberFormatException e) { throw CrmException.invalid("Days are numbers from 1 to 7."); } if (n < 1 || n > 7) throw CrmException.invalid("Days are numbers from 1 to 7."); if (!h.getDays().contains(n)) h.getDays().add(n); }
+        h.setFrom(s(m.get("from"))); h.setTo(s(m.get("to")));
+        try { java.time.LocalTime f = java.time.LocalTime.parse(h.getFrom()), t = java.time.LocalTime.parse(h.getTo()); if (!t.isAfter(f)) throw CrmException.invalid("Closing time must be after opening time."); }
+        catch (java.time.format.DateTimeParseException e) { throw CrmException.invalid("Times look like 09:00."); }
+        h.setZone(s(m.get("zone")));
+        try { java.time.ZoneId.of(h.getZone()); } catch (RuntimeException e) { throw CrmException.invalid("Unknown time zone. Use one like Asia/Kolkata."); }
+        String msg = s(m.get("closedMessage")); if (msg.length() > 300) throw CrmException.invalid("The closed message is at most 300 characters.");
+        h.setClosedMessage(msg.isEmpty() ? null : msg);
+        return h;
+    }
+
     public Map<String, Object> saveConfig(CrmContext.Ctx ctx, Map<String, Object> b) {
         if (!ctx.admin()) throw CrmException.forbidden("Only a CRM admin can change support portal settings.");
         Config c = config(ctx.org());
@@ -92,6 +126,8 @@ public class SupportAdmin {
         if (b.containsKey("allowedSendAs")) c.setAllowedSendAs(emails(b.get("allowedSendAs"), "send-as", 10));
         if (b.containsKey("changeApprovers")) c.setChangeApprovers(emails(b.get("changeApprovers"), "change approvers", 30));
         if (b.containsKey("highRiskApprovalsRequired")) { int n; try { n = Integer.parseInt(s(b.get("highRiskApprovalsRequired"))); } catch (NumberFormatException e) { throw CrmException.invalid("Approvals must be a whole number."); } if (n < 1 || n > 5) throw CrmException.invalid("High-risk changes need between 1 and 5 approvals."); c.setHighRiskApprovalsRequired(n); }
+        if (b.containsKey("freezeWindows")) c.setFreezeWindows(freezes(b.get("freezeWindows")));
+        if (b.containsKey("chatHours")) c.setChatHours(hours(b.get("chatHours")));
         if (b.get("inboundEnabled") instanceof Boolean x) {
             if (x) {
                 if (c.getMailboxAddress() == null) throw CrmException.invalid("Enter the support mailbox address first. Nothing is created for you: the mailbox must be set up and authorised separately.");
@@ -120,7 +156,7 @@ public class SupportAdmin {
     }
     private Map<String, Object> userView(PortalUser u) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", u.getId()); m.put("contactId", u.getContactId()); m.put("email", u.getEmail()); m.put("status", u.getStatus()); m.put("lastLoginAt", u.getLastLoginAt()); m.put("createdAt", u.getCreatedAt());
+        m.put("id", u.getId()); m.put("contactId", u.getContactId()); m.put("email", u.getEmail()); m.put("status", u.getStatus()); m.put("lastLoginAt", u.getLastLoginAt()); m.put("seeCompany", u.isSeeCompany()); m.put("createdAt", u.getCreatedAt());
         return m;
     }
 
@@ -150,6 +186,15 @@ public class SupportAdmin {
         }
         audit.record(ctx, "INVITE", "PORTAL_USER", u.getId(), Map.of("email", Arrays.asList(null, e)), null);
         return Map.of("id", u.getId(), "email", e, "emailed", emailed, "path", path, "expiresAt", u.getInviteExpiresAt().toString());
+    }
+
+    public Map<String, Object> companyView(CrmContext.Ctx ctx, String id, boolean on) {
+        if (!ctx.admin()) throw CrmException.forbidden("Only a CRM admin can change what a portal user sees.");
+        PortalUser u = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), PortalUser.class);
+        if (u == null) throw CrmException.notFound("portal user");
+        u.setSeeCompany(on); store.mongo().save(u);
+        audit.record(ctx, "UPDATE", "PORTAL_USER", id, Map.of("seeCompany", Arrays.asList(!on, on)), null);
+        return Map.of("id", id, "seeCompany", on);
     }
 
     public Map<String, Object> disableUser(CrmContext.Ctx ctx, String id, boolean disable) {

@@ -513,7 +513,8 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         String id = loan(a2, "LOAN", "5000.00", 2, M);
         String bank = payoutRecorded(id);
         String first = loanOf(id).path("payoutEntryId").asText();
-        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);   // corrections and reversals post on the day they are approved
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2027\",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-12-31\"}", 201);   // the tests run on today's date   // corrections and reversals post on the day they are approved
         String req = "{\"kind\":\"REVERSE_PAYOUT\",\"loanId\":\"" + id + "\",\"reason\":\"Wrong amount typed\"}";
         applied(approveLc(lc(req, 201)));
         JsonNode l = loanOf(id);
@@ -545,7 +546,8 @@ class HrPayrollPostingApiTest extends TwoWorkspaceTestBase {
         mongoTemplate.getCollection("pay_adjustments").insertOne(adj);
         JsonNode cands = owner(get(LC + "/corrections"), null, 200);
         assertThat(cands).hasSize(1); assertThat(cands.get(0).get("type").asText()).isEqualTo("LOAN");
-        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);   // corrections and reversals post on the day they are approved
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2026\",\"startDate\":\"2026-01-01\",\"endDate\":\"2026-12-31\"}", 201);
+        owner(post(ACC + "/fiscal-years"), "{\"name\":\"FY 2027\",\"startDate\":\"2027-01-01\",\"endDate\":\"2027-12-31\"}", 201);   // the tests run on today's date   // corrections and reversals post on the day they are approved
         String req = "{\"kind\":\"CORRECTION\",\"reason\":\"KI-116 correction\",\"params\":{\"adjustmentId\":\"adj-legacy-1\"}}";
         assertThat(lc(req, 409).path("code").asText()).as("no correction before an accountant has signed off").isEqualTo("ACCOUNTANT_SIGNOFF_MISSING");
         owner(post(LC + "/correction-sign-off"), "{\"role\":\"ACCOUNTANT\",\"name\":\"A. Rao & Co\"}", 400);

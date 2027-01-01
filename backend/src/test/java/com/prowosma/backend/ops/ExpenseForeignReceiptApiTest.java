@@ -61,7 +61,7 @@ class ExpenseForeignReceiptApiTest extends OpsApiTestBase {
         String id = claim(), url = E + "/claims/" + id + "/lines";
         assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EUR\""), 400))).as("no EUR rate in Accounting").isEqualTo("RATE_REQUIRED");
         assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EUR\",\"rate\":\"90\",\"rateDate\":\"" + today + "\""), 400))).isEqualTo("MISSING_RATESOURCE");   // the source is missing
-        assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EUR\",\"rate\":\"90\",\"rateDate\":\"" + today.substring(0, 4) + "-01-01\",\"rateSource\":\"Bank advice\""), 400))).isEqualTo("RATE_DATE_FAR");
+        assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EUR\",\"rate\":\"90\",\"rateDate\":\"" + LocalDate.now().minusDays(45) + "\",\"rateSource\":\"Bank advice\""), 400))).isEqualTo("RATE_DATE_FAR");
         assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EUR\",\"rate\":\"90\",\"rateDate\":\"" + LocalDate.now().plusDays(3) + "\",\"rateSource\":\"Bank advice\""), 400))).isIn("RATE_DATE_FUTURE", "RATE_DATE_FAR");
         assertThat(code(member(post(url), line("\"amount\":\"10\",\"currency\":\"EU\""), 400))).isEqualTo("INVALID_CURRENCY");
         // typed rate, nothing in Accounting to compare with: accepted but flagged for Finance
