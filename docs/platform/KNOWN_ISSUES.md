@@ -376,3 +376,7 @@ expiryRemindersGoOutOnceAndCanBeRetriedWhenTheMailFails failed with an unexpecte
 
 ## KI-168 RecordMeetingPanel warn-on-close frontend test failed once in the full run (open, 2027-01-01)
 Passes alone (21/21). Timing flake suspected, not investigated.
+
+## KI-169 CRM follow-ups 2027-01-01 (open)
+Built: (CRM-011) journey entry conditions on the record (status, score and so on), checked at every run so people who start to match later are enrolled then (state-based and checked daily or on Run now, NOT real-time event triggers); per-step journey report (reached / waiting here / outcome totals). (CRM-026) the AI money threshold now also looks at the size of the change from the current deal amount, not only the proposed amount.
+Still NOT done: real-time behaviour triggers (opens, clicks, page visits), a drag-and-drop e-mail designer, no LLM writing AI proposals, executors for discounts/financial/deletion stay prohibited by design; CRM-013: SSO/second factor (needs your decision), asset-register link, typing indicator, omnichannel, attachment storage outside MongoDB; CRM-032 (Outlook calendar, telephony, accounting link, certified e-signature) needs your provider accounts; CRM-009 certified e-signature needs a provider. Tested only in memory/jsdom; full suites not re-run for this small change.

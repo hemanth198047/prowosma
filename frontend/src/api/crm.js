@@ -221,6 +221,7 @@ export const mktSaveJourney = (id, b) => (id ? client.put(`/crm/mkt/journeys/${i
 export const mktDeleteJourney = (id) => client.delete(`/crm/mkt/journeys/${id}`);
 export const mktJourneyStatus = (id, status) => client.post(`/crm/mkt/journeys/${id}/status`, { status }).then(unwrap);
 export const mktRunJourney = (id) => client.post(`/crm/mkt/journeys/${id}/run`, {}).then(unwrap);
+export const mktJourneyReport = (id) => client.get(`/crm/mkt/journeys/${id}/report`).then(unwrap);
 export const mktJourneyPeople = (id) => client.get(`/crm/mkt/journeys/${id}/people`).then(unwrap);
 export const getCustomPlaybooks = () => client.get("/crm/success/custom-playbooks").then(unwrap);
 export const saveCustomPlaybook = (id, body) => (id ? client.put(`/crm/success/custom-playbooks/${id}`, body) : client.post("/crm/success/custom-playbooks", body)).then(unwrap);

@@ -161,13 +161,21 @@ public class AiActionService {
     }
 
     // ── classification ───────────────────────────────────────────────────────
-    private int levelFor(AiActionPolicy p, AiActionCatalog.Type t, Map<String, Object> changes, int count) {
+    private int levelFor(AiActionPolicy p, AiActionCatalog.Type t, Map<String, Object> changes, int count, List<Target> targets) {
         AiActionPolicy.Rule r = p.getActions().get(enc(t.key()));
         int level = r != null && r.getLevel() != null ? r.getLevel() : t.defaultLevel();
         if (!t.readOnly()) level = Math.max(level, 2);
         if (SEND.equals(t.key())) level = 4;   // sending to a person is never below two humans, whatever the policy says
         if (count > p.getBulkLimit()) level = Math.max(level, 3);
         if (r != null && r.getMonetaryThreshold() != null && changes != null && changes.get("amount") != null && new BigDecimal(String.valueOf(changes.get("amount"))).compareTo(r.getMonetaryThreshold()) >= 0) level = Math.max(level, 3);
+        // the size of the CHANGE counts too: a small proposed amount can still move a big deal's value a lot
+        if (r != null && r.getMonetaryThreshold() != null && changes != null && changes.get("amount") != null && targets != null) {
+            BigDecimal next = new BigDecimal(String.valueOf(changes.get("amount")));
+            for (Target tg : targets) if (tg.rec() instanceof CrmDeal d) {
+                BigDecimal old = d.getAmount() == null ? BigDecimal.ZERO : d.getAmount();
+                if (next.subtract(old).abs().compareTo(r.getMonetaryThreshold()) >= 0) { level = Math.max(level, 3); break; }
+            }
+        }
         return Math.min(level, 4);
     }
 
@@ -234,7 +242,7 @@ public class AiActionService {
         if (SEND.equals(type)) { clean.put("templateId", params.get("templateId")); clean.put("templateVersion", params.get("templateVersion")); }
         if ("crm.draft.text".equals(type)) { String text = clip(params.get("text") == null ? "" : String.valueOf(params.get("text")), 4000); if (text.isEmpty()) throw ApprovalException.invalid("The draft is empty."); clean.put("text", text); }
         a.setParams(clean);
-        int level = levelFor(policy, t, ch, targets.size());
+        int level = levelFor(policy, t, ch, targets.size(), targets);
         a.setLevel(level); a.setPayloadHash(hash(type, clean, targets)); a.setPreview(preview(t, a, targets, ch, level));
         event(a, me, "PROPOSED", "Level " + level);
 
@@ -383,7 +391,7 @@ public class AiActionService {
             if (rule != null && !rule.isEnabled()) { finish(a, "BLOCKED_POLICY", "The policy now switches this kind of action off."); return; }
             List<Target> targets = new ArrayList<>(); for (String id : (List<String>) a.getParams().get("ids")) targets.add(load(org, t.object(), id));
             Map<String, Object> ch = (Map<String, Object>) a.getParams().get("changes");
-            if (levelFor(policy, t, ch, targets.size()) > a.getLevel()) { finish(a, "BLOCKED_POLICY", "The policy now treats this as a higher-risk action than the one that was approved. Propose it again."); return; }
+            if (levelFor(policy, t, ch, targets.size(), targets) > a.getLevel()) { finish(a, "BLOCKED_POLICY", "The policy now treats this as a higher-risk action than the one that was approved. Propose it again."); return; }
             CrmContext.Ctx ctx;
             try { ctx = crm.forSubject(org, a.getRequestedBy()); } catch (RuntimeException e) { finish(a, "BLOCKED_PERMISSION", "The person who asked no longer has access."); return; }
             CrmObject obj = "LEAD".equals(t.object()) ? CrmObject.LEAD : CrmObject.DEAL;

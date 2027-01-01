@@ -40,7 +40,7 @@ public class CrmJourneys {
 
     private Map<String, Object> view(CrmJourney j) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", j.getId()); m.put("name", j.getName()); m.put("listId", j.getListId()); m.put("status", j.getStatus()); m.put("steps", j.getSteps()); m.put("lastRunAt", j.getLastRunAt());
+        m.put("id", j.getId()); m.put("name", j.getName()); m.put("listId", j.getListId()); m.put("status", j.getStatus()); m.put("steps", j.getSteps()); m.put("entry", j.getEntry()); m.put("lastRunAt", j.getLastRunAt());
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String st : List.of("ACTIVE", "DONE", "EXITED")) counts.put(st.toLowerCase(Locale.ROOT), store.mongo().count(Query.query(org(j.getOrganizationId()).and("journeyId").is(j.getId()).and("status").is(st)), CrmJourneyEnrolment.class));
         m.put("people", counts);
@@ -60,6 +60,7 @@ public class CrmJourneys {
         if (b.containsKey("name") || id == null) { String n = s(b.get("name")); if (n.isEmpty() || n.length() > 80) throw CrmException.invalid("Give the journey a name of up to 80 characters."); j.setName(n); }
         if (b.containsKey("listId") || id == null) { String l = s(b.get("listId")); if (l.isEmpty()) throw CrmException.invalid("Choose the list of people this journey is for."); marketing.listKind(ctx, l); j.setListId(l); }
         if (b.containsKey("steps") || id == null) j.setSteps(steps(b.get("steps")));
+        if (b.containsKey("entry")) j.setEntry(entry(b.get("entry")));
         try { store.mongo().save(j); } catch (org.springframework.dao.DuplicateKeyException e) { throw CrmException.conflict("DUPLICATE_NAME", "There is already a journey with that name."); }
         audit.record(ctx, id == null ? "CREATE" : "UPDATE", "JOURNEY", j.getId(), Map.of("name", Arrays.asList(null, j.getName())), null);
         return view(j);
@@ -91,6 +92,40 @@ public class CrmJourneys {
         List<String> problems = actions.isEmpty() ? List.<String>of() : RuleEngine.validate("journey", "LEAD_CREATED", null, actions);
         if (!problems.isEmpty()) throw CrmException.invalid(problems.get(0));
         return out;
+    }
+
+    private List<CrmJourney.Cond> entry(Object raw) {
+        if (raw == null) return new ArrayList<>();
+        if (!(raw instanceof List<?> in) || in.size() > 5) throw CrmException.invalid("Give at most 5 entry conditions.");
+        List<CrmJourney.Cond> out = new ArrayList<>(); List<RuleEngine.Condition> check = new ArrayList<>();
+        for (Object o : in) {
+            if (!(o instanceof Map<?, ?> m)) throw CrmException.invalid("An entry condition isn't valid.");
+            CrmJourney.Cond c = new CrmJourney.Cond(); c.setField(s(m.get("field"))); c.setOp(s(m.get("op")).toUpperCase(Locale.ROOT)); c.setValue(s(m.get("value")));
+            out.add(c); check.add(new RuleEngine.Condition(c.getField(), c.getOp(), c.getValue()));
+        }
+        List<String> problems = RuleEngine.validate("journey", "LEAD_CREATED", check, List.of(new RuleEngine.Action("ADD_TAG", Map.of("tag", "x"))));
+        problems.removeIf(x -> x.contains("at least one thing") || x.toLowerCase(Locale.ROOT).contains("tag"));
+        if (!problems.isEmpty()) throw CrmException.invalid(problems.get(0));
+        return out;
+    }
+
+    /** How many people reached, are waiting at, and finished each step, plus the outcome totals. */
+    public Map<String, Object> report(CrmContext.Ctx ctx, String id) {
+        ctx.require(CrmObject.CAMPAIGN, CrmAction.READ);
+        CrmJourney j = load(ctx, id);
+        List<CrmJourneyEnrolment> all = store.mongo().find(Query.query(org(ctx.org()).and("journeyId").is(id)).limit(50_000), CrmJourneyEnrolment.class);
+        List<Map<String, Object>> steps = new ArrayList<>();
+        for (int i = 0; i < j.getSteps().size(); i++) {
+            final int idx = i; CrmJourney.Step st = j.getSteps().get(i);
+            long reached = all.stream().filter(e -> e.getStep() > idx || "DONE".equals(e.getStatus())).count();
+            long waiting = all.stream().filter(e -> "ACTIVE".equals(e.getStatus()) && e.getStep() == idx).count();
+            steps.add(new LinkedHashMap<>(Map.of("step", i + 1, "type", st.getType(), "reached", reached, "waitingHere", waiting)));
+        }
+        Map<String, Long> status = new LinkedHashMap<>();
+        for (String st : List.of("ACTIVE", "DONE", "EXITED")) status.put(st.toLowerCase(Locale.ROOT), all.stream().filter(e -> st.equals(e.getStatus())).count());
+        Map<String, Long> exits = new LinkedHashMap<>();
+        all.stream().filter(e -> e.getExitReason() != null).forEach(e -> exits.merge(e.getExitReason(), 1L, Long::sum));
+        return Map.of("enrolled", (long) all.size(), "steps", steps, "status", status, "exitReasons", exits, "note", "Counts are from the journey's own records. Opens and clicks are in the e-mailing results, not here.");
     }
 
     private CrmJourney load(CrmContext.Ctx ctx, String id) {
@@ -128,7 +163,13 @@ public class CrmJourneys {
     int enrol(CrmContext.Ctx ctx, CrmJourney j, Instant now) {
         boolean[] partial = {false};
         int added = 0;
+        List<RuleEngine.Condition> entry = j.getEntry() == null ? List.of() : j.getEntry().stream().map(c -> new RuleEngine.Condition(c.getField(), c.getOp(), c.getValue())).toList();
         for (CrmMarketingPlus.ListRef r : marketing.listRefs(ctx, j.getListId(), partial)) {
+            if (!entry.isEmpty()) {
+                Query byId = Query.query(org(j.getOrganizationId()).and("_id").is(r.id()));
+                CrmBase rec = "LEAD".equals(r.kind()) ? store.mongo().findOne(byId, CrmLead.class) : store.mongo().findOne(byId, CrmContact.class);
+                if (rec == null || !RuleEngine.matches(entry, store.facts(rec))) continue;
+            }
             CrmJourneyEnrolment e = new CrmJourneyEnrolment();
             e.setId(j.getId() + ":" + r.id()); e.setOrganizationId(j.getOrganizationId()); e.setJourneyId(j.getId()); e.setRecordType(r.kind()); e.setRecordId(r.id()); e.setEnrolledAt(now); e.setNextRunAt(now);
             try { store.mongo().insert(e); added++; } catch (org.springframework.dao.DuplicateKeyException ignored) { /* already in the journey */ }

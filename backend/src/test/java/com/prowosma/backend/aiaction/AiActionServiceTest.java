@@ -127,7 +127,15 @@ class AiActionServiceTest extends TwoWorkspaceTestBase {
         assertThat(fresh("d1").getNextStep()).isEqualTo("Follow up");
     }
 
-    // ── level 3 ──────────────────────────────────────────────────────────────
+    // ── level 3 ──
+    @Test void theSizeOfTheChangeCountsNotOnlyTheNewAmount() {
+        deal("d1", rep, "5000");
+        policy(Map.of("actions", Map.of("crm.deal.update_fields", Map.of("monetaryThreshold", 1000))));
+        AiAction drop = ai.propose(workspaceId, rep, body("crm.deal.update_fields", Map.of("ids", List.of("d1"), "changes", Map.of("amount", 200))));   // below the threshold, but it moves the value by 4,800
+        assertThat(drop.getLevel()).isEqualTo(3);
+        AiAction nudge = ai.propose(workspaceId, rep, body("crm.deal.update_fields", Map.of("ids", List.of("d1"), "changes", Map.of("amount", 5400))));   // above the threshold but a small move
+        assertThat(nudge.getLevel()).isEqualTo(3);   // still caught by the absolute rule
+    }
     @Test void aLargeAmountRaisesItToLevel3AndOnlyTheManagerCanApprove() {
         deal("d1", rep, "100");
         policy(Map.of("actions", Map.of("crm.deal.update_fields", Map.of("monetaryThreshold", 1000))));

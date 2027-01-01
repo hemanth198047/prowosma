@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { emTemplates } from "../../api/crmEmailing";
-import { mktDeleteJourney, mktJourneyPeople, mktJourneyStatus, mktJourneys, mktLists, mktRunJourney, mktSaveJourney } from "../../api/crm";
+import { mktDeleteJourney, mktJourneyPeople, mktJourneyReport, mktJourneyStatus, mktJourneys, mktLists, mktRunJourney, mktSaveJourney } from "../../api/crm";
 import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 
@@ -22,6 +22,8 @@ export default function JourneysTab() {
   const [lists, setLists] = useState([]);
   const [f, setF] = useState({ name: "", listId: "", steps: [blank()] });
   const [people, setPeople] = useState({});
+  const [reports, setReports] = useState({});
+  const [entry, setEntry] = useState({ field: "", op: "EQUALS", value: "" });
   const [tpls, setTpls] = useState([]);
   const load = useCallback(() => mktJourneys().then(setJourneys).catch((e) => { setJourneys([]); show(apiErrorMessage(e, "Couldn't load journeys."), "error"); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); mktLists().then(setLists).catch(() => {}); emTemplates().then((t) => setTpls(Array.isArray(t) ? t : [])).catch(() => {}); }, [load]);
@@ -30,9 +32,10 @@ export default function JourneysTab() {
   const setParam = (i, k, v) => setStep(i, { params: { ...f.steps[i].params, [k]: v } });
   const create = async (e) => {
     e.preventDefault();
-    const r = await run(() => mktSaveJourney(null, f), "Journey saved. Start it when you're ready.");
-    if (r) setF({ name: "", listId: "", steps: [blank()] });
+    const r = await run(() => mktSaveJourney(null, { ...f, entry: entry.field.trim() ? [entry] : [] }), "Journey saved. Start it when you're ready.");
+    if (r) { setF({ name: "", listId: "", steps: [blank()] }); setEntry({ field: "", op: "EQUALS", value: "" }); }
   };
+  const showReport = async (id) => { try { setReports({ ...reports, [id]: await mktJourneyReport(id) }); } catch (e) { show(apiErrorMessage(e, "Couldn't load."), "error"); } };
   const showPeople = async (id) => { try { setPeople({ ...people, [id]: await mktJourneyPeople(id) }); } catch (e) { show(apiErrorMessage(e, "Couldn't load."), "error"); } };
 
   return (
@@ -44,6 +47,12 @@ export default function JourneysTab() {
         <select aria-label="List" value={f.listId} onChange={(e) => setF({ ...f, listId: e.target.value })}>
           <option value="">Choose a list…</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
+        <fieldset style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <legend>Only enrol people who match (optional, checked at every run)</legend>
+          <input aria-label="Entry field" placeholder="Field, e.g. status or score" value={entry.field} onChange={(e) => setEntry({ ...entry, field: e.target.value })} />
+          <select aria-label="Entry condition" value={entry.op} onChange={(e) => setEntry({ ...entry, op: e.target.value })}>{[["EQUALS", "is"], ["NOT_EQUALS", "is not"], ["CONTAINS", "contains"], ["GT", "is above"], ["LT", "is below"], ["EXISTS", "is filled in"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          {entry.op !== "EXISTS" && <input aria-label="Entry value" placeholder="Value" value={entry.value} onChange={(e) => setEntry({ ...entry, value: e.target.value })} />}
+        </fieldset>
         {f.steps.map((s, i) => (
           <fieldset key={i} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <legend>Step {i + 1}</legend>
@@ -67,7 +76,10 @@ export default function JourneysTab() {
             {j.status === "ACTIVE" && <button type="button" className="btn-secondary" onClick={() => run(() => mktJourneyStatus(j.id, "PAUSED"), "Journey paused.")}>Pause {j.name}</button>}{" "}
             {j.status === "ACTIVE" && <button type="button" className="btn-secondary" onClick={() => run(() => mktRunJourney(j.id), (r) => `Checked now: ${r.enrolled} added, ${r.processed} moved on.`)}>Run {j.name} now</button>}{" "}
             <button type="button" className="btn-secondary" onClick={() => showPeople(j.id)}>Who is in {j.name}</button>{" "}
+            <button type="button" className="btn-secondary" onClick={() => showReport(j.id)}>Step report for {j.name}</button>{" "}
             {j.status !== "ACTIVE" && <button type="button" className="btn-secondary" onClick={() => run(() => mktDeleteJourney(j.id), "Journey deleted.")}>Delete {j.name}</button>}
+            {Array.isArray(j.entry) && j.entry.length > 0 && <p className="crm-muted">Enrols only people where {j.entry.map((c) => `${c.field} ${String(c.op).toLowerCase().replace("_", " ")} ${c.value || ""}`.trim()).join(" and ")}.</p>}
+            {reports[j.id] && <table aria-label={`Step report for ${j.name}`}><thead><tr><th>Step</th><th>Reached</th><th>Waiting here</th></tr></thead><tbody>{(Array.isArray(reports[j.id].steps) ? reports[j.id].steps : []).map((r) => <tr key={r.step}><td>{r.step}. {r.type}</td><td>{r.reached}</td><td>{r.waitingHere}</td></tr>)}</tbody></table>}
             {people[j.id] && (people[j.id].length === 0 ? <p className="crm-muted">Nobody yet.</p> : <ul>{people[j.id].map((p) => <li key={p.recordId}>{p.recordType.toLowerCase()} {p.recordId}: {p.status.toLowerCase()}{p.exitReason ? ` (${p.exitReason})` : ""}</li>)}</ul>)}
           </li>))}</ul>)}
     </section>

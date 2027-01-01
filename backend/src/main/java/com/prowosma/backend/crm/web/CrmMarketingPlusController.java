@@ -41,6 +41,7 @@ public class CrmMarketingPlusController {
     @DeleteMapping("/api/crm/mkt/journeys/{id}") public ResponseEntity<Void> deleteJourney(Authentication a, @PathVariable String id) { journeys.delete(ctx(a), id); return ResponseEntity.noContent().build(); }
     @PostMapping("/api/crm/mkt/journeys/{id}/status") public Map<String, Object> journeyStatus(Authentication a, @PathVariable String id, @RequestBody Map<String, Object> b) { return journeys.setStatus(ctx(a), id, String.valueOf(b.get("status"))); }
     @PostMapping("/api/crm/mkt/journeys/{id}/run") public Map<String, Object> runJourney(Authentication a, @PathVariable String id) { return journeys.runNow(ctx(a), id); }
+    @GetMapping("/api/crm/mkt/journeys/{id}/report") public Map<String, Object> journeyReport(Authentication a, @PathVariable String id) { return journeys.report(ctx(a), id); }
     @GetMapping("/api/crm/mkt/journeys/{id}/people") public List<Map<String, Object>> journeyPeople(Authentication a, @PathVariable String id, @RequestParam(defaultValue = "100") int limit) { return journeys.people(ctx(a), id, limit); }
     @PostMapping("/api/crm/mkt/utm") public Map<String, Object> utm(Authentication a, @RequestBody Map<String, Object> b) { ctx(a); return mk.utmLink(b); }
     @GetMapping("/api/crm/mkt/calendar") public Map<String, Object> calendar(Authentication a, @RequestParam(required = false) String from, @RequestParam(required = false) String to) { return mk.calendar(ctx(a), from, to); }

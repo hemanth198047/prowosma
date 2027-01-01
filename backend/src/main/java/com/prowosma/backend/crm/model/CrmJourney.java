@@ -23,6 +23,9 @@ public class CrmJourney {
     /** DRAFT | ACTIVE | PAUSED */
     private String status = "DRAFT";
     private List<Step> steps = new ArrayList<>();
+    /** Optional entry conditions on the record (for example score GT 50, status EQUALS QUALIFIED). Checked at every run, so a person who starts to match later is enrolled then. Empty: everyone in the list. */
+    private List<Cond> entry = new ArrayList<>();
+    @Data public static class Cond { private String field; private String op; private String value; }
     private String createdBy;
     private Instant createdAt;
     private Instant lastRunAt;

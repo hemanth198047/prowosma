@@ -361,3 +361,5 @@ New backend: SubsPaymentsApiTest 8, ShopPlusApiTest 7, AiActionSendTest 5, CrmSi
 Full frontend suite: 245 files, 2,434 tests all passed; vite build OK. Backend: FeatureSwitchApiTest 2/2 run alone (full backend suite not re-run for this small new endpoint). New: SidebarNav.moduleSwitches.test.jsx (2).
 
 Module presets (2027-01-01): FeatureSwitchApiTest 3/3 (in-memory Mongo; every integration test creates a workspace through the changed service). The full backend run for this change was started and stopped before it finished, so it is NOT verified by a full suite. Frontend: vite build OK, smoke and sidebar tests pass (10); full frontend suite last run before the preset buttons (2,434 passed).
+
+2027-01-01 CRM follow-ups (KI-169), in-memory only: CrmJourneysTest 10/10 (+2), AiActionServiceTest 24/24 (+1), AiActionSendTest 5/5; frontend JourneysTab 4 tests + page smoke pass, vite build OK. Full backend and full frontend suites NOT re-run for this change.

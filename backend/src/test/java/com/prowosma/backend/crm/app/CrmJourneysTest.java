@@ -144,4 +144,32 @@ class CrmJourneysTest extends ProwosmaTestBase {
         marketing.saveForm(sys, f.getId(), Map.of("enabled", false));
         assertThatThrownBy(() -> marketing.publicFormView(f.getId())).isInstanceOf(CrmException.class);   // unpublished: not visible
     }
+
+    @Test void entryConditionsEnrolOnlyMatchingPeople_andPeopleWhoMatchLaterJoinAtTheNextRun() {
+        Map<String, Object> body = Map.of("name", "Qualified only", "listId", listId, "steps", tagWaitFollowUp(), "entry", List.of(Map.of("field", "status", "op", "EQUALS", "value", "QUALIFIED")));
+        String id = (String) journeys.save(sys, null, body).get("id");
+        journeys.setStatus(sys, id, "ACTIVE");
+        assertThat(enrolment("a", id)).isNull();
+        assertThat(enrolment("b", id)).isNull();
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is("b")), new org.springframework.data.mongodb.core.query.Update().set("status", "QUALIFIED"), CrmLead.class);
+        journeys.runDue(sys, Instant.now());
+        assertThat(enrolment("b", id)).isNotNull();
+        assertThat(enrolment("a", id)).isNull();
+        assertThatThrownBy(() -> journeys.save(sys, null, Map.of("name", "Bad", "listId", listId, "steps", tagWaitFollowUp(), "entry", List.of(Map.of("field", "status", "op", "LIKE", "value", "x"))))).isInstanceOf(CrmException.class);
+    }
+
+    @Test void theReportCountsPeoplePerStep() {
+        String id = (String) create(tagWaitFollowUp()).get("id");
+        journeys.setStatus(sys, id, "ACTIVE");
+        journeys.runDue(sys, Instant.now());
+        Map<String, Object> r = journeys.report(sys, id);
+        assertThat(r.get("enrolled")).isEqualTo(2L);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> steps = (List<Map<String, Object>>) r.get("steps");
+        assertThat(steps).hasSize(3);
+        assertThat(steps.get(0).get("reached")).isEqualTo(2L);
+        assertThat(steps.get(2).get("reached")).isEqualTo(0L);
+        journeys.runDue(sys, Instant.now().plus(4, ChronoUnit.DAYS));
+        @SuppressWarnings("unchecked") List<Map<String, Object>> after = (List<Map<String, Object>>) journeys.report(sys, id).get("steps");
+        assertThat(after.get(2).get("reached")).isEqualTo(2L);
+    }
 }
