@@ -1,3 +1,4 @@
+import { resetModuleSwitches } from "../hooks/useModuleSwitches";
 import { useState, useEffect, useCallback } from "react";
 import { resetAiMeetingAssistantEnabled } from "../hooks/useAiMeetingAssistantEnabled";
 import { resetAttendanceEnabled } from "../hooks/useAttendance";
@@ -692,6 +693,7 @@ function FeatureFlags() {
       await saveFeatureFlag({ key, enabled: next[key] });
       toast(`Feature ${next[key] ? "enabled" : "disabled"}`, "success");
       if (key === "universalMeetingAssistant") resetAiMeetingAssistantEnabled();
+      resetModuleSwitches();
       if (key === "attendance") resetAttendanceEnabled();          // the clock and menu item appear/disappear straight away   // the menu item appears/disappears straight away
     }
     catch { toast("Save failed", "error"); }

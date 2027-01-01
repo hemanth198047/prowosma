@@ -238,3 +238,6 @@ Real mail only through the existing mail gateway, only to consenting unsuppresse
 
 ## 2027-01-01 Batches 4 and 5
 Gateways, card terminals and e-signature providers sit behind interfaces with TEST stand-ins only; "live" is refused until a provider is chosen, configured by the owner and signed off. Card numbers are never accepted (tokens only). Reminders, dunning and unpaid-order expiry are manual actions, no timers. AI "send e-mail" proposals need level 4 (two humans), are irreversible and pin the template version. Quote chains are stored per quote at submit time.
+
+## 2027-01-01 Menu follows module switches
+The sidebar hides a module (and a group left empty) when an admin has switched it off under Admin Centre -> Feature flags. Members read the switches from GET /api/features/switches (on/off only). Nothing is hidden while the answer is loading or if it fails; a module page still says plainly when it is off. Hiding is cosmetic: the server checks every module's own switch regardless.

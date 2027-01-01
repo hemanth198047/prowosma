@@ -356,3 +356,6 @@ Full backend suite: 2,491 tests, 2 skipped; 1 failure in the full run (LowCodeRe
 ## 2027-01-01 Batches 4 and 5 (in-memory Mongo, mocked mailbox and jsdom only; no real e-mail, gateway, terminal, printer, browser, load, provider or security run)
 Full backend suite: 2,519 tests, 2 skipped, 2 failed in the full run; both passed when re-run alone (HrDocumentVersionsApiTest 5/5, LowCodeRelationsApiTest 12/12). Full frontend suite: 243 files passed + 1 failed of 244; 2,431 of 2,432 tests passed (RecordMeetingPanel warn-on-close failed once in the full run, passed alone 21/21); `vite build` OK. Open: KI-164 flaky LowCodeRelationsApiTest; KI-167 HrDocumentVersionsApiTest failed once in the full run on a stray mocked-mail interaction, passes alone, cause not found.
 New backend: SubsPaymentsApiTest 8, ShopPlusApiTest 7, AiActionSendTest 5, CrmSigningExtrasIT 6, CrmCommercialTest +2 (33 total). New frontend: batch45.test.jsx 6.
+
+## 2027-01-01 Menu grouping and module switches (jsdom and in-memory Mongo only)
+Full frontend suite: 245 files, 2,434 tests all passed; vite build OK. Backend: FeatureSwitchApiTest 2/2 run alone (full backend suite not re-run for this small new endpoint). New: SidebarNav.moduleSwitches.test.jsx (2).
