@@ -232,3 +232,6 @@ Provider choice is a workspace setting behind a MailboxProvider interface (IMAP 
 
 ## 2027-01-01 Support desk gaps
 Reset links are single-use, one hour, uniform answer, and end all sessions. Company view is opt-in per portal user. Freeze windows block planning unless emergency (with reason and extra approvals); clashes are flagged at submit and refused at scheduling. Asset links are free text until an asset register link is approved.
+
+## 2027-01-01 E-mailing
+Real mail only through the existing mail gateway, only to consenting unsuppressed people, only after the exact count is typed. Postal address mandatory. SMS/WhatsApp are record-only until a provider is chosen; social not connected. Tracking off unless a public address is configured. Bounces come from mailbox-read notices or manual reports; no provider webhook.

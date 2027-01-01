@@ -192,11 +192,11 @@
    "name": "Segments, forms, landing pages, journeys, sending e-mail",
    "status": "PARTIALLY_IMPLEMENTED",
    "verification": "N/A",
-   "evidence": "CrmJourneysTest (8), JourneysTab.test (4), LeadFormPage.test (2). Run against in-memory MongoDB only.",
+   "evidence": "CrmJourneysTest (8), JourneysTab.test (4), LeadFormPage.test (2). Run against in-memory MongoDB only.; 2027-01-01: CrmEmailingTest 9, EmailingTab.test.jsx 7 passed (in-memory Mongo, fake mail gateway, jsdom)",
    "source": "backend/docs/crm/CRM_FEATURE_COVERAGE.md",
    "authors_status": "Not implemented (sending would also require external credentials)",
    "research_confidence": "from-repo-docs (not competitor-researched)",
-   "limitations": "Lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI (CrmMarketingPlus). ADDED 2026-12-24: landing pages (a lead form with plain-text headline, body and button text, a view counter, and on/off publishing; no HTML, images or visual editor) and journeys (CrmJourneys: timed steps of wait, follow-up task, tag, or e-mail to a team member over a marketing list; idempotent enrolment; people leave when converted, disqualified, unsubscribed or archived; failing steps are recorded and skipped; daily job and run-now). NOT done: customer e-mail (journeys and campaigns never mail the people in a list; lists are exported for the company's own provider), behaviour-triggered journeys (a journey only covers the people in its list), A/B testing, email template designer, per-step reporting beyond counts and each person's log."
+   "limitations": "Lists, segments, consent/suppression, public lead-capture forms, UTM links, campaign calendar and ROI (CrmMarketingPlus). ADDED 2026-12-24: landing pages (a lead form with plain-text headline, body and button text, a view counter, and on/off publishing; no HTML, images or visual editor) and journeys (CrmJourneys: timed steps of wait, follow-up task, tag, or e-mail to a team member over a marketing list; idempotent enrolment; people leave when converted, disqualified, unsubscribed or archived; failing steps are recorded and skipped; daily job and run-now). NOT done: customer e-mail (journeys and campaigns never mail the people in a list; lists are exported for the company's own provider), behaviour-triggered journeys (a journey only covers the people in its list), A/B testing, email template designer, per-step reporting beyond counts and each person's log. | 2027-01-01 (KI-163): templates, consent-checked sends, A/B, tracking (needs public address), bounces, journey e-mail step built and tested only in memory; SMS/WhatsApp record-only, social not connected, no drag-drop designer, no behaviour triggers, no real mail/provider ever used."
   },
   {
    "id": "CRM-012",
@@ -1860,11 +1860,11 @@
    "name": "Marketing lists and segments with consent checks, suppression list and unsubscribe links, public lead forms with UTM capture and stored consent wording, UTM builder, campaign calendar, first-touch ROI",
    "status": "PARTIALLY_IMPLEMENTED",
    "verification": null,
-   "evidence": "unit tests CrmMarketingTest (5: campaign validation, performance, hidden flag) pass; no API-level test; never viewed in a browser",
+   "evidence": "unit tests CrmMarketingTest (5: campaign validation, performance, hidden flag) pass; no API-level test; never viewed in a browser; 2027-01-01: CrmEmailingTest 9, EmailingTab.test.jsx 7 passed (in-memory Mongo, fake mail gateway, jsdom)",
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "Nothing is sent. No e-mail designer, landing page builder, journeys or drip, A/B tests, SMS or WhatsApp adapters, social publishing, surveys, bounce intake from a provider, delivery monitoring, referral programs or attribution beyond first touch."
+   "limitations": "Nothing is sent. No e-mail designer, landing page builder, journeys or drip, A/B tests, SMS or WhatsApp adapters, social publishing, surveys, bounce intake from a provider, delivery monitoring, referral programs or attribution beyond first touch. | 2027-01-01 (KI-163): templates, consent-checked sends, A/B, tracking (needs public address), bounces, journey e-mail step built and tested only in memory; SMS/WhatsApp record-only, social not connected, no drag-drop designer, no behaviour triggers, no real mail/provider ever used."
   },
   {
    "id": "CTR-010",

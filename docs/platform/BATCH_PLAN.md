@@ -86,3 +86,4 @@ Order built: (1) INV-001 valuation layers, controlled method change, scan/pick/p
 2026-12-31: DEV-010 (read-only GitHub Actions sync, Playwright import; KI-157), KI-116/117 (accountant sign-off, posting date, entry link; KI-158) and I18N-010 (native review workflow; KI-159) built. DEV-010 and I18N-010 stay PARTIALLY_IMPLEMENTED; KI-116/117 stay open. The owner's list of 35 rows is now fully worked through (rows closed: 0).
 2026-12-31: Batch 1 of the nine-row request: configurable mailbox connector (IMAP / web hook / off) feeding e-mail-to-ticket and e-mail-to-case (KI-160).
 2027-01-01: Batch 2 of the nine-row request: portal password reset, company-wide request view, chat hours, change freeze windows, asset links and clash checks (KI-161).
+2027-01-01: Batch 3 of the nine-row request: e-mail designer, consent-checked sends with confirmed count, A/B, tracking, bounces, journey e-mail step, SMS/WhatsApp record-only (KI-163).

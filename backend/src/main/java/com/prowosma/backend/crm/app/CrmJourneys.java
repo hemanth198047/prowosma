@@ -23,10 +23,10 @@ import java.util.*;
 public class CrmJourneys {
     private static final Logger log = LoggerFactory.getLogger(CrmJourneys.class);
     static final int MAX_STEPS = 10, MAX_WAIT_DAYS = 90, MAX_JOURNEYS = 50, BATCH = 500;
-    static final Set<String> STEP_TYPES = Set.of("WAIT", "CREATE_FOLLOW_UP", "ADD_TAG", "SEND_EMAIL");
-    private final CrmStore store; private final CrmAudit audit; private final CrmMarketingPlus marketing; private final CrmAutomation automation;
+    static final Set<String> STEP_TYPES = Set.of("WAIT", "CREATE_FOLLOW_UP", "ADD_TAG", "SEND_EMAIL", "SEND_TEMPLATE");
+    private final CrmStore store; private final CrmAudit audit; private final CrmMarketingPlus marketing; private final CrmAutomation automation; private final CrmEmailing emailing;
 
-    public CrmJourneys(CrmStore store, CrmAudit audit, CrmMarketingPlus marketing, CrmAutomation automation) { this.store = store; this.audit = audit; this.marketing = marketing; this.automation = automation; }
+    public CrmJourneys(CrmStore store, CrmAudit audit, CrmMarketingPlus marketing, CrmAutomation automation, CrmEmailing emailing) { this.emailing = emailing; this.store = store; this.audit = audit; this.marketing = marketing; this.automation = automation; }
 
     private static String s(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
     private static Criteria org(String o) { return Criteria.where("organizationId").is(o); }
@@ -81,11 +81,14 @@ public class CrmJourneys {
             if ("WAIT".equals(st.getType())) {
                 int d = RuleEngine.days(params.get("days"));
                 if (d < 1 || d > MAX_WAIT_DAYS) throw CrmException.invalid("A wait is 1 to " + MAX_WAIT_DAYS + " days.");
+            } else if ("SEND_TEMPLATE".equals(st.getType())) {
+                if (s(params.get("templateId")).isEmpty()) throw CrmException.invalid("Choose the e-mail template this step sends.");
+                Set<String> keep = Set.of("templateId"); params.keySet().retainAll(keep);
             } else actions.add(new RuleEngine.Action(st.getType(), params));
             out.add(st);
         }
         if (out.stream().allMatch(x -> "WAIT".equals(x.getType()))) throw CrmException.invalid("A journey that only waits does nothing. Add a follow-up, tag or e-mail step.");
-        List<String> problems = RuleEngine.validate("journey", "LEAD_CREATED", null, actions);
+        List<String> problems = actions.isEmpty() ? List.<String>of() : RuleEngine.validate("journey", "LEAD_CREATED", null, actions);
         if (!problems.isEmpty()) throw CrmException.invalid(problems.get(0));
         return out;
     }
@@ -111,6 +114,10 @@ public class CrmJourneys {
         if (!Set.of("ACTIVE", "PAUSED").contains(status)) throw CrmException.invalid("Status is ACTIVE or PAUSED.");
         CrmJourney j = load(ctx, id);
         if (status.equals(j.getStatus())) return view(j);
+        if ("ACTIVE".equals(status) && j.getSteps().stream().anyMatch(x -> "SEND_TEMPLATE".equals(x.getType()))) {
+            if (emailing.settings(ctx.org()).getPostalAddress() == null) throw CrmException.conflict("NO_ADDRESS", "Enter the sender's postal address in the sending settings before a journey that e-mails people can start.");
+            for (CrmJourney.Step x : j.getSteps()) if ("SEND_TEMPLATE".equals(x.getType())) emailing.template(ctx, x.getParams().get("templateId"));
+        }
         j.setStatus(status); store.mongo().save(j);
         audit.record(ctx, "UPDATE", "JOURNEY", id, Map.of("status", Arrays.asList("ACTIVE".equals(status) ? j.getStatus() : "ACTIVE", status)), null);
         if ("ACTIVE".equals(status)) enrol(ctx, j, Instant.now());
@@ -181,6 +188,10 @@ public class CrmJourneys {
                 note(e, "waiting " + st.getParams().get("days") + " day(s)");
                 if (e.getStep() >= j.getSteps().size()) { finish(e, "DONE", null); return; }
                 store.mongo().save(e); return;
+            }
+            if ("SEND_TEMPLATE".equals(st.getType())) {
+                note(e, "step " + e.getStep() + ": " + emailing.sendToRecord(ctx, st.getParams().get("templateId"), e.getRecordType(), e.getRecordId(), "journey:" + j.getId() + ":" + e.getStep()));
+                continue;
             }
             CrmAutomationRule.Act a = new CrmAutomationRule.Act(); a.setType(st.getType()); a.setParams(st.getParams());
             try { note(e, automation.perform(ctx, a, e.getRecordType(), e.getRecordId(), facts)); }

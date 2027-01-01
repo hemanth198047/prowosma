@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({ mktJourneys: vi.fn(), mktSaveJourney: vi.fn(), mktDeleteJourney: vi.fn(), mktJourneyStatus: vi.fn(), mktRunJourney: vi.fn(), mktJourneyPeople: vi.fn(), mktLists: vi.fn() }));
 vi.mock("../../../api/crm", () => api);
+vi.mock("../../../api/crmEmailing", () => ({ emTemplates: vi.fn().mockResolvedValue([{ id: "t1", name: "Welcome mail" }]) }));
 vi.mock("../../../components/ToastContext", () => ({ useToast: () => ({ show: vi.fn() }) }));
 import JourneysTab from "../../../pages/crm/JourneysTab";
 
@@ -46,6 +47,16 @@ describe("JourneysTab", () => {
   });
   it("says plainly that people in the list are never e-mailed", async () => {
     render(<JourneysTab />);
-    expect(await screen.findByText(/never e-mails the people in the list/)).toBeInTheDocument();
+    expect(await screen.findByText(/only people who agreed to marketing/)).toBeInTheDocument();
+  });
+});
+
+describe("JourneysTab template step", () => {
+  it("offers the template e-mail step with the saved templates", async () => {
+    render(<JourneysTab />);
+    await screen.findByText("Nurture");
+    fireEvent.change(screen.getByLabelText("Step 1 type"), { target: { value: "SEND_TEMPLATE" } });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Welcome mail" })).toBeInTheDocument());
+    expect(screen.getByLabelText("Step 1 template")).toBeInTheDocument();
   });
 });

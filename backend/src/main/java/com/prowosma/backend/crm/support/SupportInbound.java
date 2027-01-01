@@ -34,7 +34,8 @@ public class SupportInbound {
     static final int MAX_FILES = 5; static final long MAX_BYTES = 5L * 1024 * 1024;
     private final CrmStore store; private final SupportAdmin admin; private final CrmServiceDesk desk; private final ObjectProvider<FormScanner> scanner;
 
-    public SupportInbound(CrmStore store, SupportAdmin admin, CrmServiceDesk desk, ObjectProvider<FormScanner> scanner) { this.store = store; this.admin = admin; this.desk = desk; this.scanner = scanner; }
+    private final com.prowosma.backend.crm.app.CrmEmailing emailing;
+    public SupportInbound(CrmStore store, SupportAdmin admin, CrmServiceDesk desk, ObjectProvider<FormScanner> scanner, com.prowosma.backend.crm.app.CrmEmailing emailing) { this.emailing = emailing; this.store = store; this.admin = admin; this.desk = desk; this.scanner = scanner; }
 
     private static boolean same(String a, String b) { return MessageDigest.isEqual(a.getBytes(java.nio.charset.StandardCharsets.UTF_8), b.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
 
@@ -55,6 +56,9 @@ public class SupportInbound {
         String messageId = s(b.get("messageId")), from = s(b.get("from")).toLowerCase(Locale.ROOT);
         if (messageId.isEmpty() || messageId.length() > 300) throw CrmException.invalid("The message needs a message id of up to 300 characters.");
         if (!SupportAdmin.EMAIL.matcher(from).matches() || from.length() > 200) throw CrmException.invalid("The message needs a valid sender address.");
+        // a delivery-failure notice for something we mailed is recorded against that address, not turned into a ticket
+        Map<String, Object> bounce = emailing.handleIncomingBounce(org, b);
+        if (bounce != null) return bounce;
         List<String> to = new ArrayList<>(); for (String x : list(b.get("to"))) to.add(x.toLowerCase(Locale.ROOT));
         if (!to.contains(mailbox)) throw CrmException.invalid("This message wasn't addressed to the support mailbox.").with("mailbox", mailbox);
 

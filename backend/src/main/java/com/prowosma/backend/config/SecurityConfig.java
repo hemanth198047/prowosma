@@ -85,6 +85,8 @@ public class SecurityConfig {
         "/api/public/crm/approval/**",
         "/api/public/approvals/**",
         "/api/public/crm/mkt/**",
+        // An e-mail opened or a button clicked. The random recipient id in the path is the only credential; a click only ever goes to an address stored in the send.
+        "/api/public/crm/t/**",
         "/api/public/crm/contract-sign/**",
         // A person opening a shared file link. The unguessable token (and the optional password) is the only credential: see FilesService.
         "/api/public/files/**",

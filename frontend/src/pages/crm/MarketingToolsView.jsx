@@ -4,16 +4,17 @@ import { useToast } from "../../components/ToastContext";
 import { apiErrorMessage } from "../../utils/apiError";
 import { saveBlob } from "./download";
 import JourneysTab from "./JourneysTab";
+import EmailingTab from "./EmailingTab";
 
-const TABS = [["lists", "Lists and segments"], ["forms", "Lead forms and pages"], ["journeys", "Journeys"], ["suppress", "Suppression"], ["utm", "UTM links"], ["roi", "Calendar and ROI"]];
+const TABS = [["lists", "Lists and segments"], ["forms", "Lead forms and pages"], ["journeys", "Journeys"], ["sending", "E-mail and messages"], ["suppress", "Suppression"], ["utm", "UTM links"], ["roi", "Calendar and ROI"]];
 
 export default function MarketingToolsView() {
   const [tab, setTab] = useState("lists");
   return (
     <div className="crm-page" style={{ display: "grid", gap: 16 }}>
-      <p className="crm-muted">Nothing is sent from here. Lists are exported for your sending provider and include only people who agreed to marketing and haven't opted out.</p>
+      <p className="crm-muted">Lists include only people who agreed to marketing and haven't opted out. You can export them, or send from the E-mail and messages tab.</p>
       <div role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "btn" : "btn-secondary"} onClick={() => setTab(k)} style={{ marginRight: 6 }}>{l}</button>)}</div>
-      {tab === "lists" && <Lists />}{tab === "forms" && <Forms />}{tab === "journeys" && <JourneysTab />}{tab === "suppress" && <Suppress />}{tab === "utm" && <Utm />}{tab === "roi" && <Roi />}
+      {tab === "lists" && <Lists />}{tab === "forms" && <Forms />}{tab === "journeys" && <JourneysTab />}{tab === "sending" && <EmailingTab />}{tab === "suppress" && <Suppress />}{tab === "utm" && <Utm />}{tab === "roi" && <Roi />}
     </div>
   );
 }

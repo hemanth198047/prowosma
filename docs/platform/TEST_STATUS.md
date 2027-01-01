@@ -349,3 +349,6 @@ Full backend suite: 2,478 tests, 0 failures, 0 errors, 2 skipped. Full frontend 
 
 ## 2027-01-01 Batch 2 desk gaps (in-memory Mongo, fake mail gateway and jsdom only; no real e-mail, browser, load or security run)
 Full backend suite: 2,482 tests in the full run: 2,475 passed, 2 skipped, 7 failed in 4 older classes because the calendar rolled into 2027 (tests fixed: a missing FY 2027 in test set-up, a date that was 'today' on 1 January, a year-boundary balance check); those 4 classes plus the new one were re-run green, but the full suite was NOT re-run after the fix. Full frontend suite: 242 files / 2,418 tests passed (1 known unhandled error from the deliberate-crash resilience test); `vite build` OK. New: SupportDeskGapsApiTest (4), SupportDeskGaps.test.jsx (6).
+
+## 2027-01-01 Batch 3 e-mailing (in-memory Mongo, fake mail gateway and jsdom only; no real e-mail, browser, load, deliverability or security run)
+Full backend suite: 2,491 tests, 2 skipped; 1 failure in the full run (LowCodeRelationsApiTest, unrelated to this batch, 12/12 when re-run alone - see KI-164); not re-run as a whole afterwards. Full frontend suite: 243 files, 2,426 tests passed (1 known harmless unhandled error from the deliberate-crash resilience test); `vite build` OK. New: CrmEmailingTest (9), EmailingTab.test.jsx (7), JourneysTab.test.jsx (+1).

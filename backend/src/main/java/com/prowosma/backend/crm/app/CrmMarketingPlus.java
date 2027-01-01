@@ -149,7 +149,7 @@ public class CrmMarketingPlus {
         if (store.mongo().remove(Query.query(Criteria.where("_id").is(id).and("organizationId").is(ctx.org())), CrmMktList.class).getDeletedCount() == 0) throw CrmException.notFound("list");
     }
 
-    private record Member(String id, String name, String email, boolean consent, boolean unsubscribed) {}
+    private record Member(String id, String name, String email, boolean consent, boolean unsubscribed, String phone) {}
 
     private List<Member> members(CrmContext.Ctx ctx, CrmMktList l, boolean[] partial) { return members(ctx, l, partial, 5000); }
     private List<Member> members(CrmContext.Ctx ctx, CrmMktList l, boolean[] partial, int limit) {
@@ -159,13 +159,13 @@ public class CrmMarketingPlus {
             if ("STATIC".equals(l.getMode())) parts.add(Criteria.where("_id").in(l.getMemberIds()));
             else l.getCriteria().forEach((k, v) -> parts.add("tag".equals(k) ? Criteria.where("tags").is(v) : Criteria.where(k).is(v)));
             var scan = store.scan(CrmContact.class, ctx, CrmObject.CONTACT, CrmStore.and(parts.toArray(Criteria[]::new)), limit); partial[0] = scan.partial();
-            for (CrmContact c : scan.items()) out.add(new Member(c.getId(), ((s(c.getFirstName()) + " " + s(c.getLastName())).trim()), c.getEmails().isEmpty() ? null : c.getEmails().get(0), c.isMarketingConsent(), c.isUnsubscribed()));
+            for (CrmContact c : scan.items()) out.add(new Member(c.getId(), ((s(c.getFirstName()) + " " + s(c.getLastName())).trim()), c.getEmails().isEmpty() ? null : c.getEmails().get(0), c.isMarketingConsent(), c.isUnsubscribed(), c.getPhones().isEmpty() ? null : c.getPhones().get(0)));
         } else {
             List<Criteria> parts = new ArrayList<>();
             if ("STATIC".equals(l.getMode())) parts.add(Criteria.where("_id").in(l.getMemberIds()));
             else l.getCriteria().forEach((k, v) -> parts.add("tag".equals(k) ? Criteria.where("tags").is(v) : Criteria.where(k).is(v)));
             var scan = store.scan(CrmLead.class, ctx, CrmObject.LEAD, CrmStore.and(parts.toArray(Criteria[]::new)), limit); partial[0] = scan.partial();
-            for (CrmLead c : scan.items()) out.add(new Member(c.getId(), s(c.getDisplayName()), c.getEmail(), c.isMarketingConsent(), false));
+            for (CrmLead c : scan.items()) out.add(new Member(c.getId(), s(c.getDisplayName()), c.getEmail(), c.isMarketingConsent(), false, c.getPhone()));
         }
         return out;
     }
@@ -179,6 +179,34 @@ public class CrmMarketingPlus {
         for (Member m : members(ctx, l, partial)) out.add(new ListRef(m.id(), l.getKind()));
         return out;
     }
+
+    /** A person who may be mailed: has an address, gave consent, hasn't unsubscribed and isn't suppressed. */
+    public record Mailable(String id, String kind, String name, String email, String phone) {}
+
+    /** Everyone in the list who may be mailed (at most {@code limit}); {@code counts[0]} receives how many list members were left out. */
+    public List<Mailable> mailable(CrmContext.Ctx ctx, String listId, int limit, int[] counts) {
+        CrmMktList l = loadList(ctx, listId); boolean[] partial = {false}; List<Mailable> out = new ArrayList<>();
+        for (Member m : members(ctx, l, partial, limit)) {
+            if (m.email() == null || m.email().isBlank() || !m.consent() || m.unsubscribed() || suppressed(ctx.org(), m.email())) { if (counts != null) counts[0]++; continue; }
+            out.add(new Mailable(m.id(), l.getKind(), m.name(), m.email().toLowerCase(Locale.ROOT), m.phone()));
+        }
+        return out;
+    }
+
+    /** One record, for a journey step: null if they may not be mailed right now (no consent, unsubscribed, suppressed, archived or gone). */
+    public Mailable mailableRecord(String org, String kind, String id) {
+        if ("CONTACT".equals(kind)) {
+            CrmContact c = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), CrmContact.class);
+            if (c == null || c.isArchived() || !c.isMarketingConsent() || c.isUnsubscribed() || c.getEmails().isEmpty() || suppressed(org, c.getEmails().get(0))) return null;
+            return new Mailable(c.getId(), kind, (s(c.getFirstName()) + " " + s(c.getLastName())).trim(), c.getEmails().get(0).toLowerCase(Locale.ROOT), c.getPhones().isEmpty() ? null : c.getPhones().get(0));
+        }
+        CrmLead c = store.mongo().findOne(Query.query(Criteria.where("_id").is(id).and("organizationId").is(org)), CrmLead.class);
+        if (c == null || c.isArchived() || !c.isMarketingConsent() || s(c.getEmail()).isEmpty() || suppressed(org, c.getEmail())) return null;
+        return new Mailable(c.getId(), "LEAD", s(c.getDisplayName()), c.getEmail().toLowerCase(Locale.ROOT), c.getPhone());
+    }
+
+    public CrmSuppression suppressFrom(String org, String email, String reason, String source) { return addSuppression(org, email.toLowerCase(Locale.ROOT), reason, source, source); }
+    public boolean isSuppressed(String org, String email) { return suppressed(org, email); }
 
     public String listKind(CrmContext.Ctx ctx, String listId) { return loadList(ctx, listId).getKind(); }
 
