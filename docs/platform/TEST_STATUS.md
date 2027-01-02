@@ -369,3 +369,5 @@ Module presets (2027-01-01): FeatureSwitchApiTest 3/3 (in-memory Mongo; every in
 2027-01-02 Stripe test adapter (KI-171), in-memory/faked network only: StripeTestGatewayTest 7/7, CompanyDefaultsTest 5/5, SubsPaymentsApiTest 8/8, ShopPlusApiTest 7/7, DevQaIntegrationsApiTest 6/6, AutomationVaultApiTest 6/6, SocketTransportParseTest 2/2; frontend companyDefaults 3 + CrmMore + page smoke pass, vite build OK. Full suites NOT re-run.
 
 2027-01-02 WhatsApp Cloud channel (KI-172), in-memory/faked network only: WhatsAppCloudChannelTest 5/5; StripeTestGatewayTest 7/7, CompanyDefaultsTest 5/5, CrmEmailingTest 9/9, DevQaIntegrationsApiTest 6/6, AutomationVaultApiTest 6/6 re-run green; frontend crm folder 15 files 161 tests + page smoke, vite build OK. Full suites NOT re-run.
+
+2027-01-02 FULL SUITES on commit b026042e (in-memory Mongo and jsdom only; no real MongoDB, browser, network, Stripe, Meta or model call): backend 2,542 tests, 2 skipped, 0 failures, 0 errors; frontend 246 files, 2,439 tests, all passed; vite build OK earlier. The earlier intermittent failures (KI-164, KI-167, KI-168) did not occur this run; they are not fixed, only not seen.
