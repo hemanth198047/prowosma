@@ -93,7 +93,7 @@ class ShopPlusApiTest extends OpsApiTestBase {
     @Test void cardPaymentNeedsTheGatewayOnAndTakesNoCardNumbers() throws Exception {
         JsonNode o = order("asha@x.test", "CARD", null);
         assertThat(code(pub(post(SH + "/pay"), pay(o, "asha@x.test", "test_ok_1"), null, 409))).isEqualTo("CARD_OFF");
-        assertThat(code(owner(put(C + "/stores/" + storeId + "/card-gateway"), "{\"gateway\":\"STRIPE\"}", 400))).isEqualTo("UNKNOWN_GATEWAY");
+        assertThat(code(owner(put(C + "/stores/" + storeId + "/card-gateway"), "{\"gateway\":\"PAYPAL\"}", 400))).isEqualTo("UNKNOWN_GATEWAY");
         owner(put(C + "/stores/" + storeId + "/card-gateway"), "{\"gateway\":\"TEST\"}", 200);
         assertThat(pub(get(SH), null, null, 200).get("cardPayments").asBoolean()).isTrue();
         assertThat(code(pub(post(SH + "/pay"), pay(o, "asha@x.test", "4111 1111 1111 1111"), null, 400))).isEqualTo("CARD_NUMBER");

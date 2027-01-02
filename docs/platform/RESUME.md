@@ -679,3 +679,6 @@ Done: journey entry conditions + step report; AI money threshold by change size.
 
 ## Checkpoint 2027-01-02 (company starter settings, KI-170)
 Done: CompanyDefaults service/endpoints (/api/crm/company-defaults, /apply), Company settings panel in CRM price-books settings, daily limit default 200, reminder gap per workspace (72 h). Waiting on owner: real postal address, Director e-mail, mailbox (IMAP), Stripe/WhatsApp accounts, accountant and lawyer. Invoice workspace-check hotfix to main still NOT approved or pushed.
+
+## Checkpoint 2027-01-02 (Stripe test adapter, KI-171)
+Done: StripeTestGateway + OutboundHttp.postForm + SocketTransport.post + Company settings picker. Next (owner): Stripe account, sk_test_ key in vault, approve api.stripe.com destination. Invoice workspace-check hotfix to main still NOT approved or pushed.

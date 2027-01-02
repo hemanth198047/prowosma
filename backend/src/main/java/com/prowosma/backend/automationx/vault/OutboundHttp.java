@@ -32,6 +32,8 @@ public class OutboundHttp {
         int send(Request r) throws java.io.IOException;
         /** Sends a GET and returns the status with at most {@link #MAX_REPLY} bytes of the body (DEV-010 read-only provider reads). */
         default Reply get(Request r) throws java.io.IOException { throw new java.io.IOException("Reading a response is not supported by this transport."); }
+        /** Sends a POST and returns the status with at most {@link #MAX_REPLY} bytes of the body (payment adapters must read the provider's decision). */
+        default Reply post(Request r) throws java.io.IOException { throw new java.io.IOException("Reading a response is not supported by this transport."); }
     }
     public record Reply(int status, String body) {}
     public static final int MAX_REPLY = 512 * 1024;
@@ -126,6 +128,39 @@ public class OutboundHttp {
         if (r == null) throw new IllegalStateException("GET to '" + d.getName() + "' gave no answer.");
         if (r.status() >= 300 && r.status() < 400) throw new IllegalStateException("GET to '" + d.getName() + "' was answered with a redirect (" + r.status() + "). Redirects are never followed.");
         if (r.status() < 200 || r.status() >= 300) throw new IllegalStateException("GET to '" + d.getName() + "' returned status " + r.status() + ".");
+        return r;
+    }
+
+    /**
+     * A POST of a form body to a registered destination, returning the answer (for code in this application that must read the provider's decision, such as the payment adapter).
+     * Same gates as {@link #fetch}, plus: POST must be allowed, the stored secret must start with {@code secretMustStartWith} (checked BEFORE anything is sent, so a live key is refused
+     * without any network call), and the idempotency key travels as a header. Answers 200-499 are returned to the caller (a declined card is a 402); redirects and 5xx throw.
+     */
+    public Reply postForm(String org, String destinationId, String path, String formBody, String idempotencyKey, String secretMustStartWith) {
+        Destination d = dest(org, destinationId);
+        if (!d.isEnabled()) throw new IllegalStateException("The destination '" + d.getName() + "' is switched off.");
+        if (d.getVerifiedAt() == null) throw new IllegalStateException("The destination '" + d.getName() + "' hasn't been verified.");
+        if (!d.getMethods().contains("POST")) throw new IllegalStateException("The destination '" + d.getName() + "' doesn't allow POST.");
+        checkPath(path);
+        if (!AutomationVault.under(path, d.getPathPrefix())) throw new IllegalStateException("The path must be under " + d.getPathPrefix() + " for the destination '" + d.getName() + "'.");
+        if (idempotencyKey != null && !idempotencyKey.matches("[A-Za-z0-9_-]{1,100}")) throw new IllegalArgumentException("Bad idempotency key.");
+        byte[] body = (formBody == null ? "" : formBody).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (body.length > MAX_BODY) throw new IllegalStateException("The request body is too large.");
+        if (d.getSecretId() == null) throw new IllegalStateException("The destination '" + d.getName() + "' has no stored key.");
+        String value = vault.use(org, d);
+        if (secretMustStartWith != null && (value == null || !value.startsWith(secretMustStartWith))) throw new IllegalStateException("The key stored for '" + d.getName() + "' is not a test-mode key, so nothing was sent.");
+        takeCall(d);
+        InetAddress target = resolvePublic(d.getHost());
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Content-Type", "application/x-www-form-urlencoded"); headers.put("Accept", "application/json");
+        if (idempotencyKey != null) headers.put("Idempotency-Key", idempotencyKey);
+        if ("BEARER".equals(d.getAuthType())) headers.put("Authorization", "Bearer " + value); else headers.put(d.getHeaderName(), value);
+        Reply r;
+        try { r = transport.post(new Request(target, d.getHost(), d.getPort(), "POST", path, headers, body)); }
+        catch (java.io.IOException e) { throw new IllegalStateException("POST to '" + d.getName() + "' failed: could not connect or no answer in time."); }
+        if (r == null) throw new IllegalStateException("POST to '" + d.getName() + "' gave no answer.");
+        if (r.status() >= 300 && r.status() < 400) throw new IllegalStateException("POST to '" + d.getName() + "' was answered with a redirect (" + r.status() + "). Redirects are never followed.");
+        if (r.status() >= 500 || r.status() < 200) throw new IllegalStateException("POST to '" + d.getName() + "' returned status " + r.status() + ".");
         return r;
     }
 

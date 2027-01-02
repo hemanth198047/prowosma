@@ -365,3 +365,5 @@ Module presets (2027-01-01): FeatureSwitchApiTest 3/3 (in-memory Mongo; every in
 2027-01-01 CRM follow-ups (KI-169), in-memory only: CrmJourneysTest 10/10 (+2), AiActionServiceTest 24/24 (+1), AiActionSendTest 5/5; frontend JourneysTab 4 tests + page smoke pass, vite build OK. Full backend and full frontend suites NOT re-run for this change.
 
 2027-01-02 Company starter settings (KI-170), in-memory/jsdom only: CompanyDefaultsTest 5/5, CrmEmailingTest 9/9, CrmSigningExtrasIT 6/6; frontend crm folder 15 files 160 tests, vite build OK. Full backend and full frontend suites NOT re-run for this change.
+
+2027-01-02 Stripe test adapter (KI-171), in-memory/faked network only: StripeTestGatewayTest 7/7, CompanyDefaultsTest 5/5, SubsPaymentsApiTest 8/8, ShopPlusApiTest 7/7, DevQaIntegrationsApiTest 6/6, AutomationVaultApiTest 6/6, SocketTransportParseTest 2/2; frontend companyDefaults 3 + CrmMore + page smoke pass, vite build OK. Full suites NOT re-run.

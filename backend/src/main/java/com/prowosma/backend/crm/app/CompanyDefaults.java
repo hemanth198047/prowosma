@@ -25,7 +25,7 @@ public class CompanyDefaults {
     @Data @Document("crm_company_defaults")
     public static class Doc { @Id private String id; private int reminderGapHours = DEFAULT_GAP_HOURS; private Map<String, String> providers = new LinkedHashMap<>(); }
 
-    private final CrmStore store; private final CrmAudit audit; private final CrmEmailing emailing; private final SupportAdmin support;
+    private final CrmStore store; private final CrmAudit audit; private final CrmEmailing emailing; private final SupportAdmin support; private final com.prowosma.backend.subs.StripeTestGateway stripe;
     @Value("${app.company-defaults.footer:}") private String footer;
     @Value("${app.company-defaults.chat-zone:Asia/Kolkata}") private String chatZone;
     @Value("${app.company-defaults.chat-from:09:00}") private String chatFrom;
@@ -35,7 +35,7 @@ public class CompanyDefaults {
     @Value("${app.company-defaults.messaging:WHATSAPP}") private String messaging;
     @Value("${app.company-defaults.card-machine:TEST}") private String cardMachine;
 
-    public CompanyDefaults(CrmStore store, CrmAudit audit, CrmEmailing emailing, SupportAdmin support) { this.store = store; this.audit = audit; this.emailing = emailing; this.support = support; }
+    public CompanyDefaults(CrmStore store, CrmAudit audit, CrmEmailing emailing, SupportAdmin support, com.prowosma.backend.subs.StripeTestGateway stripe) { this.store = store; this.audit = audit; this.emailing = emailing; this.support = support; this.stripe = stripe; }
 
     private Doc doc(String org) { Doc d = store.mongo().findById(org, Doc.class); if (d == null) { d = new Doc(); d.setId(org); } return d; }
     /** How long a contract's signers are left alone between e-mailed reminders. */
@@ -46,7 +46,8 @@ public class CompanyDefaults {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("reminderGapHours", d.getReminderGapHours());
         m.put("providers", d.getProviders());
-        m.put("providerNote", "These choices are only recorded. No Stripe, WhatsApp, e-signature or card-machine provider is connected: payments use the TEST gateway and WhatsApp messages are recorded, not sent.");
+        m.put("stripeDestinationId", stripe.destinationId(ctx.org())); m.put("stripeDestinations", stripe.candidates(ctx.org()));
+        m.put("providerNote", "These choices are only recorded. Stripe works in TEST mode only (an approved api.stripe.com destination with an sk_test_ key), and you switch it on where the payment gateway is chosen. WhatsApp, e-signature and card-machine choices are recorded only: nothing is sent or charged through them.");
         m.put("starter", Map.of("footer", footer, "chatHours", chatFrom + "-" + chatTo + " Mon-Fri " + chatZone, "reminderGapHours", DEFAULT_GAP_HOURS,
                 "providers", starterProviders()));
         return m;
@@ -60,6 +61,10 @@ public class CompanyDefaults {
         if (b.get("reminderGapHours") instanceof Number n) {
             if (n.intValue() < 1 || n.intValue() > MAX_GAP_HOURS) throw CrmException.invalid("The reminder gap is 1 to " + MAX_GAP_HOURS + " hours.");
             d.setReminderGapHours(n.intValue());
+        }
+        if (b.containsKey("stripeDestinationId")) {
+            String why = stripe.setDestination(ctx.org(), b.get("stripeDestinationId") == null ? null : String.valueOf(b.get("stripeDestinationId")).trim());
+            if (why != null) throw CrmException.invalid(why);
         }
         if (b.get("providers") instanceof Map<?, ?> pm) {
             for (Map.Entry<?, ?> e : pm.entrySet()) {

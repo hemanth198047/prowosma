@@ -5,7 +5,7 @@ const api = vi.hoisted(() => ({ getCompanyDefaults: vi.fn(), saveCompanyDefaults
 vi.mock("../api/crm", () => api);
 import CompanyDefaultsPanel from "../pages/crm/CompanyDefaultsPanel";
 
-const base = { reminderGapHours: 72, providers: {}, providerNote: "These choices are only recorded." };
+const base = { reminderGapHours: 72, providers: {}, stripeDestinations: [{ id: "d1", name: "Stripe test" }], providerNote: "These choices are only recorded." };
 beforeEach(() => { vi.clearAllMocks(); api.getCompanyDefaults.mockResolvedValue(base); });
 
 describe("CompanyDefaultsPanel", () => {
@@ -14,9 +14,10 @@ describe("CompanyDefaultsPanel", () => {
     render(<CompanyDefaultsPanel canConfigure />);
     expect(await screen.findByText(/only recorded/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Payments/), { target: { value: "STRIPE" } });
+    fireEvent.change(screen.getByLabelText(/Stripe \(test mode\) connection/), { target: { value: "d1" } });
     fireEvent.change(screen.getByLabelText(/Hours between/), { target: { value: "48" } });
     fireEvent.submit(screen.getByRole("form", { name: "Company settings" }));
-    await waitFor(() => expect(api.saveCompanyDefaults).toHaveBeenCalledWith({ reminderGapHours: 48, providers: { payments: "STRIPE" } }));
+    await waitFor(() => expect(api.saveCompanyDefaults).toHaveBeenCalledWith({ reminderGapHours: 48, providers: { payments: "STRIPE" }, stripeDestinationId: "d1" }));
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
   it("applies starter settings and says what was filled in", async () => {

@@ -41,7 +41,7 @@ class SubsPaymentsApiTest extends OpsApiTestBase {
     @Test void nothingIsCollectedUntilAGatewayIsOnAndOnlyTestOnesExist() throws Exception {
         String id = sub(monthly); String inv = firstInvoice(id);
         assertThat(code(owner(post(S + "/invoices/" + inv + "/charge"), null, 409))).isEqualTo("NO_GATEWAY");
-        assertThat(code(owner(put(S + "/payments/settings"), "{\"gateway\":\"STRIPE\"}", 400))).isEqualTo("UNKNOWN_GATEWAY");
+        assertThat(code(owner(put(S + "/payments/settings"), "{\"gateway\":\"PAYPAL\"}", 400))).isEqualTo("UNKNOWN_GATEWAY");
         JsonNode s = owner(get(S + "/payments/settings"), null, 200);
         assertThat(s.get("gateways").get(0).get("live").asBoolean()).isFalse();
     }

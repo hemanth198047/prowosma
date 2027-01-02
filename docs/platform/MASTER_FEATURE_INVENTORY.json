@@ -1976,7 +1976,7 @@
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "No payment gateway, no customer accounts or wishlists, no accounting/CRM posting, single-page storefront limits SEO, checkout holds stock before payment (guarded by 5-open-orders-per-email plus rate limit), no card terminal or ESC/POS adapters, cashiers are module managers | 2027-01-01 (KI-165/166): no real provider/gateway/terminal/printer; TEST stand-ins only; live refused; manual (no timers); see KI-165/166."
+   "limitations": "No payment gateway, no customer accounts or wishlists, no accounting/CRM posting, single-page storefront limits SEO, checkout holds stock before payment (guarded by 5-open-orders-per-email plus rate limit), no card terminal or ESC/POS adapters, cashiers are module managers | 2027-01-01 (KI-165/166): no real provider/gateway/terminal/printer; TEST stand-ins only; live refused; manual (no timers); see KI-165/166. | 2027-01-02 (KI-171): Stripe TEST-mode adapter built (faked network only); no real Stripe call, no saved-card customers, no webhooks/refunds, live mode refused."
   },
   {
    "id": "MFG-010",
@@ -2046,7 +2046,7 @@
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; switching interval or currency refused; metrics only cover events since first use; usage billed in arrears; an OPEN invoice can be sent to Accounting as one DRAFT sales invoice (customer and income account chosen by the person; one draft per invoice; same total; an invoice with a discount or credit becomes one net line; a currency other than the books' is refused; nothing is posted; the draft is issued in Accounting). A sent invoice cannot be voided here while its draft exists (discard it in Accounting first, then it can be re-sent or voided). Only OPEN invoices can be sent, so one paid before sending never reaches Accounting; payments recorded in Subscriptions are not copied to Accounting receipts | 2027-01-01 (KI-165/166): no real provider/gateway/terminal/printer; TEST stand-ins only; live refused; manual (no timers); see KI-165/166."
+   "limitations": "No payment gateway (payments and failures entered by hand); dunning is a list, no e-mails; switching interval or currency refused; metrics only cover events since first use; usage billed in arrears; an OPEN invoice can be sent to Accounting as one DRAFT sales invoice (customer and income account chosen by the person; one draft per invoice; same total; an invoice with a discount or credit becomes one net line; a currency other than the books' is refused; nothing is posted; the draft is issued in Accounting). A sent invoice cannot be voided here while its draft exists (discard it in Accounting first, then it can be re-sent or voided). Only OPEN invoices can be sent, so one paid before sending never reaches Accounting; payments recorded in Subscriptions are not copied to Accounting receipts | 2027-01-01 (KI-165/166): no real provider/gateway/terminal/printer; TEST stand-ins only; live refused; manual (no timers); see KI-165/166. | 2027-01-02 (KI-171): Stripe TEST-mode adapter built (faked network only); no real Stripe call, no saved-card customers, no webhooks/refunds, live mode refused."
   },
   {
    "id": "LCD-010",

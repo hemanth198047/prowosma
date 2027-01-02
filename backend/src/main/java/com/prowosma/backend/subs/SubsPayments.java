@@ -41,7 +41,7 @@ public class SubsPayments {
 
     public Map<String, Object> settings(OpsContext.Ctx c) {
         Document d = cfg(c); String g = d.getString("gateway") == null ? "NONE" : d.getString("gateway");
-        List<Map<String, Object>> opts = new ArrayList<>(); for (PaymentGateway p : gateways.values()) opts.add(Map.of("id", p.id(), "live", p.live(), "note", p.live() ? "Moves real money." : "Test only: moves no money."));
+        List<Map<String, Object>> opts = new ArrayList<>(); for (PaymentGateway p : gateways.values()) opts.add(Map.of("id", p.id(), "live", p.live(), "note", p.note()));
         return Map.of("gateway", g, "dunningEmails", Boolean.TRUE.equals(d.getBoolean("dunningEmails")), "gateways", opts);
     }
 

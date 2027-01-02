@@ -16,6 +16,9 @@ public interface PaymentGateway {
     /** True only for a provider that really moves money. */
     boolean live();
 
+    /** A plain sentence the settings screen shows next to this gateway. */
+    default String note() { return live() ? "Moves real money." : "Test only: moves no money."; }
+
     /** Says why a payment-method token is not acceptable, or null when it is. */
     String checkMethod(String methodRef);
 

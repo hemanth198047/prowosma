@@ -54,7 +54,7 @@ class CompanyDefaultsTest extends ProwosmaTestBase {
     @Test void providerChoicesAreCheckedAndOnlyRecorded() {
         defaults.save(admin, Map.of("providers", Map.of("payments", "stripe")));
         assertThat(defaults.view(admin).get("providers")).isEqualTo(Map.of("payments", "STRIPE"));
-        assertThat((String) defaults.view(admin).get("providerNote")).contains("No Stripe").contains("recorded");
+        assertThat((String) defaults.view(admin).get("providerNote")).contains("TEST mode").contains("recorded");
         assertThatThrownBy(() -> defaults.save(admin, Map.of("providers", Map.of("payments", "PAYPAL")))).isInstanceOf(CrmException.class);
         assertThatThrownBy(() -> defaults.save(admin, Map.of("providers", Map.of("bank", "X")))).isInstanceOf(CrmException.class);
     }

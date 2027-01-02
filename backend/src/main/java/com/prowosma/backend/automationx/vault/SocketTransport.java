@@ -17,7 +17,12 @@ import java.util.Map;
 @Component
 public class SocketTransport implements OutboundHttp.Transport {
     /** GET with the body read (chunked or plain), capped at MAX_REPLY bytes. */
-    @Override public OutboundHttp.Reply get(OutboundHttp.Request r) throws IOException {
+    @Override public OutboundHttp.Reply get(OutboundHttp.Request r) throws IOException { return exchange(r); }
+
+    /** POST with a body (form or JSON), returning the status and at most MAX_REPLY bytes of the answer. Used by the payment adapter, which must read the provider's decision. */
+    @Override public OutboundHttp.Reply post(OutboundHttp.Request r) throws IOException { return exchange(r); }
+
+    private OutboundHttp.Reply exchange(OutboundHttp.Request r) throws IOException {
         try (Socket raw = new Socket()) {
             raw.connect(new InetSocketAddress(r.address(), r.port()), 5000);
             try (SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(raw, r.host(), r.port(), true)) {
@@ -28,14 +33,15 @@ public class SocketTransport implements OutboundHttp.Transport {
                 ssl.setSSLParameters(p);
                 ssl.setSoTimeout(15_000);
                 ssl.startHandshake();
-                StringBuilder h = new StringBuilder("GET " + r.path() + " HTTP/1.1\r\nHost: " + r.host() + (r.port() == 443 ? "" : ":" + r.port()) + "\r\nConnection: close\r\nUser-Agent: Prowosma-DevQA\r\nAccept-Encoding: identity\r\n");
+                StringBuilder h = new StringBuilder(r.method() + " " + r.path() + " HTTP/1.1\r\nHost: " + r.host() + (r.port() == 443 ? "" : ":" + r.port()) + "\r\nConnection: close\r\nUser-Agent: Prowosma-DevQA\r\nAccept-Encoding: identity\r\n");
                 for (Map.Entry<String, String> e : r.headers().entrySet()) {
                     if (e.getValue().contains("\r") || e.getValue().contains("\n") || e.getKey().contains("\r") || e.getKey().contains("\n")) throw new IOException("bad header");
                     h.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
                 }
+                if (r.body().length > 0 || !"GET".equals(r.method())) h.append("Content-Length: ").append(r.body().length).append("\r\n");
                 h.append("\r\n");
                 OutputStream out = ssl.getOutputStream();
-                out.write(h.toString().getBytes(StandardCharsets.ISO_8859_1)); out.flush();
+                out.write(h.toString().getBytes(StandardCharsets.ISO_8859_1)); out.write(r.body()); out.flush();
                 return parse(ssl.getInputStream());
             }
         }
