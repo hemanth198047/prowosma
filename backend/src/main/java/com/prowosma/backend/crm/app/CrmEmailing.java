@@ -29,7 +29,7 @@ import java.util.regex.*;
 @Service
 public class CrmEmailing {
     private static final Logger log = LoggerFactory.getLogger(CrmEmailing.class);
-    static final int MAX_RECIPIENTS = 5000, TICK = 50, MAX_TEMPLATES = 200, DEFAULT_DAILY = 500, MAX_DAILY = 5000, FAIL_STOP = 3, PER_PERSON_HOURS = 24;
+    static final int MAX_RECIPIENTS = 5000, TICK = 50, MAX_TEMPLATES = 200, DEFAULT_DAILY = 200, MAX_DAILY = 5000, FAIL_STOP = 3, PER_PERSON_HOURS = 24;
 
     @Data @Document("crm_email_settings")
     public static class Settings { @Id private String id; private String postalAddress; private int dailyCap = DEFAULT_DAILY; }

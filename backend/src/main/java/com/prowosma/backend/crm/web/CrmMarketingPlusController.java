@@ -16,8 +16,13 @@ public class CrmMarketingPlusController {
     private final CrmContext context;
     private final CrmMarketingPlus mk;
     private final CrmJourneys journeys;
-    public CrmMarketingPlusController(CrmContext context, CrmMarketingPlus mk, CrmJourneys journeys) { this.context = context; this.mk = mk; this.journeys = journeys; }
+    private final CompanyDefaults company;
+    public CrmMarketingPlusController(CrmContext context, CrmMarketingPlus mk, CrmJourneys journeys, CompanyDefaults company) { this.context = context; this.mk = mk; this.journeys = journeys; this.company = company; }
     private CrmContext.Ctx ctx(Authentication a) { return context.of(a.getName()); }
+
+    @GetMapping("/api/crm/company-defaults") public Map<String, Object> companyDefaults(Authentication a) { return company.view(ctx(a)); }
+    @PutMapping("/api/crm/company-defaults") public Map<String, Object> saveCompanyDefaults(Authentication a, @RequestBody Map<String, Object> b) { return company.save(ctx(a), b); }
+    @PostMapping("/api/crm/company-defaults/apply") public Map<String, Object> applyCompanyDefaults(Authentication a) { return company.applyStarter(ctx(a)); }
 
     @GetMapping("/api/crm/mkt/lists") public List<CrmMktList> lists(Authentication a) { return mk.lists(ctx(a)); }
     @PostMapping("/api/crm/mkt/lists") public ResponseEntity<CrmMktList> createList(Authentication a, @RequestBody Map<String, Object> b) { return ResponseEntity.status(HttpStatus.CREATED).body(mk.saveList(ctx(a), null, b)); }

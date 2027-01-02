@@ -255,3 +255,7 @@ export const supportChatReply = (id, body) => client.post(`/crm/support/chats/${
 export const supportChatEnd = (id) => client.post(`/crm/support/chats/${id}/end`).then(unwrap);
 export const supportChatTicket = (id) => client.post(`/crm/support/chats/${id}/ticket`).then(unwrap);
 export const supportEmailFeedback = (ticketId) => client.post(`/crm/support/tickets/${ticketId}/feedback-email`).then(unwrap);
+
+export const getCompanyDefaults = () => client.get("/crm/company-defaults").then(unwrap);
+export const saveCompanyDefaults = (b) => client.put("/crm/company-defaults", b).then(unwrap);
+export const applyCompanyDefaults = () => client.post("/crm/company-defaults/apply").then(unwrap);

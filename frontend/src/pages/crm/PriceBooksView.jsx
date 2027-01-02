@@ -4,6 +4,7 @@ import { createPriceBook, listRecords, getPriceBooks, updatePriceBook } from "..
 import { apiErrorMessage } from "../../utils/apiError";
 import { money } from "./crmConfig";
 import QuoteApprovalSettings from "./QuoteApprovalSettings";
+import CompanyDefaultsPanel from "./CompanyDefaultsPanel";
 
 /** Price books: named price lists that override the product list price for the products they contain. */
 export default function PriceBooksView() {
@@ -32,6 +33,7 @@ export default function PriceBooksView() {
         </table>
       )}
       <QuoteApprovalSettings canConfigure={can("SETTINGS", "CONFIGURE")} />
+      <CompanyDefaultsPanel canConfigure={can("SETTINGS", "CONFIGURE")} />
     </div>
   );
 }

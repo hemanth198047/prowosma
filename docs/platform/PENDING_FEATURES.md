@@ -108,3 +108,5 @@ See the chat reply of 2026-12-30 for the feature-by-feature wording; the invento
 
 | AST-010 | Assets | partial | Built 2026-12-31 (KI-155): per-class accounts, acquisition journal with original currency kept. Waiting on accountant approval of mappings/FX/corrections; no real scanner test. |
 | PAY-002 | Pay revisions | tests added | 2026-12-31 (KI-155): concurrency/retry/rollback tests passed on in-memory Mongo; real MongoDB run outstanding. |
+
+2027-01-02: still needed from owner for CRM/support rows: postal address for mail footer, Director e-mail for quote approvals, support mailbox, Stripe and WhatsApp accounts (adapters not built), accountant/lawyer (KI-170).

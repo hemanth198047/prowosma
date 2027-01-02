@@ -676,3 +676,6 @@ Tests: backend 2,519 tests, 2 skipped, 2 failed in the full run; both passed whe
 
 ## Checkpoint 2027-01-01 (CRM follow-ups, KI-169)
 Done: journey entry conditions + step report; AI money threshold by change size. Remaining CRM: items in KI-169 (mostly need your decisions or provider accounts). Invoice workspace-check hotfix to main still NOT approved or pushed.
+
+## Checkpoint 2027-01-02 (company starter settings, KI-170)
+Done: CompanyDefaults service/endpoints (/api/crm/company-defaults, /apply), Company settings panel in CRM price-books settings, daily limit default 200, reminder gap per workspace (72 h). Waiting on owner: real postal address, Director e-mail, mailbox (IMAP), Stripe/WhatsApp accounts, accountant and lawyer. Invoice workspace-check hotfix to main still NOT approved or pushed.

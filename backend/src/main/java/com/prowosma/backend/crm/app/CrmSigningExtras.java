@@ -15,16 +15,16 @@ import java.util.*;
 
 /**
  * Contract PDF, e-mailed signing reminders and provider-backed signing (CTR-010), plus provider-backed quote signing (CRM-009).
- * Only the TEST provider exists; a live one is refused. Reminders are transactional mails to people already asked to sign, at most one per contract every 6 hours.
+ * Only the TEST provider exists; a live one is refused. Reminders are transactional mails to people already asked to sign, at most one per contract within the workspace reminder gap (3 days unless changed).
  */
 @Service
 public class CrmSigningExtras {
-    private static final Duration REMIND_GAP = Duration.ofHours(6);
     private final CrmStore store; private final CrmAudit audit; private final CrmContractDocs docs; private final CrmCommercial commercial;
-    private final CrmContractPdf pdf; private final MailGateway mail; private final Map<String, SignatureProvider> providers = new LinkedHashMap<>();
+    private final CrmContractPdf pdf; private final MailGateway mail; private final CompanyDefaults defaults; private final Map<String, SignatureProvider> providers = new LinkedHashMap<>();
     @Value("${app.frontend.url:http://localhost:5173}") private String frontendUrl;
 
-    public CrmSigningExtras(CrmStore store, CrmAudit audit, CrmContractDocs docs, CrmCommercial commercial, CrmContractPdf pdf, MailGateway mail, List<SignatureProvider> list) {
+    public CrmSigningExtras(CrmStore store, CrmAudit audit, CrmContractDocs docs, CrmCommercial commercial, CrmContractPdf pdf, MailGateway mail, CompanyDefaults defaults, List<SignatureProvider> list) {
+        this.defaults = defaults;
         this.store = store; this.audit = audit; this.docs = docs; this.commercial = commercial; this.pdf = pdf; this.mail = mail;
         for (SignatureProvider p : list) providers.put(p.id(), p);
     }
@@ -54,7 +54,7 @@ public class CrmSigningExtras {
         CrmContractDoc d = docs.get(ctx, id);
         if (!"OUT_FOR_SIGNATURE".equals(d.getStatus())) throw CrmException.conflict("BAD_STATE", "This contract isn't out for signature.");
         if (d.getProviderId() != null) throw CrmException.conflict("PROVIDER_SIGNING", "This contract is signed through " + d.getProviderId() + ", so there are no links to send.");
-        if (d.getLastReminderAt() != null && d.getLastReminderAt().isAfter(Instant.now().minus(REMIND_GAP))) throw CrmException.conflict("TOO_SOON", "A reminder went out less than 6 hours ago.");
+        if (d.getLastReminderAt() != null && d.getLastReminderAt().isAfter(Instant.now().minus(defaults.reminderGap(ctx.org())))) throw CrmException.conflict("TOO_SOON", "A reminder already went out within the last " + defaults.reminderGap(ctx.org()).toHours() + " hours. Change the gap in Company settings.");
         int turn = d.getSigners().stream().filter(s -> "PENDING".equals(s.getStatus())).mapToInt(CrmContractDoc.Signer::getOrder).min().orElse(0);
         List<String> emailed = new ArrayList<>(), skipped = new ArrayList<>();
         for (CrmContractDoc.Signer s : new ArrayList<>(d.getSigners())) {

@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
   listCanned: vi.fn(), renderCanned: vi.fn(), mergeTicket: vi.fn(), splitTicket: vi.fn(), ticketChildren: vi.fn(), ticketCsatLink: vi.fn(),
   crmStatus: vi.fn(), crmMe: vi.fn(), listRecords: vi.fn(), getRecord: vi.fn(), updateRecord: vi.fn(), createRecord: vi.fn(), getTimeline: vi.fn(), getAudit: vi.fn(), getDealHistory: vi.fn(),
   getCrmDashboards: vi.fn(), createCrmDashboard: vi.fn(), updateCrmDashboard: vi.fn(), deleteCrmDashboard: vi.fn(), runCrmDashboard: vi.fn(), reportPdf: vi.fn(), savedReportPdf: vi.fn(), getCustomFields: vi.fn(), getReportSummary: vi.fn(), getReportTable: vi.fn(), getSavedReports: vi.fn(), createSavedReport: vi.fn(), deleteSavedReport: vi.fn(), runSavedReport: vi.fn(), reportCsv: vi.fn(), savedReportCsv: vi.fn(),
-  getQuoteSettings: vi.fn(() => Promise.resolve({ firstApprovalDiscountPct: 15, secondApprovalDiscountPct: null })), setQuoteSettings: vi.fn(),
+  getCompanyDefaults: vi.fn(() => Promise.resolve({ reminderGapHours: 72, providers: {} })), saveCompanyDefaults: vi.fn(), applyCompanyDefaults: vi.fn(), getQuoteSettings: vi.fn(() => Promise.resolve({ firstApprovalDiscountPct: 15, secondApprovalDiscountPct: null })), setQuoteSettings: vi.fn(),
   getPriceBooks: vi.fn(), createPriceBook: vi.fn(), updatePriceBook: vi.fn(), getTerritories: vi.fn(), createTerritory: vi.fn(), updateTerritory: vi.fn(), deleteTerritory: vi.fn(), previewTerritory: vi.fn(),
   partnerPerformance: vi.fn(), mergeRecords: vi.fn(), getDuplicates: vi.fn(), calendarFile: vi.fn(), accountingFile: vi.fn(), exportCsv: vi.fn(),
   emailQuote: vi.fn(), emailTicketReply: vi.fn(), quoteAction: vi.fn(), createAcceptanceLink: vi.fn(), getAcceptanceLinks: vi.fn(), cancelAcceptanceLink: vi.fn(),

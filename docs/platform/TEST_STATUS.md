@@ -363,3 +363,5 @@ Full frontend suite: 245 files, 2,434 tests all passed; vite build OK. Backend: 
 Module presets (2027-01-01): FeatureSwitchApiTest 3/3 (in-memory Mongo; every integration test creates a workspace through the changed service). The full backend run for this change was started and stopped before it finished, so it is NOT verified by a full suite. Frontend: vite build OK, smoke and sidebar tests pass (10); full frontend suite last run before the preset buttons (2,434 passed).
 
 2027-01-01 CRM follow-ups (KI-169), in-memory only: CrmJourneysTest 10/10 (+2), AiActionServiceTest 24/24 (+1), AiActionSendTest 5/5; frontend JourneysTab 4 tests + page smoke pass, vite build OK. Full backend and full frontend suites NOT re-run for this change.
+
+2027-01-02 Company starter settings (KI-170), in-memory/jsdom only: CompanyDefaultsTest 5/5, CrmEmailingTest 9/9, CrmSigningExtrasIT 6/6; frontend crm folder 15 files 160 tests, vite build OK. Full backend and full frontend suites NOT re-run for this change.

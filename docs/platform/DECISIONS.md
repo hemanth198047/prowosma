@@ -244,3 +244,5 @@ The sidebar hides a module (and a group left empty) when an admin has switched i
 
 ## 2027-01-01 Module presets
 Admin Centre has "Project management only" (business modules off) and "All modules" (on), POST /api/admin/features/preset (admin only). New workspaces start with everything on unless the server setting app.workspace.default-preset=PROJECTS. Data is never deleted by a preset.
+
+2027-01-02 Owner answers applied as configurable defaults (KI-170): 200 marketing e-mails/day, reminders every 3 days, chat Mon-Fri 9-18 IST, tracking host app.wilmarcs.services, company view off, provider choices recorded (Stripe, WhatsApp, default e-signature and card machine) with no live connection; accountant/lawyer: none yet, defaults used.
