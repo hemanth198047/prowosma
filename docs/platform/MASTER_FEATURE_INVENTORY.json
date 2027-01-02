@@ -1864,7 +1864,7 @@
    "source": null,
    "authors_status": null,
    "research_confidence": null,
-   "limitations": "Nothing is sent. No e-mail designer, landing page builder, journeys or drip, A/B tests, SMS or WhatsApp adapters, social publishing, surveys, bounce intake from a provider, delivery monitoring, referral programs or attribution beyond first touch. | 2027-01-01 (KI-163): templates, consent-checked sends, A/B, tracking (needs public address), bounces, journey e-mail step built and tested only in memory; SMS/WhatsApp record-only, social not connected, no drag-drop designer, no behaviour triggers, no real mail/provider ever used."
+   "limitations": "Nothing is sent. No e-mail designer, landing page builder, journeys or drip, A/B tests, SMS or WhatsApp adapters, social publishing, surveys, bounce intake from a provider, delivery monitoring, referral programs or attribution beyond first touch. | 2027-01-01 (KI-163): templates, consent-checked sends, A/B, tracking (needs public address), bounces, journey e-mail step built and tested only in memory; SMS/WhatsApp record-only, social not connected, no drag-drop designer, no behaviour triggers, no real mail/provider ever used. | 2027-01-02 (KI-172): WhatsApp Cloud API channel built (template messages, per-workspace, off by default, faked network only); no WhatsApp-specific opt-in records, no receipts/inbound."
   },
   {
    "id": "CTR-010",

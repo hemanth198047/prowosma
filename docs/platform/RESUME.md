@@ -682,3 +682,6 @@ Done: CompanyDefaults service/endpoints (/api/crm/company-defaults, /apply), Com
 
 ## Checkpoint 2027-01-02 (Stripe test adapter, KI-171)
 Done: StripeTestGateway + OutboundHttp.postForm + SocketTransport.post + Company settings picker. Next (owner): Stripe account, sk_test_ key in vault, approve api.stripe.com destination. Invoice workspace-check hotfix to main still NOT approved or pushed.
+
+## Checkpoint 2027-01-02 (WhatsApp Cloud channel, KI-172)
+Done: WhatsAppCloudChannel, per-workspace settings in Company settings, OutboundHttp.postBody. Owner: Meta account, template, token in vault, approve graph.facebook.com. Invoice workspace-check hotfix to main still NOT approved or pushed.

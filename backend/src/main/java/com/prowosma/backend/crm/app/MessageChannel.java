@@ -10,4 +10,8 @@ public interface MessageChannel {
     boolean live();
     /** True if the message was handed on (live) or recorded (record-only); false if it could not be. */
     boolean send(String to, String toName, String subject, String content);
+    /** Whether this channel really delivers for one workspace (a channel can be connected per workspace). */
+    default boolean live(String org) { return live(); }
+    /** Same as {@link #send(String, String, String, String)} for one workspace. */
+    default boolean send(String org, String to, String toName, String subject, String content) { return send(to, toName, subject, content); }
 }

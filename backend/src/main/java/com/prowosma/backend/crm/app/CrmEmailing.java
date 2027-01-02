@@ -59,7 +59,7 @@ public class CrmEmailing {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("postalAddress", st.getPostalAddress()); m.put("dailyCap", st.getDailyCap()); m.put("sentToday", sentToday(ctx.org())); m.put("tracking", tracking());
         List<Map<String, Object>> ch = new ArrayList<>();
-        for (MessageChannel c : channels) ch.add(Map.of("id", c.id(), "live", c.live(), "note", c.live() ? "Delivers through the workspace's mail setup." : "No provider connected: messages are recorded, nothing is sent."));
+        for (MessageChannel c : channels) ch.add(Map.of("id", c.id(), "live", c.live(ctx.org()), "note", c.live(ctx.org()) ? ("WHATSAPP".equals(c.id()) ? "Delivers through your connected WhatsApp Cloud API number (approved template messages only)." : "Delivers through the workspace's mail setup.") : "No provider connected: messages are recorded, nothing is sent."));
         ch.add(Map.of("id", "SOCIAL", "live", false, "note", "Not connected. Posting to social networks needs accounts you authorise; nothing is built for it yet."));
         m.put("channels", ch);
         return m;
@@ -367,9 +367,9 @@ public class CrmEmailing {
             if ("EMAIL".equals(r.getChannel())) {
                 String html = EmailRender.html(v.getBlocks(), v.getPreheader(), vars, address(org), unsubUrl(org, r.getEmail()), tracking() ? publicApi + "/api/public/crm/t/" + r.getId() + "/o.gif" : null, (i, u) -> tracking() && !x.getId().startsWith("journey:") ? publicApi + "/api/public/crm/t/" + r.getId() + "/c/" + i : u);
                 ok = ch.send(r.getEmail(), r.getName(), EmailRender.subject(v.getSubject(), vars), html);
-            } else ok = ch.send(r.getPhone(), r.getName(), null, EmailRender.merge(v.getBody(), vars));
+            } else ok = ch.send(org, r.getPhone(), r.getName(), null, EmailRender.merge(v.getBody(), vars));
             if (!ok) return mark(r, "FAILED", "The mail server refused it");
-            return mark(r, ch.live() ? "SENT" : "RECORDED", null);
+            return mark(r, ch.live(org) ? "SENT" : "RECORDED", null);
         } catch (RuntimeException e) { return mark(r, "FAILED", e instanceof CrmException ? e.getMessage() : "Could not be sent"); }
     }
 

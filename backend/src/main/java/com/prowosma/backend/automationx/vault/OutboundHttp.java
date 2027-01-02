@@ -137,6 +137,12 @@ public class OutboundHttp {
      * without any network call), and the idempotency key travels as a header. Answers 200-499 are returned to the caller (a declined card is a 402); redirects and 5xx throw.
      */
     public Reply postForm(String org, String destinationId, String path, String formBody, String idempotencyKey, String secretMustStartWith) {
+        return postBody(org, destinationId, path, formBody, "application/x-www-form-urlencoded", idempotencyKey, secretMustStartWith);
+    }
+
+    /** Same as {@link #postForm} for a body of the given content type (application/json or application/x-www-form-urlencoded). */
+    public Reply postBody(String org, String destinationId, String path, String formBody, String contentType, String idempotencyKey, String secretMustStartWith) {
+        if (!Set.of("application/json", "application/x-www-form-urlencoded").contains(contentType)) throw new IllegalArgumentException("Unsupported content type.");
         Destination d = dest(org, destinationId);
         if (!d.isEnabled()) throw new IllegalStateException("The destination '" + d.getName() + "' is switched off.");
         if (d.getVerifiedAt() == null) throw new IllegalStateException("The destination '" + d.getName() + "' hasn't been verified.");
@@ -152,7 +158,7 @@ public class OutboundHttp {
         takeCall(d);
         InetAddress target = resolvePublic(d.getHost());
         Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("Content-Type", "application/x-www-form-urlencoded"); headers.put("Accept", "application/json");
+        headers.put("Content-Type", contentType); headers.put("Accept", "application/json");
         if (idempotencyKey != null) headers.put("Idempotency-Key", idempotencyKey);
         if ("BEARER".equals(d.getAuthType())) headers.put("Authorization", "Bearer " + value); else headers.put(d.getHeaderName(), value);
         Reply r;

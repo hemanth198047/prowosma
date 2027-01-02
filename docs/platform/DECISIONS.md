@@ -248,3 +248,5 @@ Admin Centre has "Project management only" (business modules off) and "All modul
 2027-01-02 Owner answers applied as configurable defaults (KI-170): 200 marketing e-mails/day, reminders every 3 days, chat Mon-Fri 9-18 IST, tracking host app.wilmarcs.services, company view off, provider choices recorded (Stripe, WhatsApp, default e-signature and card machine) with no live connection; accountant/lawyer: none yet, defaults used.
 
 2027-01-02 Stripe is built as TEST MODE ONLY: never live, refuses non-sk_test_ keys before sending, goes through the approved-destination vault (KI-171).
+
+2027-01-02 WhatsApp goes through Meta Cloud API via the approved-destination vault, template messages only, off by default per workspace, admin opt-in confirmation required to switch on (KI-172).
